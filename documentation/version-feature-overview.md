@@ -19,6 +19,7 @@ For a feature-centric, thematically grouped view see
 - Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
 - Settings > Flow lists the network, service and time objects that keep rules out of the flow data, per management with the number of blocked rules. Admins map them to an existing or a new custom flow object, choose the leading object of a management or remove a wrong mapping; the affected managements are then synchronized again.
 - The flow sync raises an alert per management with the blocked rules and objects, and logs each run with its duration.
+- The installer enforces a minimum .NET runtime for middleware and UI (`dotnet_min_runtime_version`, currently 10.0.15): an older host runtime is upgraded through apt/dnf, otherwise the installation stops with instructions.
 
 ### 10.2.0 - 09.12.2026
 - The read-only AI MCP tools `list_help_pages` and `get_help_page` list online help pages and return localized help as Markdown.

@@ -95,6 +95,108 @@ internal class FlowControllerValidationTest
         });
     }
 
+    [TestCaseSource(nameof(GroupRequestCases))]
+    public void FlowCatalogGroupFilterValidation_AllowsExistingRequestShapes(GroupRequestCase requestCase)
+    {
+        object emptyRoot = requestCase.Deserialize("{}");
+        object emptyFilter = requestCase.Deserialize("""{"filter":{}}""");
+        object visible = requestCase.Deserialize("""{"filter":{"visibleInRequest":true}}""");
+        object hidden = requestCase.Deserialize("""{"filter":{"visibleInRequest":false}}""");
+
+        Assert.Multiple(() =>
+        {
+            AssertGroupRequestValid(emptyRoot, requestCase);
+            AssertGroupRequestValid(emptyFilter, requestCase);
+            AssertGroupRequestValid(visible, requestCase);
+            AssertGroupRequestValid(hidden, requestCase);
+        });
+    }
+
+    [Test]
+    public void FlowCatalogGroupFilterValidation_AllowsSupportedValues()
+    {
+        GetAddressGroupsRequest enabled = JsonSerializer.Deserialize<GetAddressGroupsRequest>(
+            """{"filter":{"visibleInRequest":true,"includeTechnicalDetails":true}}""")!;
+        GetServiceGroupsRequest disabled = JsonSerializer.Deserialize<GetServiceGroupsRequest>(
+            """{"filter":{"includeTechnicalDetails":false}}""")!;
+        GetServiceGroupsRequest unspecified = JsonSerializer.Deserialize<GetServiceGroupsRequest>(
+            """{"filter":{"includeTechnicalDetails":null}}""")!;
+        RequestFilterValidationSchema schema = RequestFilterValidationSchema.ForFlowCatalogGroups("GetAddressGroups");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(enabled.Filter!.IncludeTechnicalDetails, Is.True);
+            Assert.That(disabled.Filter!.IncludeTechnicalDetails, Is.False);
+            Assert.That(unspecified.Filter!.IncludeTechnicalDetails, Is.Null);
+            Assert.That(FlowCatalogGroupFilterValidator.TryValidate(enabled, schema, out ActionResult? enabledError), Is.True);
+            Assert.That(enabledError, Is.Null);
+            Assert.That(FlowCatalogGroupFilterValidator.TryValidate(disabled, schema, out ActionResult? disabledError), Is.True);
+            Assert.That(disabledError, Is.Null);
+            Assert.That(FlowCatalogGroupFilterValidator.TryValidate(unspecified, schema, out ActionResult? unspecifiedError), Is.True);
+            Assert.That(unspecifiedError, Is.Null);
+        });
+    }
+
+    [TestCaseSource(nameof(GroupRequestCases))]
+    public void FlowCatalogGroupFilterValidation_RejectsUnknownKeys(GroupRequestCase requestCase)
+    {
+        object request = requestCase.Deserialize(
+            """{"filter":{"visibleInRequest":true,"includeTechnicalDetails":true,"typo":1}}""");
+
+        bool valid = FlowCatalogGroupFilterValidator.TryValidate(
+            (IFlowCatalogGroupFilterRequest)request, requestCase.FilterSchema, out ActionResult? error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(error, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain(requestCase.EndpointName));
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain("'visibleInRequest'"));
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain("'includeTechnicalDetails'"));
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(),
+                Does.Contain("Valid filter keys may be used independently or together."));
+        });
+    }
+
+    [TestCaseSource(nameof(GroupRequestCases))]
+    public void FlowCatalogGroupFilterValidation_RejectsUnknownRootKeys(GroupRequestCase requestCase)
+    {
+        object request = requestCase.Deserialize("""{"filter":{"visibleInRequest":true},"typo":1}""");
+
+        bool valid = RequestRootValidator.TryValidate(
+            (IRequestWithRootAdditionalData)request, requestCase.RootSchema, out ActionResult? error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(error, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain(requestCase.EndpointName));
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain("'filter'"));
+        });
+    }
+
+    [TestCase(typeof(GetAddressObjectsRequest), "{\"filter\":{\"includeTechnicalDetails\":true}}")]
+    [TestCase(typeof(GetTimeObjectsRequest), "{\"filter\":{\"includeTechnicalDetails\":true}}")]
+    [TestCase(
+        typeof(GetServiceObjectIdRequest),
+        "{\"filter\":{\"includeTechnicalDetails\":true},\"portStart\":null,\"portEnd\":null,\"protocol\":\"ICMP\"}")]
+    public void VisibleInRequestFilterValidation_RejectsGroupOnlyKey(Type requestType, string json)
+    {
+        object request = JsonSerializer.Deserialize(json, requestType)!;
+
+        bool valid = VisibleInRequestFilterValidator.TryValidate(
+            (IVisibleInRequestFilterRequest)request,
+            RequestFilterValidationSchema.ForVisibleInRequest(requestType.Name),
+            out ActionResult? error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(error, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)error!).Value?.ToString(), Does.Contain("'visibleInRequest'"));
+        });
+    }
+
     [TestCaseSource(nameof(LookupRequestCases))]
     public void FlowControllerValidation_AllowsLookupRequestShapes(LookupRequestCase requestCase)
     {
@@ -129,7 +231,7 @@ internal class FlowControllerValidationTest
     public async Task FlowControllerValidation_GetServiceObjectId_RejectsMissingProtocol()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<ServiceObjectIdResponse> result = await controller.GetServiceObjectId(new GetServiceObjectIdRequest
         {
@@ -142,11 +244,29 @@ internal class FlowControllerValidationTest
         Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("'protocol'"));
     }
 
+    [TestCase("ipStart")]
+    [TestCase("ipEnd")]
+    public async Task GetAddressObjectId_RejectsRemovedLegacyAddressFields(string legacyField)
+    {
+        GetAddressObjectIdRequest request = JsonSerializer.Deserialize<GetAddressObjectIdRequest>(
+            $$"""{"{{legacyField}}":"10.0.0.1"}""")!;
+        using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
+
+        ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("ipHost"));
+        });
+    }
+
     [Test]
     public async Task FlowController_ResolveGroupMembers_AllowsEmptyRequest()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<FlowGroupResolutionResult> result = await controller.ResolveGroupMembers(null);
 
@@ -160,7 +280,7 @@ internal class FlowControllerValidationTest
     public async Task FlowController_ResolveGroupMembers_AllowsKnownSelectors()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<FlowGroupResolutionResult> result = await controller.ResolveGroupMembers(new ResolveFlowGroupsRequest
         {
@@ -177,7 +297,7 @@ internal class FlowControllerValidationTest
     public async Task FlowController_ResolveGroupMembers_RejectsBlankGroupNames()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<FlowGroupResolutionResult> result = await controller.ResolveGroupMembers(new ResolveFlowGroupsRequest
         {
@@ -192,7 +312,7 @@ internal class FlowControllerValidationTest
     public async Task FlowController_ResolveGroupMembers_RejectsUnknownFields()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
         ResolveFlowGroupsRequest request = new()
         {
             AdditionalData = new Dictionary<string, JsonElement>
@@ -210,7 +330,7 @@ internal class FlowControllerValidationTest
     public async Task FlowController_ResolveGroupMembers_RejectsTooManySelectors()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
         ResolveFlowGroupsRequest request = new()
         {
             NetworkGroupIds = Enumerable.Range(1, 101).Select(id => (long)id).ToList()
@@ -225,7 +345,7 @@ internal class FlowControllerValidationTest
     public async Task FlowControllerValidation_GetServiceObjectId_RejectsInvalidPortRange()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<ServiceObjectIdResponse> result = await controller.GetServiceObjectId(new GetServiceObjectIdRequest
         {
@@ -239,59 +359,117 @@ internal class FlowControllerValidationTest
     }
 
     [Test]
-    public async Task FlowControllerValidation_GetAddressObjectId_RejectsMissingIpBounds()
+    public async Task FlowControllerValidation_GetAddressObjectId_RejectsMissingAddressRepresentation()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
-        ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest
-        {
-            IpStart = string.Empty,
-            IpEnd = "10.0.0.2"
-        });
+        ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest());
 
         Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
-        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("'ipStart'"));
+        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("exactly one"));
     }
 
     [Test]
     public async Task FlowControllerValidation_GetAddressObjectId_RejectsInvalidIpRange()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest
         {
-            IpStart = "banana",
-            IpEnd = "10.0.0.2"
+            IpRange = ["banana", "10.0.0.2"]
         });
 
         Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
-        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("invalid 'ipStart'"));
+        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("invalid 'ipRange[0]'"));
     }
 
     [Test]
     public async Task FlowControllerValidation_GetAddressObjectId_RejectsBroaderMaskedIpRange()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest
         {
-            IpStart = "10.0.0.1/24",
-            IpEnd = "10.0.0.2/32"
+            IpRange = ["10.0.0.1/24", "10.0.0.2"]
         });
 
         Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
-        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("Only '/32' is allowed"));
-        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("use 'ipNetwork'"));
+        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("invalid 'ipRange[0]'"));
+    }
+
+    [Test]
+    public async Task FlowControllerValidation_GetAddressObjectId_RejectsNetworkTogetherWithRangeBound()
+    {
+        using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
+
+        ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest
+        {
+            IpNetwork = "10.0.0.0/24",
+            IpHost = "10.0.0.1"
+        });
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("exactly one"));
+    }
+
+    [TestCase("not-an-ip")]
+    public async Task FlowControllerValidation_GetAddressObjectId_RejectsInvalidNetwork(string ipNetwork)
+    {
+        using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
+
+        ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(new GetAddressObjectIdRequest
+        {
+            IpNetwork = ipNetwork
+        });
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+    }
+
+    [TestCase("host", "192.0.2.10", "", "192.0.2.10", "192.0.2.10")]
+    [TestCase("network", "192.0.2.10/24", "", "192.0.2.0", "192.0.2.255")]
+    [TestCase("network", "2001:db8::/126", "", "2001:db8::", "2001:db8::3")]
+    [TestCase("range", "192.0.2.10", "192.0.2.20", "192.0.2.10", "192.0.2.20")]
+    public async Task GetAddressObjectId_QueriesNormalizedBoundsAndReturnsIdentifier(
+        string representation, string firstValue, string secondValue, string expectedStart, string expectedEnd)
+    {
+        AddressObjectLookupApiConnection api = new();
+        using FlowCatalogService service = new(api, new GlobalConfig());
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
+        GetAddressObjectIdRequest request = representation switch
+        {
+            "host" => new() { IpHost = firstValue },
+            "network" => new() { IpNetwork = firstValue },
+            _ => new() { IpRange = [firstValue, secondValue] }
+        };
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            ActionResult<AddressObjectIdResponse> result = await controller.GetAddressObjectId(request);
+            Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
+            AddressObjectIdResponse response = (AddressObjectIdResponse)((OkObjectResult)result.Result!).Value!;
+            JsonElement where = api.Variables.GetProperty("where");
+            Assert.Multiple(() =>
+            {
+                Assert.That(where.GetProperty("ip_start").GetProperty("_eq").GetString(), Is.EqualTo(expectedStart));
+                Assert.That(where.GetProperty("ip_end").GetProperty("_eq").GetString(), Is.EqualTo(expectedEnd));
+                Assert.That(response.Id, Is.EqualTo(42));
+                Assert.That(response.Name, Is.EqualTo("address-object"));
+                Assert.That(request.NormalizedIpStart, Is.EqualTo(expectedStart));
+                Assert.That(request.NormalizedIpEnd, Is.EqualTo(expectedEnd));
+            });
+        }
     }
 
     [Test]
     public async Task FlowControllerValidation_GetTimeObjectId_RejectsInvalidTimeRange()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<TimeObjectIdResponse> result = await controller.GetTimeObjectId(new GetTimeObjectIdRequest
         {
@@ -309,7 +487,7 @@ internal class FlowControllerValidationTest
     public async Task FlowControllerValidation_GetTimeObjectId_RejectsMissingBounds(bool includeFilter)
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         GetTimeObjectIdRequest request = new();
         if (includeFilter)
@@ -340,7 +518,7 @@ internal class FlowControllerValidationTest
                 }
             ]
         }, new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<TimeObjectIdResponse> result = await controller.GetTimeObjectId(new GetTimeObjectIdRequest
         {
@@ -371,7 +549,7 @@ internal class FlowControllerValidationTest
                 }
             ]
         }, new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<TimeObjectIdResponse> result = await controller.GetTimeObjectId(new GetTimeObjectIdRequest
         {
@@ -402,7 +580,7 @@ internal class FlowControllerValidationTest
                 }
             ]
         }, new GlobalConfig());
-        FlowCatalogController controller = new(service);
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
 
         ActionResult<TimeObjectIdResponse> result = await controller.GetTimeObjectId(new GetTimeObjectIdRequest
         {
@@ -501,28 +679,41 @@ internal class FlowControllerValidationTest
             RequestFilterValidationSchema.ForVisibleInRequest("GetAddressObjects")));
 
         yield return new TestCaseData(new RequestCase(
-            "GetAddressGroups",
-            json => JsonSerializer.Deserialize<GetAddressGroupsRequest>(json)!,
-            RequestRootValidationSchema.ForVisibleInRequest("GetAddressGroups"),
-            RequestFilterValidationSchema.ForVisibleInRequest("GetAddressGroups")));
-
-        yield return new TestCaseData(new RequestCase(
             "GetServiceObjects",
             json => JsonSerializer.Deserialize<GetServiceObjectsRequest>(json)!,
             RequestRootValidationSchema.ForVisibleInRequest("GetServiceObjects"),
             RequestFilterValidationSchema.ForVisibleInRequest("GetServiceObjects")));
 
         yield return new TestCaseData(new RequestCase(
-            "GetServiceGroups",
-            json => JsonSerializer.Deserialize<GetServiceGroupsRequest>(json)!,
-            RequestRootValidationSchema.ForVisibleInRequest("GetServiceGroups"),
-            RequestFilterValidationSchema.ForVisibleInRequest("GetServiceGroups")));
-
-        yield return new TestCaseData(new RequestCase(
             "GetTimeObjects",
             json => JsonSerializer.Deserialize<GetTimeObjectsRequest>(json)!,
             RequestRootValidationSchema.ForVisibleInRequest("GetTimeObjects"),
             RequestFilterValidationSchema.ForVisibleInRequest("GetTimeObjects")));
+    }
+
+    private static IEnumerable<TestCaseData> GroupRequestCases()
+    {
+        yield return new TestCaseData(new GroupRequestCase(
+            "GetAddressGroups",
+            json => JsonSerializer.Deserialize<GetAddressGroupsRequest>(json)!,
+            RequestRootValidationSchema.ForVisibleInRequest("GetAddressGroups"),
+            RequestFilterValidationSchema.ForFlowCatalogGroups("GetAddressGroups")));
+
+        yield return new TestCaseData(new GroupRequestCase(
+            "GetServiceGroups",
+            json => JsonSerializer.Deserialize<GetServiceGroupsRequest>(json)!,
+            RequestRootValidationSchema.ForVisibleInRequest("GetServiceGroups"),
+            RequestFilterValidationSchema.ForFlowCatalogGroups("GetServiceGroups")));
+    }
+
+    private static void AssertGroupRequestValid(object request, GroupRequestCase requestCase)
+    {
+        Assert.That(RequestRootValidator.TryValidate(
+            (IRequestWithRootAdditionalData)request, requestCase.RootSchema, out ActionResult? rootError), Is.True);
+        Assert.That(rootError, Is.Null);
+        Assert.That(FlowCatalogGroupFilterValidator.TryValidate(
+            (IFlowCatalogGroupFilterRequest)request, requestCase.FilterSchema, out ActionResult? filterError), Is.True);
+        Assert.That(filterError, Is.Null);
     }
 
     private static IEnumerable<TestCaseData> LookupRequestCases()
@@ -550,13 +741,14 @@ internal class FlowControllerValidationTest
                 "GetAddressObjectId",
                 [
                     new RequestKeyDefinition("filter", "Optional filter container for request-visible settings."),
-                    new RequestKeyDefinition("ipStart", "Start IP address for the address object lookup."),
-                    new RequestKeyDefinition("ipEnd", "End IP address for the address object lookup.")
+                    new RequestKeyDefinition("ipHost", "One maskless IPv4 or IPv6 address."),
+                    new RequestKeyDefinition("ipNetwork", "One canonical IPv4 or IPv6 CIDR network."),
+                    new RequestKeyDefinition("ipRange", "Two maskless addresses defining an inclusive range.")
                 ]),
             RequestFilterValidationSchema.ForVisibleInRequest("GetAddressObjectId"),
-            """{"filter":{"visibleInRequest":false},"ipStart":"10.0.0.1","ipEnd":"10.0.0.2"}""",
-            """{"filter":{"visibleInRequest":false},"ipStart":"10.0.0.1","ipEnd":"10.0.0.2","typo":1}""",
-            "ipStart"));
+            """{"filter":{"visibleInRequest":false},"ipRange":["10.0.0.1","10.0.0.2"]}""",
+            """{"filter":{"visibleInRequest":false},"ipRange":["10.0.0.1","10.0.0.2"],"typo":1}""",
+            "ipRange"));
 
         yield return new TestCaseData(new LookupRequestCase(
             "GetTimeObjectId",
@@ -575,6 +767,12 @@ internal class FlowControllerValidationTest
     }
 
     internal sealed record RequestCase(
+        string EndpointName,
+        Func<string, object> Deserialize,
+        RequestRootValidationSchema RootSchema,
+        RequestFilterValidationSchema FilterSchema);
+
+    internal sealed record GroupRequestCase(
         string EndpointName,
         Func<string, object> Deserialize,
         RequestRootValidationSchema RootSchema,
@@ -637,6 +835,25 @@ internal class FlowControllerValidationTest
         public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
         {
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AddressObjectLookupApiConnection : SimulatedApiConnection
+    {
+        public JsonElement Variables { get; private set; }
+
+        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            Variables = JsonSerializer.SerializeToElement(variables);
+            if (typeof(QueryResponseType) == typeof(List<FlowNwObject>))
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowNwObject>
+                {
+                    new() { Id = 42, Name = "address-object" }
+                });
+            }
+
+            throw new NotImplementedException($"Unsupported response type {typeof(QueryResponseType).Name}");
         }
     }
 

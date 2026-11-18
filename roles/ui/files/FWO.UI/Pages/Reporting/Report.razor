@@ -24,7 +24,7 @@
     @* ==== LEFT SIDEBAR ==== *@
     <Sidebar @ref="deviceSelectionSidebar" Collapsible="true" Resizeable="true" PositionLeft="true" @bind-Width="sidebarLeftWidth">
         <div class="p-3 mt-2">
-            <h5 class="text-left">@(userConfig.GetText("report_type"))</h5>
+            <h5 class="text-start">@(userConfig.GetText("report_type"))</h5>
             <Dropdown ElementType="ReportType" ElementToString="@(r => userConfig.GetText(r.ToString()))" SelectedElement="actReportFilters.ReportType"
                       SelectedElementChanged="ReportTypeChanged" Elements="availableReportTypes">
                 <ElementTemplate Context="reportType">
@@ -51,14 +51,14 @@
         @if(actReportFilters.ReportType == ReportType.UnusedRules)
         {
             <div class="p-3">
-                <h5 class="text-left">@(userConfig.GetText("unused_days"))</h5>
+                <h5 class="text-start">@(userConfig.GetText("unused_days"))</h5>
                 <input type="number" min="1" max="5000" step="1" class="form-control form-control-sm" @bind="actReportFilters.UnusedDays" />
             </div>
         }
         @if(actReportFilters.ReportType.HasTimeFilter())
         {
             <div class="p-3">
-                <h5 class="text-left">@(userConfig.GetText("report_time"))</h5>
+                <h5 class="text-start">@(userConfig.GetText("report_time"))</h5>
                 <div class="input-group">
                     <input type="text" class="form-control form-control-sm" value="@actReportFilters.DisplayedTimeSelection" disabled />
                     <button type="button" class="btn btn-sm btn-secondary" @onclick="SelectTime">@(DisplayService.DisplayButton(userConfig, "change", Icons.Edit))</button>
@@ -126,7 +126,7 @@
         @* ==== Filter line ==== *@
         <form class="m-1" @onsubmit="GenerateReport">
             <input style="position:relative; z-index:1; background-color:rgba(0,0,0,0);" translate="no" autocapitalize="off"
-                   class="form-control" spellcheck="false" placeholder="@(PlaceholderFilter())" @oninput="TryFilter" @bind="filterInput" />
+                   class="form-control" spellcheck="false" maxlength="@Compiler.kMaxFilterLength" placeholder="@(PlaceholderFilter())" @oninput="TryFilter" @bind="filterInput" />
             <div style="left:0px; top:0px; color:rgba(0,0,0,0); user-select:none;" translate="no" autocapitalize="off"
                  class="form-control position-absolute whitespace-div" spellcheck="false">
                 <span>@filterFeedbackStart</span><span class="error-underline">@filterFeedbackError</span><span>@filterFeedbackEnd</span>
@@ -178,6 +178,7 @@
                             case ReportType.NatRules:
                             case ReportType.AppRules:
                                 <RulesReport Managements="currentReport.ReportData.ManagementData" SelectedReportType="actReportFilters.ReportType" RulesPerPage="rulesPerPage"
+                                    ManagementRulebaseView="currentReport.Query.ManagementRulebaseView"
                                     @bind-SelectedRules="selectedItemsRuleReportTable" />
                                 break;
 
@@ -189,6 +190,7 @@
                             case ReportType.Changes:
                             case ReportType.ResolvedChanges:
                             case ReportType.ResolvedChangesTech:
+                            case ReportType.NatChanges:
                                 <ChangesReport Managements="currentReport.ReportData.ManagementData" SelectedReportType="actReportFilters.ReportType" RulesPerPage="rulesPerPage"
                                                    @bind-IncludeObjects="@actReportFilters.IncludeObjects"                                               
                                                    @bind-SelectedRuleChanges="selectedItemsChangeReportTable" />
@@ -362,6 +364,7 @@
     private string filterFeedbackStart = "";
     private string filterFeedbackError = "";
     private string filterFeedbackEnd = "";
+    private readonly ReportFilterFeedbackEvaluator filterFeedbackEvaluator = new();
     private string filterInput = "";
 
     private bool resetToEmptyDevFilter = false;
@@ -814,33 +817,18 @@
 
     private void TryFilter(ChangeEventArgs changeArgs)
     {
-        try
-        {
-            string input = (changeArgs.Value ?? "").ToString() ?? "";
-            try
-            {
-                DynGraphqlQuery query = Compiler.Compile(ConstructReportTemplate(input));
-
-                filterFeedbackStart = input;
-                filterFeedbackError = "";
-                filterFeedbackEnd = "";
-            }
-            catch(FilterException filterError)
-            {
-                int errorStart = filterError.ErrorPosition.Start.Value;
-                int errorEnd = filterError.ErrorPosition.End.Value;
-
-                filterFeedbackStart = input[..errorStart];
-                filterFeedbackError = input[errorStart..errorEnd];
-                filterFeedbackEnd = input[errorEnd..];
-            }
-        }
-        catch(Exception unexpectedError)
-        {
+        string input = (changeArgs.Value ?? "").ToString() ?? "";
+        ReportFilterFeedback feedback = filterFeedbackEvaluator.Evaluate(input, filter => Compiler.Compile(ConstructReportTemplate(filter)));
+        filterFeedbackStart = feedback.Start;
+        filterFeedbackError = feedback.Error;
+        filterFeedbackEnd = feedback.End;
 #if DEBUG
-            DisplayMessageInUi(unexpectedError, userConfig.GetText("filter"), "", false);
-#endif
+        // the error is logged in every configuration; only debug builds show its details in the ui as well
+        if (feedback.UnexpectedError != null)
+        {
+            DisplayMessageInUi(feedback.UnexpectedError, userConfig.GetText("filter"), "", false);
         }
+#endif
     }
 
     private void ToggleShowAnyRule(ChangeEventArgs e)

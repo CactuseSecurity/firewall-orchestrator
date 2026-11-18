@@ -26,6 +26,17 @@ namespace FWO.Test
         // share across the parallelizable tests below.
         private static readonly List<ModellingNetworkArea> kAreaIdOne = [new ModellingNetworkArea { Id = 1 }];
         private static readonly List<ModellingNetworkArea> kAreaIdTwo = [new ModellingNetworkArea { Id = 2 }];
+        private static readonly List<long> kOnlyAllowedAreaId = [6];
+        private static readonly List<long> kOnlySelectedAreaId = [7];
+        private static readonly List<long> kExcludedAndSelectedAreaIds = [kExcludedAreaId, 7];
+        private static readonly List<long> kExcludedAreaIds = [kExcludedAreaId];
+        private const long kExcludedAreaId = 5;
+        private static readonly List<ModellingNetworkArea> kExcludedArea = [new ModellingNetworkArea { Id = kExcludedAreaId }];
+        private static readonly List<ModellingNetworkArea> kDstOnlyArea = [new ModellingNetworkArea { Id = 3, Name = "AreaDstOnly", IdString = "NA3" }];
+        private static readonly List<string> kExpectedExcludedAreaSaveMessages = ["Edit Common Service:Excluded areas in common service: AreaExcluded"];
+        private static readonly List<string> kExpectedExcludedAreasSaveMessages = ["Edit Common Service:Excluded areas in common service: AreaExcluded, AreaExcluded2"];
+        private const string kExcludedAreaSaveMessagePrefix = "Edit Common Service:Excluded areas in common service";
+        private const long kSecondExcludedAreaId = 8;
 
         [Test]
         public void RefreshSelectableNwObjects_IncludesCommonSelectedRolesAndServers()
@@ -92,37 +103,95 @@ namespace FWO.Test
             ClassicAssert.IsFalse(modellerHandler.CanModifyAppRoles());
         }
 
-        [Test]
-        public void CreateAppRole_DoesNotOpenEditorForAuditor()
+        /// <summary>
+        /// Auditors and admins may try out the add dialog, but the dialog handler must not let them save.
+        /// </summary>
+        [TestCase(Roles.Auditor)]
+        [TestCase(Roles.Admin)]
+        public void CreateAppRole_OpensTryOutEditorForAuditorAndAdmin(string role)
         {
             List<string> messages = [];
-            ModellingConnectionHandler handler = CreateAuditorHandler(102, messages);
+            ModellingConnectionHandler handler = CreateRoleHandler(102, role, messages);
 
             handler.CreateAppRole();
 
-            ClassicAssert.IsFalse(handler.AddAppRoleMode);
-            ClassicAssert.IsFalse(handler.EditAppRoleMode);
-            ClassicAssert.AreEqual(1, messages.Count);
-            ClassicAssert.AreEqual(kExpectedForbiddenMessage, messages[0]);
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.CanOpenAppRoleEditor(), Is.True);
+                Assert.That(handler.AddAppRoleMode, Is.True);
+                Assert.That(handler.EditAppRoleMode, Is.True);
+                Assert.That(handler.AppRoleHandler?.IsOwner, Is.False);
+                Assert.That(messages, Is.Empty);
+            });
         }
 
         /// <summary>
-        /// Editing and deleting used to fail silently, leaving the user without any hint
-        /// why nothing happened. All three paths must report the same reason.
+        /// Auditors and admins may try out the edit dialog, but the dialog handler must not let them save.
         /// </summary>
-        [Test]
-        public void EditAppRole_ReportsForbiddenInsteadOfSilentlyDoingNothing()
+        [TestCase(Roles.Auditor)]
+        [TestCase(Roles.Admin)]
+        public void EditAppRole_OpensTryOutEditorForAuditorAndAdmin(string role)
         {
             List<string> messages = [];
-            ModellingConnectionHandler handler = CreateAuditorHandler(103, messages);
+            ModellingConnectionHandler handler = CreateRoleHandler(103, role, messages);
 
             handler.EditAppRole(new ModellingAppRole() { Id = 1 });
 
-            ClassicAssert.IsFalse(handler.EditAppRoleMode);
-            ClassicAssert.AreEqual(1, messages.Count);
-            ClassicAssert.AreEqual(kExpectedForbiddenMessage, messages[0]);
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.AddAppRoleMode, Is.False);
+                Assert.That(handler.EditAppRoleMode, Is.True);
+                Assert.That(handler.AppRoleHandler?.IsOwner, Is.False);
+                Assert.That(messages, Is.Empty);
+            });
         }
 
+        /// <summary>
+        /// An owning modeller gets a dialog handler which may save.
+        /// </summary>
+        [Test]
+        public void CreateAppRole_LetsOwningModellerSave()
+        {
+            List<string> messages = [];
+            ModellingConnectionHandler handler = CreateRoleHandler(106, Roles.Modeller, messages);
+
+            handler.CreateAppRole();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.EditAppRoleMode, Is.True);
+                Assert.That(handler.AppRoleHandler?.IsOwner, Is.True);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// Users without access to the application must not open the dialogs and are told why,
+        /// instead of nothing happening silently.
+        /// </summary>
+        [Test]
+        public void AppRoleEditors_ReportForbiddenForNonOwner()
+        {
+            List<string> messages = [];
+            ModellingConnectionHandler handler = CreateRoleHandler(107, Roles.Modeller, messages);
+            handler.IsOwner = false;
+
+            handler.CreateAppRole();
+            handler.EditAppRole(new ModellingAppRole() { Id = 1 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.CanOpenAppRoleEditor(), Is.False);
+                Assert.That(handler.AddAppRoleMode, Is.False);
+                Assert.That(handler.EditAppRoleMode, Is.False);
+                Assert.That(messages, Is.EqualTo(new List<string> { kExpectedForbiddenMessage, kExpectedForbiddenMessage }));
+            });
+        }
+
+        /// <summary>
+        /// Deleting is persisted immediately, so there is nothing to try out: it stays forbidden for auditors
+        /// and reports the reason instead of silently doing nothing.
+        /// </summary>
         [Test]
         public async Task RequestDeleteAppRole_ReportsForbiddenInsteadOfSilentlyDoingNothing()
         {
@@ -152,12 +221,17 @@ namespace FWO.Test
 
         private static ModellingConnectionHandler CreateAuditorHandler(int connectionId, List<string> messages)
         {
+            return CreateRoleHandler(connectionId, Roles.Auditor, messages);
+        }
+
+        private static ModellingConnectionHandler CreateRoleHandler(int connectionId, string role, List<string> messages)
+        {
             ModellingConnection connection = new() { Id = connectionId };
-            SimulatedUserConfig auditorConfig = new();
-            auditorConfig.User.Roles = new List<string> { Roles.Auditor };
+            SimulatedUserConfig roleConfig = new();
+            roleConfig.User.Roles = new List<string> { role };
             List<ModellingConnection> connections = [connection];
             Action<Exception?, string, string, bool> displayMessage = (_, title, text, _) => messages.Add($"{title}:{text}");
-            return new ModellingConnectionHandler(new ModellingHandlerTestApiConn(), auditorConfig, Application, connections, connection, false, false, displayMessage, DefaultInit.DoNothing, true);
+            return new ModellingConnectionHandler(new ModellingHandlerTestApiConn(), roleConfig, Application, connections, connection, false, false, displayMessage, DefaultInit.DoNothing, true);
         }
 
         [Test]
@@ -422,7 +496,7 @@ namespace FWO.Test
             };
             ModellingConnectionHandler handler = CreateHandler(connection);
             handler.DstReadOnly = false;
-            handler.CommonAreaConfigItems = [new CommonAreaConfig { AreaId = 3, UseInSrc = false }];
+            handler.CommonAreaConfigItems = [new CommonAreaConfig { AreaId = 3, UseInDst = false }];
 
             handler.AreasToDestination(
             [
@@ -618,6 +692,179 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void AreasToDestination_IgnoresSourceFlagOfCommonAreaConfig()
+        {
+            ModellingConnection connection = new() { Id = 30 };
+            ModellingConnectionHandler handler = CreateHandler(connection);
+            handler.DstReadOnly = false;
+            handler.CommonAreaConfigItems = [new CommonAreaConfig { AreaId = 3, UseInSrc = false, UseInDst = true }];
+
+            handler.AreasToDestination(kDstOnlyArea);
+
+            ClassicAssert.AreEqual(1, handler.DstAreasToAdd.Count);
+        }
+
+        [Test]
+        public void NetworkAreaUseAllowed_BlocksExcludedAreaInCommonService()
+        {
+            ModellingConnection connection = new() { Id = 31, IsCommonService = true };
+            ModellingConnectionHandler handler = CreateHandler(connection);
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+
+            bool result = handler.NetworkAreaUseAllowed(kExcludedArea, Direction.Source, out var reason);
+
+            ClassicAssert.IsFalse(result);
+            ClassicAssert.AreEqual("Edit Common Service", reason.Title);
+            ClassicAssert.AreEqual("Area excluded from common services", reason.Text);
+        }
+
+        [Test]
+        public void NetworkAreaUseAllowed_AllowsExcludedAreaOnNormalConnection()
+        {
+            ModellingConnection connection = new() { Id = 32 };
+            ModellingConnectionHandler handler = CreateHandler(connection);
+            handler.CommonAreaConfigItems = [new CommonAreaConfig { AreaId = kExcludedAreaId }];
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+
+            bool result = handler.NetworkAreaUseAllowed(kExcludedArea, Direction.Source, out var reason);
+
+            ClassicAssert.IsTrue(result);
+            ClassicAssert.AreEqual("", reason.Text);
+        }
+
+        [Test]
+        public void AreasToSourceAndDestination_SkipExcludedAreaInCommonService()
+        {
+            ModellingConnection connection = new() { Id = 33, IsCommonService = true };
+            ModellingConnectionHandler handler = CreateHandler(connection);
+            handler.SrcReadOnly = false;
+            handler.DstReadOnly = false;
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+            List<ModellingNetworkArea> areas =
+            [
+                new ModellingNetworkArea { Id = kExcludedAreaId, Name = "AreaExcluded", IdString = "NA5" },
+                new ModellingNetworkArea { Id = 6, Name = "AreaAllowed", IdString = "NA6" }
+            ];
+
+            handler.AreasToSource(areas);
+            handler.AreasToDestination(areas);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.SrcAreasToAdd.Select(a => a.Id), Is.EqualTo(kOnlyAllowedAreaId));
+                Assert.That(handler.DstAreasToAdd.Select(a => a.Id), Is.EqualTo(kOnlyAllowedAreaId));
+            });
+        }
+
+        [Test]
+        public void RefreshSelectableNwObjects_HidesExcludedAreasOnlyInCommonService()
+        {
+            ModellingConnectionHandler comSvcHandler = CreateHandlerWithExcludedArea(new() { Id = 34, IsCommonService = true });
+            ModellingConnectionHandler connHandler = CreateHandlerWithExcludedArea(new() { Id = 35 });
+
+            comSvcHandler.RefreshSelectableNwObjects();
+            connHandler.RefreshSelectableNwObjects();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(comSvcHandler.AvailableNwElems.Select(e => e.Value), Is.EqualTo(kOnlySelectedAreaId));
+                Assert.That(connHandler.AvailableNwElems.Select(e => e.Value), Is.EquivalentTo(kExcludedAndSelectedAreaIds));
+            });
+        }
+
+        [Test]
+        public void ComSvcHiddenAreaIds_ContainExcludedAreasOnlyForCommonService()
+        {
+            ModellingConnectionHandler comSvcHandler = CreateHandlerWithExcludedArea(new() { Id = 39, IsCommonService = true });
+            ModellingConnectionHandler connHandler = CreateHandlerWithExcludedArea(new() { Id = 40 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(comSvcHandler.ComSvcHiddenAreaIds, Is.EquivalentTo(kExcludedAreaIds));
+                Assert.That(connHandler.ComSvcHiddenAreaIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Save_BlocksCommonServiceStillContainingExcludedArea()
+        {
+            List<string> messages = [];
+            ModellingConnection connection = new()
+            {
+                Id = 36,
+                IsCommonService = true,
+                DestinationAreas = [WrapArea(kExcludedAreaId, "AreaExcluded")]
+            };
+            ModellingConnectionHandler handler = CreateHandlerCollectingMessages(connection, messages);
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+
+            bool result = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(messages, Is.EqualTo(kExpectedExcludedAreaSaveMessages));
+            });
+        }
+
+        [Test]
+        public async Task Save_NamesEachRemainingExcludedAreaOnce()
+        {
+            List<string> messages = [];
+            ModellingConnection connection = new()
+            {
+                Id = 38,
+                IsCommonService = true,
+                SourceAreas = [WrapArea(kExcludedAreaId, "AreaExcluded"), WrapArea(6, "AreaAllowed")],
+                DestinationAreas = [WrapArea(kExcludedAreaId, "AreaExcluded")]
+            };
+            ModellingConnectionHandler handler = CreateHandlerCollectingMessages(connection, messages);
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId, kSecondExcludedAreaId];
+            handler.DstAreasToAdd.Add(new ModellingNetworkArea { Id = kSecondExcludedAreaId, Name = "AreaExcluded2", IdString = "NA8" });
+
+            bool result = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(messages, Is.EqualTo(kExpectedExcludedAreasSaveMessages));
+            });
+        }
+
+        [Test]
+        public async Task Save_PassesExcludedAreaCheckWhenAreaIsRemoved()
+        {
+            List<string> messages = [];
+            ModellingNetworkAreaWrapper excludedArea = WrapArea(kExcludedAreaId, "AreaExcluded");
+            ModellingConnection connection = new()
+            {
+                Id = 37,
+                IsCommonService = true,
+                SourceAreas = [excludedArea]
+            };
+            ModellingConnectionHandler handler = CreateHandlerCollectingMessages(connection, messages);
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+            handler.SrcAreasToDelete.Add(excludedArea.Content);
+
+            await handler.Save();
+
+            Assert.That(messages, Has.None.StartsWith(kExcludedAreaSaveMessagePrefix));
+        }
+
+        [Test]
+        public async Task InitAvailableNWObjects_ReadsExcludedAreasFromConfig()
+        {
+            SimulatedUserConfig config = new() { ModComSvcExcludedAreas = "[{\"area_id\":5,\"use_in_src\":true,\"use_in_dst\":true}]" };
+            ModellingConnection connection = new() { Id = 38, IsCommonService = true };
+            ModellingConnectionHandler handler = new(new EmptyNwObjectsApiConn(), config, Application, [connection], connection, false, false,
+                DisplayMessageInUi, DefaultInit.DoNothing, true);
+
+            await handler.InitAvailableNWObjects();
+
+            Assert.That(handler.ComSvcExcludedAreaIds, Is.EquivalentTo(kExcludedAreaIds));
+        }
+
         /// <summary>
         /// Builds a connection handler using a network area naming convention with the given fixed part length.
         /// </summary>
@@ -630,10 +877,9 @@ namespace FWO.Test
             {
                 ModNamingConvention = $"{{\"networkAreaRequired\":true,\"fixedPartLength\":{fixedPartLength},\"freePartLength\":5,\"networkAreaPattern\":\"NA\",\"appRolePattern\":\"AR\"}}"
             };
-            // Changing an application role requires an owning modeller (CanModifyAppRoles).
+            // Saving an application role requires an owning modeller (CanModifyAppRoles).
             // These cases cover whether the area can be converted, not who may convert it, so
-            // the user is given that role - without it the dialogs never open and every case
-            // would pass or fail for the wrong reason.
+            // the user is given that role to exercise the regular editing path.
             config.User.Roles = new List<string> { Roles.Modeller };
             ModellingConnection connection = new() { Id = 21 };
             List<ModellingConnection> connections = new() { connection };
@@ -676,6 +922,43 @@ namespace FWO.Test
         private static ModellingNwGroupWrapper WrapNwGroup(long id, string name)
         {
             return new ModellingNwGroupWrapper { Content = new ModellingNwGroup { Id = id, Name = name, IdString = $"GR{id}" } };
+        }
+
+        /// <summary>
+        /// Builds a connection handler offering the excluded area as common area and another area as selected object.
+        /// </summary>
+        /// <param name="connection">the connection to edit</param>
+        /// <returns>the prepared connection handler</returns>
+        private static ModellingConnectionHandler CreateHandlerWithExcludedArea(ModellingConnection connection)
+        {
+            ModellingConnectionHandler handler = CreateHandler(connection);
+            handler.ComSvcExcludedAreaIds = [kExcludedAreaId];
+            handler.AvailableCommonAreas = [WrapArea(kExcludedAreaId, "AreaExcluded")];
+            handler.AvailableSelectedObjects = [new ModellingNwGroupWrapper { Content = new ModellingNwGroup { Id = 7, Name = "Area7", GroupType = (int)ModellingTypes.ModObjectType.NetworkArea } }];
+            return handler;
+        }
+
+        /// <summary>
+        /// Builds a connection handler recording every message as "title:text".
+        /// </summary>
+        /// <param name="connection">the connection to edit</param>
+        /// <param name="messages">receives the reported messages</param>
+        /// <returns>the connection handler</returns>
+        private static ModellingConnectionHandler CreateHandlerCollectingMessages(ModellingConnection connection, List<string> messages)
+        {
+            return new ModellingConnectionHandler(new ModellingHandlerTestApiConn(), userConfig, Application, [connection], connection, false, false,
+                (_, title, text, _) => messages.Add($"{title}:{text}"), DefaultInit.DoNothing, true);
+        }
+
+        /// <summary>
+        /// Answers all queries for available network objects with empty lists.
+        /// </summary>
+        private sealed class EmptyNwObjectsApiConn : SimulatedApiConnection
+        {
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+            {
+                return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
+            }
         }
     }
 }

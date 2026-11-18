@@ -1688,6 +1688,21 @@
               ],
               "select_permissions": [
                 {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -1752,6 +1767,17 @@
                 }
               ],
               "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "middleware-server",
                   "permission": {
@@ -1887,6 +1913,23 @@
                         }
                       ]
                     }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "nwobj_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwobj_hash",
+                      "state",
+                      "ip_end",
+                      "ip_start",
+                      "removed_date"
+                    ],
+                    "filter": {}
                   },
                   "comment": ""
                 },
@@ -2150,6 +2193,21 @@
               ],
               "select_permissions": [
                 {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -2214,6 +2272,17 @@
                 }
               ],
               "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "middleware-server",
                   "permission": {
@@ -2347,6 +2416,24 @@
                         }
                       ]
                     }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "svcobj_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcobj_hash",
+                      "ip_proto_id",
+                      "port_end",
+                      "port_start",
+                      "removed_date"
+                    ],
+                    "filter": {}
                   },
                   "comment": ""
                 },
@@ -2627,6 +2714,23 @@
                         }
                       ]
                     }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "timeobj_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "timeobj_hash",
+                      "end_time",
+                      "removed_date",
+                      "start_time"
+                    ],
+                    "filter": {}
                   },
                   "comment": ""
                 },
@@ -3159,6 +3263,21 @@
                   "name": "ticket",
                   "using": {
                     "foreign_key_constraint_on": "ticket_id"
+                  }
+                },
+                {
+                  "name": "changer_user",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "changer_id": "uiuser_id"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "uiuser",
+                        "schema": "public"
+                      }
+                    }
                   }
                 }
               ],
@@ -4450,6 +4569,17 @@
               "select_permissions": [
                 {
                   "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "connection_id",
+                      "app_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
                   "permission": {
                     "columns": [
                       "connection_id",
@@ -7225,7 +7355,7 @@
             },
             {
               "table": {
-                "name": "provisioning_config_node",
+                "name": "device_specific_config_node",
                 "schema": "public"
               },
               "array_relationships": [
@@ -7235,7 +7365,7 @@
                     "foreign_key_constraint_on": {
                       "column": "parent_id",
                       "table": {
-                        "name": "provisioning_config_node",
+                        "name": "device_specific_config_node",
                         "schema": "public"
                       }
                     }
@@ -7247,7 +7377,7 @@
                     "foreign_key_constraint_on": {
                       "column": "node_id",
                       "table": {
-                        "name": "provisioning_config_value",
+                        "name": "device_specific_config_value",
                         "schema": "public"
                       }
                     }
@@ -7289,6 +7419,17 @@
                       "object_key",
                       "parent_id",
                       "sort_order"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "node_type",
+                      "object_key"
                     ],
                     "filter": {}
                   },
@@ -7341,7 +7482,7 @@
             },
             {
               "table": {
-                "name": "provisioning_config_value",
+                "name": "device_specific_config_value",
                 "schema": "public"
               },
               "object_relationships": [
@@ -7376,6 +7517,24 @@
                       "node_id"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "importerHostName",
+                          "sshLegacyKeyExchange"
+                        ]
+                      }
+                    }
                   },
                   "comment": ""
                 },
@@ -8330,6 +8489,18 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "rule_hits",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "dev_id",
+                      "table": {
+                        "name": "rule_hit",
+                        "schema": "firewall"
+                      }
+                    }
+                  }
                 }
               ],
               "computed_fields": [
@@ -8844,28 +9015,6 @@
                   }
                 },
                 {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "name",
-                      "id"
-                    ],
-                    "filter": {}
-                  },
-                  "comment": ""
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "name",
-                      "id"
-                    ],
-                    "filter": {}
-                  },
-                  "comment": ""
-                },
-                {
                   "role": "reporter-viewall",
                   "permission": {
                     "columns": [
@@ -8986,6 +9135,12 @@
                   }
                 },
                 {
+                  "name": "impltask",
+                  "using": {
+                    "foreign_key_constraint_on": "impltask_id"
+                  }
+                },
+                {
                   "name": "ticket",
                   "using": {
                     "foreign_key_constraint_on": "ticket_id"
@@ -9008,6 +9163,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -9035,6 +9191,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -9052,6 +9209,7 @@
                   "permission": {
                     "columns": [
                       "id",
+                      "impltask_id",
                       "ticket_id",
                       "locked",
                       "ext_query_variables",
@@ -9087,6 +9245,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -10236,7 +10395,75 @@
             },
             {
               "table": {
-                "name": "import_credential",
+                "name": "rule_hit_import_request",
+                "schema": "public"
+              },
+              "object_relationships": [
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ]
+                  }
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "requested_at"
+                    ],
+                    "filter": {},
+                    "check": null
+                  }
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "credential",
                 "schema": "public"
               },
               "array_relationships": [
@@ -10263,6 +10490,18 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "primary_credentials",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "additional_credential_id",
+                      "table": {
+                        "name": "credential",
+                        "schema": "public"
+                      }
+                    }
+                  }
                 }
               ],
               "select_permissions": [
@@ -10270,12 +10509,12 @@
                   "role": "auditor",
                   "permission": {
                     "columns": [
-                      "cloud_client_id",
                       "credential_name",
                       "id",
                       "is_key_pair",
                       "public_key",
-                      "username"
+                      "username",
+                      "additional_credential_id"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -10286,13 +10525,12 @@
                   "permission": {
                     "columns": [
                       "is_key_pair",
-                      "cloud_client_id",
-                      "cloud_client_secret",
                       "credential_name",
                       "username",
                       "id",
                       "public_key",
-                      "secret"
+                      "secret",
+                      "additional_credential_id"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -10303,16 +10541,23 @@
                   "permission": {
                     "columns": [
                       "is_key_pair",
-                      "cloud_client_id",
-                      "cloud_client_secret",
                       "credential_name",
                       "username",
                       "id",
                       "public_key",
-                      "secret"
+                      "secret",
+                      "additional_credential_id"
                     ],
                     "filter": {},
                     "allow_aggregations": true
+                  }
+                }
+              ],
+              "object_relationships": [
+                {
+                  "name": "additional_credential",
+                  "using": {
+                    "foreign_key_constraint_on": "additional_credential_id"
                   }
                 }
               ]
@@ -11874,7 +12119,6 @@
                       "force_initial_import",
                       "hide_in_gui",
                       "import_credential_id",
-                      "importer_hostname",
                       "is_super_manager",
                       "last_import_attempt",
                       "last_import_attempt_successful",
@@ -11936,7 +12180,6 @@
                       "force_initial_import",
                       "hide_in_gui",
                       "import_credential_id",
-                      "importer_hostname",
                       "is_super_manager",
                       "last_import_attempt",
                       "last_import_attempt_successful",
@@ -11974,7 +12217,6 @@
                       "force_initial_import",
                       "hide_in_gui",
                       "import_credential_id",
-                      "importer_hostname",
                       "is_super_manager",
                       "last_import_attempt",
                       "last_import_attempt_successful",
@@ -12060,7 +12302,6 @@
                       "force_initial_import",
                       "hide_in_gui",
                       "import_credential_id",
-                      "importer_hostname",
                       "is_super_manager",
                       "last_import_attempt",
                       "last_import_attempt_successful",
@@ -12310,7 +12551,10 @@
                       "last_sent",
                       "logging",
                       "active"
-                    ]
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12347,7 +12591,10 @@
                       "last_sent",
                       "logging",
                       "active"
-                    ]
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12384,7 +12631,10 @@
                       "last_sent",
                       "logging",
                       "active"
-                    ]
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12421,7 +12671,10 @@
                       "last_sent",
                       "logging",
                       "active"
-                    ]
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 }
@@ -14045,6 +14298,7 @@
                       "obj_ip",
                       "obj_ip_end",
                       "obj_name",
+                      "obj_member_names",
                       "obj_typ_id",
                       "removed"
                     ],
@@ -14069,8 +14323,10 @@
                           "obj_typ_id": {
                             "_in": [
                               1,
+                              2,
                               3,
                               4,
+                              11,
                               12
                             ]
                           }
@@ -14252,6 +14508,39 @@
                     "filter": {},
                     "allow_aggregations": true
                   }
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "objgrp_id",
+                      "objgrp_member_id",
+                      "removed",
+                      "active"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "object": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "active": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed": {
+                            "_is_null": true
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
                 },
                 {
                   "role": "recertifier",
@@ -16785,7 +17074,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -16831,7 +17123,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -16855,7 +17150,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -16878,7 +17176,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -16901,7 +17202,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -17102,7 +17406,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17128,7 +17436,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17154,7 +17466,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17180,7 +17496,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17206,7 +17526,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -17392,7 +17716,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17411,7 +17738,10 @@
                       "report_schedule_repetitions",
                       "report_template_id",
                       "report_schedule_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -17431,7 +17761,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17450,7 +17783,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17469,7 +17805,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -17644,7 +17983,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17668,7 +18011,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17692,7 +18039,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17716,7 +18067,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17740,7 +18095,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -18223,7 +18582,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18239,7 +18601,10 @@
                       "report_parameters",
                       "report_template_comment",
                       "report_template_create"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -18256,7 +18621,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18272,7 +18640,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18288,7 +18659,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -18462,7 +18836,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18483,7 +18861,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18504,7 +18886,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18525,7 +18911,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18546,7 +18936,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -20810,6 +21204,18 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "rule_hits",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "rule_metadata_id",
+                      "table": {
+                        "name": "rule_hit",
+                        "schema": "firewall"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -20973,6 +21379,261 @@
                     "columns": [],
                     "filter": {},
                     "check": {}
+                  }
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "rule_hit",
+                "schema": "firewall"
+              },
+              "object_relationships": [
+                {
+                  "name": "device",
+                  "using": {
+                    "foreign_key_constraint_on": "dev_id"
+                  }
+                },
+                {
+                  "name": "rule_metadatum",
+                  "using": {
+                    "foreign_key_constraint_on": "rule_metadata_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ]
+                  }
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "reporter",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "reporter-viewall",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "rule_last_hit"
+                    ],
+                    "filter": {},
+                    "check": null
                   }
                 }
               ],
@@ -23617,6 +24278,7 @@
                       "mgm_id",
                       "removed",
                       "svc_id",
+                      "svc_member_names",
                       "svc_name",
                       "svc_port",
                       "svc_port_end",
@@ -23641,7 +24303,10 @@
                         },
                         {
                           "svc_typ_id": {
-                            "_eq": 1
+                            "_in": [
+                              1,
+                              2
+                            ]
                           }
                         }
                       ]
@@ -24161,7 +24826,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24182,7 +24848,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24204,7 +24871,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24225,7 +24893,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24247,7 +24916,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24269,7 +24939,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   },
@@ -24291,7 +24962,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24312,7 +24984,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24334,7 +25007,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24356,7 +25030,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24378,7 +25053,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24399,7 +25075,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -25133,6 +25810,16 @@
                   }
                 },
                 {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "track_id",
+                      "track_name"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
                   "role": "modeller",
                   "permission": {
                     "columns": [
@@ -25404,6 +26091,39 @@
                     "filter": {},
                     "allow_aggregations": true
                   }
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcgrp_member_id",
+                      "removed",
+                      "active"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "service": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "active": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed": {
+                            "_is_null": true
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
                 },
                 {
                   "role": "recertifier",
@@ -26719,6 +27439,34 @@
                     "filter": {}
                   },
                   "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "time_obj_id",
+                      "mgm_id",
+                      "time_obj_name",
+                      "start_time",
+                      "end_time",
+                      "removed"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        },
+                        {
+                          "removed": {
+                            "_is_null": true
+                          }
+                        }
+                      ]
+                    },
+                    "limit": 50
+                  }
                 }
               ],
               "update_permissions": [
@@ -27376,6 +28124,7 @@
                   "permission": {
                     "check": {},
                     "columns": [
+                      "directory_object_id",
                       "ldap_connection_id",
                       "tenant_id",
                       "uiuser_email",
@@ -27548,6 +28297,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "directory_object_id",
                       "ldap_connection_id",
                       "tenant_id",
                       "uiuser_email",
@@ -28012,6 +28762,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "directory_object_id",
                       "ldap_connection_id",
                       "tenant_id",
                       "uiuser_email",
@@ -30276,6 +31027,17 @@
                   }
                 },
                 {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "approval_id",
+                      "comment_id"
+                    ]
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "modeller",
                   "permission": {
                     "check": {},
@@ -30909,6 +31671,12 @@
                   }
                 },
                 {
+                  "name": "object_task",
+                  "using": {
+                    "foreign_key_constraint_on": "object_task_id"
+                  }
+                },
+                {
                   "name": "object",
                   "using": {
                     "foreign_key_constraint_on": "network_object_id"
@@ -30968,7 +31736,11 @@
                       "port_end",
                       "rule_uid",
                       "service_id",
-                      "user_id"
+                      "user_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 },
@@ -30992,7 +31764,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -31017,7 +31793,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -31042,7 +31822,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 },
@@ -31066,7 +31850,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 }
@@ -31091,7 +31879,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31115,7 +31907,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31139,7 +31935,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31163,7 +31963,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31188,7 +31992,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31213,7 +32021,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31237,7 +32049,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31262,7 +32078,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31287,7 +32107,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31311,7 +32135,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31337,7 +32165,11 @@
                       "port",
                       "port_end",
                       "field",
-                      "implementation_action"
+                      "implementation_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": null
@@ -31363,6 +32195,18 @@
                   "name": "device",
                   "using": {
                     "foreign_key_constraint_on": "device_id"
+                  }
+                },
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                },
+                {
+                  "name": "nw_user",
+                  "using": {
+                    "foreign_key_constraint_on": "user_grp_id"
                   }
                 },
                 {
@@ -31453,6 +32297,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31482,6 +32327,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31512,6 +32358,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31542,6 +32389,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31571,6 +32419,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31601,6 +32450,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31614,6 +32464,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31630,6 +32481,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31643,6 +32495,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31659,6 +32512,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31672,6 +32526,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31688,6 +32543,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31701,6 +32557,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31718,6 +32575,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31731,6 +32589,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31748,6 +32607,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31761,6 +32621,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31777,6 +32638,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31790,6 +32652,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31807,6 +32670,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31820,6 +32684,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31837,6 +32702,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31850,6 +32716,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31866,6 +32733,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -31879,6 +32747,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31923,6 +32792,7 @@
                       "assigned_group",
                       "current_handler",
                       "recent_handler",
+                      "rule_position",
                       "start",
                       "state_id",
                       "stop"
@@ -31957,6 +32827,7 @@
                       "title",
                       "current_handler",
                       "device_id",
+                      "mgm_id",
                       "nw_obj_grp_id",
                       "recent_handler",
                       "rule_action",
@@ -32238,6 +33109,12 @@
                   }
                 },
                 {
+                  "name": "flow_timeobject",
+                  "using": {
+                    "foreign_key_constraint_on": "flow_timeobj_id"
+                  }
+                },
+                {
                   "name": "object",
                   "using": {
                     "foreign_key_constraint_on": "network_object_id"
@@ -32253,6 +33130,12 @@
                   "name": "reqtask",
                   "using": {
                     "foreign_key_constraint_on": "task_id"
+                  }
+                },
+                {
+                  "name": "object_task",
+                  "using": {
+                    "foreign_key_constraint_on": "object_task_id"
                   }
                 },
                 {
@@ -32444,6 +33327,39 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "_or": [
+                            {
+                              "flow_timeobj_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "flow_timeobject": {
+                                "_and": [
+                                  {
+                                    "show_in_request_module": {
+                                      "_eq": true
+                                    }
+                                  },
+                                  {
+                                    "removed_date": {
+                                      "_is_null": true
+                                    }
+                                  },
+                                  {
+                                    "state": {
+                                      "_in": [
+                                        "requested",
+                                        "implemented"
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
                         }
                       ]
                     },
@@ -32468,7 +33384,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -32498,7 +33419,12 @@
                       "port",
                       "port_end",
                       "field",
-                      "request_action"
+                      "request_action",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -32658,6 +33584,39 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "_or": [
+                            {
+                              "flow_timeobj_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "flow_timeobject": {
+                                "_and": [
+                                  {
+                                    "show_in_request_module": {
+                                      "_eq": true
+                                    }
+                                  },
+                                  {
+                                    "removed_date": {
+                                      "_is_null": true
+                                    }
+                                  },
+                                  {
+                                    "state": {
+                                      "_in": [
+                                        "requested",
+                                        "implemented"
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
                         }
                       ]
                     },
@@ -32682,7 +33641,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -32842,6 +33806,39 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "_or": [
+                            {
+                              "flow_timeobj_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "flow_timeobject": {
+                                "_and": [
+                                  {
+                                    "show_in_request_module": {
+                                      "_eq": true
+                                    }
+                                  },
+                                  {
+                                    "removed_date": {
+                                      "_is_null": true
+                                    }
+                                  },
+                                  {
+                                    "state": {
+                                      "_in": [
+                                        "requested",
+                                        "implemented"
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
                         }
                       ]
                     },
@@ -32866,7 +33863,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   }
                 }
@@ -32896,7 +33898,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -32925,7 +33932,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -32954,7 +33966,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -32983,7 +34000,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33013,7 +34035,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33043,7 +34070,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33072,7 +34104,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33102,7 +34139,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33132,7 +34174,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33161,7 +34208,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33192,7 +34244,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": {
@@ -33340,7 +34397,9 @@
                       "flow_nwgrp_id",
                       "flow_nwobj_id",
                       "flow_svcgrp_id",
-                      "flow_svcobj_id"
+                      "flow_svcobj_id",
+                      "object_task_id",
+                      "flow_timeobj_id"
                     ],
                     "filter": {},
                     "check": {}
@@ -33371,7 +34430,12 @@
                       "flow_nwobj_id",
                       "flow_nwgrp_id",
                       "flow_svcobj_id",
-                      "flow_svcgrp_id"
+                      "flow_svcgrp_id",
+                      "start_time",
+                      "end_time",
+                      "time_obj_id",
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": {
@@ -33665,6 +34729,57 @@
                 }
               ],
               "insert_permissions": [
+                {
+                  "role": "approver",
+                  "permission": {
+                    "check": {
+                      "_and": [
+                        {
+                          "task_type": {
+                            "_eq": "object_create"
+                          }
+                        },
+                        {
+                          "request_action": {
+                            "_eq": "create"
+                          }
+                        },
+                        {
+                          "locked": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "ticket": {
+                            "locked": {
+                              "_eq": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "columns": [
+                      "ticket_id",
+                      "locked",
+                      "task_type",
+                      "title",
+                      "mgm_id",
+                      "state_id",
+                      "task_number",
+                      "request_action",
+                      "rule_action",
+                      "rule_tracking",
+                      "target_begin_date",
+                      "target_end_date",
+                      "reason",
+                      "additional_info",
+                      "free_text",
+                      "svc_grp_id",
+                      "nw_obj_grp_id"
+                    ]
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "middleware-server",
                   "permission": {
@@ -34272,6 +35387,38 @@
                 }
               ],
               "delete_permissions": [
+                {
+                  "role": "approver",
+                  "permission": {
+                    "filter": {
+                      "_and": [
+                        {
+                          "task_type": {
+                            "_eq": "object_create"
+                          }
+                        },
+                        {
+                          "request_action": {
+                            "_eq": "create"
+                          }
+                        },
+                        {
+                          "locked": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "ticket": {
+                            "locked": {
+                              "_eq": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "requester",
                   "permission": {
@@ -35090,6 +36237,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35107,6 +36255,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35124,6 +36273,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35141,6 +36291,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35158,6 +36309,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35175,6 +36327,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35192,6 +36345,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35209,6 +36363,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35673,6 +36828,18 @@
               ],
               "array_relationships": [
                 {
+                  "name": "change_histories",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "ticket_id",
+                      "table": {
+                        "name": "change_history",
+                        "schema": "public"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "ext_requests",
                   "using": {
                     "foreign_key_constraint_on": {
@@ -35729,6 +36896,7 @@
                     "columns": [
                       "id",
                       "locked",
+                      "additional_info",
                       "assigned_group",
                       "external_ticket_id",
                       "pre_workflow_ticket_reference",
@@ -35773,7 +36941,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ]
                   },
                   "comment": ""
@@ -35801,7 +36970,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ]
                   }
                 }
@@ -35829,7 +36999,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -35856,7 +37027,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -35883,7 +37055,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -35910,7 +37083,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   },
@@ -35938,7 +37112,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   },
@@ -35966,7 +37141,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -35993,7 +37169,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   },
@@ -36021,7 +37198,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   },
@@ -36049,7 +37227,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -36076,7 +37255,8 @@
                       "date_completed",
                       "date_created",
                       "ticket_deadline",
-                      "locked"
+                      "locked",
+                      "additional_info"
                     ],
                     "filter": {}
                   }
@@ -36762,7 +37942,33 @@
               "function": {
                 "name": "devices_in_path",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "approver"
+                },
+                {
+                  "role": "auditor"
+                },
+                {
+                  "role": "implementer"
+                },
+                {
+                  "role": "middleware-server"
+                },
+                {
+                  "role": "modeller"
+                },
+                {
+                  "role": "planner"
+                },
+                {
+                  "role": "requester"
+                },
+                {
+                  "role": "reviewer"
+                }
+              ]
             },
             {
               "function": {
@@ -36774,19 +37980,34 @@
               "function": {
                 "name": "get_visible_devices_per_tenant",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
                 "name": "get_visible_managements_per_tenant",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
                 "name": "recert_get_one_owner_one_mgm",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
@@ -36796,7 +38017,12 @@
               "configuration": {
                 "custom_root_fields": {},
                 "exposed_as": "query"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             }
           ],
           "configuration": {

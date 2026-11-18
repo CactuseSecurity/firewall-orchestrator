@@ -13,9 +13,10 @@ from fw_modules.fortiadom5ff.fmgr_service import normalize_service_objects
 from fw_modules.fortiadom5ff.fmgr_zone import get_zones, normalize_zones
 from fwo_base import write_native_config_to_file
 from fwo_enums import ConfigAction
-from fwo_exceptions import FwLoginFailedError, FwLogoutFailedError, ImportInterruptionError
+from fwo_exceptions import FwLoginFailedError, ImportInterruptionError
 from fwo_log import FWOLogger
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
+from model_controllers.rule_hit_extractor import extract_rule_hits
 from models.fw_common import FwCommon
 from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from model_controllers.import_state_controller import ImportStateController
     from models.import_state import ImportState
     from models.management import Management
+    from models.rule_hit import RuleHit
 
 
 class FortiAdom5ffCommon(FwCommon):
@@ -33,6 +35,19 @@ class FortiAdom5ffCommon(FwCommon):
         self, config_in: FwConfigManagerListController, import_state: ImportStateController
     ) -> tuple[int, FwConfigManagerListController]:
         return get_config(config_in, import_state)
+
+    def supports_rule_hits(self) -> bool:
+        return True
+
+    def get_rule_hits(self, import_state: ImportStateController) -> list[RuleHit]:
+        """
+        Read the last hits from the policy packages and store them for every gateway using the package.
+
+        FortiManager reports the last hit (_last_hit) per policy package rule, not per device.
+        """
+        config_in = FwConfigManagerListController.generate_empty_config(import_state.state.mgm_details.is_super_manager)
+        _, normalized_config = get_config(config_in, import_state)
+        return extract_rule_hits(normalized_config, import_state.state.management_map)
 
 
 def get_config(
@@ -57,6 +72,31 @@ def get_config(
 
 def get_native_config(config_in: FwConfigManagerListController, import_state: ImportStateController) -> None:
     sid = get_sid(import_state.state)
+    fm_api_url = import_state.state.mgm_details.build_fw_api_string()
+    try:
+        _fetch_native_config(config_in, import_state, sid)
+    finally:
+        _logout_quietly(fm_api_url, sid)
+
+    write_native_config_to_file(import_state.state, config_in.native_config)
+
+
+def _logout_quietly(fm_api_url: str, sid: str) -> None:
+    """
+    Log out of the FortiManager API without letting a failure there decide the import.
+
+    The session times out on the manager anyway, so a failed logout must neither discard a completely fetched
+    configuration nor hide the error of a failed fetch.
+    """
+    try:
+        fmgr_getter.logout(fm_api_url, sid)
+    except Exception as logout_error:
+        FWOLogger.warning(f"logout from FortiManager failed ({type(logout_error).__name__}), ignoring it")
+
+
+def _fetch_native_config(
+    config_in: FwConfigManagerListController, import_state: ImportStateController, sid: str
+) -> None:
     limit = import_state.state.fwo_config.api_fetch_size
     fm_api_url = import_state.state.mgm_details.build_fw_api_string()
     native_config_global = initialize_native_config_domain(import_state.state.mgm_details)
@@ -127,13 +167,6 @@ def get_native_config(config_in: FwConfigManagerListController, import_state: Im
                 device_config,
                 limit,
             )
-
-    try:  # logout of fortimanager API
-        fmgr_getter.logout(fm_api_url, sid)
-    except Exception:
-        raise FwLogoutFailedError("logout exception probably due to timeout - irrelevant, so ignoring it")
-
-    write_native_config_to_file(import_state.state, config_in.native_config)
 
 
 def initialize_native_config_domain(mgm_details: Management) -> dict[str, Any]:

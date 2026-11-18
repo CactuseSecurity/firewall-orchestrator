@@ -39,6 +39,91 @@ that matched several entries could select another account than the one the user 
 one of these names before 9.7.1 have to use their account name. The LDAP type of a connection (settings, LDAP
 connections) determines which attribute is the account name.
 
+## Several LDAP connections
+
+A distinguished name (dn) is unique only inside one directory, but roles and groups (`uniqueMember`), owner
+responsibles, workflow visibility groups and workflow assignments refer to users and groups by their bare dn. Since
+9.7.2 (GHSA-695m-f6mv-9g72) every dn therefore belongs to exactly one LDAP connection:
+
+- An active connection owns the subtrees below its paths: user, role and group search paths and the group write
+  path. If paths of two active connections are nested (e.g. the forest root and a child domain), the more specific
+  path wins; a dn below the same path of two active connections belongs to neither.
+- The paths of an active connection must not equal a path of another active connection. Saving such a
+  connection is refused (UI message `E5273`, REST `400`). Replicas of one directory are therefore not configured as
+  separate connections but as servers of one connection (see below). Existing connections sharing a path are reported
+  as a warning by the upgrade to 9.7.2 and at every start of the middleware; users below a shared path can no longer
+  log in until the paths are distinct (Settings - LDAP Connections).
+- A user entry or a group whose dn lies outside the paths of the directory that returned it is ignored, so a
+  directory cannot claim a dn of another directory.
+- The workflow compares the requester and the handler of a ticket by the local user id, and resolves the group
+  memberships of a caller in the directory of the caller's local user.
+- User administration (`api/User`: change, change password, reset password, delete) always acts on the directory of
+  the local user; an `LdapId` of another connection is rejected. A user can only be added to one writable connection
+  (`LdapId` is required when several connections are writable), and its dn has to lie within the paths of that
+  connection. A group search (`api/Group/Get`) covers exactly the connection given by `LdapId`.
+
+## Several servers of one directory
+
+A connection lists up to 10 servers (names or ip addresses, `ldap_server` is an array since 9.7.2) of one directory,
+e.g. replicas for availability. They share the port and all other settings of the connection. The middleware tries
+them in the given order and keeps using the server that answered last, so a failed server delays only the first
+directory operation after its failure. "Test connection" checks every server. In the UI the servers are entered
+separated by commas; via REST they are sent as the list `Addresses`.
+
+Before 9.7.2 replicas could only be configured as separate connections with the same paths. Such connections now
+overlap: the upgrade and the middleware log a warning, and their users cannot log in until the servers are combined
+into one connection and the other connections are deactivated or deleted. Each of the old connections has its own
+local users (keyed by connection and dn), so keep the connection whose local users should be kept.
+
+## Binding local users to directory entries
+
+A dn can be handed to another person, e.g. when an account is deleted and a later one gets the same name. Since 9.7.2
+a local user is therefore bound to the immutable object id of its directory entry (`uiuser.directory_object_id`),
+read from the first of these attributes that the entry has: `objectGUID` (Active Directory), `entryUUID` (OpenLDAP,
+including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 / Red Hat Directory Server),
+`ipaUniqueID` (FreeIPA) or `GUID` (eDirectory).
+
+- A local user is bound at its first login with password after the upgrade. A token refresh or a rebuild without
+  password (scheduled reports, delegated tokens) cannot tell whether the dn still names the same person and does not
+  bind. The upgrade to 9.7.2 therefore ends the sessions (refresh tokens) of all local users that are not bound yet.
+- When the entry of a bound local user is renamed or moved, the local user follows it to the new dn. This includes a
+  change of only the case or escaping of the dn (e.g. `uid=mueller` to `uid=Mueller`).
+- When the dn of a bound local user names another entry, or an entry without object id, login, token refresh,
+  scheduled reports and delegated tokens for it are refused with `A0008`, and all sessions of the local user are
+  ended. The audit log names the local user. If the dn belongs to a new person, delete the old local user
+  (Settings - Users); the new person then gets a new local user at the next login. Deleting a bound local user only
+  deletes its directory entry (in a writable directory) while the dn still names its own object; the entry of the new
+  person is kept and only the old local user is deleted. If it is still the same person
+  (e.g. an account restored with a new object id), clear `uiuser.directory_object_id` of the local user instead; the
+  next login with password binds it again.
+- Directories that provide none of these attributes keep the binding by connection and dn only.
+
+## Session revocation
+
+A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
+(`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
+directories. When an administrator reduces the permissions of a user, the sessions of the affected local users are
+ended at once instead of when their access tokens expire:
+
+| Change | Ended sessions |
+|---|---|
+| Delete a user (`DELETE api/User`, or delete the local user only) | the user's (its refresh tokens are deleted with it) |
+| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | the user's |
+| Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
+| Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
+| Delete a group (`DELETE api/Group`) | those of all members of the group |
+
+Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
+Every UI session asks the middleware every 30 seconds whether its refresh token is still live
+(`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
+server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
+or cannot log in any more.
+
+The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
+works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
+matters. Changes made directly in an external directory are not noticed: they take effect at the next token refresh
+or login.
+
 ## Login limits
 
 Every login with credentials makes the middleware search and bind in the active LDAP connections. To keep
@@ -94,3 +179,65 @@ string (`-e login_trusted_client_hosts=ui1,ui2`) or a JSON list given as a strin
 The middleware also reads hand-edited values: the numbers may be given as strings (`"16"`) and
 `login_trusted_client_hosts` as a comma separated string. A value of another type is ignored with a warning in the
 log, and the default applies.
+
+## API request limits
+
+Every request to the middleware REST API with a user token counts against a budget of that user (identified by
+the `x-hasura-uuid` claim): by default 600 requests per minute, with bursts of up to one minute's budget. The budget
+is refilled at least every 10 seconds (below 60 per minute: one request every 60 / value seconds); a configured value
+that cannot be refilled exactly within such a period is rounded by at most 3 requests per minute. Endpoints
+whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners`, `getAvailableInterfacesForApp`,
+`getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
+`getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
+`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
+`Compliance/designatedZoneMatrix/zones` and the user, tenant and LDAP lists `GET User`, `User/Get`, `GET Tenant`,
+`GET Group`, `Group/Get`, `Group/Members`, `Group/Memberships`, `Group/Resolve`) additionally run at most 2 requests
+of one user at the same time; up to 4 further requests wait, the rest are rejected. Their request bodies are limited
+to 1 MiB (`413` above). Rejected requests get `429` with `Retry-After: 60`.
+
+Service identities (`importer`, `middleware-server`), anonymous login tokens and unauthenticated requests are not
+counted here; logins are limited as described above.
+
+The limits can be changed in `/etc/fworch/fworch.json`; the middleware reads them at startup, and values of a wrong
+type are ignored like the login limits:
+
+```json
+{
+  "rate_limit_requests_per_minute": 600,
+  "rate_limit_concurrent_expensive_requests": 2
+}
+```
+
+Every REST endpoint returning a list returns one page per request. The maximum page size, which is also the
+default when no limit is sent, is the setting "Max objects per REST API response page" (`maxRestResponseObjectLimit`,
+Settings - Defaults, default 10000, at least 100, at most 100000). The middleware reads it at request time, so a change applies
+without restart. Page with `limit` and `offset` until the response header `X-Has-More` is `false`; a `limit`
+outside 1 to the maximum or a negative `offset` is answered with `400`. Where the keys are sent and how the items
+are ordered:
+
+| Endpoint | Paging keys | Order |
+|---|---|---|
+| `flow/getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects` | root `limit`, `offset` | name, id |
+| `modelling/getIpDataForOwners` | `options.limit`, `options.offset` | name, external app id, id |
+| `modelling/getAvailableInterfacesForApp`, `getAppRolesPerApp`, `getNetworkAreas` | `options.limit`, `options.offset` | name, id |
+| `workflow/getImplTaskTargets` | `options.limit`, `options.offset` | visible targets by name, then id |
+| `workflow/getAuditProofCriticalChanges` | `options.limit`, `options.offset` | newest first |
+| `Rule/GetRulesByFilter` | `options.limit`, `options.offset` | rule id |
+| `Rule/GetRuleLastHits` | `options.limit`, `options.offset` | rule metadata id |
+| `owners/get` | root `limit`, `offset` | name, id |
+| `User/Get`, `Group/Get`, `Group/Members`, `Group/Memberships`, `Group/Resolve` | root `limit`, `offset` | dn |
+| `GET User`, `GET Tenant` | query parameters `limit`, `offset` | id |
+| `GET Group` | query parameters `limit`, `offset` | dn |
+| `GET Compliance/designatedZoneMatrix/zones` | query parameters `limit`, `offset` | zone id |
+
+The page size counts only the listed items. Objects nested in an item are not paged but returned complete: the
+members of the groups in `flow/getAddressGroups` and `getServiceGroups`, the network and service objects of the
+interfaces in `modelling/getAvailableInterfacesForApp`, the app servers in `getAppRolesPerApp` and the subnets in
+`getNetworkAreas`. A page of these endpoints can therefore be much larger than the same number of plain objects;
+clients send a smaller `limit` if needed, and the setting lowers the maximum for all endpoints.
+
+Callers that receive fewer items than the maximum see no difference. The UI reads every page of the user, tenant
+and LDAP group lists it uses, at most 1000 pages per list; a list with further pages after that is reported as an
+error instead of being shown incomplete. The LDAP lists are read completely from the directory for every page and
+cut in the middleware. `getFlowComplianceState` accepts at most 100 entries in each of `source`,
+`destination` and `service`, and at most 100 `policies`.

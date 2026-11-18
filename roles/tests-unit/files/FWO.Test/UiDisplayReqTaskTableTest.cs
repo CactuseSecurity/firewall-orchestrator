@@ -152,6 +152,55 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayReqTaskTable_EditReqTaskForApprovalSelectsApprovalTask()
+        {
+            WfReqTask reqTask = new() { Id = 11, TaskType = WfTaskType.access.ToString() };
+            WfHandler handler = new()
+            {
+                Phase = WorkflowPhases.approval,
+                ActTicket = new WfTicket { Id = 10, Tasks = [reqTask] }
+            };
+            SetMatrix(handler, reqTask.TaskType, CreateMatrix());
+            DisplayReqTaskTable component = CreateReqTaskTable(handler, WorkflowPhases.approval);
+
+            await InvokePrivateTask(component, "EditReqTaskForApproval", reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.Id, Is.EqualTo(reqTask.Id));
+                Assert.That(handler.ApproveReqTaskMode, Is.True);
+            });
+        }
+
+        [Test]
+        public void DisplayReqTaskTable_CanEditReqTaskInApprovalRequiresAllowedChangesAndOpenTask()
+        {
+            SimulatedUserConfig userConfig = CreateUserConfig(Roles.WorkflowRolesList);
+            ApproverAllowedChangesConfig allowedChanges = new();
+            allowedChanges.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.Title, true);
+            userConfig.ReqAllowedChangesByApprover = allowedChanges.ToConfigValue();
+            WfReqTask reqTask = new() { Id = 12, TaskType = WfTaskType.access.ToString(), StateId = 1 };
+            WfHandler handler = new()
+            {
+                Phase = WorkflowPhases.approval,
+                ReadOnlyMode = false,
+                ActTicket = new WfTicket { Id = 10, Tasks = [reqTask] }
+            };
+            DisplayReqTaskTable component = CreateReqTaskTable(handler, WorkflowPhases.approval);
+            SetMember(component, "userConfig", userConfig);
+
+            bool editable = InvokePrivateBool(component, "CanEditReqTaskInApproval", reqTask);
+            handler.ReadOnlyMode = true;
+            bool readOnly = InvokePrivateBool(component, "CanEditReqTaskInApproval", reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(editable, Is.True);
+                Assert.That(readOnly, Is.False);
+            });
+        }
+
+        [Test]
         public void DisplayReqTaskTable_RequestPhase_BlocksLockedRequestTaskEdit()
         {
             WfHandler handler = new()
@@ -247,6 +296,50 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayReqTaskTable_GroupsBundledTasksOnlyWhenStatesMatch()
+        {
+            await using BunitContext context = new();
+            WfReqTask first = new()
+            {
+                Id = 1,
+                Title = "First bundled task",
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 1
+            };
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask sameState = new()
+            {
+                Id = 2,
+                Title = "Second bundled task",
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 1
+            };
+            sameState.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask differentState = new()
+            {
+                Id = 3,
+                Title = "Different state task",
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 2
+            };
+            differentState.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfTicket ticket = new() { Id = 1, Tasks = [first, sameState, differentState] };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.approval, WfTaskType.access.ToString(), ticket);
+            handler.InitDone = true;
+            handler.userConfig.ReqConsiderBundling = true;
+            handler.userConfig.ReqDisplayBundledTasksAsOne = true;
+
+            IRenderedComponent<DisplayReqTaskTable> component = RenderDisplayReqTaskTable(context, handler, WorkflowPhases.approval, new WfStateDict());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("First bundled task"));
+                Assert.That(component.Markup, Does.Not.Contain("Second bundled task"));
+                Assert.That(component.Markup, Does.Contain("Different state task"));
+            });
+        }
+
+        [Test]
         public async Task DisplayReqTaskTable_HidesTableBeforeHandlerInitialization()
         {
             await using BunitContext context = new();
@@ -274,6 +367,24 @@ namespace FWO.Test
                 Assert.That(component.FindAll("table"), Is.Empty);
                 Assert.That(component.Markup, Does.Not.Contain("Hidden task"));
             });
+        }
+
+        [Test]
+        public void DisplayReqTaskTable_DoesNotGroupSeparateUnsavedTasks()
+        {
+            WfReqTask first = new() { Id = 0, Title = "First new task" };
+            WfReqTask second = new() { Id = 0, Title = "Second new task" };
+            WfTicket ticket = new() { Id = 0, Tasks = [first, second] };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), ticket);
+            handler.InitDone = true;
+            handler.userConfig.ReqConsiderBundling = true;
+            handler.userConfig.ReqDisplayBundledTasksAsOne = true;
+            DisplayReqTaskTable component = CreateReqTaskTable(handler, WorkflowPhases.request);
+            MethodInfo method = typeof(DisplayReqTaskTable).GetMethod("GetDisplayedTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            IEnumerable<WfReqTask> displayedTasks = (IEnumerable<WfReqTask>)method.Invoke(component, [])!;
+
+            Assert.That(displayedTasks, Has.Count.EqualTo(2));
         }
 
         [Test]
@@ -349,6 +460,35 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayReqTaskTable_ApprovalPhaseHidesApprovalDeadlineWhenDeadlineFieldIsDisabled()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(new RequestWorkflowUserConfig
+            {
+                ReqTicketFieldVisibility = new TicketFieldVisibilityConfig { ShowDeadline = false }.ToConfigValue()
+            });
+            WfReqTask reqTask = new()
+            {
+                Id = 1,
+                Title = "Approval task",
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 3
+            };
+            reqTask.Approvals.Add(new WfApproval
+            {
+                InitialApproval = true,
+                Deadline = new DateTime(2026, 2, 3)
+            });
+            WfTicket ticket = new() { Id = 1, Tasks = [reqTask] };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.approval, WfTaskType.access.ToString(), ticket);
+            handler.InitDone = true;
+
+            IRenderedComponent<DisplayReqTaskTable> component = RenderDisplayReqTaskTable(context, handler, WorkflowPhases.approval, new WfStateDict());
+
+            Assert.That(component.Markup, Does.Not.Contain("approval_deadline"));
+        }
+
+        [Test]
         public async Task DisplayReqTaskTable_PlanningPhaseShowsStartContinueAndAssignActions()
         {
             await using BunitContext context = new();
@@ -387,7 +527,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DisplayReqTaskTable_ReadOnlyModeSuppressesPhaseActions()
+        public async Task DisplayReqTaskTable_ReadOnlyModeOffersPhaseViewInsteadOfPhaseActions()
         {
             await using BunitContext context = new();
             WfTicket ticket = new()
@@ -413,11 +553,23 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(component.FindAll("table tbody button.btn-primary"), Is.Not.Empty);
-                Assert.That(component.FindAll("table tbody button.btn-warning"), Is.Empty);
+                Assert.That(component.FindAll("table tbody button.btn-warning").Select(button => button.TextContent.Trim()), Is.EqualTo(kPhaseViewButtonText));
                 Assert.That(component.Markup, Does.Not.Contain("start_planning"));
                 Assert.That(component.Markup, Does.Not.Contain("continue_planning"));
             });
+
+            handler.SetContinueEnv(ObjAction.plan);
+            await component.InvokeAsync(() => component.Find("table tbody button.btn-warning").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.PlanReqTaskMode, Is.True);
+                Assert.That(handler.ActReqTask.StateId, Is.EqualTo(0));
+                Assert.That(handler.ActReqTask.CurrentHandler, Is.Null);
+            });
         }
+
+        private static readonly List<string> kPhaseViewButtonText = ["open_in_phase_view"];
 
         [Test]
         public void DisplayReqTaskTable_AddReqTaskInitializesDefaultAccessTask()

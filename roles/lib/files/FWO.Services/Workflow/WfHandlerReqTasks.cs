@@ -1,5 +1,4 @@
-using FWO.Basics;
-using FWO.Data;
+using FWO.Services.PathAnalysis;
 using FWO.Data.Workflow;
 using System.Text.Json;
 
@@ -28,7 +27,7 @@ namespace FWO.Services.Workflow
                     return false;
                 }
 
-                WfTicket? refreshedTicket = await dbAcc.FetchTicket(ActReqTask.TicketId, GetOwnerIdsForFiltering(), GetVisibilityTicketFilter());
+                WfTicket? refreshedTicket = await dbAcc.FetchTicket(ActReqTask.TicketId, GetOwnerIdsForFiltering(), GetTicketFilter());
                 if (refreshedTicket != null)
                 {
                     int ticketIndex = TicketList.FindIndex(ticket => ticket.Id == refreshedTicket.Id);
@@ -91,7 +90,7 @@ namespace FWO.Services.Workflow
 
             try
             {
-                WfTicket? ticket = await dbAcc.FetchTicket(reqTask.TicketId, GetOwnerIdsForFiltering(), GetVisibilityTicketFilter());
+                WfTicket? ticket = await dbAcc.FetchTicket(reqTask.TicketId, GetOwnerIdsForFiltering(), GetTicketFilter());
                 if (ticket != null)
                 {
                     int ticketIndex = TicketList.FindIndex(existingTicket => existingTicket.Id == ticket.Id);
@@ -224,6 +223,12 @@ namespace FWO.Services.Workflow
 
         public async Task StartWorkOnReqTask(WfReqTask reqTask, ObjAction action)
         {
+            if (ReadOnlyMode)
+            {
+                // read-only users follow the phase without starting work, so no state is written
+                await SelectReqTask(reqTask, action, true);
+                return;
+            }
             SetReqTaskEnv(await LoadReqTaskDetails(reqTask, true));
             ActReqTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActReqTask.StateId);
@@ -232,28 +237,48 @@ namespace FWO.Services.Workflow
                 ActReqTask.StateId = actPossibleStates[0];
                 if (Phase == WorkflowPhases.approval)
                 {
-                    await SetApprovalEnv();
-                    List<int> nextApprovalState = ActStateMatrix.getAllowedTransitions(ActApproval.StateId);
-                    if (nextApprovalState.Count == 1 && nextApprovalState[0] >= ActStateMatrix.LowestStartedState && nextApprovalState[0] < ActStateMatrix.LowestEndState)
+                    WfApproval? pendingApproval = ActReqTask.Approvals
+                        .FirstOrDefault(approval => approval.StateId < ActStateMatrix.LowestEndState);
+                    if (pendingApproval != null)
                     {
-                        ActApproval.StateId = nextApprovalState[0];
-                        await UpdateActApproval();
+                        await SetApprovalEnv(pendingApproval, false);
+                        List<int> nextApprovalState = ActStateMatrix.getAllowedTransitions(ActApproval.StateId);
+                        if (nextApprovalState.Count == 1 && nextApprovalState[0] >= ActStateMatrix.LowestStartedState && nextApprovalState[0] < ActStateMatrix.LowestEndState)
+                        {
+                            ActApproval.StateId = nextApprovalState[0];
+                            await UpdateActApproval();
+                        }
                     }
                 }
             }
+            if (ActReqTask.Start == null && ActReqTask.StateId >= ActStateMatrix.LowestStartedState)
+            {
+                ActReqTask.Start = DateTime.Now;
+            }
             await UpdateActReqTaskState();
+            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
             await UpdateActTicketStateFromReqTasks();
             SetReqTaskMode(action);
         }
 
         public async Task ContinuePhase(WfReqTask reqTask)
         {
-            await SelectReqTask(reqTask, contOption, true);
-            if (ActReqTask.CurrentHandler != userConfig.User)
+            await ViewReqTaskInPhase(reqTask);
+            if (!ReadOnlyMode && ActReqTask.CurrentHandler != userConfig.User)
             {
                 ActReqTask.CurrentHandler = userConfig.User;
                 await UpdateActReqTaskState();
             }
+        }
+
+        /// <summary>
+        /// Opens a request task in the view of the current phase without starting work on it or taking it over,
+        /// so that read-only users can see the phase dialog. No state is written.
+        /// </summary>
+        /// <param name="reqTask">The request task to open.</param>
+        public async Task ViewReqTaskInPhase(WfReqTask reqTask)
+        {
+            await SelectReqTask(reqTask, contOption, true);
         }
 
         public async Task AssignReqTaskGroup(WfStatefulObject statefulObject)
@@ -280,11 +305,20 @@ namespace FWO.Services.Workflow
             DisplayAssignReqTaskMode = false;
         }
 
-        public async Task AddReqTask()
+        /// <summary>
+        /// Adds the active request task to the ticket.
+        /// </summary>
+        /// <param name="allowLockedApprovalUpdate">Allows the dedicated approval editor to add a task to a locked ticket.</param>
+        public async Task AddReqTask(bool allowLockedApprovalUpdate = false)
         {
-            if (ActTicket.Locked)
+            if ((ActTicket.Locked && !allowLockedApprovalUpdate) || !CheckActTicketChangeable())
             {
                 return;
+            }
+
+            if (ActReqTask.Approvals.Count == 0)
+            {
+                await AddApproval();
             }
 
             if (ActTicket.Id > 0) // ticket already created -> write directly to db
@@ -292,29 +326,46 @@ namespace FWO.Services.Workflow
                 ActReqTask.TicketId = ActTicket.Id;
                 if (dbAcc != null)
                 {
-                    ActReqTask.Id = await dbAcc.AddReqTaskToDb(ActReqTask);
+                    long newTaskId = await dbAcc.AddReqTaskToDb(ActReqTask);
+                    if (newTaskId <= 0)
+                    {
+                        return;
+                    }
+
+                    // The insert creates the task's elements and approvals in separate API calls.
+                    // Reload the ticket so the task table uses the complete persisted task graph.
+                    if (!await ReloadActTicket() || !ActTicket.Tasks.Any(task => task.Id == ActReqTask.Id))
+                    {
+                        ActTicket.Tasks.Add(ActReqTask);
+                    }
+                    return;
                 }
             }
             ActTicket.Tasks.Add(ActReqTask);
         }
 
-        public async Task ChangeReqTask()
+        /// <summary>
+        /// Persists the active request task and replaces it in the active ticket.
+        /// </summary>
+        /// <param name="allowLockedApprovalUpdate">Allows the explicitly permitted approval-phase field update on a locked task.</param>
+        public async Task ChangeReqTask(bool allowLockedApprovalUpdate = false)
         {
-            if (ActReqTask.Locked)
+            if ((ActReqTask.Locked && !allowLockedApprovalUpdate)
+                || !CheckActTicketChangeable())
             {
                 return;
             }
 
             if (ActReqTask.Id > 0 && dbAcc != null)
             {
-                await dbAcc.UpdateReqTaskInDb(ActReqTask);
+                await dbAcc.UpdateReqTaskInDb(ActReqTask, allowLockedApprovalUpdate);
             }
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
         }
 
         public async Task ChangeOwner()
         {
-            if (ActReqTask.Locked)
+            if (ActReqTask.Locked || !CheckActTicketChangeable())
             {
                 return;
             }
@@ -326,9 +377,22 @@ namespace FWO.Services.Workflow
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
         }
 
-        public async Task ConfDeleteReqTask()
+        /// <summary>
+        /// Deletes the active request task from the ticket.
+        /// </summary>
+        public Task ConfDeleteReqTask()
         {
-            if (ActTicket.Locked)
+            return ConfDeleteReqTask(false);
+        }
+
+        /// <summary>
+        /// Deletes the active request task from the ticket, optionally bypassing the locked-ticket guard
+        /// for the dedicated approval editor.
+        /// </summary>
+        /// <param name="allowLockedApprovalUpdate">Allows the dedicated approval editor to delete a task from a locked ticket.</param>
+        public async Task ConfDeleteReqTask(bool allowLockedApprovalUpdate)
+        {
+            if ((ActTicket.Locked && !allowLockedApprovalUpdate) || !CheckActTicketChangeable())
             {
                 DisplayDeleteReqTaskMode = false;
                 return;

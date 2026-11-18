@@ -9,8 +9,9 @@ insert into config (config_key, config_value, config_user) VALUES ('defaultManag
 insert into config (config_key, config_value, config_user) VALUES ('dataRetentionTime', '731', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importSleepTime', '40', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importCheckCertificates', 'True', 0);
-insert into config (config_key, config_value, config_user) VALUES ('importSuppressCertificateWarnings', 'True', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importSuppressCertificateWarnings', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('fwApiElementsPerFetch', '150', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importSkipUnsupportedRules', 'True', 0);
 insert into config (config_key, config_value, config_user) VALUES ('recertificationPeriod', '365', 0);
 insert into config (config_key, config_value, config_user) VALUES ('recertificationNoticePeriod', '30', 0);
 insert into config (config_key, config_value, config_user) VALUES ('recertificationDisplayPeriod', '30', 0);
@@ -47,17 +48,23 @@ insert into config (config_key, config_value, config_user) VALUES ('pwSpecialCha
 insert into config (config_key, config_value, config_user) VALUES ('maxImportDuration', '4', 0);
 insert into config (config_key, config_value, config_user) VALUES ('maxImportInterval', '12', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importScriptTimeout', '60', 0);
+insert into config (config_key, config_value, config_user) VALUES ('maxRestResponseObjectLimit', '10000', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqAvailableTaskTypes', '[0,1,2,3]', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqTicketFieldVisibility', '{"requester":true,"priority":true,"deadline":true,"reason":true,"comments":false,"accessTask":{"management":true,"owner":true,"validFrom":true,"validTo":true,"reason":true,"freeText":false,"comments":true}}', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqPriorities', '[{"numeric_prio":1,"name":"Highest","ticket_deadline":1,"approval_deadline":1},{"numeric_prio":2,"name":"High","ticket_deadline":3,"approval_deadline":2},{"numeric_prio":3,"name":"Medium","ticket_deadline":7,"approval_deadline":3},{"numeric_prio":4,"name":"Low","ticket_deadline":14,"approval_deadline":7},{"numeric_prio":5,"name":"Lowest","ticket_deadline":30,"approval_deadline":14}]', 0);
-insert into config (config_key, config_value, config_user) VALUES ('reqAutoCreateImplTasks', 'enterInReqTask', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqDeviceInput', 'enterInReqTask', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqConsiderBundling', 'False', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqDisplayBundledTasksAsOne', 'False', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqCreateObjectsSeparately', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqOwnerBased', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqVisibilityBased', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqUseFlowDb', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqFlowIntegration', '{"select_objects":"Both","select_services":"Both","select_time_objects":"Both","time_object_precision":"seconds"}', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqTimeObjectOriginSuffixes', '{"requester":"","approver":""}', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqAllowManualOwnerAdmin', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqActivatePathAnalysis', 'True', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqShowCompliance', 'False', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqImplicitApprovalComment', 'Automatically approved because the request task was promoted beyond the approval phase.', 0);
 insert into config (config_key, config_value, config_user) VALUES ('unusedTolerance', '400', 0);
 insert into config (config_key, config_value, config_user) VALUES ('creationTolerance', '90', 0);
 insert into config (config_key, config_value, config_user) VALUES ('ruleOwnershipMode', 'mixed', 0);
@@ -74,6 +81,9 @@ insert into config (config_key, config_value, config_user) VALUES ('importLogDat
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataSleepTimeUnit', 'Hours', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataMaxEntries', '1000', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsSleepTime', '1', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsSleepTimeUnit', 'Days', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('logDataRetentionDays', '90', 0);
 insert into config (config_key, config_value, config_user) VALUES ('allowLogDataPortWithoutProtocol', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('resolveLogDataDns', 'True', 0);
@@ -126,7 +136,9 @@ insert into config (config_key, config_value, config_user) VALUES ('externalRequ
 insert into config (config_key, config_value, config_user) VALUES ('modExtraConfigs', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modSpecUserAreas', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modUpdatableObjAreas', '[]', 0);
-insert into config (config_key, config_value, config_user) VALUES ('extTicketSystems', '[{"Id":1,"TypeId":2,"Name":"Tufin SecureChange","Url":"","Templates":[{"TaskType":"AccessRequest","TicketTemplate":"{\"ticket\":{\"subject\":\"@@TICKET_SUBJECT@@\",\"priority\":\"@@PRIORITY@@\",\"requester\":\"@@ONBEHALF@@\",\"domain_name\":\"\",\"workflow\":{\"name\":\"@@WORKFLOW_NAME@@\"},\"steps\":{\"step\":[{\"name\":\"Erfassung des Antrags\",\"tasks\":{\"task\":{\"fields\":{\"field\":[@@TASKS@@]}}}}]}}}","TasksTemplate":"{\"@xsi.type\":\"multi_access_request\",\"name\":\"GewünschterZugang\",\"read_only\":false,\"access_request\":{\"order\":\"AR1\",\"verifier_result\":{\"status\":\"notrun\"},\"use_topology\":true,\"targets\":{\"target\":{\"@type\":\"ANY\"}},\"users\":{\"user\":@@USERS@@},\"sources\":{\"source\":@@SOURCES@@},\"destinations\":{\"destination\":@@DESTINATIONS@@},\"services\":{\"service\":@@SERVICES@@},\"action\":\"@@ACTION@@\",\"labels\":\"\"}},{\"@xsi.type\":\"text_area\",\"name\":\"Grund für den Antrag\",\"read_only\":false,\"text\":\"@@REASON@@\"},{\"@xsi.type\":\"drop_down_list\",\"name\":\"Regel Log aktivieren?\",\"selection\":\"@@LOGGING@@\"},{\"@xsi.type\":\"date\",\"name\":\"Regel befristen bis:\"},{\"@xsi.type\":\"text_field\",\"name\":\"Anwendungs-ID\",\"text\":\"@@APPID@@\"},{\"@xsi.type\":\"checkbox\",\"name\":\"Die benötigte Kommunikationsverbindung ist im Kommunikationsprofil nach IT-Sicherheitsstandard hinterlegt\",\"value\":@@COM_DOCUMENTED@@},{\"@xsi.type\":\"drop_down_list\",\"name\":\"Expertenmodus: Exakt wie beantragt implementieren (Designervorschlag ignorieren)\",\"selection\":\"Nein\"}"}]}]', 0);
+insert into config (config_key, config_value, config_user) VALUES ('modComSvcExcludedAreas', '[]', 0);
+-- the SecureChange ticket templates are device specific settings (shipped defaults in SCTemplateDefaults)
+insert into config (config_key, config_value, config_user) VALUES ('extTicketSystems', '[{"Id":1,"TypeId":2,"Name":"Tufin SecureChange","Url":"","Templates":[]}]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('extTicketSystemsCheckCertificates', 'True', 0);
 insert into config (config_key, config_value, config_user) VALUES ('welcomeMessage', '', 0);
 insert into config (config_key, config_value, config_user) VALUES ('dnsLookup', 'False', 0);
@@ -188,6 +200,6 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('pathAnalysis
 INSERT INTO config (config_key, config_value, config_user) VALUES ('allowFullRollback', 'false', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('designatedZoneMatrix', '0', 0);
 
-INSERT INTO provisioning_config_node (node_type, object_key, display_name, sort_order)
+INSERT INTO device_specific_config_node (node_type, object_key, display_name, sort_order)
 VALUES ('global', 'global', 'Global', 0)
 ON CONFLICT (node_type, object_key) DO NOTHING;

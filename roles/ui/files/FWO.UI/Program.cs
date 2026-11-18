@@ -47,7 +47,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddRazorPages();
-builder.Services.AddServerSideBlazor();
+builder.Services.AddFwoServerSideBlazor();
 
 builder.Services.AddScoped<AuthenticationStateProvider, AuthStateProvider>();
 builder.Services.AddScoped<KeyboardInputService, KeyboardInputService>();
@@ -63,6 +63,7 @@ builder.Services.AddScoped<ApiConnection>(_ => new GraphQlApiConnection(ApiUri))
 builder.Services.AddScoped<MiddlewareClient>(_ => new MiddlewareClient(MiddlewareUri));
 builder.Services.AddScoped<ISessionStorage, SessionStorage>();
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<UiSessionRestorer>();
 builder.Services.AddScoped<ITokenRefreshCoordinator, TokenRefreshCoordinator>();
 builder.Services.AddSingleton<IPeriodicTaskRunnerFactory, PeriodicTaskRunnerFactory>();
 builder.Services.AddScoped<ExecutionModeStorage>();
@@ -148,6 +149,7 @@ else
 }
 
 // app.UseHttpsRedirection();
+app.UseMiddleware<ContentSecurityPolicyMiddleware>();
 app.UseStaticFiles();
 
 app.UseRouting();

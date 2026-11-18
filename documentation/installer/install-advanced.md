@@ -10,6 +10,15 @@ On Ubuntu 26.04 or other systems with sudo 1.9.16+, use `./scripts/run-playbook-
 
 Full sudoers rights are still required. If sudo already works without a password, the wrapper runs the playbook directly; otherwise it creates a temporary passwordless sudoers entry for the current user, runs the playbook without `-K`, and removes the entry again when the playbook exits.
 
+## Role duration summary
+
+At the end of an installer playbook run, `ROLE DURATIONS` lists the elapsed task time of each role in seconds,
+longest first. Repeated executions of the same role are combined, including its handlers. For multiple hosts,
+the duration measures the shared task interval rather than adding each host's time. Tasks outside roles and
+time between plays are excluded, so these durations do not equal the entire installer runtime.
+The controller callback is enabled by `callbacks_enabled = fwo_role_durations` in `ansible.cfg` and adds no
+timing lines during task execution.
+
 ## Install parameters
 
 ### Installation mode parameter
@@ -169,6 +178,30 @@ between the trust-anchor replacement and the reissue of the leaves, so plan the 
 a maintenance window. See `documentation/certificates.md` for the trust-store
 follow-up, the recovery from an interrupted reset, and the detailed ownership rules.
 
+### Parameter "internalca_ca_rotation" to rotate the internal CA without downtime
+
+Replaces the internal CA in two upgrade runs, keeping TLS between all FWO components
+working throughout. Pass 1 creates the next CA and makes every host trust both CAs;
+repeat it until it has reached every host. Its first run must include the CA host (the
+first middleware server), because only that host can create the next CA:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade internalca_ca_rotation=prepare"
+```
+
+Pass 2 runs against the complete inventory, refuses to start until pass 1 has completed
+on every host, re-signs every FWO-managed identity with the new CA and then withdraws
+trust in the previous one:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade internalca_ca_rotation=activate"
+```
+
+Both passes may be limited with `--tags certificates`, and an interrupted pass is
+resumed by running it again. Pass the switch with `-e` only - the installer refuses it in
+`/etc/fworch/fwo-install-settings.yml`. See `documentation/certificates.md` for browser
+trust stores and exported client certificates.
+
 ### Parameter "allowRepoChangesForRedhat" to allow RedHat repository changes
 
 By default, the installer does not add or enable RedHat repositories. If required packages are not available from the already enabled repositories, prepare the OS repositories outside the installer.
@@ -177,14 +210,6 @@ Set this parameter only if the installer is allowed to install EPEL and enable C
 
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "allowRepoChangesForRedhat=true"
-```
-
-### Parameter "docker_network" after the Podman migration
-
-This legacy parameter is ignored by the current installer because Hasura now runs with Podman host networking instead of a Docker bridge.
-
-```console
-./scripts/run-playbook-with-sudo.sh site.yml -e "docker_network=172.26.0.1/16"
 ```
 
 ### Parameter "install_syslog" allows disabling of separate syslog installation
@@ -196,7 +221,9 @@ run installation without syslog installation:
 ./scripts/run-playbook-with-sudo.sh site.yml -e "install_syslog=no"
 ```
 
-Here is a sample config you can use for configuring your already running syslog:
+Here is a sample config you can use for configuring your already running syslog.
+All Firewall Orchestrator components log locally, so the installer opens no network syslog receiver (versions up to 9.8.2 opened one on TCP port 514; the installation now removes it).
+The routing rules select messages by program name and message text, which the sender chooses. If your syslog service receives messages from the network, keep the rules restricted to local inputs as below, otherwise anyone who can reach the receiver can forge entries in the audit log.
 
 variables (already set in inventory):
 ```console
@@ -219,13 +246,16 @@ rsyslog config
         local6.=info                   /var/log/{{ product_name }}/login_info.log
         local6.debug                   /var/log/{{ product_name }}/debug.log
 
-        if $programname == '{{ product_name }}-database' then /var/log/{{ product_name }}/database.log
-        if $programname == '{{ middleware_server_syslog_id }}' then /var/log/{{ product_name }}/middleware.log
-        if $programname == '{{ ui_syslog_id }}' then /var/log/{{ product_name }}/ui.log
-        if $programname == '{{ ldap_syslog_id }}' then /var/log/{{ product_name }}/ldap.log
-        if $programname == '{{ product_name }}-api' then /var/log/{{ product_name }}/api.log
-        if $programname startswith '{{ product_name }}-import' then /var/log/{{ product_name }}/importer.log
-        if $programname startswith '{{ product_name }}-' and $msg contains "Audit" then /var/log/{{ product_name }}/audit.log
+        # only route messages of local inputs, see the note below
+        if ($inputname == 'imuxsock' or $inputname == 'imjournal') then {
+          if $programname == '{{ product_name }}-database' then /var/log/{{ product_name }}/database.log
+          if $programname == '{{ middleware_server_syslog_id }}' then /var/log/{{ product_name }}/middleware.log
+          if $programname == '{{ ui_syslog_id }}' then /var/log/{{ product_name }}/ui.log
+          if $programname == '{{ ldap_syslog_id }}' then /var/log/{{ product_name }}/ldap.log
+          if $programname == '{{ product_name }}-api' then /var/log/{{ product_name }}/api.log
+          if $programname startswith '{{ product_name }}-import' then /var/log/{{ product_name }}/importer.log
+          if $programname startswith '{{ product_name }}-' and $msg contains "Audit" then /var/log/{{ product_name }}/audit.log
+        }
   - name: edit logrotate
     blockinfile:
       path: "/etc/logrotate.d/{{ product_name }}"
@@ -426,6 +456,13 @@ all:
 
 The names you define (like ui-srv and test-srv) are abitrary and only relevant in the hosts.yml file.
 
+The installer connects to remote servers with `StrictHostKeyChecking=accept-new` (`ansible_ssh_common_args` in
+`inventory/group_vars/all.yml`): the host key of a server is recorded in the installing user's `known_hosts` on the
+first connection, and a different key on a later run aborts the installation instead of connecting to a possibly
+impersonated host. If a server was legitimately reinstalled, remove its old entry with `ssh-keygen -R <host>`. For
+strict checking from the first connection on, add the keys to `known_hosts` beforehand (verify the fingerprints
+out of band) and override the setting, for example with `-e "ansible_ssh_common_args='-o StrictHostKeyChecking=yes'"`.
+
 After you defined additional distributed servers you have to add them to the host groups in hosts.yml
 
 ```console
@@ -455,6 +492,70 @@ After you defined additional distributed servers you have to add them to the hos
       hosts:
         install-srv:
 ```
+
+## .NET SDK version
+
+The installer builds and tests the middleware and the UI with the .NET SDK of `dotnet_version` in
+`inventory/group_vars/all.yml`. It writes a `global.json` to `/usr/local/fworch/global.json` (`dotnet_sdk_global_json_file`)
+that pins all `dotnet` commands below `/usr/local/fworch` to that version. Any newer feature band and patch of
+the same version is accepted, a newer major version is not. Without the pin, `dotnet` takes the newest SDK on the host,
+so a newer major SDK that is installed alongside would build the FWO projects and can break the installation.
+
+If no SDK of `dotnet_version` is installed, the build stops with `A compatible .NET SDK was not found`. Other .NET
+versions on the host can stay installed. The pin only affects `dotnet` commands run below `/usr/local/fworch`.
+
+The repository has its own `global.json` with the same version for local and CI builds. When `dotnet_version` is
+raised, update that file and the `dotnet-version` in `.github/workflows/sonarcloud-pr.yml` as well. The test-install
+workflow fails if they differ.
+
+## Verified downloads
+
+The following downloaded artifacts are checked against a value pinned in the inventory, so an artifact that was
+changed after review fails the installation before it is executed or installed:
+
+| Artifact | Pin | Checked by |
+|----------|-----|------------|
+| Hasura container image | `api_hasura_image_digest` (multi-arch index digest) in `inventory/group_vars/apiserver.yml` | podman when pulling; after the start the installer compares the version the server reports with `api_hasura_version` |
+| Hasura CLI | `api_hasura_cli_sha256` per architecture in `inventory/group_vars/apiserver.yml` | `get_url` before the binary is used |
+| `dotnet-install.sh` (Debian >= 13/testing, Ubuntu fallback) | `dotnet_install_script_commit` and `dotnet_install_script_sha256` in `inventory/group_vars/all.yml` | `get_url` before the script runs |
+| Microsoft repository package `packages-microsoft-prod.deb` (Debian 12, Ubuntu fallback) | `dotnet_ms_repo_package_sha256` per `<distribution>/<release>` in `inventory/group_vars/all.yml` | `get_url` before it is installed; it is only downloaded when it is not installed yet |
+| Microsoft repository package `packages-microsoft-prod.rpm` (Red Hat / Rocky) | `dotnet_ms_signing_keys` per major version in `inventory/group_vars/all.yml` | the signing key is imported only with its pinned fingerprint, the package is installed only with a valid signature (`rpmkeys --checksig`) |
+| EPEL release package (Red Hat / Rocky, when not available from the configured repositories) | `epel_signing_key_fingerprints` per major version in `inventory/group_vars/all.yml` | as for the Microsoft `.rpm` |
+
+When `api_hasura_version` is raised, update its pins together with it: the index digest is returned as
+`Docker-Content-Digest` for the tag by the registry (or shown as the tag's digest on Docker Hub), the CLI checksums
+are the `digest` values of the release assets (`gh api repos/hasura/graphql-engine/releases/tags/<version>`). A digest
+that belongs to another version fails the installation at the version check after the start of Hasura.
+`dotnet-install.sh` is taken from a commit of `github.com/dotnet/install-scripts`; to move to a newer script, set the
+commit and the sha256 of `src/dotnet-install.sh` at that commit. When the Microsoft repository package needs to be
+installed, if a distribution release has no entry in
+`dotnet_ms_repo_package_sha256`, the installation stops with a message naming the missing entry. If Microsoft
+republishes `packages-microsoft-prod.deb` and its checksum differs from the pinned value, the `get_url` task fails
+with a checksum mismatch after its configured retries; this error does not identify the inventory entry to update.
+After reviewing the replacement package, update the corresponding `<distribution>/<release>` entry in
+`inventory/group_vars/all.yml` with the sha256 of
+`https://packages.microsoft.com/config/<distribution>/<release>/packages-microsoft-prod.deb`. Signed `.rpm` packages
+need no update as long as their signing keys stay the same.
+
+The policy tests in `scripts/ci` check the inventory, the role tasks and the playbooks in `scripts/`: container images
+in the inventory need a digest and the running Hasura version is checked, downloaded scripts and `.deb` packages need a
+checksum, downloaded `.rpm` packages need a signature check against a signing key imported with a pinned fingerprint,
+and neither the inventory nor `ansible.cfg` may disable SSH host key checking (`StrictHostKeyChecking no`,
+`UserKnownHostsFile=/dev/null`, `host_key_checking = False`).
+
+Packages installed through apt or dnf from the distribution and vendor repositories are verified through the package
+manager's repository or package signature checks. This does not cover packages fetched from PyPI or npm.
+The following downloads are outside the pinned checksum/signature checks described above:
+
+- Importer Python packages fetched from PyPI: direct requirements in
+  `roles/importer/files/importer/requirements.txt` have version pins, but no artifact hashes are required. Transitive
+  dependencies are not fully pinned, so version pins alone do not verify the downloaded artifacts or fix the entire
+  dependency set.
+- `@2fd/graphdoc`, installed globally from npm when optional API documentation generation (`api_docu`) is enabled:
+  neither its version nor its dependency set is pinned by the installer, and no reviewed artifact hash is pinned.
+- Chrome for Testing, which is downloaded for PDF generation when no system chromium package is available. It is
+  deliberately not pinned: it follows the current stable release, so that browser security fixes arrive without an
+  installer change.
 
 ## old
 

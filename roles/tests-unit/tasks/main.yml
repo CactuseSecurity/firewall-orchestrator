@@ -26,6 +26,19 @@
         mode: "0644"
       become: true
 
+    # the lib role creates it as well, but the tests also run on their own (tag test)
+    - name: create the runtime directory for dotnet commands run as {{ fworch_user }}
+      file:
+        path: "{{ dotnet_xdg_runtime_dir }}"
+        state: directory
+        owner: "{{ fworch_user }}"
+        group: "{{ fworch_group }}"
+        mode: "0700"
+      become: true
+
+    # Tagged unittests_run, so "--skip-tags unittests_run" leaves the synced test project in
+    # place without running the suites. The CI install runs use that: they run the unit tests
+    # in a separate job, and the JWT integration test runs from the synced project.
     - name: run csharp tests
       command: dotnet test
       args:
@@ -34,12 +47,14 @@
       become_user: "{{ fworch_user }}"
       register: csharp_tests
       ignore_errors: false
-      environment: "{{ proxy_env | default({}) | combine({'FW_SKIP_PDF_TEST': 'true'}) }}"
+      environment: "{{ dotnet_env | combine({'FW_SKIP_PDF_TEST': 'true'}) }}"
+      tags: unittests_run
 
     - name: show csharp test results in case of errors
       debug:
         var: csharp_tests
       when: csharp_tests.rc != 0
+      tags: unittests_run
 
   when: "'frontends' in group_names"
   # run only once (on frontends)
@@ -65,3 +80,5 @@
       debug:
         var: pytest_tests.stderr_lines
       when: pytest_tests.rc != 0
+
+  tags: unittests_run

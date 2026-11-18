@@ -1,5 +1,6 @@
 [tool.pyright]
 include = [
+    "callback_plugins",
     "roles/importer/files/importer",
     "scripts"
 ]
@@ -7,6 +8,10 @@ extraPaths = ["roles/importer/files/importer"]
 venvPath = "."
 venv = ".venv"
 pythonPlatform = "Linux"
+# The oldest supported Python (Ubuntu 22.04), so that an API only newer versions provide is
+# reported on every pull request. Python Code Check also runs pyright for the newest one
+# (--pythonversion 3.14), which reports what newer versions removed.
+pythonVersion = "3.10"
 
 exclude = [
     "**/.*",
@@ -27,7 +32,7 @@ reportMissingImports = false
 reportMissingTypeStubs = true
 
 [tool.ruff]
-required-version = "0.16.5"
+required-version = "0.16.7"
 line-length = 120
 indent-width = 4
 target-version = "py310"
@@ -149,6 +154,7 @@ pythonpath = [
 branch = true
 relative_files = true
 source = [
+    "callback_plugins",
     "roles/importer/files/importer",
     "scripts",
 ]

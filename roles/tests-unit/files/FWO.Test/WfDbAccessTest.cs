@@ -30,6 +30,12 @@ namespace FWO.Test
             public long UpdatedTicketId { get; set; } = 101;
             public long UpdatedApprovalId { get; set; } = 301;
             public bool ThrowOnNewTicket { get; set; }
+            public string ActRole { get; set; } = "";
+
+            public override string GetActRole()
+            {
+                return ActRole;
+            }
             public bool ReturnNullNewTicketIds { get; set; }
             public long NewCommentId { get; set; } = 601;
             public long NewImplTaskId { get; set; } = 401;
@@ -63,6 +69,7 @@ namespace FWO.Test
             public int DeleteReqTaskCallCount { get; private set; }
             public int NewReqElementCallCount { get; private set; }
             public int UpdateReqElementCallCount { get; private set; }
+            public int UpdateReqElementObjectTaskIdCallCount { get; private set; }
             public int DeleteReqElementCallCount { get; private set; }
             public int NewImplTaskCallCount { get; private set; }
             public int UpdateImplTaskCallCount { get; private set; }
@@ -85,6 +92,7 @@ namespace FWO.Test
             public int GetTicketByIdCallCount { get; private set; }
             public bool ThrowOnGetTicketById { get; set; }
             public bool ThrowOnAddHistoryEntry { get; set; }
+            public List<object?> AlertVariables { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -92,6 +100,15 @@ namespace FWO.Test
                 {
                     List<TicketId> ids = RegisteredTicketIds.ConvertAll(id => new TicketId { Id = id });
                     return Task.FromResult((T)(object)ids);
+                }
+                if (query == MonitorQueries.getOpenAlerts)
+                {
+                    return Task.FromResult((T)(object)new List<Alert>());
+                }
+                if (query == MonitorQueries.addAlert)
+                {
+                    AlertVariables.Add(variables);
+                    return Task.FromResult((T)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1 }] });
                 }
                 if (query == ModellingQueries.addHistoryEntry || query == ModellingQueries.addHistoryEntryAsService)
                 {
@@ -167,6 +184,10 @@ namespace FWO.Test
                     {
                         ReturnIds = new ReturnId[] { new ReturnId { NewIdLong = NewImplTaskId } }
                     });
+                }
+                if (query == RequestQueries.recordStateChangeExecution)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
                 }
                 if (query == RequestQueries.updateImplementationTask)
                 {
@@ -271,6 +292,11 @@ namespace FWO.Test
                 if (query == RequestQueries.updateRequestElement)
                 {
                     UpdateReqElementCallCount++;
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedReqElementId });
+                }
+                if (query == RequestQueries.updateRequestElementObjectTaskId)
+                {
+                    UpdateReqElementObjectTaskIdCallCount++;
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedReqElementId });
                 }
                 if (query == RequestQueries.deleteRequestElement)
@@ -435,7 +461,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task AddTicketToDb_DoesNotRejectWorkflowActionFailures()
+        public async Task AddTicketToDb_ReportsWorkflowActionFailuresExplicitly()
         {
             WfDbAccessTestApiConn apiConn = new()
             {
@@ -484,10 +510,121 @@ namespace FWO.Test
                 Tasks = new List<WfReqTask>()
             };
 
-            WfTicket result = await dbAccess.AddTicketToDb(ticket);
+            WfTicketCreationResult result = await dbAccess.AddTicketToDb(ticket);
 
-            Assert.That(result.Id, Is.EqualTo(101));
-            Assert.That(result.StateId, Is.EqualTo(1));
+            // SEC-26: the ticket stays saved, but the failed initial actions are reported, alerted and audited
+            string historyEntry = JsonConvert.SerializeObject(apiConn.HistoryVariables.Last());
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Ticket.Id, Is.EqualTo(101));
+                Assert.That(result.Ticket.StateId, Is.EqualTo(1));
+                Assert.That(result.InitialActionsFailed, Is.True);
+                Assert.That(result.ActionsStatus, Is.EqualTo(WfTicketCreationResult.kActionsFailed));
+                Assert.That(apiConn.AlertVariables, Has.Count.EqualTo(1));
+                Assert.That(JsonConvert.SerializeObject(apiConn.AlertVariables[0]), Does.Contain("Ticket 101 was saved"));
+                Assert.That(historyEntry, Does.Contain("Initial workflow actions failed"));
+                Assert.That(historyEntry, Does.Contain(WfTicketCreationResult.kActionsFailed));
+            });
+        }
+
+        [Test]
+        public async Task LinkTicketTimeObjectTasks_UsesBuilderCorrelationInsteadOfMatchingValues()
+        {
+            WfDbAccessTestApiConn apiConnection = new();
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+            WfReqTask sourceAccessTask = new()
+            {
+                TaskNumber = 1,
+                TaskType = WfTaskType.access.ToString(),
+                Elements = [new WfReqElement
+                {
+                    Field = ElemFieldType.time.ToString(),
+                    TimeObjectEntityId = -8,
+                    Name = "selected-time"
+                }]
+            };
+            WfReqTask sourceObjectTask = new()
+            {
+                TaskNumber = 2,
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements = [new WfReqElement
+                {
+                    Field = ElemFieldType.time.ToString(),
+                    TimeObjectEntityId = -8,
+                    Name = "selected-time"
+                }]
+            };
+            WfReqTask savedAccessTask = new()
+            {
+                Id = 110,
+                TaskNumber = 1,
+                TaskType = WfTaskType.access.ToString(),
+                Elements = [new WfReqElement { Id = 111, Field = ElemFieldType.time.ToString() }]
+            };
+            WfReqTask savedObjectTask = new() { Id = 210, TaskNumber = 2, TaskType = WfTaskType.object_create.ToString() };
+
+            MethodInfo method = typeof(WfDbAccess).GetMethod("LinkTicketTimeObjectTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await (Task)method.Invoke(dbAccess,
+                [new WfTicket { Tasks = [sourceAccessTask, sourceObjectTask] },
+                 new WfTicket { Tasks = [savedAccessTask, savedObjectTask] }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(TimeObjectElementHelper.Find(savedAccessTask.Elements)?.ObjectTaskId, Is.EqualTo(210));
+                Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task LinkTicketObjectTasks_UsesLocalEntityCorrelationForAccessElements()
+        {
+            WfDbAccessTestApiConn apiConnection = new();
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+            WfReqTask sourceObjectTask = new()
+            {
+                WorkflowEntityId = -8,
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements = [new WfReqElement
+                {
+                    Field = ElemFieldType.source.ToString(),
+                    ObjectTaskEntityId = -8
+                }]
+            };
+            WfReqTask sourceAccessTask = new()
+            {
+                TaskNumber = 2,
+                TaskType = WfTaskType.access.ToString(),
+                Elements =
+                [
+                    new WfReqElement { Field = ElemFieldType.source.ToString(), FlowNetworkObjectId = 17 },
+                    new WfReqElement { Field = ElemFieldType.source.ToString(), ObjectTaskEntityId = -8 }
+                ]
+            };
+            WfReqTask savedObjectTask = new() { Id = 210, TaskNumber = 1, TaskType = WfTaskType.object_create.ToString() };
+            WfReqTask savedAccessTask = new()
+            {
+                Id = 110,
+                TaskNumber = 2,
+                TaskType = WfTaskType.access.ToString(),
+                Elements =
+                [
+                    new WfReqElement { Id = 111, Field = ElemFieldType.source.ToString(), FlowNetworkObjectId = 17 },
+                    new WfReqElement { Id = 112, Field = ElemFieldType.source.ToString() }
+                ]
+            };
+
+            MethodInfo method = typeof(WfDbAccess).GetMethod("LinkTicketObjectTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await (Task)method.Invoke(dbAccess,
+                [new WfTicket { Tasks = [sourceObjectTask, sourceAccessTask] },
+                 new WfTicket { Tasks = [savedObjectTask, savedAccessTask] }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedAccessTask.Elements[0].ObjectTaskId, Is.Null);
+                Assert.That(savedAccessTask.Elements[1].ObjectTaskId, Is.EqualTo(210));
+                Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(1));
+            });
         }
 
         [Test]
@@ -511,9 +648,49 @@ namespace FWO.Test
                 Tasks = new List<WfReqTask>()
             };
 
-            WfTicket result = await dbAccess.AddTicketToDb(ticket);
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(ticket);
+            WfTicket result = creation.Ticket;
+            Assert.That(creation.InitialActionsFailed, Is.False);
 
             Assert.That(result, Is.SameAs(ticket));
+        }
+
+        /// <summary>
+        /// Review finding F5: a ticket that was saved but cannot be read back must not be reported as unsaved - a
+        /// caller would create it a second time. It keeps its new id, its initial actions are not executed on the
+        /// incomplete copy, and the failure is alerted and recorded.
+        /// </summary>
+        [Test]
+        public async Task AddTicketToDb_ReportsSavedTicketWhenItCannotBeReadBack()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                NewTicketId = 101,
+                ThrowOnGetTicketById = true
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            ActionHandler actionHandler = new(apiConn, new WfHandler());
+            await actionHandler.Init(new List<WfState>());
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.request);
+
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(new WfTicket
+            {
+                StateId = 1,
+                Requester = new UiUser { DbId = 42 },
+                Tasks = new List<WfReqTask>()
+            });
+
+            string historyEntry = JsonConvert.SerializeObject(apiConn.HistoryVariables.Last());
+            Assert.Multiple(() =>
+            {
+                Assert.That(creation.Ticket.Id, Is.EqualTo(101));
+                Assert.That(creation.InitialActionsFailed, Is.True);
+                Assert.That(creation.ReloadFailed, Is.True);
+                Assert.That(creation.ActionsStatus, Is.EqualTo(WfTicketCreationResult.kActionsFailed));
+                Assert.That(apiConn.AlertVariables, Has.Count.EqualTo(1));
+                Assert.That(historyEntry, Does.Contain("could not be read back"));
+            });
         }
 
         [Test]
@@ -537,7 +714,9 @@ namespace FWO.Test
                 Tasks = new List<WfReqTask>()
             };
 
-            WfTicket result = await dbAccess.AddTicketToDb(ticket);
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(ticket);
+            WfTicket result = creation.Ticket;
+            Assert.That(creation.InitialActionsFailed, Is.False);
 
             Assert.That(result, Is.SameAs(ticket));
         }
@@ -575,13 +754,15 @@ namespace FWO.Test
             });
             WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.request);
 
-            WfTicket result = await dbAccess.AddTicketToDb(new WfTicket
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(new WfTicket
             {
                 Id = 0,
                 StateId = 1,
                 Requester = new UiUser { DbId = 42 },
                 Tasks = new List<WfReqTask>()
             });
+            WfTicket result = creation.Ticket;
+            Assert.That(creation.InitialActionsFailed, Is.False);
 
             Assert.That(result.Id, Is.EqualTo(101));
             Assert.That(result.Tasks, Has.Count.EqualTo(1));
@@ -645,7 +826,9 @@ namespace FWO.Test
                 new() { Id = 100, Name = "done" }
             });
 
-            WfTicket result = await dbAccess.AddTicketToDb(CreatePromotingTicket());
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(CreatePromotingTicket());
+            WfTicket result = creation.Ticket;
+            Assert.That(creation.InitialActionsFailed, Is.False);
 
             Assert.Multiple(() =>
             {
@@ -1092,7 +1275,9 @@ namespace FWO.Test
             };
             WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConn, WorkflowPhases.implementation);
 
-            await dbAccess.AddImplTaskToDb(new WfImplTask { Id = 0, TicketId = 101, Title = "New implementation" });
+            await dbAccess.AddImplTaskToDb(
+                new WfImplTask { Id = 0, TicketId = 101, Title = "New implementation" },
+                new WfReqTask());
 
             Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
             Assert.That(HistoryStringValue(apiConn, "objectType"), Is.EqualTo(((int)ChangeHistoryObjectType.ImplementationTask).ToString()));
@@ -1260,7 +1445,10 @@ namespace FWO.Test
                 TaskNumber = 1,
                 TaskType = WfTaskType.access.ToString(),
                 Elements = new List<WfReqElement>(),
-                Approvals = new List<WfApproval>(),
+                Approvals = new List<WfApproval>
+                {
+                    new() { StateId = 1, InitialApproval = true }
+                },
                 Owners = new List<FwoOwnerDataHelper>()
             };
 
@@ -1295,7 +1483,10 @@ namespace FWO.Test
                 TaskNumber = 1,
                 TaskType = WfTaskType.access.ToString(),
                 Elements = new List<WfReqElement>(),
-                Approvals = new List<WfApproval>(),
+                Approvals = new List<WfApproval>
+                {
+                    new() { StateId = 1, InitialApproval = true }
+                },
                 Owners = new List<FwoOwnerDataHelper>()
             };
 
@@ -1303,6 +1494,7 @@ namespace FWO.Test
 
             Assert.That(newId, Is.EqualTo(201));
             Assert.That(reqTask.Id, Is.EqualTo(201));
+            Assert.That(reqTask.Approvals.Single().Id, Is.EqualTo(apiConn.NewApprovalId));
             Assert.That(apiConn.NewReqTaskCallCount, Is.EqualTo(1));
         }
 
@@ -1325,6 +1517,46 @@ namespace FWO.Test
             await dbAccess.UpdateReqTaskInDb(reqTask);
 
             Assert.That(apiConn.UpdateReqTaskCallCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task UpdateReqTaskInDb_AllowsMetadataUpdateWhenTaskAlreadyReferencesFlowDb()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedReqTaskId = 100,
+                Ticket = new WfTicket
+                {
+                    Id = 77,
+                    Tasks =
+                    [
+                        new WfReqTask
+                        {
+                            Id = 100,
+                            FlowAccessId = 901,
+                            Elements = [new WfReqElement { FlowNetworkObjectId = 902 }]
+                        }
+                    ]
+                }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            WfHandler wfHandler = new();
+            ActionHandler actionHandler = new(apiConn, wfHandler);
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.request);
+
+            await dbAccess.UpdateReqTaskInDb(new WfReqTask
+            {
+                Id = 100,
+                TicketId = 77,
+                Title = "stale editor value"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.UpdateReqTaskCallCount, Is.EqualTo(1));
+                Assert.That(apiConn.UpdateReqElementCallCount, Is.EqualTo(0));
+            });
         }
 
         [Test]
@@ -1353,6 +1585,7 @@ namespace FWO.Test
                 Id = 100,
                 TicketId = 77,
                 StateId = 1,
+                Locked = true,
                 Elements = new List<WfReqElement>
                 {
                     new() { Id = 0, Field = ElemFieldType.service.ToString(), RequestAction = RequestAction.create.ToString(), FlowServiceObjectId = 7 },
@@ -1365,7 +1598,7 @@ namespace FWO.Test
                 Owners = new List<FwoOwnerDataHelper>()
             };
 
-            await dbAccess.UpdateReqTaskInDb(reqTask);
+            await dbAccess.UpdateReqTaskInDb(reqTask, allowLockedApprovalUpdate: true);
 
             Assert.That(apiConn.UpdateReqTaskCallCount, Is.EqualTo(1));
             Assert.That(apiConn.NewReqElementCallCount, Is.EqualTo(1));
@@ -1886,7 +2119,7 @@ namespace FWO.Test
                 RemovedElements = new List<WfImplElement>()
             };
 
-            long newId = await dbAccess.AddImplTaskToDb(implTask);
+            long newId = await dbAccess.AddImplTaskToDb(implTask, new WfReqTask { Id = 77 });
 
             Assert.That(newId, Is.EqualTo(0));
             Assert.That(apiConn.NewImplTaskCallCount, Is.EqualTo(1));
@@ -1920,7 +2153,7 @@ namespace FWO.Test
                 RemovedElements = new List<WfImplElement>()
             };
 
-            long newId = await dbAccess.AddImplTaskToDb(implTask);
+            long newId = await dbAccess.AddImplTaskToDb(implTask, new WfReqTask { Id = 77 });
 
             Assert.That(newId, Is.EqualTo(401));
             Assert.That(implTask.Id, Is.EqualTo(401));
@@ -1960,12 +2193,94 @@ namespace FWO.Test
                 RemovedElements = new List<WfImplElement>()
             };
 
-            long newId = await dbAccess.AddImplTaskToDb(implTask);
+            long newId = await dbAccess.AddImplTaskToDb(implTask, new WfReqTask { Id = 77 });
 
             Assert.That(newId, Is.EqualTo(401));
             Assert.That(implTask.Comments[0].Comment.Id, Is.EqualTo(777));
             Assert.That(apiConn.NewCommentCallCount, Is.EqualTo(1));
             Assert.That(apiConn.AssignImplCommentCallCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AddImplTaskToDb_ActivatesAfterDurableNestedPersistenceWithExactParent()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                NewImplTaskId = 401,
+                NewImplElementId = 501,
+                NewCommentId = 601,
+                Ticket = new WfTicket { Id = 101 }
+            };
+            WfReqTask requestTask = new()
+            {
+                Id = 77,
+                TicketId = 101,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                RequestAction = RequestAction.create.ToString()
+            };
+            requestTask.SetDeviceList([21]);
+            WfImplTask implementationTask = new()
+            {
+                TicketId = 101,
+                ReqTaskId = 77,
+                DeviceId = 21,
+                StateId = 1,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.create.ToString(),
+                ImplElements = [new WfImplElement()],
+                Comments = [new WfCommentDataHelper(new WfComment { CommentText = "persist first" })]
+            };
+            RecordingRulePositioningWorkflowCaller caller = new()
+            {
+                Applicability = (parent, createdTask) =>
+                {
+                    Assert.Multiple(() =>
+                    {
+                        Assert.That(parent, Is.SameAs(requestTask));
+                        Assert.That(createdTask, Is.SameAs(implementationTask));
+                        Assert.That(createdTask!.Id, Is.EqualTo(401));
+                        Assert.That(createdTask.ImplElements[0].Id, Is.EqualTo(501));
+                        Assert.That(createdTask.Comments[0].Comment.Id, Is.EqualTo(601));
+                        Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+                    });
+                    return true;
+                }
+            };
+            WfDbAccess dbAccess = await CreatePositioningDbAccess(apiConn, caller);
+
+            long newId = await dbAccess.AddImplTaskToDb(implementationTask, requestTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(newId, Is.EqualTo(401));
+                Assert.That(caller.CalculationCount, Is.EqualTo(1));
+                Assert.That(caller.LastRequestTask, Is.SameAs(requestTask));
+            });
+        }
+
+        [Test]
+        public async Task AddImplTaskToDb_MissingInsertResultDoesNotActivateRulePositioning()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                ReturnNullNewImplTaskIds = true,
+                Ticket = new WfTicket { Id = 101 }
+            };
+            RecordingRulePositioningWorkflowCaller caller = new();
+            WfDbAccess dbAccess = await CreatePositioningDbAccess(apiConn, caller);
+            WfReqTask requestTask = new() { Id = 77, TicketId = 101 };
+
+            long newId = await dbAccess.AddImplTaskToDb(
+                new WfImplTask { TicketId = 101, ReqTaskId = 77, StateId = 1 },
+                requestTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(newId, Is.Zero);
+                Assert.That(caller.ApplicabilityCount, Is.Zero);
+                Assert.That(caller.CalculationCount, Is.Zero);
+            });
         }
 
         [Test]
@@ -2556,7 +2871,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildImplTaskUpdateVariables_DoesNotIncludeTaskType()
+        public void BuildImplTaskUpdateVariables_DoesNotIncludeTaskTypeOrRulePosition()
         {
             WfImplTask implTask = new()
             {
@@ -2582,6 +2897,7 @@ namespace FWO.Test
             Assert.That(variables["reqTaskId"], Is.EqualTo((long)11));
             Assert.That(variables["state"], Is.EqualTo(4));
             Assert.That(variables["device"], Is.EqualTo(7));
+            Assert.That(variables.ContainsKey("rulePosition"), Is.False);
         }
 
         [Test]
@@ -2737,7 +3053,10 @@ namespace FWO.Test
             WfTicket? storedTicket = await dbAccess.LoadPreviousTicket(101);
             int readsAfterLoad = apiConn.GetTicketByIdCallCount;
 
-            await dbAccess.AddImplTaskToDb(new WfImplTask { Id = 0, TicketId = 101, Title = "New implementation" }, storedTicket);
+            await dbAccess.AddImplTaskToDb(
+                new WfImplTask { Id = 0, TicketId = 101, Title = "New implementation" },
+                new WfReqTask(),
+                storedTicket);
             await dbAccess.DeleteImplTaskFromDb(new WfImplTask { Id = 200, TicketId = 101, Title = "Removed implementation" }, storedTicket);
 
             Assert.That(apiConn.GetTicketByIdCallCount, Is.EqualTo(readsAfterLoad));
@@ -2929,6 +3248,29 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task LogWorkflowChange_PassesTheAdminsOwnId_InAnAdminUiSession()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedTicketId = 101,
+                Ticket = new WfTicket { Id = 101, Title = "Old title", Requester = new UiUser { DbId = 7 } },
+                ActRole = Roles.Admin
+            };
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConn, WorkflowPhases.approval, "admin-user", true, kCallerUserId);
+
+            await dbAccess.UpdateTicketInDb(new WfTicket { Id = 101, Title = "Corrected title" });
+
+            // Hasura applies no changer_id preset to the admin role: without the id the row could neither be
+            // attributed nor confirmed as audit-proof critical, and ChangerId of a middleware caller is ignored
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastHistoryQuery, Is.EqualTo(ModellingQueries.addHistoryEntryAsService));
+                Assert.That(HistoryRawValue(apiConn, "changerId"), Is.EqualTo("42"));
+                Assert.That(HistoryRawValue(apiConn, "auditProofCritical"), Is.EqualTo("true"));
+            });
+        }
+
         private static WfState CreatePromotingState(int stateId)
         {
             return new WfState
@@ -3017,6 +3359,24 @@ namespace FWO.Test
             ActionHandler actionHandler = new(apiConnection, wfHandler);
             await actionHandler.Init(new List<WfState>());
             return new WfDbAccess(DefaultInit.DoNothing, userConfig, apiConnection, actionHandler, false, phase, isUiContext) { ChangerId = changerId };
+        }
+
+        private static async Task<WfDbAccess> CreatePositioningDbAccess(
+            WfDbAccessTestApiConn apiConnection,
+            RecordingRulePositioningWorkflowCaller caller)
+        {
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConnection, 42, false);
+            ActionHandler actionHandler = new(apiConnection, new WfHandler(), null, true, null, null, caller);
+            await actionHandler.Init([]);
+            return new WfDbAccess(
+                DefaultInit.DoNothing,
+                userConfig,
+                apiConnection,
+                actionHandler,
+                false,
+                WorkflowPhases.implementation,
+                false);
         }
 
         private static object? HistoryEntryProperty(object? entry, string name)

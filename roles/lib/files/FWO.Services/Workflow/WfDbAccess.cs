@@ -4,6 +4,7 @@ using FWO.Data.Modelling;
 using FWO.Config.Api;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Logging;
 using System.Collections.Generic;
 
 namespace FWO.Services.Workflow
@@ -43,11 +44,15 @@ namespace FWO.Services.Workflow
                 }
                 else if (stateMatrix.VisibilityMode == PhaseVisibilityMode.TicketState)
                 {
-                    ticketQuery = RequestQueries.getTicketsByTicketState;
+                    ticketQuery = HasTicketHandlerDisplayEnabled()
+                        ? RequestQueries.getTicketsWithHandlersByTicketState
+                        : RequestQueries.getTicketsByTicketState;
                 }
                 else
                 {
-                    ticketQuery = RequestQueries.getTickets;
+                    ticketQuery = HasTicketHandlerDisplayEnabled()
+                        ? RequestQueries.getTicketsWithHandlers
+                        : RequestQueries.getTickets;
                 }
 
                 tickets = await ApiConnection.SendQueryAsync<List<WfTicket>>(
@@ -65,6 +70,13 @@ namespace FWO.Services.Workflow
                 DisplayMessageInUi(exception, UserConfig.GetText("fetch_requests"), "", true);
             }
             return tickets;
+        }
+
+        private bool HasTicketHandlerDisplayEnabled()
+        {
+            return IsUiContext
+                && TicketFieldVisibilityConfig.Parse(UserConfig.ReqTicketFieldVisibility).HandlerDisplayMode
+                    != TicketHandlerDisplayMode.None;
         }
 
         public async Task<WfTicket?> FetchTicket(long ticketId, List<int>? ownerIds = null, Func<WfTicket, bool>? ticketFilter = null)
@@ -96,7 +108,8 @@ namespace FWO.Services.Workflow
                 return [];
             }
             List<long> registeredTickets = (await ApiConnection.SendQueryAsync<List<TicketId>>(RequestQueries.getOwnerTicketIds, new { ownerIds })).ConvertAll(t => t.Id);
-            foreach (var ticket in ticketsIn.Where(ti => !ti.IsEditableForOwner(registeredTickets, ownerIds, UserConfig.UserId)))
+            bool requestingOwnerMayEdit = WorkflowPhase == WorkflowPhases.request;
+            foreach (var ticket in ticketsIn.Where(ti => !ti.IsEditableForOwner(registeredTickets, ownerIds, UserConfig.UserId, requestingOwnerMayEdit)))
             {
                 ticket.Editable = false;
             }
@@ -280,7 +293,11 @@ namespace FWO.Services.Workflow
                 ["originalNatId"] = element.OriginalNatId,
                 ["ruleUid"] = element.RuleUid,
                 ["groupName"] = element.GroupName,
-                ["name"] = element.Name
+                ["name"] = element.Name,
+                ["startTime"] = element.StartTime?.ToUniversalTime(),
+                ["endTime"] = element.EndTime?.ToUniversalTime(),
+                ["timeObjId"] = element.TimeObjId,
+                ["objectTaskId"] = element.ObjectTaskId
             };
         }
 
@@ -449,7 +466,10 @@ namespace FWO.Services.Workflow
                     deadline = ticket.Deadline,
                     priority = ticket.Priority
                 };
+                Log.WriteDebug("Workflow State",
+                    $"Persisting ticket {ticket.Id} with state {ticket.StateId}; stored state is {storedTicket?.StateId.ToString() ?? "unknown"}.");
                 long udId = (await ApiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateTicketState, Variables)).UpdatedIdLong;
+                Log.WriteDebug("Workflow State", $"Ticket {ticket.Id} state mutation returned id {udId}.");
                 if (udId != ticket.Id)
                 {
                     DisplayMessageInUi(null, UserConfig.GetText("save_request"), UserConfig.GetText("E8002"), true);

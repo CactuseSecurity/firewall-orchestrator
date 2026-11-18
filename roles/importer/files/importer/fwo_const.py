@@ -31,6 +31,10 @@ IMPORTER_USER_NAME = "importer"  # TODO: move to config file?
 FWO_CONFIG_FILENAME = BASE_DIR + "/etc/fworch.json"
 MAIN_KEY_FILE = BASE_DIR + "/etc/secrets/main_key"
 IMPORTER_PWD_FILE = BASE_DIR + "/etc/secrets/importer_pwd"
+# SSH host keys of firewalls imported over SSH (Cisco ASA); maintained by the operator, created empty by the installer
+SSH_KNOWN_HOSTS_FILE = BASE_DIR + "/etc/ssh_known_hosts"
+# alert code for an SSH host key that is unknown or has changed, see AlertCode.SshHostKeyRejected in FWO.Data
+ALERT_CODE_SSH_HOST_KEY_REJECTED = 19
 IMPORT_TMP_PATH = BASE_DIR + "/tmp/import"  # noqa: S108
 DEFAULT_SECTION_HEADER_TEXT = "section without name"
 _graphql_query_path = os.getenv("FWO_GRAPHQL_QUERY_PATH", BASE_DIR + "/fwo-api-calls/")
@@ -50,6 +54,17 @@ API_CALL_CHUNK_SIZE = 1000
 RULE_NUM_NUMERIC_STEPS = 1024.0
 # import_errors is shown in a table cell in the monitoring ui, so a full traceback is truncated
 MAX_IMPORT_ERROR_LENGTH = 2000
+
+# importer setting: skip rules with features the normalized model cannot represent (default) instead of failing
+IMPORT_SKIP_UNSUPPORTED_RULES_KEY = "importSkipUnsupportedRules"
+
+# import_control.import_type_id (table stm_import): configuration import and rule hit import
+IMPORT_TYPE_RULE = 1
+IMPORT_TYPE_RULE_HIT = 5
+# unique index allowing a single running import (stop_time null) per management: violating it means "locked"
+IMPORT_LOCK_INDEX_NAME = "uidx_import_control_only_one_null_stop_time_per_mgm_when_null"
+# alert code of an import error (AlertCode.ImportErrorUnspecific)
+ALERT_CODE_IMPORT_ERROR_UNSPECIFIC = 14
 
 EMPTY_NORMALIZED_FW_CONFIG_JSON_DICT: dict[str, list[Any]] = {  # TYPING: DO NOT USE THIS!!!!
     "network_objects": [],

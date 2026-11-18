@@ -1,5 +1,6 @@
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
+using FWO.Services.Workflow;
 using System.Reflection;
 
 namespace FWO.Middleware.Server.OpenApi;
@@ -20,6 +21,7 @@ public static class ApiExampleServiceCollectionExtensions
         services.AddSingleton<IApiExampleProvider, GetTicketStatusRequestExample>();
         services.AddSingleton<IApiExampleProvider, VisibleInRequestFilterExample>();
         services.AddSingleton<IApiExampleProvider, GetAddressGroupsRequestExample>();
+        services.AddSingleton<IApiExampleProvider, GetAddressObjectIdRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetFlowComplianceStateRequestExample>();
         services.AddSingleton<IApiExampleProvider, ResolveZonesForObjectsRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetOwnersRequestExample>();
@@ -75,6 +77,7 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
         RuleContactName = "Bob Approver",
         RuleContactId = "bob",
         Title = "Allow HTTPS to application server",
+        Notes = "Access requested for the application service.",
         Options = new CreateTicketRequest.CreateTicketOptions { SortTasks = false },
         Rules =
         [
@@ -82,6 +85,7 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
             {
                 Predicate = CreateTicketPredicates.kCreate,
                 Action = "accept",
+                Logging = CreateTicketRequest.CreateTicketRuleRequest.kDefaultLogging,
                 Name = "Allow app HTTPS",
                 SourceObjects = [-1],
                 DestinationGroups = [-3],
@@ -89,6 +93,8 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
                 ServiceGroups = [-5],
                 TimeObjectId = -4,
                 OwnerId = 42,
+                Description = "Permit application HTTPS traffic.",
+                Reason = "Required for the application deployment.",
                 ViolationJustification = "Business-approved application traffic."
             }
         ],
@@ -99,8 +105,7 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
                 Id = -1,
                 Predicate = CreateTicketPredicates.kCreate,
                 Name = "app-server-1",
-                IpStart = "192.0.2.10",
-                IpEnd = "192.0.2.10"
+                IpHost = "192.0.2.10"
             }
         ],
         AddressGroups =
@@ -139,8 +144,8 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
             {
                 Id = -4,
                 Name = "Temporary rule window",
-                StartTime = "2026-08-01T00:00:00Z",
-                EndTime = "2026-08-31T23:59:59Z"
+                StartTime = "",
+                EndTime = "2026-08-31"
             }
         ]
     };
@@ -172,21 +177,38 @@ public sealed class VisibleInRequestFilterExample : ApiExampleProvider<VisibleIn
 
 /// <summary>
 /// Provides a typed example for <see cref="GetAddressGroupsRequest"/>.
-/// The example documents the default response shape, so zone separation is switched off.
+/// The example documents detailed members without changing the flat group response shape.
 /// </summary>
 public sealed class GetAddressGroupsRequestExample : ApiExampleProvider<GetAddressGroupsRequest>
 {
     /// <inheritdoc />
     public override GetAddressGroupsRequest GetExample() => new()
     {
-        Filter = new VisibleInRequestFilter
+        Filter = new FlowCatalogGroupFilter
         {
-            VisibleInRequest = true
+            VisibleInRequest = true,
+            IncludeTechnicalDetails = true
         },
         Option = new AddressGroupsOption
         {
             SeparateZoneGroups = false
         }
+    };
+}
+
+/// <summary>
+/// Provides a typed example for <see cref="GetAddressObjectIdRequest"/>.
+/// </summary>
+public sealed class GetAddressObjectIdRequestExample : ApiExampleProvider<GetAddressObjectIdRequest>
+{
+    /// <inheritdoc />
+    public override GetAddressObjectIdRequest GetExample() => new()
+    {
+        Filter = new VisibleInRequestFilter
+        {
+            VisibleInRequest = true
+        },
+        IpHost = "192.0.2.10"
     };
 }
 
@@ -200,17 +222,16 @@ public sealed class GetFlowComplianceStateRequestExample : ApiExampleProvider<Ge
     {
         Source =
         [
-            new GetFlowComplianceStateRequest.IpRangeRequest
+            new AddressInputRequest
             {
                 IpNetwork = "192.0.2.0/24"
             }
         ],
         Destination =
         [
-            new GetFlowComplianceStateRequest.IpRangeRequest
+            new AddressInputRequest
             {
-                IpStart = "198.51.100.20",
-                IpEnd = "198.51.100.29"
+                IpRange = ["198.51.100.20", "198.51.100.29"]
             }
         ],
         Service =
@@ -245,8 +266,7 @@ public sealed class ResolveZonesForObjectsRequestExample : ApiExampleProvider<Re
                     {
                         Name = "branch-a",
                         Type = "network",
-                        IpStart = "10.0.0.1",
-                        IpEnd = "10.0.0.1"
+                        IpNetwork = "10.0.0.0/24"
                     },
                     new ResolveZonesForObjectsRequest.GroupObjectRequest
                     {
@@ -257,8 +277,7 @@ public sealed class ResolveZonesForObjectsRequestExample : ApiExampleProvider<Re
                             {
                                 Name = "leaf",
                                 Type = "ip_range",
-                                IpStart = "10.0.1.1",
-                                IpEnd = "10.0.1.10"
+                                IpRange = ["10.0.1.1", "10.0.1.10"]
                             }
                         ]
                     }
@@ -295,7 +314,8 @@ public sealed class CreateTicketResponseExample : ApiExampleProvider<CreateTicke
     public override CreateTicketResponse GetExample() => new()
     {
         Status = "created",
-        TicketId = 12345
+        TicketId = 12345,
+        ActionsStatus = WfTicketCreationResult.kActionsCompleted
     };
 }
 
@@ -347,8 +367,7 @@ public sealed class ComplianceDesignatedZoneResponseExample : ApiExampleProvider
             [
                 new ComplianceDesignatedZoneIpRangeResponse
                 {
-                    IpStart = "10.0.0.0",
-                    IpEnd = "10.0.0.255"
+                    IpRange = ["10.0.0.0", "10.0.0.255"]
                 }
             ]
     };
@@ -384,8 +403,7 @@ public sealed class AddressObjectResponseExample : ApiExampleProvider<AddressObj
         Id = 1001,
         Name = "app-server-1",
         Type = "host",
-        IpStart = "192.0.2.10",
-        IpEnd = "192.0.2.10",
+        IpRange = ["192.0.2.10", "192.0.2.10"],
         State = "active",
         ShowInRequest = true
     };
@@ -408,7 +426,12 @@ public sealed class AddressGroupResponseExample : ApiExampleProvider<AddressGrou
             new AddressGroupResponse.AddressGroupMemberResponse
             {
                 Id = 1001,
-                Name = "app-server-1"
+                Name = "app-server-1",
+                Type = "host",
+                IpRange = ["192.0.2.10", "192.0.2.10"],
+                State = "active",
+                ShowInRequest = true,
+                IncludeTechnicalDetails = true
             }
         ]
     };
@@ -480,7 +503,13 @@ public sealed class ServiceGroupResponseExample : ApiExampleProvider<ServiceGrou
             new ServiceGroupResponse.ServiceGroupMemberResponse
             {
                 Id = 3001,
-                Name = "https"
+                Name = "https",
+                PortStart = 443,
+                PortEnd = 443,
+                Protocol = "tcp",
+                State = "active",
+                ShowInRequest = true,
+                IncludeTechnicalDetails = true
             }
         ]
     };

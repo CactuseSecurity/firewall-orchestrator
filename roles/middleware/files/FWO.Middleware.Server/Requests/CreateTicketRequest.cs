@@ -5,8 +5,25 @@ namespace FWO.Middleware.Server.Requests;
 /// <summary>
 /// Represents the CreateTicketRequest type.
 /// </summary>
+/// <remarks>
+/// Collections contain at most <see cref="kMaxCollectionCount"/> items. Short persisted strings contain at most
+/// <see cref="kMaxIdentifierLength"/> characters and persisted descriptive text contains at most
+/// <see cref="kMaxTextLength"/> characters.
+/// </remarks>
 public sealed class CreateTicketRequest
 {
+    /// <summary>Maximum number of items in any create-ticket collection.</summary>
+    public const int kMaxCollectionCount = 1000;
+
+    /// <summary>Maximum length of identifiers, names and other short persisted strings.</summary>
+    public const int kMaxIdentifierLength = 256;
+
+    /// <summary>Maximum length of persisted descriptive text.</summary>
+    public const int kMaxTextLength = 4096;
+
+    /// <summary>Maximum length of date-time strings accepted by the API.</summary>
+    public const int kMaxDateTimeLength = 64;
+
     private CreateTicketOptions options = new();
 
     /// <summary>
@@ -44,6 +61,12 @@ public sealed class CreateTicketRequest
     /// </summary>
     [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the optional notes stored as the ticket reason.
+    /// </summary>
+    [JsonPropertyName("notes")]
+    public string? Notes { get; set; }
 
     /// <summary>
     /// Gets the optional create-ticket behavior settings. Defaults to an empty object.
@@ -109,6 +132,11 @@ public sealed class CreateTicketRequest
     /// </summary>
     public sealed class CreateTicketRuleRequest
     {
+        /// <summary>Default rule logging (tracking) applied when <c>logging</c> is omitted or null.</summary>
+        public const string kDefaultLogging = "log";
+
+        private string logging = kDefaultLogging;
+
         /// <summary>
         /// Gets the requested rule predicate. Defaults to <c>create</c>.
         /// </summary>
@@ -122,10 +150,33 @@ public sealed class CreateTicketRequest
         public string Action { get; set; } = string.Empty;
 
         /// <summary>
+        /// Gets the rule logging (tracking) by name, for example <c>log</c> or <c>none</c>. The name must match an
+        /// existing tracking type (case-insensitive). Omitted or null means <c>log</c>.
+        /// </summary>
+        [JsonPropertyName("logging")]
+        public string Logging
+        {
+            get => logging;
+            set => logging = value ?? kDefaultLogging;
+        }
+
+        /// <summary>
         /// Gets the Name value.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets the optional task description stored as request-task free text.
+        /// </summary>
+        [JsonPropertyName("description")]
+        public string? Description { get; set; }
+
+        /// <summary>
+        /// Gets the optional request-task reason.
+        /// </summary>
+        [JsonPropertyName("reason")]
+        public string? Reason { get; set; }
 
         /// <summary>
         /// Gets the SourceObjects value. Negative ids reference address objects declared in this request;
@@ -192,7 +243,7 @@ public sealed class CreateTicketRequest
     /// <summary>
     /// Represents the CreateAddressObjectRequest type.
     /// </summary>
-    public sealed class CreateAddressObjectRequest
+    public sealed class CreateAddressObjectRequest : IAddressInput
     {
         /// <summary>
         /// Gets the requested leaf-object predicate. Defaults to <c>create</c>.
@@ -213,16 +264,26 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the IpStart value.
+        /// Gets one maskless IPv4 or IPv6 address.
         /// </summary>
-        [JsonPropertyName("ipStart")]
-        public string IpStart { get; set; } = string.Empty;
+        [JsonPropertyName("ipHost")]
+        public string IpHost { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the IpEnd value.
+        /// Gets one IPv4 or IPv6 CIDR network. Host bits are normalized.
         /// </summary>
-        [JsonPropertyName("ipEnd")]
-        public string IpEnd { get; set; } = string.Empty;
+        [JsonPropertyName("ipNetwork")]
+        public string IpNetwork { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets an inclusive range containing exactly two maskless addresses.
+        /// </summary>
+        [JsonPropertyName("ipRange")]
+        public List<string>? IpRange { get; set; }
+
+        internal string NormalizedIpStart { get; set; } = string.Empty;
+
+        internal string NormalizedIpEnd { get; set; } = string.Empty;
     }
 
     /// <summary>
@@ -335,13 +396,13 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the start time. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// Gets the start time. A date-only value starts at midnight. Values without a timezone offset are interpreted in the middleware host's local time zone.
         /// </summary>
         [JsonPropertyName("startTime")]
         public string StartTime { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the end time. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// Gets the end time. A date-only value is interpreted as the end of that calendar day. Values without a timezone offset are interpreted in the middleware host's local time zone.
         /// </summary>
         [JsonPropertyName("endTime")]
         public string EndTime { get; set; } = string.Empty;

@@ -64,6 +64,11 @@ if TYPE_CHECKING:
 """
 
 
+def is_responsible_importer(importer_host_name: str) -> bool:
+    """Return whether this host imports a management whose effective importer host name is given; empty means any."""
+    return importer_host_name in ("", gethostname())
+
+
 def import_management(
     mgm_id: int,
     api_call: FwoApiCall,
@@ -157,7 +162,10 @@ def _import_management(
         FWOLogger.info(f"import_management - import disabled for mgm  {mgm_id!s} - skipping")
         return
 
-    if import_state.state.mgm_details.importer_hostname != gethostname() and not import_state.state.force_import:
+    if (
+        not is_responsible_importer(import_state.state.mgm_details.importer_hostname)
+        and not import_state.state.force_import
+    ):
         FWOLogger.info(
             f"import_management - this host ({gethostname()}) is not responsible for importing management {mgm_id!s}"
         )
@@ -194,14 +202,6 @@ def _import_management(
         if not suppress_consistency_check:
             FwConfigImportCheckConsistency(import_state.state).check_fwconfig_managerlist_consistency(config_normalized)
         config_importer.import_management_set(service_provider, config_normalized)
-
-    # delete data that has passed the retention time
-    # TODO: replace by deletion of old data with removed date > retention?
-    if (
-        not clear_management_data
-        and import_state.state.data_retention_days < import_state.state.days_since_last_full_import
-    ):
-        config_importer.delete_old_imports()  # delete all imports of the current management before the last but one full import
 
 
 def handle_unexpected_exception(

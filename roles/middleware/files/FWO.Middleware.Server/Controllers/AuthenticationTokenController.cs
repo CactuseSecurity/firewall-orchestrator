@@ -31,9 +31,16 @@ namespace FWO.Middleware.Server.Controllers
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
         private readonly LoginThrottle loginThrottle;
 
+        // Longer than a healthy refresh ever takes, short enough that a caller stuck behind
+        // a hanging one gets an answer before its own HTTP timeout.
+        private static readonly TimeSpan kRefreshLockTimeout = TimeSpan.FromSeconds(30);
+
         private const string kRefreshLogCategory = "Token Refresh";
         private const string kRevokeLogCategory = "Token Revoke";
+        private const string kSessionCheckLogCategory = "Session Check";
+        private static readonly string[] kRefreshTokenErrors = [SessionCheckParameters.kRefreshTokenDescription];
         private const string kLoginLogCategory = "User Authentication";
+        private const string kTokenGenerationLogCategory = "Token Generation";
 
         private enum RefreshTokenConsumptionState
         {
@@ -91,6 +98,21 @@ namespace FWO.Middleware.Server.Controllers
                 HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
             }
             return StatusCode(exception.StatusCode, exception.Message);
+        }
+
+        /// <summary>
+        /// Answers a login that failed because the API could not be reached. Same reasoning as for refresh:
+        /// an unreachable API is not a malformed request, and the transport error belongs in the log, not in
+        /// the response body, where it would expose the internal API endpoint.
+        /// </summary>
+        /// <param name="exception">Exception that indicates the unreachable API.</param>
+        /// <returns>A retryable 503 without transport details.</returns>
+        private ObjectResult ApiUnreachableLoginResult(Exception exception)
+        {
+            Log.WriteError(kTokenGenerationLogCategory, "Could not reach the API while logging in", exception);
+
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                "The API could not be reached while logging in. Please retry.");
         }
 
         /// <summary>
@@ -157,9 +179,13 @@ namespace FWO.Middleware.Server.Controllers
             {
                 return CapacityResult(ex);
             }
+            catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
+            {
+                return ApiUnreachableLoginResult(exception);
+            }
             catch (Exception ex)
             {
-                Log.WriteError("Token Generation", "Error generating token pair", ex);
+                Log.WriteError(kTokenGenerationLogCategory, "Error generating token pair", ex);
                 return BadRequest(ex.Message);
             }
         }
@@ -214,6 +240,10 @@ namespace FWO.Middleware.Server.Controllers
             catch (LoginCapacityException e)
             {
                 return CapacityResult(e);
+            }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e);
             }
             catch (Exception e)
             {
@@ -273,6 +303,10 @@ namespace FWO.Middleware.Server.Controllers
             {
                 return CapacityResult(e);
             }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e);
+            }
             catch (Exception e)
             {
                 return BadRequest(e.Message);
@@ -315,7 +349,8 @@ namespace FWO.Middleware.Server.Controllers
                     }
                     adminUser = authenticatedAdminUser;
                 }
-                catch (Exception e) when (e is not LoginCapacityException)
+                // An unreachable API is no credential problem, so it must not be re-wrapped as one.
+                catch (Exception e) when (e is not LoginCapacityException && !ApiReachability.IndicatesUnreachableApi(e))
                 {
                     throw new AuthenticationException("Error while validating admin credentials: " + e.Message);
                 }
@@ -334,7 +369,7 @@ namespace FWO.Middleware.Server.Controllers
 
                     return Ok(jwt);
                 }
-                catch (Exception e) when (e is not LoginCapacityException)
+                catch (Exception e) when (e is not LoginCapacityException && !ApiReachability.IndicatesUnreachableApi(e))
                 {
                     throw new AuthenticationException("Error while validating user credentials (user name): " + e.Message);
                 }
@@ -342,6 +377,10 @@ namespace FWO.Middleware.Server.Controllers
             catch (LoginCapacityException e)
             {
                 return CapacityResult(e);
+            }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e);
             }
             catch (Exception e)
             {
@@ -357,6 +396,55 @@ namespace FWO.Middleware.Server.Controllers
         [HttpPost("Refresh")]
         public async Task<ActionResult<TokenPair>> RefreshToken([FromBody] RefreshTokenRequest request)
         {
+            CancellationToken requestAborted = RequestAborted;
+            try
+            {
+                if (string.IsNullOrEmpty(request.RefreshToken))
+                {
+                    return BadRequest("Refresh token is required");
+                }
+
+                using IDisposable? refreshTokenLock = await RefreshTokenLockRegistry.TryAcquireAsync(
+                    AuthManager.GenerateTokenHash(request.RefreshToken), kRefreshLockTimeout, requestAborted);
+                if (refreshTokenLock == null)
+                {
+                    // Another request with this token has been running for too long, or too many
+                    // requests use the lock already; this one has not touched the token, so a retry is safe.
+                    Log.WriteWarning(kRefreshLogCategory, $"Could not take the lock of the refresh token within {kRefreshLockTimeout.TotalSeconds} s " +
+                        "or too many concurrent refreshes are pending.");
+                    if (HttpContext != null)
+                    {
+                        HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
+                    }
+                    return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                        "Another refresh with this token is still in progress. Please retry.");
+                }
+
+                return await RefreshTokenCore(request.RefreshToken);
+            }
+            catch (OperationCanceledException) when (requestAborted.IsCancellationRequested)
+            {
+                // The caller disconnected while waiting; nobody is left to read an answer.
+                return StatusCode(StatusCodes.Status499ClientClosedRequest);
+            }
+            catch (Exception ex)
+            {
+                Log.WriteError(kRefreshLogCategory, "Failed to refresh token", ex);
+                return BadRequest("The refresh could not be completed.");
+            }
+        }
+
+        /// <summary>
+        /// Validates the refresh token, rebuilds its user and rotates the token pair.
+        /// Must only run while the caller holds the lock of this token.
+        /// </summary>
+        /// <param name="refreshToken">Raw refresh token supplied by the caller.</param>
+        /// <returns>
+        /// The new token pair, 401 if the token is invalid or already consumed, or 503 if
+        /// the API could not be reached before the token was consumed.
+        /// </returns>
+        private async Task<ActionResult<TokenPair>> RefreshTokenCore(string refreshToken)
+        {
             // Track the consuming call separately from confirmed consumption because a
             // connection failure during the mutation cannot reveal whether it committed.
             RefreshTokenConsumptionState consumptionState = RefreshTokenConsumptionState.NotAttempted;
@@ -368,15 +456,10 @@ namespace FWO.Middleware.Server.Controllers
 
             try
             {
-                if (string.IsNullOrEmpty(request.RefreshToken))
-                {
-                    return BadRequest("Refresh token is required");
-                }
-
                 AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);
 
                 // Validate refresh token
-                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(request.RefreshToken);
+                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(refreshToken);
 
                 if (tokenInfo == null)
                 {
@@ -402,7 +485,7 @@ namespace FWO.Middleware.Server.Controllers
 
                 // Consume the old refresh token exactly once before minting a new pair.
                 consumptionState = RefreshTokenConsumptionState.MayBeConsumed;
-                int revokedTokens = await authManager.RevokeRefreshToken(request.RefreshToken);
+                int revokedTokens = await authManager.RevokeRefreshToken(refreshToken);
 
                 if (revokedTokens != 1)
                 {
@@ -421,32 +504,7 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
             {
-                // The API could not be reached, which is not the caller's fault: answering
-                // 400 tells a client its request was malformed and must not be repeated,
-                // while the truthful answer is that this attempt could not be completed.
-                // Whether it may be repeated depends on how far it got, so say which.
-                Log.WriteError(kRefreshLogCategory, "Could not reach the API while refreshing a token", exception);
-
-                if (consumptionState == RefreshTokenConsumptionState.Consumed)
-                {
-                    // Audited like every other terminal outcome of this endpoint: a token
-                    // was spent and a session ended, which is exactly what the trail is for.
-                    WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} was consumed, but no new token pair could be issued because the API could not be reached.");
-
-                    // The token is spent, so it genuinely is invalid now, and 401 is both the
-                    // truthful answer and the one a client can act on: a 503 here reads as
-                    // retryable, so the client would hold on to a token that cannot work and
-                    // reach the login one refresh cycle later than it needs to.
-                    return Unauthorized("The refresh token was consumed, but the API could not be reached to issue a new token pair. Please log in again.");
-                }
-
-                if (consumptionState == RefreshTokenConsumptionState.MayBeConsumed)
-                {
-                    WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} may have been consumed because the API became unreachable during the operation.");
-                }
-
-                return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    "The API could not be reached while refreshing the token. Please retry.");
+                return UnreachableApiRefreshResult(exception, consumptionState, auditIdentity);
             }
             catch (LoginCapacityException exception)
             {
@@ -454,11 +512,55 @@ namespace FWO.Middleware.Server.Controllers
                 // token that still works and must be told to retry rather than to log in again.
                 return CapacityResult(new LoginCapacityException(exception.Message, StatusCodes.Status503ServiceUnavailable));
             }
+            catch (AuthenticationException exception)
+            {
+                // The stored user could not be authenticated again in its directory, e.g. because its dn now names
+                // another directory entry. The session has ended, so the client has to log in again.
+                WriteAudit(nameof(RefreshToken), $"Refresh refused for {(auditIdentity == "" ? "a stored user" : auditIdentity)}: {exception.Message}");
+                return Unauthorized(exception.Message);
+            }
             catch (Exception ex)
             {
                 Log.WriteError(kRefreshLogCategory, "Failed to refresh token", ex);
                 return BadRequest("The refresh could not be completed.");
             }
+        }
+
+        /// <summary>
+        /// Answers a refresh that failed because the API could not be reached.
+        /// </summary>
+        /// <param name="exception">The failure that indicates the unreachable API.</param>
+        /// <param name="consumptionState">How far the consumption of the refresh token got.</param>
+        /// <param name="auditIdentity">The user of the token for the audit trail, empty if not known yet.</param>
+        /// <returns>401 if the token was consumed, otherwise 503 inviting a retry.</returns>
+        private ObjectResult UnreachableApiRefreshResult(Exception exception, RefreshTokenConsumptionState consumptionState, string auditIdentity)
+        {
+            // The API could not be reached, which is not the caller's fault: answering
+            // 400 tells a client its request was malformed and must not be repeated,
+            // while the truthful answer is that this attempt could not be completed.
+            // Whether it may be repeated depends on how far it got, so say which.
+            Log.WriteError(kRefreshLogCategory, "Could not reach the API while refreshing a token", exception);
+
+            if (consumptionState == RefreshTokenConsumptionState.Consumed)
+            {
+                // Audited like every other terminal outcome of this endpoint: a token
+                // was spent and a session ended, which is exactly what the trail is for.
+                WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} was consumed, but no new token pair could be issued because the API could not be reached.");
+
+                // The token is spent, so it genuinely is invalid now, and 401 is both the
+                // truthful answer and the one a client can act on: a 503 here reads as
+                // retryable, so the client would hold on to a token that cannot work and
+                // reach the login one refresh cycle later than it needs to.
+                return Unauthorized("The refresh token was consumed, but the API could not be reached to issue a new token pair. Please log in again.");
+            }
+
+            if (consumptionState == RefreshTokenConsumptionState.MayBeConsumed)
+            {
+                WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} may have been consumed because the API became unreachable during the operation.");
+            }
+
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                "The API could not be reached while refreshing the token. Please retry.");
         }
 
         /// <summary>
@@ -534,6 +636,76 @@ namespace FWO.Middleware.Server.Controllers
                 Log.WriteError(kRevokeLogCategory, "Failed to revoke token", ex);
                 return BadRequest("The revocation could not be completed.");
             }
+        }
+
+        /// <summary>
+        /// Checks whether the session of the calling user is still live, i.e. whether the given refresh token belongs
+        /// to the caller and has neither expired nor been revoked. Sessions are revoked when the permissions of their
+        /// user are reduced or the user is deleted, and the UI ends a session as soon as this check reports it ended.
+        /// </summary>
+        /// <remarks>
+        /// RefreshToken (required): refresh token of the session, see <see cref="SessionCheckParameters.kRefreshTokenDescription"/>. &#xA;
+        /// Options (optional): defaults to an empty object. &#xA;
+        /// Only interactive users may call it, so that every call counts against the per-user rate limit.
+        /// </remarks>
+        /// <param name="parameters">Refresh token of the session.</param>
+        /// <returns>True if the session is live, false if it has ended.</returns>
+        /// <response code="400">The refresh token is missing or too long.</response>
+        /// <response code="403">The caller is not an interactive user.</response>
+        /// <response code="503">The API could not be reached; the check may be repeated.</response>
+        [HttpPost("CheckSession")]
+        [Authorize]
+        [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<bool>> CheckSession([FromBody] SessionCheckParameters parameters)
+        {
+            // callers without a user identity are exempt from the per-user rate limit, so they are refused before any work
+            if (ApiRateLimiting.GetPartitionKey(User) == null)
+            {
+                return Forbid();
+            }
+
+            Dictionary<string, string[]> errors = ValidateSessionCheck(parameters);
+            if (errors.Count > 0)
+            {
+                return BadRequest(new ValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest });
+            }
+
+            try
+            {
+                AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);
+                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(parameters.RefreshToken);
+
+                // a token of another user does not prove a session of the caller
+                bool sessionLive = tokenInfo != null && int.TryParse(User.FindFirst("x-hasura-user-id")?.Value, out int callerUserId)
+                    && tokenInfo.UserId == callerUserId;
+                return Ok(sessionLive);
+            }
+            catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
+            {
+                Log.WriteError(kSessionCheckLogCategory, "Could not reach the API while checking a session", exception);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "The API could not be reached while checking the session. Please retry.");
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kSessionCheckLogCategory, "Failed to check session", exception);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "The session could not be checked. Please retry.");
+            }
+        }
+
+        /// <summary>
+        /// Validates a session check request and returns all errors found, keyed by their request path.
+        /// </summary>
+        /// <param name="parameters">The request.</param>
+        /// <returns>The errors; empty if the request is valid.</returns>
+        internal static Dictionary<string, string[]> ValidateSessionCheck(SessionCheckParameters? parameters)
+        {
+            Dictionary<string, string[]> errors = [];
+            string refreshToken = parameters?.RefreshToken ?? "";
+            if (string.IsNullOrWhiteSpace(refreshToken) || refreshToken.Length > SessionCheckParameters.kMaxRefreshTokenLength)
+            {
+                errors.Add("refreshToken", kRefreshTokenErrors);
+            }
+            return errors;
         }
 
 #if DEBUG

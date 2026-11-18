@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Middleware.Server.Controllers;
@@ -8,6 +9,7 @@ using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
+using System.Text.Json;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -15,6 +17,8 @@ namespace FWO.Test;
 [TestFixture]
 internal class FlowComplianceServiceTest
 {
+    private const int kForbiddenServicePolicyId = 10;
+
     [Test]
     public async Task GetPolicyIdsAsync_ReturnsActivePolicies()
     {
@@ -88,7 +92,7 @@ internal class FlowComplianceServiceTest
             Assert.That(result[0].Violations.Select(v => v.Type), Is.EquivalentTo(new[] { "Matrix", "ForbiddenService" }));
             Assert.That(apiConnection.CountQueries(ConfigQueries.getLanguages), Is.EqualTo(0));
             Assert.That(apiConnection.CountQueries(ConfigQueries.getTextsPerLanguage), Is.EqualTo(0));
-            Assert.That(apiConnection.SentQueries, Does.Contain(ComplianceQueries.getPolicyById));
+            Assert.That(apiConnection.SentQueries, Does.Contain(ComplianceQueries.getPoliciesByIds));
             Assert.That(apiConnection.SentQueries, Does.Contain(NetworkZoneQueries.getNetworkZonesForMatrix));
             Assert.That(apiConnection.SentQueries, Does.Contain(DeviceQueries.getManagementNames));
         });
@@ -137,6 +141,248 @@ internal class FlowComplianceServiceTest
         });
     }
 
+    /// <summary>
+    /// Verifies a request without policies returns no result and sends no query.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_NullOrEmptyPolicies_ReturnsEmptyWithoutQueries()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest nullPolicies = BuildComplianceRequest();
+        nullPolicies.Policies = null;
+        GetFlowComplianceStateRequest emptyPolicies = BuildComplianceRequest();
+        emptyPolicies.Policies = [];
+
+        List<FlowComplianceStateResponse> nullResult = await service.GetFlowComplianceStateAsync(nullPolicies);
+        List<FlowComplianceStateResponse> emptyResult = await service.GetFlowComplianceStateAsync(emptyPolicies);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nullResult, Is.Empty);
+            Assert.That(emptyResult, Is.Empty);
+            Assert.That(apiConnection.SentQueries, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies a duplicated policy id is checked and returned once.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_DuplicatePolicyIds_AreCheckedOnce()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Policies = [8, 8];
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.That(result[0].Policy.Id, Is.EqualTo(8));
+    }
+
+    /// <summary>
+    /// Verifies null address and service lists are treated as empty instead of failing.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_NullFlowLists_AreTreatedAsEmpty()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = new() { Source = null, Destination = null, Service = null, Policies = [8] };
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Has.Count.EqualTo(1));
+            Assert.That(result[0].Policy.Id, Is.EqualTo(8));
+        });
+    }
+
+    /// <summary>
+    /// Verifies the service normalizes a network itself: host bits are cleared and the whole network is checked.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_SourceNetwork_IsCheckedAsItsWholeRange()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildMinimumCidrLengthRequest("10.0.0.1", "10.0.0.1");
+        request.Source = [new AddressInputRequest { IpNetwork = "10.1.2.3/8" }];
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result[0].Violations, Has.Count.EqualTo(1));
+            Assert.That(result[0].Violations[0].Type, Is.EqualTo(nameof(CriterionType.MinimumCIDRLength)));
+        });
+    }
+
+    /// <summary>
+    /// Verifies a single host passes a minimum CIDR length criterion.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_SourceHost_HasNoCidrLengthViolation()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildMinimumCidrLengthRequest("10.0.0.1", "10.0.0.1");
+        request.Source = [new AddressInputRequest { IpHost = "10.0.0.1" }];
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.That(result[0].Violations, Is.Empty);
+    }
+
+    /// <summary>
+    /// Verifies a null address entry that bypassed the validator surfaces as a programming error naming its path.
+    /// </summary>
+    [Test]
+    public void GetFlowComplianceStateAsync_NullAddressEntry_ThrowsInvalidOperation()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Source = [null];
+
+        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetFlowComplianceStateAsync(request));
+
+        Assert.That(exception!.Message, Does.Contain("'source[0]'"));
+    }
+
+    /// <summary>
+    /// Verifies an invalid address that bypassed the validator surfaces as a programming error naming its path.
+    /// </summary>
+    [Test]
+    public void GetFlowComplianceStateAsync_InvalidAddress_ThrowsInvalidOperation()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Destination = [new AddressInputRequest { IpHost = "banana" }];
+
+        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetFlowComplianceStateAsync(request));
+
+        Assert.That(exception!.Message, Does.Contain("'destination[0]'"));
+    }
+
+    /// <summary>
+    /// Verifies a null service entry that bypassed the validator surfaces as a programming error naming its path.
+    /// </summary>
+    [Test]
+    public void GetFlowComplianceStateAsync_NullServiceEntry_ThrowsInvalidOperation()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Service = [null];
+
+        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetFlowComplianceStateAsync(request));
+
+        Assert.That(exception!.Message, Does.Contain("'service[0]'"));
+    }
+
+    /// <summary>
+    /// Verifies an invalid request is rejected with the aggregated error contract before the service runs.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceState_InvalidRequest_ReturnsAggregatedBadRequest()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        FlowComplianceController controller = new(new FlowComplianceService(apiConnection, new SimulatedGlobalConfig()));
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Policies = [0];
+
+        ActionResult<List<FlowComplianceStateResponse>> result = await controller.GetFlowComplianceState(request);
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+        RequestValidationErrorResponse? errors = ((BadRequestObjectResult)result.Result!).Value as RequestValidationErrorResponse;
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors, Is.Not.Null);
+            Assert.That(errors!.Errors.Single().Path, Is.EqualTo("policies[0]"));
+            Assert.That(apiConnection.SentQueries, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies a valid request reaches the service and returns its result.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceState_ValidRequest_ReturnsOk()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceController controller = new(new FlowComplianceService(apiConnection, new SimulatedGlobalConfig()));
+
+        ActionResult<List<FlowComplianceStateResponse>> result = await controller.GetFlowComplianceState(BuildCompliantMatrixOnlyRequest());
+
+        Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
+        List<FlowComplianceStateResponse>? response = ((OkObjectResult)result.Result!).Value as List<FlowComplianceStateResponse>;
+        Assert.That(response, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>
+    /// Verifies an unknown key in the policy id request is rejected with the aggregated error contract.
+    /// </summary>
+    [Test]
+    public async Task GetPolicyIds_UnknownKey_ReturnsAggregatedBadRequest()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        FlowComplianceController controller = new(new FlowComplianceService(apiConnection, new SimulatedGlobalConfig()));
+        GetPolicyIdsRequest request = JsonSerializer.Deserialize<GetPolicyIdsRequest>("""{"limit":10}""")!;
+
+        ActionResult<GetPolicyIdsResponse> result = await controller.GetPolicyIds(request);
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+        RequestValidationErrorResponse? errors = ((BadRequestObjectResult)result.Result!).Value as RequestValidationErrorResponse;
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors, Is.Not.Null);
+            Assert.That(errors!.Errors.Single().Path, Is.EqualTo("limit"));
+            Assert.That(apiConnection.SentQueries, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// SEC-25: the number of policy queries must not grow with the number of requested policies.
+    /// </summary>
+    [Test]
+    public async Task GetFlowComplianceStateAsync_LoadsAllPoliciesWithOneQuery()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+        GetFlowComplianceStateRequest request = BuildComplianceRequest();
+        request.Policies = Enumerable.Range(1, FlowComplianceRequestValidationSchema.kMaxPolicies).ToList();
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Has.Count.EqualTo(FlowComplianceRequestValidationSchema.kMaxPolicies));
+            Assert.That(apiConnection.CountQueries(ComplianceQueries.getPoliciesByIds), Is.EqualTo(1));
+            Assert.That(apiConnection.CountQueries(ComplianceQueries.getPolicyById), Is.Zero);
+            Assert.That(result.Single(response => response.Policy.Id == 7).Policy.Name, Is.EqualTo("Matrix and Service Policy"));
+            Assert.That(result.Single(response => response.Policy.Id == 1).Policy.Name, Is.Empty);
+        });
+    }
+
     [Test]
     public async Task GetFlowComplianceStateAsync_ReusesSharedComplianceDataAcrossPolicies()
     {
@@ -159,7 +405,8 @@ internal class FlowComplianceServiceTest
             Assert.That(result[1].Violations.Select(v => v.Type), Is.EquivalentTo(new[] { "Matrix" }));
             Assert.That(apiConnection.CountQueries(DeviceQueries.getManagementNames), Is.EqualTo(1));
             Assert.That(apiConnection.CountQueries(NetworkZoneQueries.getNetworkZonesForMatrix), Is.EqualTo(1));
-            Assert.That(apiConnection.CountQueries(ComplianceQueries.getPolicyById), Is.EqualTo(2));
+            Assert.That(apiConnection.CountQueries(ComplianceQueries.getPoliciesByIds), Is.EqualTo(1));
+            Assert.That(apiConnection.CountQueries(ComplianceQueries.getPolicyById), Is.Zero);
         });
     }
 
@@ -192,8 +439,8 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildCompliantMatrixOnlyRequest();
         request.Source =
         [
-            new GetFlowComplianceStateRequest.IpRangeRequest { IpStart = "2001:db8::1", IpEnd = "2001:db8::1" },
-            new GetFlowComplianceStateRequest.IpRangeRequest { IpStart = "2001:db8:1::1", IpEnd = "2001:db8:1::1" }
+            new AddressInputRequest { IpRange = ["2001:db8::1", "2001:db8::1" ]},
+            new AddressInputRequest { IpRange = ["2001:db8:1::1", "2001:db8:1::1" ]}
         ];
 
         List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(request);
@@ -224,24 +471,137 @@ internal class FlowComplianceServiceTest
         });
     }
 
+    [TestCase("any", 0, 0)]
+    [TestCase("ANY", 0, 0)]
+    [TestCase(" any ", 0, 0)]
+    [TestCase("-1", 0, 0)]
+    [TestCase("any", 8080, 8080)]
+    public async Task GetFlowComplianceStateAsync_AnyService_ViolatesPortProtocolForbiddenService(string protocol, int portStart, int portEnd)
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(
+            BuildForbiddenServiceRequest(protocol, portStart, portEnd));
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result[0].Policy.Id, Is.EqualTo(kForbiddenServicePolicyId));
+            Assert.That(result[0].Violations, Has.Count.EqualTo(1));
+            Assert.That(result[0].Violations[0].Type, Is.EqualTo(nameof(CriterionType.ForbiddenService)));
+        });
+    }
+
+    [TestCase("tcp", 443, 443)]
+    [TestCase("udp", 22, 22)]
+    [TestCase("6", 0, 0)]
+    [TestCase("-2", 0, 0)]
+    [TestCase("anything", 0, 0)]
+    public async Task GetFlowComplianceStateAsync_ServiceOutsideForbiddenDefinition_HasNoViolation(string protocol, int portStart, int portEnd)
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(
+            BuildForbiddenServiceRequest(protocol, portStart, portEnd));
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.That(result[0].Violations, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetFlowComplianceStateAsync_AllTcpPorts_ViolatesPortProtocolForbiddenService()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(
+            BuildForbiddenServiceRequest("tcp", 0, GlobalConst.kMaxPortNumber));
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result[0].Violations, Has.Count.EqualTo(1));
+            Assert.That(result[0].Violations[0].Type, Is.EqualTo(nameof(CriterionType.ForbiddenService)));
+        });
+    }
+
+    private static GetFlowComplianceStateRequest BuildForbiddenServiceRequest(string protocol, int portStart, int portEnd)
+    {
+        return new GetFlowComplianceStateRequest
+        {
+            Source =
+            [
+                new AddressInputRequest
+                {
+                    IpRange = ["128.0.0.1", "128.0.0.1"]
+                }
+            ],
+            Destination =
+            [
+                new AddressInputRequest
+                {
+                    IpRange = ["193.0.0.1", "193.0.0.1"]
+                }
+            ],
+            Service =
+            [
+                new GetFlowComplianceStateRequest.ServiceRangeRequest
+                {
+                    PortStart = portStart,
+                    PortEnd = portEnd,
+                    Protocol = protocol
+                }
+            ],
+            Policies = [kForbiddenServicePolicyId]
+        };
+    }
+
+    private static CompliancePolicy BuildForbiddenServicePolicy()
+    {
+        return new CompliancePolicy
+        {
+            Id = kForbiddenServicePolicyId,
+            Name = "Forbidden Service Policy",
+            Criteria =
+            [
+                new ComplianceCriterionWrapper
+                {
+                    Content = new ComplianceCriterion
+                    {
+                        Id = 104,
+                        Name = "Forbidden SSH",
+                        CriterionType = nameof(CriterionType.ForbiddenService),
+                        Content = "22/tcp"
+                    }
+                }
+            ]
+        };
+    }
+
     private static GetFlowComplianceStateRequest BuildMinimumCidrLengthRequest(string sourceIpStart, string sourceIpEnd)
     {
         return new GetFlowComplianceStateRequest
         {
             Source =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = sourceIpStart,
-                    IpEnd = sourceIpEnd
+                    IpRange = [sourceIpStart, sourceIpEnd]
                 }
             ],
             Destination =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = "193.0.0.1",
-                    IpEnd = "193.0.0.1"
+                    IpRange = ["193.0.0.1", "193.0.0.1"]
                 }
             ],
             Service =
@@ -286,6 +646,7 @@ internal class FlowComplianceServiceTest
         apiConnection.PoliciesById[7] = BuildPolicy();
         apiConnection.PoliciesById[8] = BuildMatrixOnlyPolicy();
         apiConnection.PoliciesById[9] = BuildMinimumCidrLengthPolicy();
+        apiConnection.PoliciesById[kForbiddenServicePolicyId] = BuildForbiddenServicePolicy();
         apiConnection.Managements = [new Management { Id = 1, Uid = "mgmt-1" }];
         apiConnection.NetworkZones = BuildNetworkZones();
     }
@@ -296,18 +657,16 @@ internal class FlowComplianceServiceTest
         {
             Source =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = "128.0.0.1",
-                    IpEnd = "128.0.0.1"
+                    IpRange = ["128.0.0.1", "128.0.0.1"]
                 }
             ],
             Destination =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = "193.0.0.1",
-                    IpEnd = "193.0.0.1"
+                    IpRange = ["193.0.0.1", "193.0.0.1"]
                 }
             ],
             Service =
@@ -329,18 +688,16 @@ internal class FlowComplianceServiceTest
         {
             Source =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = "128.0.0.1",
-                    IpEnd = "128.0.0.1"
+                    IpRange = ["128.0.0.1", "128.0.0.1"]
                 }
             ],
             Destination =
             [
-                new GetFlowComplianceStateRequest.IpRangeRequest
+                new AddressInputRequest
                 {
-                    IpStart = "128.0.0.1",
-                    IpEnd = "128.0.0.1"
+                    IpRange = ["128.0.0.1", "128.0.0.1"]
                 }
             ],
             Service =
@@ -408,11 +765,11 @@ internal class FlowComplianceServiceTest
         };
     }
 
-    private static List<ComplianceNetworkZone> BuildNetworkZones()
+    private static List<NetworkZone> BuildNetworkZones()
     {
-        List<ComplianceNetworkZone> networkZones =
+        List<NetworkZone> networkZones =
         [
-            new ComplianceNetworkZone
+            new NetworkZone
             {
                 Id = 1,
                 CriterionId = 101,
@@ -420,7 +777,7 @@ internal class FlowComplianceServiceTest
                 IPRanges = [new NetTools.IPAddressRange(IPAddress.Parse("128.0.0.1"), IPAddress.Parse("128.0.0.1"))],
                 AllowedCommunicationDestinations = []
             },
-            new ComplianceNetworkZone
+            new NetworkZone
             {
                 Id = 2,
                 CriterionId = 101,
@@ -461,7 +818,7 @@ internal class FlowComplianceServiceTest
         public List<CompliancePolicy> Policies { get; set; } = [];
         public Dictionary<int, CompliancePolicy> PoliciesById { get; } = new();
         public List<Management> Managements { get; set; } = [];
-        public List<ComplianceNetworkZone> NetworkZones { get; set; } = [];
+        public List<NetworkZone> NetworkZones { get; set; } = [];
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -493,6 +850,15 @@ internal class FlowComplianceServiceTest
                 return Task.FromResult((QueryResponseType)(object)Policies);
             }
 
+            if (typeof(QueryResponseType) == typeof(List<CompliancePolicy>) && query == ComplianceQueries.getPoliciesByIds)
+            {
+                List<int> policyIds = variables?.GetType().GetProperty("ids")?.GetValue(variables) as List<int> ?? [];
+                return Task.FromResult((QueryResponseType)(object)policyIds
+                    .Where(PoliciesById.ContainsKey)
+                    .Select(policyId => PoliciesById[policyId])
+                    .ToList());
+            }
+
             if (typeof(QueryResponseType) == typeof(CompliancePolicy) && query == ComplianceQueries.getPolicyById)
             {
                 int policyId = int.TryParse(GetVariableValue(variables, "id"), out int id) ? id : 0;
@@ -504,7 +870,7 @@ internal class FlowComplianceServiceTest
                 return Task.FromResult((QueryResponseType)(object)Managements);
             }
 
-            if (typeof(QueryResponseType) == typeof(List<ComplianceNetworkZone>) && query == NetworkZoneQueries.getNetworkZonesForMatrix)
+            if (typeof(QueryResponseType) == typeof(List<NetworkZone>) && query == NetworkZoneQueries.getNetworkZonesForMatrix)
             {
                 return Task.FromResult((QueryResponseType)(object)NetworkZones);
             }

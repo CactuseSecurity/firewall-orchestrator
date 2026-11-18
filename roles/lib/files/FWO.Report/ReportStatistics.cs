@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report.Filter;
 using System.Text;
@@ -119,7 +120,7 @@ namespace FWO.Report
                     if (device.RuleStatistics != null)
                     {
                         report.AppendLine("<tr>");
-                        report.AppendLine($"<td>{device.Name}</td>");
+                        report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(device.Name)}</td>");
                         report.AppendLine($"<td>{device.RuleStatistics.ObjectAggregate.ObjectCount}</td>");
                         report.AppendLine("</tr>");
                     }

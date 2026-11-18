@@ -18,6 +18,9 @@ namespace FWO.Test
         public string? AddExtRequestVars { get; set; }
         public string? AddedExtTicketSystem { get; set; }
         public string? AddedExtQueryVariables { get; set; }
+        public Credential? Credential { get; set; }
+        public List<string> CredentialQueryVars { get; } = [];
+        public UiUser? TicketRequester { get; set; }
         public bool OmitExtReqRequestedStateMapping { get; set; }
         public bool ApprovalPhaseActive { get; set; }
         public bool ApprovalPhaseActiveForMasterOnly { get; set; }
@@ -180,6 +183,8 @@ namespace FWO.Test
 
         public static void ResetTicketTasks()
         {
+            // the handler replaces tasks of the shared ticket by updated copies
+            ticket123.Tasks = [reqTask1, reqTask2, reqTask3, reqTask4, reqTask5, reqTask6, reqTask7, reqTask8, reqTask9];
             reqTask1.StateId = 0;
             reqTask1.AdditionalInfo = "{\"ConnId\":\"1\"}";
             reqTask2.StateId = 0;
@@ -247,15 +252,6 @@ namespace FWO.Test
             if (task != null)
             {
                 task.SetAddInfo(key, value);
-            }
-        }
-
-        public static void MarkReqTaskAsInternalWork(long id)
-        {
-            WfReqTask? task = FindReqTaskById(id);
-            if (task != null)
-            {
-                task.SetAddInfo(AdditionalInfoKeys.FwConfigChangeTarget, ManagementFwConfigChangeTargets.InternalWork);
             }
         }
 
@@ -390,7 +386,9 @@ namespace FWO.Test
                 {
                     return default!;
                 }
-                GraphQLResponse<dynamic> response = new() { Data = ticket123 };
+                // the shared ticket stays unchanged, a requester is only set on a copy
+                WfTicket ticket = TicketRequester == null ? ticket123 : new(ticket123) { Requester = TicketRequester };
+                GraphQLResponse<dynamic> response = new() { Data = ticket };
                 return response.Data;
             }
             else if (responseType == typeof(ReturnId))
@@ -434,6 +432,18 @@ namespace FWO.Test
 
                 ReturnId returnId = new() { UpdatedIdLong = 1 };
                 GraphQLResponse<dynamic> response = new() { Data = returnId };
+                return response.Data;
+            }
+            else if (responseType == typeof(List<ExternalRequest>) && query == ExtRequestQueries.getUnfinishedRequestsOfTicket)
+            {
+                // the requests of the tests are acknowledged at once, so none is still being processed
+                GraphQLResponse<dynamic> response = new() { Data = new List<ExternalRequest>() };
+                return response.Data;
+            }
+            else if (responseType == typeof(Credential) && query == DeviceQueries.getCredentialById)
+            {
+                CredentialQueryVars.Add(variables?.ToString() ?? "");
+                GraphQLResponse<dynamic> response = new() { Data = Credential! };
                 return response.Data;
             }
             else if (responseType == typeof(ReturnIdWrapper))

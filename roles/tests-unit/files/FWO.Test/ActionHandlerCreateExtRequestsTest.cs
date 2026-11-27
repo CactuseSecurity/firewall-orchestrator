@@ -19,9 +19,8 @@ namespace FWO.Test
         private const long kReqTaskId = 7;
         private const long kImplTaskId = 9;
 
-        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool ByButton)> kTicketScopeCall = [(kTicketId, null, false)];
-        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool ByButton)> kReqTaskScopeCall = [(kTicketId, kReqTaskId, false)];
-        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool ByButton)> kReqTaskButtonCall = [(kTicketId, kReqTaskId, true)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId)> kTicketScopeCall = [(kTicketId, null)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId)> kReqTaskScopeCall = [(kTicketId, kReqTaskId)];
         private static readonly List<(long TicketId, long ImplTaskId, bool ByButton)> kImplTaskButtonCall = [(kTicketId, kImplTaskId, true)];
 
         /// <summary>
@@ -29,11 +28,11 @@ namespace FWO.Test
         /// </summary>
         private sealed class RecordingProvisioning(bool result = true) : IExternalRequestProvisioning
         {
-            public List<(long TicketId, long? ScopeReqTaskId, bool ByButton)> Calls { get; } = [];
+            public List<(long TicketId, long? ScopeReqTaskId)> Calls { get; } = [];
 
-            public Task<bool> StartProvisioning(ApiConnection apiConnection, UserConfig userConfig, long ticketId, long? scopeReqTaskId, bool byButton = false)
+            public Task<bool> StartProvisioning(ApiConnection apiConnection, UserConfig userConfig, long ticketId, long? scopeReqTaskId)
             {
-                Calls.Add((ticketId, scopeReqTaskId, byButton));
+                Calls.Add((ticketId, scopeReqTaskId));
                 return Task.FromResult(result);
             }
 
@@ -92,14 +91,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task OfferedAsButton_ReleasesTheScope()
+        public async Task OfferedAsButtonOnATicket_StartsLikeTheStateWithoutRelease()
         {
             RecordingProvisioning provisioning = new();
-            (ActionHandler actionHandler, _, WfReqTask reqTask) = Create(true, provisioning);
+            (ActionHandler actionHandler, WfTicket ticket, _) = Create(true, provisioning);
 
-            await actionHandler.CreateExtRequests(Action(WfObjectScopes.RequestTask, StateActionEvents.OfferButton), reqTask, WfObjectScopes.RequestTask);
+            await actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket, StateActionEvents.OfferButton), ticket, WfObjectScopes.Ticket);
 
-            Assert.That(provisioning.Calls, Is.EqualTo(kReqTaskButtonCall));
+            Assert.That(provisioning.Calls, Is.EqualTo(kTicketScopeCall));
         }
 
         [Test]

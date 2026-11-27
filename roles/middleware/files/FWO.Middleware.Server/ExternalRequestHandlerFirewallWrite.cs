@@ -61,7 +61,8 @@ namespace FWO.Middleware.Server
         /// A rejected write rejects the other open implementation tasks of its request task and the following request
         /// tasks, each with the reason in its history; otherwise the next entry of the provisioning work list of the
         /// ticket follows. Nothing follows the write of a single implementation task started by its own action, and a
-        /// rejection of it leaves the other tasks to the person who started it.
+        /// rejection of it leaves the other tasks to the person who started it; if it ended a wait for a person, the
+        /// provisioning continues after it in either case, see <see cref="ExternalVarKeys.ResumeProvisioning"/>.
         /// </summary>
         private async Task HandleImplTaskStateChange(WfTicket ticket, ExternalRequest request)
         {
@@ -91,8 +92,9 @@ namespace FWO.Middleware.Server
                 await RejectFollowingTasks(ticket, request.TaskNumber, kFirewallWriteRequester);
                 Log.WriteInfo($"External Request {request.Id} rejected", $"Reject Following Tasks for internal ticket {ticket.Id}");
             }
-            else if (!rejected)
+            else if (!rejected || ResumesProvisioning(request))
             {
+                // a single task that ended a wait lets the provisioning continue, also when rejected, as it was outside the order
                 await StartProvisioning(ticket.Id, null, request);
             }
         }

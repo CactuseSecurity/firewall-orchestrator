@@ -46,6 +46,12 @@ namespace FWO.Test
         {
             public List<ExternalRequest> OpenRequests { get; } = [];
 
+            /// <summary>Requests of the ticket without finish date.</summary>
+            public List<ExternalRequest> UnfinishedRequests { get; } = [];
+
+            /// <summary>Descriptions of the alerts raised.</summary>
+            public List<string> AlertDescriptions { get; } = [];
+
             public List<(string Query, object? Variables)> Calls { get; } = [];
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
@@ -57,11 +63,16 @@ namespace FWO.Test
                 }
                 if (query == ExtRequestQueries.getUnfinishedRequestsOfTicket)
                 {
-                    return (QueryResponseType)(object)new List<ExternalRequest>();
+                    return (QueryResponseType)(object)UnfinishedRequests;
                 }
                 if (query == MonitorQueries.getOpenAlerts)
                 {
                     return (QueryResponseType)(object)new List<Alert>();
+                }
+                if (query == MonitorQueries.addAlert)
+                {
+                    AlertDescriptions.Add(Variable(variables, "description")?.ToString() ?? "");
+                    return (QueryResponseType)(object)new ReturnIdWrapper();
                 }
                 if (query == DeviceQueries.getManagementHierarchy)
                 {
@@ -434,6 +445,199 @@ namespace FWO.Test
                 Assert.That(ticket.Tasks[1].StateId, Is.EqualTo(kRejectedStateId));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
             }
+        }
+
+        /// <summary>A firewall write of the implementation task of the second request task, written by a button while the ticket waited.</summary>
+        private static ExternalRequest SingleWriteThatEndedAWait(string state)
+        {
+            return new ExternalRequest
+            {
+                Id = kRequestId + 1,
+                TicketId = kTicketId,
+                TaskNumber = 2,
+                ImplTaskId = kSecondReqTaskImplTaskId,
+                ExtRequestType = WfTaskType.group_create.ToString(),
+                ExtRequestState = state,
+                ExtQueryVariables = "{\"ManagementId\":[1],\"SingleImplTask\":[1],\"ResumeProvisioning\":[1]}"
+            };
+        }
+
+        private static List<string?> FinalStatesOfTheWait(WaitApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(ExtRequestQueries.updateExtRequestFinal)
+                .Where(variables => Convert.ToInt64(Variable(variables, "id")) == kRequestId)
+                .Select(variables => Variable(variables, "extRequestState")?.ToString())];
+        }
+
+        [Test]
+        public async Task StartProvisioning_WhileWaiting_KeepsWaiting()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.Empty);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_ByButtonWhileTheSenderChecksTheWait_IsNotWritten()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            ExternalRequest lockedWait = WaitRequest(state: ExtStates.ExtReqInProgress.ToString());
+            apiConnection.UnfinishedRequests.Add(lockedWait);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kImplTaskId, true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(lockedWait.Locked, Is.True);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.Empty);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_ByButtonWhileAnotherRequestRuns_IsNotWritten()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest { Id = 9, TicketId = kTicketId, ExtRequestType = WfTaskType.group_create.ToString() });
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kImplTaskId, true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+                Assert.That(apiConnection.AlertDescriptions, Has.Some.Contains("still being processed"));
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_ByButtonOnTheAwaitedTask_WritesItAndResumesAfterTheWrite()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kImplTaskId, true);
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.EqualTo(new List<string?> { ExtStates.ExtReqDiscarded.ToString() }));
+                Assert.That(created, Has.Count.EqualTo(1));
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(WfTaskType.group_create.ToString()), "the manual task is written");
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain("\"ResumeProvisioning\":[1]"));
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_ByButtonWhileWaiting_EndsTheWaitAndResumesAfterTheWrite()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kSecondReqTaskImplTaskId, true);
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.EqualTo(new List<string?> { ExtStates.ExtReqDiscarded.ToString() }));
+                Assert.That(created, Has.Count.EqualTo(1));
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kSecondReqTaskImplTaskId));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain("\"SingleImplTask\":[1]").And.Contain("\"ResumeProvisioning\":[1]"));
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_WithoutButtonWhileWaiting_IsNotWrittenAndReported()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, new GlobalDeviceSpecificSettings());
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kSecondReqTaskImplTaskId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.Empty);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+                Assert.That(apiConnection.AlertDescriptions, Has.Some.Contains("waits for a person"));
+            }
+        }
+
+        [Test]
+        public async Task ProvisionImplTask_ByButtonForAFinishedTask_KeepsTheWait()
+        {
+            WfTicket ticket = Ticket();
+            ticket.Tasks[1].ImplementationTasks[0].StateId = kDoneStateId;
+            WaitApiConn apiConnection = new(ticket);
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.ProvisionImplTask(kTicketId, kSecondReqTaskImplTaskId, true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.Empty);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        [TestCase(nameof(ExtStates.ExtReqDone))]
+        [TestCase(nameof(ExtStates.ExtReqRejected))]
+        public async Task HandleStateChange_SingleTaskThatEndedAWait_ContinuesTheProvisioning(string state)
+        {
+            WfTicket ticket = Ticket();
+            WaitApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.HandleStateChange(SingleWriteThatEndedAWait(state));
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(created, Has.Count.EqualTo(1), "the provisioning waits again for the open manual task");
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(ticket.Tasks[0].StateId, Is.EqualTo(kOpenStateId), "a rejected single task does not reject other tasks");
+            }
+        }
+
+        [Test]
+        public async Task HandleStateChange_SingleTaskWithoutWait_LetsNothingFollow()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            ExternalRequest request = SingleWriteThatEndedAWait(ExtStates.ExtReqDone.ToString());
+            request.ExtQueryVariables = "{\"ManagementId\":[1],\"SingleImplTask\":[1]}";
+
+            await handler.HandleStateChange(request);
+
+            Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+        }
+
+        /// <summary>A request waiting for the first implementation task the sender is not checking right now.</summary>
+        private static ExternalRequest UnlockedWait()
+        {
+            ExternalRequest request = WaitRequest(state: ExtStates.ExtReqInProgress.ToString());
+            request.Locked = false;
+            return request;
         }
 
         [Test]

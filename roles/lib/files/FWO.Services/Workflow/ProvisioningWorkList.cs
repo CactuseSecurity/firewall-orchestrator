@@ -35,8 +35,8 @@ namespace FWO.Services.Workflow
     /// set to done by hand or rejected; a finished entry is not provisioned again.</param>
     /// <param name="WaitsForPlanning">Whether the request task of a firewall write is still being planned. Such an entry is
     /// not written yet and holds back the entries behind it, until the request task reaches the end of the planning phase.</param>
-    /// <param name="ReleasedByButton">Whether a firewall write on a Manual target is only written because a person released
-    /// it by a button.</param>
+    /// <param name="ReleasedByButton">Whether a firewall write on a Manual target is only written because a person pressed
+    /// the button of this implementation task.</param>
     /// <param name="Rule">For a new rule shared by several implementation tasks: whether this task writes it for all of
     /// them or is covered by the task writing it; null if the task writes its rule alone.</param>
     public sealed record ProvisioningWorkItem(ProvisioningWay Way, WfReqTask ReqTask, WfImplTask? ImplTask, ExternalTicketSystemKind? ExternalTicketSystem, bool IsFinished,
@@ -51,15 +51,6 @@ namespace FWO.Services.Workflow
     /// <param name="InstallOnGatewayIds">Gateways of all tasks sharing the rule.</param>
     /// <param name="CoveredTaskNumbers">Numbers of the implementation tasks covered by the rule.</param>
     public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers);
-
-    /// <summary>
-    /// Release of a scope by a person pressing a button: implementation tasks on targets set to Manual are written like
-    /// those on Automatic targets, as the person decides instead of the settings. The release is remembered with the
-    /// external requests it creates, so the provisioning keeps it when it continues after a finished request.
-    /// </summary>
-    /// <param name="ScopeTaskNumber">Number of the request task the button was pressed on, which includes its bundle;
-    /// null for the whole ticket.</param>
-    public sealed record ProvisioningRelease(int? ScopeTaskNumber);
 
     /// <summary>
     /// A request or implementation task nobody implements, as its implementation mode hands it to an external ticket
@@ -151,11 +142,11 @@ namespace FWO.Services.Workflow
         /// </summary>
         /// <param name="reqTasks">Request tasks in the scope of the provisioning.</param>
         /// <param name="modes">Effective settings and states.</param>
-        /// <param name="releasedReqTaskIds">Request tasks released by a button, whose implementation tasks on Manual targets
-        /// are written as well; null or empty without release.</param>
-        public static ProvisioningWorkList Build(IEnumerable<WfReqTask> reqTasks, IProvisioningModeSource modes, IReadOnlySet<long>? releasedReqTaskIds = null)
+        /// <param name="releasedImplTaskIds">Implementation tasks a person pressed the button of, which are written on a
+        /// Manual target as well; null or empty without button.</param>
+        public static ProvisioningWorkList Build(IEnumerable<WfReqTask> reqTasks, IProvisioningModeSource modes, IReadOnlySet<long>? releasedImplTaskIds = null)
         {
-            ProvisioningWorkList workList = new() { releasedReqTaskIds = releasedReqTaskIds ?? kNoReleasedReqTasks };
+            ProvisioningWorkList workList = new() { releasedImplTaskIds = releasedImplTaskIds ?? kNoReleasedImplTasks };
             foreach (WfReqTask reqTask in reqTasks.OrderBy(task => task.TaskNumber))
             {
                 workList.AddRequestTask(reqTask, modes);
@@ -205,9 +196,9 @@ namespace FWO.Services.Workflow
         private static int ManagementOf(ProvisioningWorkItem item, IProvisioningModeSource modes) =>
             item.ImplTask == null ? item.ReqTask.ManagementId ?? 0 : modes.GetTargetManagement(item.ReqTask, item.ImplTask) ?? 0;
 
-        private static readonly HashSet<long> kNoReleasedReqTasks = [];
+        private static readonly HashSet<long> kNoReleasedImplTasks = [];
 
-        private IReadOnlySet<long> releasedReqTaskIds = kNoReleasedReqTasks;
+        private IReadOnlySet<long> releasedImplTaskIds = kNoReleasedImplTasks;
 
         /// <summary>
         /// Adds the entries of a request task: as a whole for an external ticket system, else one per implementation task,
@@ -320,7 +311,7 @@ namespace FWO.Services.Workflow
                 case ProvisioningImplementationMode.Automatic:
                     Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, isFinished, IsBeingPlanned(reqTask, modes)));
                     break;
-                case ProvisioningImplementationMode.Manual when releasedReqTaskIds.Contains(reqTask.Id):
+                case ProvisioningImplementationMode.Manual when releasedImplTaskIds.Contains(implTask.Id):
                     Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, isFinished, IsBeingPlanned(reqTask, modes), true));
                     break;
                 case ProvisioningImplementationMode.RerouteToExternalTicketSystem:
@@ -384,7 +375,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Decides along the strictest implementation mode for rules of the gateways of a task: external ticket system
-        /// and manual (without release by a button) let a person implement it; a reason is reported for external ticket
+        /// and manual (unless a person pressed the button of the task) let a person implement it; a reason is reported for external ticket
         /// system and for a manual gateway other than the one of the task.
         /// </summary>
         private RuleModeDecision DecideByRuleMode(WfReqTask reqTask, WfImplTask implTask, int gatewayId, IProvisioningModeSource modes)
@@ -395,7 +386,7 @@ namespace FWO.Services.Workflow
                 return new(false, false, $"gateway {decidingGatewayId} is set to external ticket system, " +
                     "but the implementation task can only be written to the firewall or implemented manually.");
             }
-            bool released = mode == ProvisioningImplementationMode.Manual && releasedReqTaskIds.Contains(reqTask.Id);
+            bool released = mode == ProvisioningImplementationMode.Manual && releasedImplTaskIds.Contains(implTask.Id);
             if (mode == ProvisioningImplementationMode.Automatic || released)
             {
                 return new(true, released, null);
@@ -403,7 +394,7 @@ namespace FWO.Services.Workflow
             if (decidingGatewayId != gatewayId)
             {
                 return new(false, false, $"the rule also takes effect on gateway {decidingGatewayId}, which is set to manual, " +
-                    "so it is not written automatically; release it by button or implement it manually.");
+                    "so it is not written automatically; write it by the button of the implementation task or implement it manually.");
             }
             Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} is implemented manually.");
             return new(false, false, null);

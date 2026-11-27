@@ -20,20 +20,20 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Creates the external request for the next entry of the provisioning work list of a ticket: a request task
         /// handed to its external ticket system, or an implementation task written to the firewall. The requests of a
-        /// ticket run one after another, so nothing is created while a request of the ticket is still being processed.
+        /// ticket run one after another, so nothing is created while a request of the ticket is still being processed or
+        /// waits for a person. Started by a button or by a state, it is the same: implementation tasks on Manual targets
+        /// are left to a person; only the button of an implementation task writes one, see <see cref="ProvisionImplTask"/>.
         /// The work list is built anew from the current tasks and settings each time, so a second call creates nothing
         /// twice and a finished entry, e.g. set to done by hand, is skipped.
         /// </summary>
         /// <param name="ticketId">Ticket to provision.</param>
         /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope.</param>
         /// <param name="previousRequest">Request just finished, if the provisioning continues after it; a group change it
-        /// made may let the next request to an external ticket system wait some cycles, see <see cref="GetWaitCycles"/>,
-        /// and a release by a button it carries continues.</param>
-        /// <param name="byButton">True if a person pressed a button: the scope is released, see <see cref="ProvisioningRelease"/>.</param>
+        /// made may let the next request to an external ticket system wait some cycles, see <see cref="GetWaitCycles"/>.</param>
         /// <returns>true if a request was created or nothing is to be done; false if the provisioning failed.</returns>
-        public async Task<bool> StartProvisioning(long ticketId, long? scopeReqTaskId = null, ExternalRequest? previousRequest = null, bool byButton = false)
+        public async Task<bool> StartProvisioning(long ticketId, long? scopeReqTaskId = null, ExternalRequest? previousRequest = null)
         {
-            if (IsSingleImplTaskRequest(previousRequest))
+            if (IsSingleImplTaskRequest(previousRequest) && !ResumesProvisioning(previousRequest))
             {
                 Log.WriteInfo(kProvisioningLogTitle, $"External request {previousRequest?.Id} wrote a single implementation task of ticket {ticketId}; nothing follows it.");
                 return true;
@@ -46,9 +46,10 @@ namespace FWO.Middleware.Server
                     Log.WriteWarning(kProvisioningLogTitle, $"Ticket {ticketId} not found.");
                     return false;
                 }
-                if (await HasUnfinishedRequest(ticket.Id))
+                if ((await GetUnfinishedRequests(ticket.Id)).Count > 0)
                 {
-                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed; the next one follows when it is finished.");
+                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
+                        "the next one follows when it is finished.");
                     return true;
                 }
                 WfReqTask? scopeTask = null;
@@ -61,9 +62,8 @@ namespace FWO.Middleware.Server
                         return false;
                     }
                 }
-                ProvisioningRelease? release = byButton ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
-                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release);
-                return await CreateRequestForNextEntry(ticket, workList, previousRequest, release);
+                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask);
+                return await CreateRequestForNextEntry(ticket, workList, previousRequest);
             }
             catch (Exception exception)
             {
@@ -74,11 +74,14 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Creates the external request writing a single implementation task to the firewall, see
-        /// <see cref="WfHandler.BuildProvisioningOfImplTask"/>. The request is marked, so that nothing follows it.
+        /// <see cref="WfHandler.BuildProvisioningOfImplTask"/>. The request is marked, so that nothing follows it. Pressed
+        /// as a button while the provisioning of the ticket waits for a person, it ends the wait and is marked to let the
+        /// provisioning continue afterwards, so that it waits again or goes on.
         /// </summary>
         /// <param name="ticketId">Ticket of the implementation task.</param>
         /// <param name="implTaskId">Implementation task to write.</param>
-        /// <param name="byButton">True if a person pressed a button: the task is written on a Manual target as well.</param>
+        /// <param name="byButton">True if a person pressed the button of the task: it is written on a Manual target as well
+        /// and ends a wait of the provisioning for a person.</param>
         /// <returns>true if the request was created or nothing is to be done; false if the provisioning failed or another
         /// request of the ticket is still being processed, which is reported with an alert.</returns>
         public async Task<bool> ProvisionImplTask(long ticketId, long implTaskId, bool byButton = false)
@@ -92,10 +95,12 @@ namespace FWO.Middleware.Server
                     Log.WriteWarning(kProvisioningLogTitle, $"Implementation task {implTaskId} not found in ticket {ticketId}.");
                     return false;
                 }
-                if (await HasUnfinishedRequest(ticket.Id))
+                List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
+                if (BlocksNewRequests(unfinishedRequests, byButton))
                 {
-                    await ReportImplTaskNotWritten(ticket, reqTask, implTask,
-                        "another external request of the ticket is still being processed; start it again when that request is finished.");
+                    await ReportImplTaskNotWritten(ticket, reqTask, implTask, unfinishedRequests.All(IsWaitForPersonRequest) && !byButton
+                        ? "the provisioning of the ticket waits for a person; write it by button or start it again when the wait is over."
+                        : "another external request of the ticket is still being processed; start it again when that request is finished.");
                     return false;
                 }
                 ProvisioningWorkItem? item = await wfHandler.BuildProvisioningOfImplTask(ticket, implTaskId, byButton);
@@ -111,7 +116,10 @@ namespace FWO.Middleware.Server
                         $"is not written: its rule is written by implementation task {item.Rule!.WriterTaskNumber}, which is to be written first.");
                     return true;
                 }
-                await CreateFirewallWriteRequest(ticket, reqTask, implTask, null, true, item.Rule);
+                bool endsWait = unfinishedRequests.Count > 0;
+                await EndWaitsForPerson(unfinishedRequests, $"ended by a person writing implementation task {implTask.Id} by a button; " +
+                    "the provisioning continues after it.");
+                await CreateFirewallWriteRequest(ticket, reqTask, implTask, true, item.Rule, endsWait);
                 Log.WriteInfo(kProvisioningLogTitle, $"Created the external request for implementation task {implTask.TaskNumber} " +
                     $"of request task {reqTask.TaskNumber} of ticket {ticket.Id}.");
                 return true;
@@ -124,8 +132,7 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>Creates the external request of the next unfinished entry of the work list, if any; returns false if that failed.</summary>
-        private async Task<bool> CreateRequestForNextEntry(WfTicket ticket, ProvisioningWorkList workList, ExternalRequest? previousRequest,
-            ProvisioningRelease? release)
+        private async Task<bool> CreateRequestForNextEntry(WfTicket ticket, ProvisioningWorkList workList, ExternalRequest? previousRequest)
         {
             ProvisioningWorkItem? next = workList.Next;
             if (next == null)
@@ -136,17 +143,17 @@ namespace FWO.Middleware.Server
             if (IsWaitingEntry(next))
             {
                 // the request holds the ticket and lets the sender continue once the wait is over
-                await CreateWaitForPersonRequest(ticket, workList, next, release);
+                await CreateWaitForPersonRequest(ticket, workList, next);
                 return true;
             }
             if (next.Way == ProvisioningWay.FirewallWrite && next.ImplTask != null)
             {
                 // a firewall write follows at once: the previous write is only finished once it is published
-                await CreateFirewallWriteRequest(ticket, next.ReqTask, next.ImplTask, release, sharedRule: next.Rule);
+                await CreateFirewallWriteRequest(ticket, next.ReqTask, next.ImplTask, sharedRule: next.Rule);
             }
             else
             {
-                await CreateExternalTicketSystemRequest(ticket, workList, next, previousRequest, release);
+                await CreateExternalTicketSystemRequest(ticket, workList, next, previousRequest);
             }
             Log.WriteInfo(kProvisioningLogTitle, $"Created the external request for request task {next.ReqTask.TaskNumber}" +
                 $"{(next.ImplTask == null ? "" : $", implementation task {next.ImplTask.TaskNumber}")} of ticket {ticket.Id}.");
@@ -167,31 +174,68 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// A request without finish date is still being processed; same criterion as the unique index uidx_ext_request_one_active_per_ticket.
+        /// The requests of a ticket without finish date, which are still being processed or wait for a person; same
+        /// criterion as the unique index uidx_ext_request_one_active_per_ticket.
         /// </summary>
-        private async Task<bool> HasUnfinishedRequest(long ticketId)
+        private async Task<List<ExternalRequest>> GetUnfinishedRequests(long ticketId)
         {
-            List<ExternalRequest> unfinishedRequests = await ApiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getUnfinishedRequestsOfTicket, new { ticketId });
-            return unfinishedRequests.Count > 0;
+            return await ApiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getUnfinishedRequestsOfTicket, new { ticketId });
+        }
+
+        /// <summary>
+        /// Whether the unfinished requests of a ticket let no new request be created: any request still being processed,
+        /// and a request waiting for a person unless a person pressed a button, who decides instead of the order of the
+        /// work list. A waiting request the sender is checking right now (locked) blocks as well.
+        /// </summary>
+        private static bool BlocksNewRequests(List<ExternalRequest> unfinishedRequests, bool byButton)
+        {
+            if (unfinishedRequests.Count == 0)
+            {
+                return false;
+            }
+            return !byButton || !unfinishedRequests.All(request => IsWaitForPersonRequest(request) && !request.Locked);
+        }
+
+        /// <summary>
+        /// Ends the waits for a person a button overrides: the requests are discarded with the reason, so that the ticket
+        /// is free for the request the button creates.
+        /// </summary>
+        /// <param name="unfinishedRequests">Unfinished requests of the ticket; only those waiting for a person are ended.</param>
+        /// <param name="reason">Why the wait ended, stored with the request.</param>
+        private async Task EndWaitsForPerson(List<ExternalRequest> unfinishedRequests, string reason)
+        {
+            foreach (ExternalRequest request in unfinishedRequests.Where(IsWaitForPersonRequest))
+            {
+                request.ExtRequestState = ExtStates.ExtReqDiscarded.ToString();
+                await ApiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestProcess,
+                    new { id = request.Id, extRequestState = request.ExtRequestState, processingResponse = $"Wait {reason}" });
+                await UpdateRequestState(request);
+                Log.WriteInfo(kWaitForPersonLogTitle, $"External request {request.Id} of ticket {request.TicketId}: wait {reason}");
+            }
         }
 
         /// <summary>
         /// Creates the request writing an implementation task to the firewall. It references the implementation task,
         /// which the sender loads itself, so the request carries no ticket system and no content. It has no wait cycles:
-        /// unlike a request to an external ticket system, a previous write is only finished once it is published.
+        /// unlike a request to an external ticket system, a previous write is only finished once it is published. A single
+        /// implementation task that ended a wait for a person is marked to let the provisioning continue after it, see
+        /// <see cref="ExternalVarKeys.ResumeProvisioning"/>.
         /// </summary>
-        private async Task CreateFirewallWriteRequest(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, ProvisioningRelease? release,
-            bool singleImplTask = false, SharedRule? sharedRule = null)
+        private async Task CreateFirewallWriteRequest(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask,
+            bool singleImplTask = false, SharedRule? sharedRule = null, bool resumeProvisioning = false)
         {
             Dictionary<string, List<int>> extQueryVariables = [];
             if (await wfHandler.ResolveImplTaskManagementId(reqTask, implTask) is int managementId)
             {
                 extQueryVariables[ExternalVarKeys.ManagementId] = [managementId];
             }
-            AddRelease(extQueryVariables, release);
             if (singleImplTask)
             {
                 extQueryVariables[ExternalVarKeys.SingleImplTask] = [1];
+            }
+            if (resumeProvisioning)
+            {
+                extQueryVariables[ExternalVarKeys.ResumeProvisioning] = [1];
             }
             AddSharedRule(extQueryVariables, implTask, sharedRule);
             var variables = new
@@ -215,8 +259,7 @@ namespace FWO.Middleware.Server
         /// (connection, ticket templates, response timeout and retries), together with the request tasks it is bundled with.
         /// </summary>
         /// <exception cref="InvalidOperationException">The management has no URL or no credential for Tufin SecureChange.</exception>
-        private async Task CreateExternalTicketSystemRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem start, ExternalRequest? previousRequest,
-            ProvisioningRelease? release)
+        private async Task CreateExternalTicketSystemRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem start, ExternalRequest? previousRequest)
         {
             actSystem = ExternalTicketSystem.FromSecureChangeSettings(await GetRequestSettings(start.ReqTask.ManagementId));
             if (string.IsNullOrWhiteSpace(actSystem.Url) || actSystem.CredentialId == null)
@@ -225,7 +268,7 @@ namespace FWO.Middleware.Server
             }
             await ApplySecureChangeTemplates(ticket, start.ReqTask);
             (List<WfReqTask> contentTasks, List<WfReqTask> handledTasks) = await BundleRequestTasks(workList, start);
-            await CreateExtRequest(ticket, contentTasks, handledTasks, GetWaitCycles(start.ReqTask.TaskType, previousRequest, actSystem), release);
+            await CreateExtRequest(ticket, contentTasks, handledTasks, GetWaitCycles(start.ReqTask.TaskType, previousRequest, actSystem));
         }
 
         /// <summary>
@@ -282,17 +325,6 @@ namespace FWO.Middleware.Server
             return await wfHandler.GetManagementSettings(managementId);
         }
 
-        /// <summary>
-        /// Remembers a release by a button with the request, so the provisioning keeps it when it continues afterwards.
-        /// </summary>
-        private static void AddRelease(Dictionary<string, List<int>> extQueryVariables, ProvisioningRelease? release)
-        {
-            if (release != null)
-            {
-                extQueryVariables[ExternalVarKeys.ButtonRelease] = [release.ScopeTaskNumber ?? 0];
-            }
-        }
-
         /// <summary>Whether a task is covered by the shared rule of another task that is not finished yet.</summary>
         private bool IsCoveredByUnfinishedTask(WfReqTask reqTask, WfImplTask implTask, SharedRule? sharedRule)
         {
@@ -325,21 +357,16 @@ namespace FWO.Middleware.Server
             }
         }
 
-        /// <summary>The release by a button a finished request carries; null if it carries none.</summary>
-        private static ProvisioningRelease? ReleaseOf(ExternalRequest? request)
-        {
-            List<int>? scope = ExtQueryVariable(request, ExternalVarKeys.ButtonRelease);
-            if (scope == null || scope.Count == 0)
-            {
-                return null;
-            }
-            return new ProvisioningRelease(scope[0] > 0 ? scope[0] : null);
-        }
-
         /// <summary>Whether a request wrote a single implementation task started by its own action, which nothing follows.</summary>
         private static bool IsSingleImplTaskRequest(ExternalRequest? request)
         {
             return ExtQueryVariable(request, ExternalVarKeys.SingleImplTask) != null;
+        }
+
+        /// <summary>Whether the provisioning continues after a single implementation task, as it ended a wait for a person.</summary>
+        private static bool ResumesProvisioning(ExternalRequest? request)
+        {
+            return ExtQueryVariable(request, ExternalVarKeys.ResumeProvisioning) != null;
         }
 
         /// <summary>Reads one variable of the query variables of a request, see <see cref="ExternalVarKeys"/>.</summary>

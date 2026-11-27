@@ -37,7 +37,8 @@ namespace FWO.Test
         private static readonly List<long?> kFirstImplTask = [11];
         private static readonly List<long?> kFirstAndSecondImplTask = [11, 12];
         private static readonly List<bool> kOnlyFirstReleased = [true, false];
-        private static readonly HashSet<long> kReleasedFirstReqTask = [1];
+        private static readonly HashSet<long> kReleasedFirstImplTask = [11];
+        private static readonly HashSet<long> kReleasedSecondImplTask = [12];
         private static readonly CheckPointRulePosition kPosition =
             new("layer-uid", CheckPointPositionAnchorKind.Bottom, null, ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
 
@@ -151,10 +152,10 @@ namespace FWO.Test
             return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(kPlannedStateId));
         }
 
-        /// <summary>Builds the work list with the request task 1 released by a button.</summary>
-        private static ProvisioningWorkList BuildReleasingTheFirstRequestTask(params WfReqTask[] reqTasks)
+        /// <summary>Builds the work list with the button of implementation task 11 pressed.</summary>
+        private static ProvisioningWorkList BuildReleasingTheFirstImplTask(params WfReqTask[] reqTasks)
         {
-            return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(), kReleasedFirstReqTask);
+            return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(), kReleasedFirstImplTask);
         }
 
         private static List<long?> ImplTaskIds(ProvisioningWorkList workList)
@@ -327,7 +328,7 @@ namespace FWO.Test
             AddImplTask(reqTask, 11, 1, kManualManagementId);
             AddImplTask(reqTask, 12, 2, kAutomaticManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
@@ -346,7 +347,7 @@ namespace FWO.Test
             WfReqTask other = ReqTask(2, 2, kAutomaticManagementId);
             AddImplTask(other, 21, 1, kManualManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(released, other);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(released, other);
 
             Assert.Multiple(() =>
             {
@@ -361,7 +362,7 @@ namespace FWO.Test
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(reqTask, 11, 1, kExternalManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
@@ -499,7 +500,7 @@ namespace FWO.Test
             AddRuleImplTask(reqTask, 11, kManualManagementId);
 
             ProvisioningWorkList workList = Build(reqTask);
-            ProvisioningWorkList released = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList released = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
@@ -625,7 +626,7 @@ namespace FWO.Test
             modes.EnforcingGateways[implTask.Id] = enforcingGatewayIds;
             List<WfReqTask> reqTasks = [reqTask];
             ProvisioningWorkList workList = released
-                ? ProvisioningWorkList.Build(reqTasks, modes, kReleasedFirstReqTask)
+                ? ProvisioningWorkList.Build(reqTasks, modes, kReleasedFirstImplTask)
                 : ProvisioningWorkList.Build(reqTasks, modes);
             return (workList, implTask);
         }
@@ -723,13 +724,31 @@ namespace FWO.Test
             AddRuleImplTask(reqTask, 12, kManualManagementId);
 
             ProvisioningWorkList notReleased = Build(reqTask);
-            ProvisioningWorkList released = BuildReleasingTheFirstRequestTask(reqTask);
+            List<WfReqTask> reqTasks = [reqTask];
+            ProvisioningWorkList released = ProvisioningWorkList.Build(reqTasks, new FixedModes(), kReleasedSecondImplTask);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(notReleased.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
                 Assert.That(notReleased.Items.Select(item => item.Rule), Is.All.Null);
                 Assert.That(released.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleWithReleasedManualGateway));
+            }
+        }
+
+        [Test]
+        public void Build_ButtonOfOneManualTask_DoesNotReleaseTheOtherManualTasksOfItsRequestTask()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(reqTask, 11, 1, kManualManagementId);
+            AddImplTask(reqTask, 12, 2, kManualManagementId);
+
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kFirstAndSecondImplTask));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
+                Assert.That(workList.Items[0].ReleasedByButton, Is.True);
             }
         }
 

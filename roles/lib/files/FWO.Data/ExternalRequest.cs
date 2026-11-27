@@ -8,10 +8,13 @@ namespace FWO.Data
     {
         public const string BundledTasks = "BundledTasks";
         public const string ManagementId = "ManagementId";
-        /// <summary>Scope a person released by a button: the request task number, 0 for the whole ticket.</summary>
-        public const string ButtonRelease = "ButtonRelease";
         /// <summary>Marks a firewall write of a single implementation task started by its own action: nothing follows it.</summary>
         public const string SingleImplTask = "SingleImplTask";
+        /// <summary>
+        /// Marks a firewall write of a single implementation task that ended a wait of the provisioning for a person: the
+        /// provisioning of the ticket continues after it, so that it waits again or goes on.
+        /// </summary>
+        public const string ResumeProvisioning = "ResumeProvisioning";
         /// <summary>Gateways a new rule is installed on, written for all tasks of its group: their gateway ids.</summary>
         public const string InstallOnGateways = "InstallOnGateways";
         /// <summary>Implementation tasks of the same request task whose new rule the write covers: their task numbers.</summary>

@@ -38,10 +38,9 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Creates the request the provisioning of the ticket waits with at the given entry. It references the awaited
-        /// implementation task, without one the request task by its number, and keeps a release by a button for the
-        /// provisioning after the wait.
+        /// implementation task, without one the request task by its number.
         /// </summary>
-        private async Task CreateWaitForPersonRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem entry, ProvisioningRelease? release)
+        private async Task CreateWaitForPersonRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem entry)
         {
             Dictionary<string, List<int>> extQueryVariables = [];
             int? managementId = entry.ImplTask == null ? entry.ReqTask.ManagementId : await wfHandler.ResolveImplTaskManagementId(entry.ReqTask, entry.ImplTask);
@@ -49,7 +48,6 @@ namespace FWO.Middleware.Server
             {
                 extQueryVariables[ExternalVarKeys.ManagementId] = [id];
             }
-            AddRelease(extQueryVariables, release);
             string description = DescribeWait(workList, entry);
             var variables = new
             {
@@ -71,8 +69,8 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Checks whether the provisioning of the ticket of a request still waits for the task it references: the work
         /// list is built anew (without reporting its gaps again), and the wait goes on as long as that task is the next
-        /// entry and still waited for. Otherwise the wait is over: the awaited task was finished, its settings changed or a
-        /// person released it by a button; or it was rejected, which rejects the tasks behind it.
+        /// entry and still waited for. Otherwise the wait is over: the awaited task was finished or its settings changed;
+        /// or it was rejected, which rejects the tasks behind it.
         /// </summary>
         /// <param name="request">Request the provisioning waits with.</param>
         /// <returns>The state the request takes and its description.</returns>
@@ -89,7 +87,7 @@ namespace FWO.Middleware.Server
             {
                 return new(ExtStates.ExtReqDiscarded, $"The awaited {AwaitedTaskText(request)} no longer exists; the provisioning continues.");
             }
-            ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, null, ReleaseOf(request), false);
+            ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, null, false);
             ProvisioningWorkItem? next = workList.Next;
             if (next != null && IsWaitingEntry(next) && next.ReqTask.TaskNumber == request.TaskNumber && next.ImplTask?.Id == request.ImplTaskId)
             {
@@ -102,7 +100,7 @@ namespace FWO.Middleware.Server
             bool finished = awaited.StateId >= wfHandler.StateMatrix(awaited.TaskType).ImplementationLowestEndState;
             return new(ExtStates.ExtReqDone, finished
                 ? $"The awaited {AwaitedTaskText(request)} is finished; the provisioning continues."
-                : $"The {AwaitedTaskText(request)} is no longer waited for (e.g. its settings changed or it was released by a button); the provisioning continues.");
+                : $"The {AwaitedTaskText(request)} is no longer waited for (e.g. its settings changed); the provisioning continues.");
         }
 
         /// <summary>

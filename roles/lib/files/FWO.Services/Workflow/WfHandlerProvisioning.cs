@@ -28,16 +28,22 @@ namespace FWO.Services.Workflow
         /// request task of the ticket is provisioned.</param>
         /// <param name="release">Scope released by a button, whose implementation tasks on Manual targets are written as
         /// well; null without release.</param>
+        /// <param name="reportGaps">False to build the work list only, e.g. to check in every cycle whether a ticket still
+        /// waits for a person: the gaps were reported when the provisioning reached them.</param>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved.</exception>
-        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, ProvisioningRelease? release = null)
+        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, ProvisioningRelease? release = null,
+            bool reportGaps = true)
         {
             SetTicketEnv(ticket);
             List<WfReqTask> ticketTasks = [.. ActTicket.Tasks];
             List<WfReqTask> reqTasks = scopeTask == null ? ticketTasks : TasksOfRequestTaskScope(ticketTasks, scopeTask);
             ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, ReleasedReqTaskIds(ticketTasks, release));
-            foreach (ProvisioningGap gap in workList.Gaps)
+            if (reportGaps)
             {
-                await ReportProvisioningGap(gap);
+                foreach (ProvisioningGap gap in workList.Gaps)
+                {
+                    await ReportProvisioningGap(gap);
+                }
             }
             return workList;
         }

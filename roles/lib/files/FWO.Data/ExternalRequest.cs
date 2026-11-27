@@ -22,6 +22,12 @@ namespace FWO.Data
 
     public class ExternalRequest
     {
+        /// <summary>
+        /// Request type of a request that sends nothing: the provisioning of its ticket waits for a person implementing the
+        /// task it references (its implementation task, without one its request task); see the provisioning work list.
+        /// </summary>
+        public const string WaitForPersonType = "WaitForPerson";
+
         [JsonProperty("id"), JsonPropertyName("id")]
         public long Id { get; set; }
 

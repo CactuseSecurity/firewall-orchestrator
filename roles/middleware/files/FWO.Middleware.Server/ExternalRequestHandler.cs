@@ -96,6 +96,12 @@ namespace FWO.Middleware.Server
             {
                 Log.WriteError("External Request Update", $"Ticket not found.");
             }
+            else if (IsWaitForPersonRequest(externalRequest))
+            {
+                // checked first: it may reference an implementation task, but has written nothing
+                wfHandler.SetTicketEnv(intTicket);
+                await HandleWaitForPersonStateChange(intTicket, externalRequest);
+            }
             else if (externalRequest.ImplTaskId != null)
             {
                 wfHandler.SetTicketEnv(intTicket);

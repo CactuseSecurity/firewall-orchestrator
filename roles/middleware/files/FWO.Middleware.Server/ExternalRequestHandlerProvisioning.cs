@@ -133,16 +133,10 @@ namespace FWO.Middleware.Server
                 Log.WriteInfo(kProvisioningLogTitle, $"Nothing left to provision for ticket {ticket.Id}.");
                 return true;
             }
-            if (next.Way == ProvisioningWay.WaitForPerson)
+            if (IsWaitingEntry(next))
             {
-                Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} waits for request task {next.ReqTask.TaskNumber}" +
-                    $"{(next.ImplTask == null ? "" : $", implementation task {next.ImplTask.TaskNumber}")}, which is implemented by a person.");
-                return true;
-            }
-            if (next.WaitsForPlanning)
-            {
-                Log.WriteInfo(kProvisioningLogTitle, $"Request task {next.ReqTask.TaskNumber} of ticket {ticket.Id} is still being planned; " +
-                    "its implementation tasks are written once it is planned.");
+                // the request holds the ticket and lets the sender continue once the wait is over
+                await CreateWaitForPersonRequest(ticket, workList, next, release);
                 return true;
             }
             if (next.Way == ProvisioningWay.FirewallWrite && next.ImplTask != null)

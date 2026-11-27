@@ -342,7 +342,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task StartProvisioning_ManualTarget_CreatesNothing()
+        public async Task StartProvisioning_ManualTarget_WritesNothingAndWaitsForAPerson()
         {
             ProvisioningApiConn apiConnection = new(Ticket());
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
@@ -352,7 +352,9 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result, Is.True);
-                Assert.That(apiConnection.CreatedRequests, Is.Empty);
+                Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kImplTaskId));
             });
         }
 
@@ -402,7 +404,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task StartProvisioning_AfterAReleasedRequest_LeavesManualTargetsOfOtherRequestTasksToAPerson()
+        public async Task StartProvisioning_AfterAReleasedRequest_WaitsForManualTargetsOfOtherRequestTasks()
         {
             ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks(kDoneStateId));
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
@@ -412,7 +414,11 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result, Is.True);
-                Assert.That(apiConnection.CreatedRequests, Is.Empty);
+                Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kOtherReqTaskImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables")?.ToString(), Does.Contain("\"ButtonRelease\":[1]"),
+                    "the release is kept for the provisioning after the wait");
             });
         }
 

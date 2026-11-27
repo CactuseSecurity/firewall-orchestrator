@@ -133,6 +133,12 @@ namespace FWO.Middleware.Server
                 Log.WriteInfo(kProvisioningLogTitle, $"Nothing left to provision for ticket {ticket.Id}.");
                 return true;
             }
+            if (next.Way == ProvisioningWay.WaitForPerson)
+            {
+                Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} waits for request task {next.ReqTask.TaskNumber}" +
+                    $"{(next.ImplTask == null ? "" : $", implementation task {next.ImplTask.TaskNumber}")}, which is implemented by a person.");
+                return true;
+            }
             if (next.WaitsForPlanning)
             {
                 Log.WriteInfo(kProvisioningLogTitle, $"Request task {next.ReqTask.TaskNumber} of ticket {ticket.Id} is still being planned; " +
@@ -234,7 +240,8 @@ namespace FWO.Middleware.Server
         /// Only rule tasks are bundled. A rule change of the same connection on another gateway of the same management
         /// is merged into the task before (if the system bundles gateways); other tasks join as tasks of their own if
         /// bundling is switched on, up to the maximum number of tasks of the system. The first entry that does not fit
-        /// ends the bundle; finished entries and implementation tasks left to a person do not interrupt it.
+        /// ends the bundle, also an unfinished task implemented by a person, which nothing may overtake; finished entries
+        /// do not interrupt it.
         /// </summary>
         /// <returns>The tasks forming the content of the request and all request tasks it handles.</returns>
         private async Task<(List<WfReqTask> ContentTasks, List<WfReqTask> HandledTasks)> BundleRequestTasks(ProvisioningWorkList workList, ProvisioningWorkItem start)

@@ -13,7 +13,13 @@ namespace FWO.Services.Workflow
         ExternalTicketSystem,
 
         /// <summary>The implementation task is written directly to the firewall.</summary>
-        FirewallWrite
+        FirewallWrite,
+
+        /// <summary>
+        /// A person implements the task, e.g. on a target set to manual or for a rule FWO cannot write; the entries
+        /// behind it wait until the task is finished. Without implementation task the whole request task is concerned.
+        /// </summary>
+        WaitForPerson
     }
 
     /// <summary>
@@ -22,7 +28,8 @@ namespace FWO.Services.Workflow
     /// </summary>
     /// <param name="Way">How the entry is implemented.</param>
     /// <param name="ReqTask">Request task of the entry.</param>
-    /// <param name="ImplTask">Implementation task written to the firewall; null for an external ticket system.</param>
+    /// <param name="ImplTask">Implementation task written to the firewall or implemented by a person; null for an external
+    /// ticket system and for a request task without implementation tasks implemented by a person.</param>
     /// <param name="ExternalTicketSystem">External ticket system the request task is handed to; null for a firewall write.</param>
     /// <param name="IsFinished">Whether the task has reached the end state of the implementation phase, e.g. implemented,
     /// set to done by hand or rejected; a finished entry is not provisioned again.</param>
@@ -110,8 +117,11 @@ namespace FWO.Services.Workflow
     /// <summary>
     /// Ordered list of what a ticket provisions, built anew from the current tasks and settings each time, so it is
     /// never stored: a request task whose management hands it to an external ticket system as a whole, otherwise each
-    /// implementation task whose target management is Automatic. Manual targets are left to a person and do not block
-    /// the entries behind them. The entries are ordered by request task number, then implementation task number; they
+    /// implementation task whose target management is Automatic. Whatever a person implements instead (a manual target, a
+    /// task FWO cannot write, a task without target, a request task without implementation tasks) is an entry the
+    /// provisioning waits for, so nothing behind it overtakes it; only the implementation tasks of the same request task
+    /// do not wait for it, as they come first. Tasks without firewall change (generic, new interface) are left out. The
+    /// entries are ordered by request task number, then implementation task number; they
     /// are provisioned one after another, the next one is the first entry not finished. With an active planning phase an
     /// implementation task is only written once its request task is planned; a request task handed to an external ticket
     /// system is handed over in any state, as the external ticket system approves and plans it itself.
@@ -199,7 +209,11 @@ namespace FWO.Services.Workflow
 
         private IReadOnlySet<long> releasedReqTaskIds = kNoReleasedReqTasks;
 
-        /// <summary>Adds the entries of a request task: as a whole for an external ticket system, else one per implementation task.</summary>
+        /// <summary>
+        /// Adds the entries of a request task: as a whole for an external ticket system, else one per implementation task,
+        /// those a person implements after the ones FWO writes. A request task without implementation tasks is waited for
+        /// as a whole, as a person implements it.
+        /// </summary>
         private void AddRequestTask(WfReqTask reqTask, IProvisioningModeSource modes)
         {
             bool isRuleTask = WfHandler.IsRuleTaskType(reqTask.TaskType);
@@ -212,15 +226,48 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
+            if (reqTask.ImplementationTasks.Count == 0)
+            {
+                Log.WriteDebug(kLogTitle, $"Request task {reqTask.Id} has no implementation tasks; it is implemented by a person.");
+                AddWaitForPerson(reqTask, null, modes);
+                return;
+            }
+            int firstIndex = Items.Count;
             foreach (WfImplTask implTask in reqTask.ImplementationTasks.OrderBy(task => task.TaskNumber))
             {
                 AddImplTask(reqTask, implTask, isRuleTask, modes);
             }
+            MoveWaitingEntriesBehindTheWrittenOnes(firstIndex);
+        }
+
+        /// <summary>
+        /// Lets the implementation tasks of a request task a person implements follow those FWO writes, so these do not
+        /// wait for the person; otherwise the order by number is kept.
+        /// </summary>
+        /// <param name="firstIndex">Index of the first entry of the request task.</param>
+        private void MoveWaitingEntriesBehindTheWrittenOnes(int firstIndex)
+        {
+            List<ProvisioningWorkItem> entries = Items.GetRange(firstIndex, Items.Count - firstIndex);
+            Items.RemoveRange(firstIndex, entries.Count);
+            Items.AddRange(entries.Where(item => item.Way != ProvisioningWay.WaitForPerson));
+            Items.AddRange(entries.Where(item => item.Way == ProvisioningWay.WaitForPerson));
+        }
+
+        /// <summary>
+        /// Adds an entry a person implements: an implementation task, or the whole request task without one. It is
+        /// finished once the task reaches the end state of the implementation phase, e.g. done or rejected.
+        /// </summary>
+        private void AddWaitForPerson(WfReqTask reqTask, WfImplTask? implTask, IProvisioningModeSource modes)
+        {
+            WfTaskBase task = implTask == null ? reqTask : implTask;
+            bool isFinished = task.StateId >= modes.GetImplementationEndState(task.TaskType);
+            Items.Add(new(ProvisioningWay.WaitForPerson, reqTask, implTask, null, isFinished));
         }
 
         /// <summary>
         /// Adds the request task as a whole if the implementation mode of its management is external ticket system.
-        /// Without a selected system the task is reported instead. Returns whether the request task is handled this way.
+        /// Without a selected system the task is reported and waited for, as nobody hands it over. Returns whether the
+        /// request task is handled this way.
         /// </summary>
         private bool TryAddExternalTicketSystemEntry(WfReqTask reqTask, bool isRuleTask, IProvisioningModeSource modes)
         {
@@ -237,13 +284,17 @@ namespace FWO.Services.Workflow
                 {
                     Gaps.Add(new(reqTask, null, managementId, NoExternalTicketSystemSelectedReason(managementId)));
                 }
+                AddWaitForPerson(reqTask, null, modes);
                 return true;
             }
             Items.Add(new(ProvisioningWay.ExternalTicketSystem, reqTask, null, system, isFinished));
             return true;
         }
 
-        /// <summary>Adds an implementation task along the implementation mode of its target, or reports it as gap.</summary>
+        /// <summary>
+        /// Adds an implementation task along the implementation mode of its target; a task FWO does not write is waited
+        /// for, a target set to external ticket system is reported as gap as well.
+        /// </summary>
         private void AddImplTask(WfReqTask reqTask, WfImplTask implTask, bool isRuleTask, IProvisioningModeSource modes)
         {
             if (isRuleTask)
@@ -254,11 +305,13 @@ namespace FWO.Services.Workflow
             // an object implementation task names its target itself; the management of its request task is no fallback
             if (implTask.ManagementId is not > 0 && implTask.DeviceId is not > 0)
             {
-                Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} has no target management to provision.");
+                Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} has no target management; it is implemented by a person.");
+                AddWaitForPerson(reqTask, implTask, modes);
                 return;
             }
             if (!TryGetTargetManagement(reqTask, implTask, modes, out int managementId))
             {
+                AddWaitForPerson(reqTask, implTask, modes);
                 return;
             }
             bool isFinished = implTask.StateId >= modes.GetImplementationEndState(implTask.TaskType);
@@ -270,61 +323,90 @@ namespace FWO.Services.Workflow
                 case ProvisioningImplementationMode.Manual when releasedReqTaskIds.Contains(reqTask.Id):
                     Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, isFinished, IsBeingPlanned(reqTask, modes), true));
                     break;
-                case ProvisioningImplementationMode.RerouteToExternalTicketSystem when !isFinished:
-                    Gaps.Add(new(reqTask, implTask, managementId, $"target management {managementId} is set to external ticket system, " +
-                        "but the implementation task can only be written to the firewall or implemented manually."));
+                case ProvisioningImplementationMode.RerouteToExternalTicketSystem:
+                    if (!isFinished)
+                    {
+                        Gaps.Add(new(reqTask, implTask, managementId, $"target management {managementId} is set to external ticket system, " +
+                            "but the implementation task can only be written to the firewall or implemented manually."));
+                    }
+                    AddWaitForPerson(reqTask, implTask, modes);
                     break;
                 default:
                     Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} is implemented manually.");
+                    AddWaitForPerson(reqTask, implTask, modes);
                     break;
             }
         }
 
         /// <summary>
-        /// Adds a rule implementation task along the implementation mode for rules of its gateway. A task without gateway
-        /// is left to a person, as nothing tells where to write the rule.
+        /// Adds a rule implementation task along the implementation mode for rules of its gateway. A task FWO does not
+        /// write is waited for: on a manual or external gateway, when the rule cannot be written, and without gateway, as
+        /// nothing tells where to write the rule.
         /// </summary>
         private void AddRuleImplTask(WfReqTask reqTask, WfImplTask implTask, IProvisioningModeSource modes)
         {
             if (implTask.DeviceId is not int gatewayId || gatewayId <= 0)
             {
-                Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} has no gateway to write the rule to.");
+                Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} has no gateway to write the rule to; it is implemented by a person.");
+                AddWaitForPerson(reqTask, implTask, modes);
                 return;
             }
             if (!TryGetTargetManagement(reqTask, implTask, modes, out int managementId))
             {
+                AddWaitForPerson(reqTask, implTask, modes);
                 return;
             }
             bool isFinished = implTask.StateId >= modes.GetImplementationEndState(implTask.TaskType);
+            RuleModeDecision decision = DecideByRuleMode(reqTask, implTask, gatewayId, modes);
+            string? gapReason = decision.GapReason;
+            if (decision.IsWritten && !isFinished)
+            {
+                gapReason = RuleNotWrittenReason(implTask, gatewayId, modes);
+            }
+            if (!isFinished && gapReason != null)
+            {
+                Gaps.Add(new(reqTask, implTask, managementId, gapReason));
+            }
+            if (!decision.IsWritten || gapReason != null)
+            {
+                AddWaitForPerson(reqTask, implTask, modes);
+                return;
+            }
+            Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, isFinished, IsBeingPlanned(reqTask, modes), decision.Released));
+        }
+
+        /// <summary>What the implementation mode for rules lets FWO do with the rule of a task.</summary>
+        /// <param name="IsWritten">Whether FWO writes the rule as far as the mode is concerned.</param>
+        /// <param name="Released">Whether it is written on a manual gateway as a person released it by a button.</param>
+        /// <param name="GapReason">Why the rule is not written, if this is to be reported; null for a rule written, or
+        /// simply implemented manually on its own manual gateway.</param>
+        private readonly record struct RuleModeDecision(bool IsWritten, bool Released, string? GapReason);
+
+        /// <summary>
+        /// Decides along the strictest implementation mode for rules of the gateways of a task: external ticket system
+        /// and manual (without release by a button) let a person implement it; a reason is reported for external ticket
+        /// system and for a manual gateway other than the one of the task.
+        /// </summary>
+        private RuleModeDecision DecideByRuleMode(WfReqTask reqTask, WfImplTask implTask, int gatewayId, IProvisioningModeSource modes)
+        {
             (ProvisioningImplementationMode mode, int decidingGatewayId) = StrictestRuleMode(gatewayId, implTask, modes);
-            bool released = mode == ProvisioningImplementationMode.Manual && releasedReqTaskIds.Contains(reqTask.Id);
             if (mode == ProvisioningImplementationMode.RerouteToExternalTicketSystem)
             {
-                if (!isFinished)
-                {
-                    Gaps.Add(new(reqTask, implTask, managementId, $"gateway {decidingGatewayId} is set to external ticket system, " +
-                        "but the implementation task can only be written to the firewall or implemented manually."));
-                }
-                return;
+                return new(false, false, $"gateway {decidingGatewayId} is set to external ticket system, " +
+                    "but the implementation task can only be written to the firewall or implemented manually.");
             }
-            if (mode != ProvisioningImplementationMode.Automatic && !released)
+            bool released = mode == ProvisioningImplementationMode.Manual && releasedReqTaskIds.Contains(reqTask.Id);
+            if (mode == ProvisioningImplementationMode.Automatic || released)
             {
-                if (!isFinished && decidingGatewayId != gatewayId)
-                {
-                    Gaps.Add(new(reqTask, implTask, managementId, $"the rule also takes effect on gateway {decidingGatewayId}, which is set to manual, " +
-                        "so it is not written automatically; release it by button or implement it manually."));
-                    return;
-                }
-                Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} is implemented manually.");
-                return;
+                return new(true, released, null);
             }
-            string? notWrittenReason = isFinished ? null : RuleNotWrittenReason(implTask, gatewayId, modes);
-            if (notWrittenReason != null)
+            if (decidingGatewayId != gatewayId)
             {
-                Gaps.Add(new(reqTask, implTask, managementId, notWrittenReason));
-                return;
+                return new(false, false, $"the rule also takes effect on gateway {decidingGatewayId}, which is set to manual, " +
+                    "so it is not written automatically; release it by button or implement it manually.");
             }
-            Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, isFinished, IsBeingPlanned(reqTask, modes), released));
+            Log.WriteDebug(kLogTitle, $"Implementation task {implTask.Id} of request task {reqTask.Id} is implemented manually.");
+            return new(false, false, null);
         }
 
         /// <summary>

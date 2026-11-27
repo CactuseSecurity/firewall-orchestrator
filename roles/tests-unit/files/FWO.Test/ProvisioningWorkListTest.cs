@@ -112,6 +112,14 @@ namespace FWO.Test
             {
                 return planningEndState;
             }
+
+            /// <summary>Finished implementation tasks that wrote a shared rule, by id.</summary>
+            public HashSet<long> SharedRuleWriters { get; } = [];
+
+            public bool WroteSharedRule(WfImplTask implTask)
+            {
+                return SharedRuleWriters.Contains(implTask.Id);
+            }
         }
 
         private static WfReqTask ReqTask(long id, int taskNumber, int? managementId, string taskType = nameof(WfTaskType.group_create), int stateId = kOpenStateId)
@@ -751,6 +759,77 @@ namespace FWO.Test
                 Assert.That(workList.Items[0].ReleasedByButton, Is.True);
             }
         }
+
+        /// <summary>Three new rules of one request task in the same layer; the first task is finished.</summary>
+        private static (WfReqTask ReqTask, FixedModes Modes) SharedRuleWithFinishedFirstTask(bool finishedByItsWrite)
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId, stateId: kDoneStateId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+            AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+            FixedModes modes = new();
+            if (finishedByItsWrite)
+            {
+                modes.SharedRuleWriters.Add(11);
+            }
+            return (reqTask, modes);
+        }
+
+        private static readonly List<int> kSecondAndThirdGateways = [kSecondAutomaticGatewayId, kThirdAutomaticGatewayId];
+        private static readonly List<int> kThirdTaskCovered = [3];
+        private static readonly List<int> kAllThreeGateways = [kAutomaticManagementId, kSecondAutomaticGatewayId, kThirdAutomaticGatewayId];
+
+        [Test]
+        public void Build_WriterOfASharedRuleFinishedByHand_TheOpenTasksShareARuleOfTheirOwn()
+        {
+            (WfReqTask reqTask, FixedModes modes) = SharedRuleWithFinishedFirstTask(false);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            SharedRule? sharedRule = workList.Items[1].Rule;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule, Is.Null, "the task finished by hand drops out");
+                Assert.That(sharedRule?.WriterTaskNumber, Is.EqualTo(2));
+                Assert.That(sharedRule?.InstallOnGatewayIds, Is.EqualTo(kSecondAndThirdGateways));
+                Assert.That(sharedRule?.CoveredTaskNumbers, Is.EqualTo(kThirdTaskCovered));
+                Assert.That(workList.Items[2].Rule, Is.SameAs(sharedRule));
+            }
+        }
+
+        [Test]
+        public void Build_WriterOfASharedRuleFinishedByItsWrite_TheOthersTakeOverItsResult()
+        {
+            (WfReqTask reqTask, FixedModes modes) = SharedRuleWithFinishedFirstTask(true);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items.Select(item => item.Rule?.WriterTaskNumber), Is.All.EqualTo(1));
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kAllThreeGateways));
+            }
+        }
+
+        [Test]
+        public void Build_CoveredTaskFinishedByHand_IsNotInstalledOnAgain()
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId, stateId: kDoneStateId);
+            AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kFirstAndThirdGateways));
+                Assert.That(workList.Items[0].Rule?.CoveredTaskNumbers, Is.EqualTo(kThirdTaskCovered));
+                Assert.That(workList.Items[1].Rule, Is.Null);
+            }
+        }
+
+        private static readonly List<int> kFirstAndThirdGateways = [kAutomaticManagementId, kThirdAutomaticGatewayId];
 
         [Test]
         public void Build_ChangedRulesOfOneRequestTask_AreNotShared()

@@ -1,8 +1,10 @@
+using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Logging;
+using System.Text.Json;
 
 namespace FWO.Services.Workflow
 {
@@ -16,6 +18,12 @@ namespace FWO.Services.Workflow
 
         /// <summary>Gateways the rules of each rule_modify and rule_delete task take effect on, by implementation task id.</summary>
         private Dictionary<long, List<int>> ruleEnforcingGatewayIds = [];
+
+        /// <summary>Finished implementation tasks whose done firewall write wrote a new rule shared with other tasks.</summary>
+        private HashSet<long> sharedRuleWriterIds = [];
+
+        /// <summary>States of a firewall write that wrote its rule.</summary>
+        private static readonly HashSet<string> kWrittenRequestStates = [ExtStates.ExtReqDone.ToString(), ExtStates.ExtReqAcknowledged.ToString()];
 
         /// <summary>No implementation task is released by a button: Manual targets are left to a person.</summary>
         private static readonly HashSet<long> kNoReleasedImplTasks = [];
@@ -82,6 +90,7 @@ namespace FWO.Services.Workflow
             await EnsureDevicesLoaded();
             await LoadRuleEnforcingGateways(ticket, reqTasks);
             await LoadPlaceholderReasons(reqTasks);
+            await LoadSharedRuleWriters(ticket, reqTasks);
             List<int> gatewayIds = [.. ProvisioningGatewayIds(reqTasks).Concat(ruleEnforcingGatewayIds.Values.SelectMany(ids => ids)).Distinct()];
             await EnsureAutoPlanSettings(gatewayIds, ProvisioningManagementIds(reqTasks));
             if (AutoPlanSettingsOverride == null && (autoPlanResolveFailed || !autoPlanCache.ContainsKey((DeviceSpecificScopeType.Global, null))))
@@ -144,6 +153,45 @@ namespace FWO.Services.Workflow
         }
 
         private int ManagementOfRuleTask(WfImplTask implTask) => ImplTaskManagementId(null, implTask) ?? 0;
+
+        /// <summary>
+        /// Loads which finished new-rule tasks wrote a rule shared with other tasks, see
+        /// <see cref="IProvisioningModeSource.WroteSharedRule"/>; only needed if such a finished task exists. Without them
+        /// a rule already written could be written a second time, so the work list is not built if they cannot be loaded.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The requests of the ticket could not be loaded.</exception>
+        private async Task LoadSharedRuleWriters(WfTicket ticket, List<WfReqTask> reqTasks)
+        {
+            sharedRuleWriterIds = [];
+            bool hasFinishedNewRuleTask = reqTasks.SelectMany(task => task.ImplementationTasks)
+                .Any(implTask => implTask.TaskType == nameof(WfTaskType.access) && implTask.DeviceId is > 0
+                    && implTask.StateId >= StateMatrix(implTask.TaskType).ImplementationLowestEndState);
+            if (!hasFinishedNewRuleTask || apiConnection == null)
+            {
+                return;
+            }
+            try
+            {
+                List<ExternalRequest> writes = await apiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getSharedRuleWritesOfTicket, new { ticketId = ticket.Id });
+                sharedRuleWriterIds = [.. writes.Where(request => kWrittenRequestStates.Contains(request.ExtRequestState) && CoversOtherTasks(request))
+                    .Select(request => request.ImplTaskId).OfType<long>()];
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException($"The firewall writes of ticket {ticket.Id} could not be loaded; nothing of ticket {ticket.Id} is provisioned.", exception);
+            }
+        }
+
+        /// <summary>Whether a firewall write covered other tasks with the rule it wrote, see <see cref="ExternalVarKeys.CoveredTasks"/>.</summary>
+        private static bool CoversOtherTasks(ExternalRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.ExtQueryVariables))
+            {
+                return false;
+            }
+            Dictionary<string, List<int>>? variables = JsonSerializer.Deserialize<Dictionary<string, List<int>>>(request.ExtQueryVariables);
+            return variables != null && variables.TryGetValue(ExternalVarKeys.CoveredTasks, out List<int>? coveredTasks) && coveredTasks.Count > 0;
+        }
 
         /// <summary>The gateways the given rules take effect on, each once.</summary>
         private static List<int> GatewayIdsOfRules(List<string> ruleUids, Dictionary<string, List<Device>> gatewaysByRuleUid)
@@ -241,6 +289,12 @@ namespace FWO.Services.Workflow
             public int GetImplementationEndState(string taskType)
             {
                 return handler.StateMatrix(taskType).ImplementationLowestEndState;
+            }
+
+            /// <inheritdoc/>
+            public bool WroteSharedRule(WfImplTask implTask)
+            {
+                return handler.sharedRuleWriterIds.Contains(implTask.Id);
             }
 
             /// <inheritdoc/>

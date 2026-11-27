@@ -101,6 +101,12 @@ namespace FWO.Services.Workflow
         /// <summary>Lowest end state of the implementation phase for a task type.</summary>
         int GetImplementationEndState(string taskType);
 
+        /// <summary>
+        /// Whether a finished implementation task wrote a new rule shared with other tasks, see <see cref="SharedRule"/>:
+        /// a done firewall write of it covered other tasks. False for a task finished by hand.
+        /// </summary>
+        bool WroteSharedRule(WfImplTask implTask);
+
         /// <summary>Lowest end state of the planning phase for a task type; null if the planning phase is not active.</summary>
         int? GetPlanningEndState(string taskType);
     }
@@ -158,12 +164,14 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Lets the new rules of the implementation tasks of a request task that are written to the same rulebase of the
         /// same management be written once, see <see cref="SharedRule"/>. Only tasks the work list writes take part; a
-        /// task left to a person keeps its own rule.
+        /// task left to a person keeps its own rule. A finished task only takes part if it wrote the shared rule, so the
+        /// others take over its result; one finished by hand drops out, and the open tasks share a rule of their own
+        /// instead of each writing one.
         /// </summary>
         private void ShareNewRulesOfTheSameRulebase(IProvisioningModeSource modes)
         {
             List<IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int>> groups = [.. Enumerable.Range(0, Items.Count)
-                .Where(index => RulebaseKeyOf(Items[index]) != null)
+                .Where(index => SharesNewRule(Items[index], modes))
                 .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])!))
                 .Where(group => group.Count() > 1)];
             foreach (IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int> group in groups)
@@ -179,6 +187,10 @@ namespace FWO.Services.Workflow
                 }
             }
         }
+
+        /// <summary>Whether an entry takes part in sharing a new rule: an open firewall write of a new rule, or a finished one that wrote the shared rule.</summary>
+        private static bool SharesNewRule(ProvisioningWorkItem item, IProvisioningModeSource modes) =>
+            RulebaseKeyOf(item) != null && (!item.IsFinished || modes.WroteSharedRule(item.ImplTask!));
 
         /// <summary>The rulebase a new rule of a firewall write goes to; null for other entries or without position.</summary>
         private static string? RulebaseKeyOf(ProvisioningWorkItem item)

@@ -30,6 +30,9 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
     /// <summary>Rules with the gateways they take effect on, returned for the query of the enforcing gateways.</summary>
     public List<Rule> EnforcingRules { get; } = [];
 
+    /// <summary>Finished firewall writes of the ticket that covered other tasks with a shared rule.</summary>
+    public List<ExternalRequest> SharedRuleWrites { get; } = [];
+
     /// <summary>Modelling connections returned for the query of a connection by id.</summary>
     public List<FWO.Data.Modelling.ModellingConnection> Connections { get; } = [];
 
@@ -191,6 +194,7 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
             _ when query == RuleQueries.getRuleLayers => RuleLayers.Rules,
             _ when query == RuleQueries.getSectionLinks => RuleLayers.SectionLinks,
             _ when query == RuleQueries.getRuleEnforcingGateways => EnforcingRules,
+            _ when query == ExtRequestQueries.getSharedRuleWritesOfTicket => SharedRuleWrites,
             _ when query == DeviceSpecificSettingsQueries.upsertNode => UpsertNode(variables),
             _ when query == DeviceSpecificSettingsQueries.applyPatch => ApplyPatch(variables),
             _ when query == DeviceSpecificSettingsQueries.deleteOverrides => DeleteOverrides(variables),

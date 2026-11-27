@@ -296,6 +296,77 @@ namespace FWO.Test
             });
         }
 
+        private const int kSecondAutomaticGatewayId = 4;
+
+        /// <summary>
+        /// A new rule on two automatic gateways of the same layer, the task on the first gateway finished; the api returns
+        /// the given finished writes of the ticket.
+        /// </summary>
+        private static (WfHandler Handler, WfTicket Ticket) SharedRuleWithFinishedFirstTask(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            WfHandler handler = CreateRuleHandler(api);
+            handler.Devices.Add(new Device { Id = kSecondAutomaticGatewayId, Name = "gw-automatic-2", Management = handler.Devices[1].Management });
+            WfReqTask reqTask = AccessTask(kAutomaticGatewayId, kSecondAutomaticGatewayId);
+            reqTask.ImplementationTasks[0].StateId = kEndStateId;
+            return (handler, Ticket(reqTask));
+        }
+
+        private static ExternalRequest SharedRuleWrite(string state, string extQueryVariables = "{\"ManagementId\":[20],\"CoveredTasks\":[2]}") => new()
+        {
+            Id = 1,
+            TicketId = kTicketId,
+            ImplTaskId = kAutomaticGatewayId * 100,
+            ExtRequestState = state,
+            ExtQueryVariables = extQueryVariables
+        };
+
+        [Test]
+        public async Task BuildProvisioningWorkList_TaskThatWroteASharedRule_IsTheWriterOfTheOthers()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(ExtStates.ExtReqAcknowledged.ToString()));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule?.WriterTaskNumber), Is.All.EqualTo(1));
+        }
+
+        [TestCase(nameof(ExtStates.ExtReqDiscarded), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAckRejected), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAcknowledged), "{\"CoveredTasks\":[]}")]
+        public async Task BuildProvisioningWorkList_FinishedTaskWithoutWrittenSharedRule_DropsOut(string state, string extQueryVariables)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(state, extQueryVariables));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule), Is.All.Null, "the open task writes its rule alone");
+        }
+
+        [Test]
+        public void BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.FailingQuery = ExtRequestQueries.getSharedRuleWritesOfTicket;
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(ticket));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_NoFinishedNewRule_LoadsNoWrites()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateRuleHandler(api);
+
+            await handler.BuildProvisioningWorkList(Ticket(AccessTask(kAutomaticGatewayId)));
+
+            Assert.That(api.Calls.Select(call => call.Query), Has.None.EqualTo(ExtRequestQueries.getSharedRuleWritesOfTicket));
+        }
+
         [Test]
         public void BuildProvisioningWorkList_GatewaysOfTheRulesCannotBeLoaded_ProvisionsNothing()
         {

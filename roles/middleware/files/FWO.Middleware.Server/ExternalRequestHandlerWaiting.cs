@@ -18,7 +18,7 @@ namespace FWO.Middleware.Server
     public sealed record WaitForPersonCheck(ExtStates State, string Message);
 
     /// <summary>
-    /// Requests the provisioning of a ticket waits with, see <see cref="ExternalRequest.WaitForPersonType"/>: an entry of
+    /// Requests the provisioning of a ticket waits with, see <see cref="ExternalVarKeys.WaitForPerson"/>: an entry of
     /// the work list a person implements, or a request task still being planned, holds back the entries behind it. The
     /// request sends nothing; in every cycle the work list is built anew, and the provisioning continues as soon as it no
     /// longer waits for that entry.
@@ -28,9 +28,9 @@ namespace FWO.Middleware.Server
         private const string kWaitForPersonLogTitle = "Wait For Person";
         private const string kWaitForPersonRequester = "Provisioning";
 
-        /// <summary>Whether a request is one the provisioning waits with for a person.</summary>
+        /// <summary>Whether a request is one the provisioning waits with for a person, marked in its query variables.</summary>
         internal static bool IsWaitForPersonRequest(ExternalRequest? request) =>
-            request?.ExtRequestType == ExternalRequest.WaitForPersonType;
+            ExtQueryVariable(request, ExternalVarKeys.WaitForPerson) != null;
 
         /// <summary>Whether the provisioning waits at an entry: a person implements it, or its request task is still being planned.</summary>
         private static bool IsWaitingEntry(ProvisioningWorkItem item) =>
@@ -38,11 +38,12 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Creates the request the provisioning of the ticket waits with at the given entry. It references the awaited
-        /// implementation task, without one the request task by its number.
+        /// implementation task, without one the request task by its number, and carries the task type of the awaited task
+        /// like any other request; the wait is marked in its query variables.
         /// </summary>
         private async Task CreateWaitForPersonRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem entry)
         {
-            Dictionary<string, List<int>> extQueryVariables = [];
+            Dictionary<string, List<int>> extQueryVariables = new() { [ExternalVarKeys.WaitForPerson] = [1] };
             int? managementId = entry.ImplTask == null ? entry.ReqTask.ManagementId : await wfHandler.ResolveImplTaskManagementId(entry.ReqTask, entry.ImplTask);
             if (managementId is int id && id > 0)
             {
@@ -55,7 +56,7 @@ namespace FWO.Middleware.Server
                 ticketId = ticket.Id,
                 taskNumber = entry.ReqTask.TaskNumber,
                 extTicketSystem = "",
-                extTaskType = ExternalRequest.WaitForPersonType,
+                extTaskType = entry.ImplTask?.TaskType ?? entry.ReqTask.TaskType,
                 extTaskContent = description,
                 extQueryVariables = JsonSerializer.Serialize(extQueryVariables),
                 extRequestState = ExtStates.ExtReqInitialized.ToString(),

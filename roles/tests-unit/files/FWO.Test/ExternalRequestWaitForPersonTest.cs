@@ -30,6 +30,9 @@ namespace FWO.Test
         private const int kDoneStateId = 631;
         private const int kRejectedStateId = 700;
 
+        /// <summary>Marks a request the provisioning waits with for a person, see <see cref="ExternalVarKeys.WaitForPerson"/>.</summary>
+        private const string kWaitMarker = "\"WaitForPerson\":[1]";
+
         private static readonly List<WfExtState> kExtStates =
         [
             new() { Id = 1, Name = ExtStates.ExtReqInitialized.ToString(), StateId = 1 },
@@ -176,9 +179,9 @@ namespace FWO.Test
                 TicketId = kTicketId,
                 TaskNumber = 1,
                 ImplTaskId = implTaskId,
-                ExtRequestType = ExternalRequest.WaitForPersonType,
+                ExtRequestType = WfTaskType.group_create.ToString(),
                 ExtRequestState = state ?? ExtStates.ExtReqInitialized.ToString(),
-                ExtQueryVariables = "{\"ManagementId\":[1]}",
+                ExtQueryVariables = "{\"WaitForPerson\":[1],\"ManagementId\":[1]}",
                 Locked = true
             };
         }
@@ -228,9 +231,10 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.True);
                 Assert.That(created, Has.Count.EqualTo(1));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
                 Assert.That(Variable(created[0], "taskNumber"), Is.EqualTo(1));
+                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(WfTaskType.group_create.ToString()), "the task type of the awaited task");
                 Assert.That(Variable(created[0], "extTicketSystem"), Is.EqualTo(""));
                 Assert.That(Variable(created[0], "extTaskContent")?.ToString(), Does.Contain("request task 1, implementation task 1, which is implemented by a person"));
             }
@@ -250,7 +254,7 @@ namespace FWO.Test
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(created, Has.Count.EqualTo(1));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
                 Assert.That(Variable(created[0], "implTaskId"), Is.Null);
                 Assert.That(Variable(created[0], "taskNumber"), Is.EqualTo(1));
             }
@@ -379,7 +383,7 @@ namespace FWO.Test
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
                 Assert.That(created, Has.Count.EqualTo(1));
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kSecondReqTaskImplTaskId), "the next manual task is waited for");
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
             }
         }
 
@@ -395,7 +399,7 @@ namespace FWO.Test
             {
                 Assert.That(created, Has.Count.EqualTo(1));
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kSecondReqTaskImplTaskId));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(WfTaskType.group_create.ToString()));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Not.Contain(kWaitMarker), "the next task is written");
             }
         }
 
@@ -538,7 +542,7 @@ namespace FWO.Test
                 Assert.That(FinalStatesOfTheWait(apiConnection), Is.EqualTo(new List<string?> { ExtStates.ExtReqDiscarded.ToString() }));
                 Assert.That(created, Has.Count.EqualTo(1));
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(WfTaskType.group_create.ToString()), "the manual task is written");
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Not.Contain(kWaitMarker), "the manual task is written");
                 Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain("\"ResumeProvisioning\":[1]"));
             }
         }
@@ -614,7 +618,7 @@ namespace FWO.Test
             {
                 Assert.That(created, Has.Count.EqualTo(1), "the provisioning waits again for the open manual task");
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
                 Assert.That(ticket.Tasks[0].StateId, Is.EqualTo(kOpenStateId), "a rejected single task does not reject other tasks");
             }
         }
@@ -653,7 +657,7 @@ namespace FWO.Test
             {
                 Assert.That(created, Has.Count.EqualTo(1));
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
-                Assert.That(Variable(created[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
             }
         }
     }

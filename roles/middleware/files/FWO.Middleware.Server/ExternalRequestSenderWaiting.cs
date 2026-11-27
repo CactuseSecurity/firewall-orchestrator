@@ -5,7 +5,7 @@ namespace FWO.Middleware.Server
 {
     /// <summary>
     /// Checking of the requests the provisioning of a ticket waits with for a person, see
-    /// <see cref="ExternalRequest.WaitForPersonType"/>.
+    /// <see cref="ExternalVarKeys.WaitForPerson"/>.
     /// </summary>
     public partial class ExternalRequestSender
     {

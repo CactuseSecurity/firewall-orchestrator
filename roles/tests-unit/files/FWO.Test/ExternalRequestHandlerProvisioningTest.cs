@@ -353,7 +353,7 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.True);
                 Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
-                Assert.That(Variable(apiConnection.CreatedRequests[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables")?.ToString(), Does.Contain("\"WaitForPerson\":[1]"));
                 Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kImplTaskId));
             });
         }
@@ -374,9 +374,10 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.True);
                 Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
-                Assert.That(Variable(apiConnection.CreatedRequests[0], "extTaskType"), Is.EqualTo(ExternalRequest.WaitForPersonType));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables")?.ToString(), Does.Contain("\"WaitForPerson\":[1]"));
                 Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kSecondImplTaskId));
-                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"ManagementId\":[1]}"));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"WaitForPerson\":[1],\"ManagementId\":[1]}"),
+                    "the former release is not carried over");
             });
         }
 

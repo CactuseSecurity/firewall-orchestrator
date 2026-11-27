@@ -15,6 +15,11 @@ namespace FWO.Data
         /// provisioning of the ticket continues after it, so that it waits again or goes on.
         /// </summary>
         public const string ResumeProvisioning = "ResumeProvisioning";
+        /// <summary>
+        /// Marks a request that sends nothing: the provisioning of its ticket waits for a person implementing the task it
+        /// references (its implementation task, without one its request task); see the provisioning work list.
+        /// </summary>
+        public const string WaitForPerson = "WaitForPerson";
         /// <summary>Gateways a new rule is installed on, written for all tasks of its group: their gateway ids.</summary>
         public const string InstallOnGateways = "InstallOnGateways";
         /// <summary>Implementation tasks of the same request task whose new rule the write covers: their task numbers.</summary>
@@ -25,12 +30,6 @@ namespace FWO.Data
 
     public class ExternalRequest
     {
-        /// <summary>
-        /// Request type of a request that sends nothing: the provisioning of its ticket waits for a person implementing the
-        /// task it references (its implementation task, without one its request task); see the provisioning work list.
-        /// </summary>
-        public const string WaitForPersonType = "WaitForPerson";
-
         [JsonProperty("id"), JsonPropertyName("id")]
         public long Id { get; set; }
 

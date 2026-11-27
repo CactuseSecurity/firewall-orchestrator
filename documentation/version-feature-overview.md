@@ -283,3 +283,8 @@ For a feature-centric, thematically grouped view see
 
 ### 9.9.5 - 23.11.2026
 - Notifications: an email priority (Low, Normal, High) can be set per notification; Low and High set the Importance, Priority and X-Priority headers, which common email clients show as a marker.
+
+### 9.9.6 - 25.11.2026
+- The state action **"Create external requests"** waits for tasks a person implements (mode manual, not writable, without implementation tasks) instead of skipping them, so that no later task overtakes them; it continues once they are done, a rejection rejects the following tasks. The wait is visible as an external request of type "WaitForPerson".
+- A manual task is written to the firewall only by the button on that implementation task; buttons on a ticket or request task start the implementation like the state does.
+- "Create implementation tasks" raises an alert for each target set to manual of a request task whose other targets get implementation tasks.

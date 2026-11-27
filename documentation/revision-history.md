@@ -25,6 +25,16 @@
   - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
 - UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
   - the header above the modelled objects of the variance report shows the owner name instead of being empty
+- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
+  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
+  - the wait is an external request of type `WaitForPerson`, shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
+  - behaviour change: offered as a button on a ticket or request task, "Create external requests" no longer writes implementation tasks on targets set to manual; it starts the implementation like the state does. Only the button on a single implementation task writes such a task; while the ticket waits it ends the wait, and the implementation continues afterwards. Installations using such buttons to write manual tasks of a whole ticket or request task use the button on the implementation tasks instead
+  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
+  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the request type and lock
+- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
+- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
+  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
+  - a covered task finished by hand no longer gets the rule installed on its gateway
 
 
 ## 9.9.5 - 23.11.2026

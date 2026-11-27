@@ -199,7 +199,7 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// qad heuristic: wait after a network object group change in the external system before sending
-        /// the next request (public only for unit testing).
+        /// the next request to an external ticket system (public only for unit testing). A firewall write never waits.
         /// Waits before an access request, before a rule modification or deletion implemented by Tufin SC,
         /// or before any request if the old request created new objects in the group.
         /// The new object detection only recognizes the Tufin SC request format.

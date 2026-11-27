@@ -17,9 +17,6 @@ namespace FWO.Middleware.Server
         private const string kProvisioningLogTitle = "Provisioning";
         private const string kWorkflowAlertSource = "workflow";
 
-        /// <summary>A firewall write is handled by no external ticket system.</summary>
-        private static readonly ExternalTicketSystem kNoExternalTicketSystem = new();
-
         /// <summary>
         /// Creates the external request for the next entry of the provisioning work list of a ticket: a request task
         /// handed to its external ticket system, or an implementation task written to the firewall. The requests of a
@@ -30,8 +27,8 @@ namespace FWO.Middleware.Server
         /// <param name="ticketId">Ticket to provision.</param>
         /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope.</param>
         /// <param name="previousRequest">Request just finished, if the provisioning continues after it; a group change it
-        /// made may let the next request wait some cycles, see <see cref="GetWaitCycles"/>, and a release by a button it
-        /// carries continues.</param>
+        /// made may let the next request to an external ticket system wait some cycles, see <see cref="GetWaitCycles"/>,
+        /// and a release by a button it carries continues.</param>
         /// <param name="byButton">True if a person pressed a button: the scope is released, see <see cref="ProvisioningRelease"/>.</param>
         /// <returns>true if a request was created or nothing is to be done; false if the provisioning failed.</returns>
         public async Task<bool> StartProvisioning(long ticketId, long? scopeReqTaskId = null, ExternalRequest? previousRequest = null, bool byButton = false)
@@ -114,7 +111,7 @@ namespace FWO.Middleware.Server
                         $"is not written: its rule is written by implementation task {item.Rule!.WriterTaskNumber}, which is to be written first.");
                     return true;
                 }
-                await CreateFirewallWriteRequest(ticket, reqTask, implTask, 0, null, true, item.Rule);
+                await CreateFirewallWriteRequest(ticket, reqTask, implTask, null, true, item.Rule);
                 Log.WriteInfo(kProvisioningLogTitle, $"Created the external request for implementation task {implTask.TaskNumber} " +
                     $"of request task {reqTask.TaskNumber} of ticket {ticket.Id}.");
                 return true;
@@ -144,8 +141,8 @@ namespace FWO.Middleware.Server
             }
             if (next.Way == ProvisioningWay.FirewallWrite && next.ImplTask != null)
             {
-                int waitCycles = GetWaitCycles(next.ImplTask.TaskType, previousRequest, kNoExternalTicketSystem);
-                await CreateFirewallWriteRequest(ticket, next.ReqTask, next.ImplTask, waitCycles, release, sharedRule: next.Rule);
+                // a firewall write follows at once: the previous write is only finished once it is published
+                await CreateFirewallWriteRequest(ticket, next.ReqTask, next.ImplTask, release, sharedRule: next.Rule);
             }
             else
             {
@@ -180,9 +177,10 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Creates the request writing an implementation task to the firewall. It references the implementation task,
-        /// which the sender loads itself, so the request carries no ticket system and no content.
+        /// which the sender loads itself, so the request carries no ticket system and no content. It has no wait cycles:
+        /// unlike a request to an external ticket system, a previous write is only finished once it is published.
         /// </summary>
-        private async Task CreateFirewallWriteRequest(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, int waitCycles, ProvisioningRelease? release,
+        private async Task CreateFirewallWriteRequest(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, ProvisioningRelease? release,
             bool singleImplTask = false, SharedRule? sharedRule = null)
         {
             Dictionary<string, List<int>> extQueryVariables = [];
@@ -206,7 +204,7 @@ namespace FWO.Middleware.Server
                 extTaskContent = "",
                 extQueryVariables = JsonSerializer.Serialize(extQueryVariables),
                 extRequestState = ExtStates.ExtReqInitialized.ToString(),
-                waitCycles,
+                waitCycles = 0,
                 implTaskId = implTask.Id
             };
             await ApiConnection.SendQueryAsync<ReturnIdWrapper>(ExtRequestQueries.addExtRequest, variables);

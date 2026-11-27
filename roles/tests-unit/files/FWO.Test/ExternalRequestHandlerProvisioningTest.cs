@@ -160,12 +160,27 @@ namespace FWO.Test
             };
         }
 
-        private static ExternalRequestHandler CreateHandler(ProvisioningApiConn apiConnection, GlobalDeviceSpecificSettings settings)
+        /// <summary>A finished request that created a group with new objects, after which the next request may wait some cycles.</summary>
+        private static ExternalRequest FinishedGroupCreationWithNewObjects()
+        {
+            return new ExternalRequest
+            {
+                Id = 3,
+                TicketId = kTicketId,
+                TaskNumber = 1,
+                ExtRequestType = WfTaskType.group_create.ToString(),
+                ExtRequestState = ExtStates.ExtReqDone.ToString(),
+                ExtRequestContent = "{\"object_updated_status\":\"NEW\"}"
+            };
+        }
+
+        private static ExternalRequestHandler CreateHandler(ProvisioningApiConn apiConnection, GlobalDeviceSpecificSettings settings, int waitCycles = 0)
         {
             SimulatedUserConfig userConfig = new()
             {
                 ReqPriorities = ExtTicketHandlerTest.reqPrios,
-                ModNamingConvention = ExtTicketHandlerTest.namingConvention
+                ModNamingConvention = ExtTicketHandlerTest.namingConvention,
+                ExternalRequestWaitCycles = waitCycles
             };
             return new ExternalRequestHandler(userConfig, apiConnection, null)
             {
@@ -507,6 +522,40 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.False);
                 Assert.That(apiConnection.CreatedRequests, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_FirewallWriteAfterGroupChange_HasNoWaitCycles()
+        {
+            ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, new GlobalDeviceSpecificSettings(), 3);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, FinishedGroupCreationWithNewObjects());
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kSecondImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "waitCycles"), Is.EqualTo(0));
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_ExternalTicketSystemAfterGroupChange_KeepsTheWaitCycles()
+        {
+            ProvisioningApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, ExternalTicketSystemSettings(), 3);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, FinishedGroupCreationWithNewObjects());
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.Null);
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "waitCycles"), Is.EqualTo(3));
             });
         }
 

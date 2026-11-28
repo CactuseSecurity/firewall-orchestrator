@@ -714,6 +714,43 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_SkipsRuleWithUnmappedProtocolOnlyServiceAndCompletesImport()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService icmp = new()
+            {
+                Id = 3,
+                Name = "icmp-echo",
+                ProtoId = 1,
+                Type = new NetworkServiceType { Name = "simple" }
+            };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [icmp],
+                    Rules = [CreateRule(4, source, destination, icmp)]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            bool result = await flowSync.Run();
+
+            Assert.That(result, Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.InsertedServiceObjects, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.RuleMappingUpdates, Is.Empty);
+                Assert.That(apiConn.CompletedImportControlId, Is.EqualTo(9));
+            });
+        }
+
+        [Test]
         public async Task Run_CreatesBlockingFlowAccessForDenyRule()
         {
             NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");

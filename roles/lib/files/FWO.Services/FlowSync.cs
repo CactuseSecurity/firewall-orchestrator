@@ -417,7 +417,7 @@ namespace FWO.Services
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedObjects.Count} new flow service objects for management {mgmId}.");
             }
 
-            LogSkipped(mgmId, skippedSvcObjects, "service objects", "missing proto");
+            LogSkipped(mgmId, skippedSvcObjects, "service objects", "no protocol, or protocol without ports and not mapped manually");
 
             // update normalized services with flow mappings and flow_active status
             if (newFLowMappings.Count != 0)
@@ -843,14 +843,13 @@ namespace FWO.Services
             Dictionary<string, FlowAccessInsert> pendingAccessInserts = [];
             Dictionary<string, List<FlowRuleMappingUpdate>> newFlowMappings = [];
 
-            var skippedRules = 0;
+            FlowSyncSkipReport skipReport = new();
 
             foreach (var rule in rules)
             {
                 if (!TryBuildRuleAccess(rule, flowData, pendingAccessInserts, newFlowMappings))
                 {
-                    skippedRules++;
-                    continue;
+                    skipReport.AddSkippedRule(rule, FlowSyncSkipCauseFinder.FindCauses(rule, flowData));
                 }
             }
 
@@ -869,7 +868,8 @@ namespace FWO.Services
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedAccesses.Count} new flow accesses for management {mgmId}.");
             }
 
-            LogSkipped(mgmId, skippedRules, "rules", "no deterministic hash for one of the referenced objects");
+            LogSkipped(mgmId, skipReport.SkippedRuleCount, "rules", "no deterministic hash for one of the referenced objects");
+            skipReport.BuildLogLines(mgmId).ForEach(line => Log.WriteInfo(LogMessageTitle, line));
 
             // update normalized rules with flow mappings
             if (newFlowMappings.Count != 0)
@@ -896,7 +896,7 @@ namespace FWO.Services
         /// indicates that the object should be skipped (e.g. non-technical objects that need manual creation).
         /// </summary>
         /// <returns></returns>
-        private static bool TryGetFlowNwObjectHash(NetworkObject obj, FlowSyncFlowData flowData, out string hash)
+        internal static bool TryGetFlowNwObjectHash(NetworkObject obj, FlowSyncFlowData flowData, out string hash)
         {
             hash = "";
             if (string.IsNullOrWhiteSpace(obj.IP))
@@ -926,7 +926,7 @@ namespace FWO.Services
         /// <summary>
         /// Resolves or calculates the hash for a service object when protocol and ports are available.
         /// </summary>
-        private static bool TryGetFlowSvcObjectHash(NetworkService svc, FlowSyncFlowData flowData, out string hash)
+        internal static bool TryGetFlowSvcObjectHash(NetworkService svc, FlowSyncFlowData flowData, out string hash)
         {
             hash = "";
             if (!svc.ProtoId.HasValue)
@@ -969,7 +969,7 @@ namespace FWO.Services
         /// <summary>
         /// Resolves or calculates the hash for a time object when start or end is present.
         /// </summary>
-        private static bool TryGetFlowTimeObjectHash(TimeObject timeObj, FlowSyncFlowData flowData, out string hash)
+        internal static bool TryGetFlowTimeObjectHash(TimeObject timeObj, FlowSyncFlowData flowData, out string hash)
         {
             hash = "";
             if (!timeObj.StartTime.HasValue && !timeObj.EndTime.HasValue)

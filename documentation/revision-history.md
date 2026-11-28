@@ -12,6 +12,10 @@
   - `@@REASON@@` remains the reason of the request; `@@CONTENT@@` is unchanged
   - an interface rejection reason is no longer appended to the end of the email body when the body already shows it via `@@STATECHANGE_COMMENT@@`
 - REST API: `owners/get` accepts the optional `exactMatch` flag (#5833); when `true`, plain text in the `name` and `appIdExternal` filters must match the whole value (case-insensitive) instead of being matched as contains; a blank text filter combined with `exactMatch` is rejected with 400
+- flow sync: the log names the objects that keep rules out of the flow data (#5181)
+  - per management, one line per object (at most 20, most blocking first) with the number of blocked rules, up to 3 example rule uids, the reason, and where to map the object manually (Settings > Flow > Service, Network or Time Objects)
+  - all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
+  - reasons: service without protocol (cannot be mapped), service with protocol but no ports, network object without IP, time object without start and end, group without usable members, group without flow group, empty rule field
 - UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
   - change reports get a "Report" tab in the right sidebar listing the object versions of the reported changes (old and new rule versions, NAT translations, changed objects) and the members of their groups, fetched by id (new queries `getNetworkObjectDetailsByIds`, `getNetworkServiceDetailsByIds`, `getUserDetailsByIds`), including objects of a super manager; the links target this tab
   - the Report and Rule tabs of rule and change reports show the objects and group members as of the generated report, independent of the current time filter; before, the imports of the All tab were used, so users without this tab (e.g. reporters, or after selecting a tenant) got no rule details in the Rule tab

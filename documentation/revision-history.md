@@ -1,5 +1,11 @@
 # Firewall Orchestrator Revision History
 
+## 9.9.6 - 26.11.2026
+- request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
+  - creating implementation tasks no longer refreshes snapshots implicitly; when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
+  - installation and upgrade provide the action but do not attach it to a state or alter existing workflow assignments
+
+
 ## 9.9.5 - 23.11.2026
 - security fix: a report schedule repeated with an offset below 1 (e.g. "every 0 days") made the scheduled report job loop endlessly, so no scheduled report ran any more (GHSA-6mh5-c5hj-qjwp)
   - the report job skips such a schedule and logs an error; the other schedules of the run are processed

@@ -11,17 +11,17 @@ namespace FWO.Test;
 [TestFixture]
 internal sealed class WfHandlerRequestSnapshotRefreshTest
 {
+    private const string kRefreshRequestSnapshotsActionType = "RefreshRequestSnapshots";
     private static readonly List<long> kBothSnapshotElementIds = [201, 301];
 
     [Test]
-    public async Task CreateMissingImplTasksForTicket_RefreshesWholeTicketBeforeFirstInsert()
+    public async Task PerformAction_RefreshRequestSnapshots_RefreshesWholeTicketWithoutCreatingImplTasks()
     {
         WfTicket ticket = CreateTicket();
-        WfReqTask scopedTask = ticket.Tasks.Single(task => task.Id == 20);
         ImplTaskCreationApiConnection apiConnection = new(ticket);
         WfHandler handler = CreateHandler(ticket, apiConnection);
 
-        await handler.CreateMissingImplTasksForTicket(ticket, scopedTask);
+        await handler.ActionHandler!.PerformAction(RefreshAction(), ticket, WfObjectScopes.Ticket);
 
         Assert.Multiple(() =>
         {
@@ -29,65 +29,69 @@ internal sealed class WfHandlerRequestSnapshotRefreshTest
             Assert.That(apiConnection.SnapshotUpdates.Select(UpdateId), Is.EqualTo(kBothSnapshotElementIds));
             Assert.That(Element(ticket, 201).IpString, Is.EqualTo("10.0.1.10/32"));
             Assert.That(Element(ticket, 301).IpString, Is.EqualTo("10.0.1.10/32"));
-            Assert.That(apiConnection.InsertCount, Is.EqualTo(1));
-            Assert.That(BatchIndex(apiConnection), Is.LessThan(FirstInsertIndex(apiConnection)));
+            Assert.That(apiConnection.InsertCount, Is.Zero);
         });
     }
 
     [Test]
-    public async Task CreateMissingImplTasksForTicket_BundleAndMultipleDevicesRefreshOnce()
+    public async Task PerformAction_RefreshRequestSnapshots_CurrentTicketPerformsNoMutation()
     {
         WfTicket ticket = CreateTicket();
-        WfReqTask firstTask = ticket.Tasks.Single(task => task.Id == 20);
-        WfReqTask secondTask = ticket.Tasks.Single(task => task.Id == 30);
-        firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-20-30");
-        secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-20-30");
-        firstTask.SetDeviceList([21]);
-        secondTask.SetDeviceList([22]);
+        WfObjectTaskHelper.CopyRequestedStateSnapshot(Element(ticket, 201), Element(ticket, 101));
+        WfObjectTaskHelper.CopyRequestedStateSnapshot(Element(ticket, 301), Element(ticket, 101));
         ImplTaskCreationApiConnection apiConnection = new(ticket);
-        WfHandler handler = CreateHandler(ticket, apiConnection, considerBundling: true,
-            ReqDeviceInputOptions.enterInReqTask);
-        handler.Devices = [new Device { Id = 21 }, new Device { Id = 22 }];
+        WfHandler handler = CreateHandler(ticket, apiConnection);
 
-        await handler.CreateMissingImplTasksForTicket(ticket, firstTask);
+        await handler.ActionHandler!.PerformAction(RefreshAction(), ticket, WfObjectScopes.Ticket);
 
         Assert.Multiple(() =>
         {
-            Assert.That(apiConnection.SnapshotMutationCount, Is.EqualTo(1));
-            Assert.That(apiConnection.InsertCount, Is.EqualTo(2));
-            Assert.That(apiConnection.QueryLog
-                .Where(query => query == FWO.Api.Client.Queries.RequestQueries.newImplementationTask)
-                .All(_ => BatchIndex(apiConnection) < FirstInsertIndex(apiConnection)), Is.True);
+            Assert.That(apiConnection.SnapshotMutationCount, Is.Zero);
+            Assert.That(apiConnection.InsertCount, Is.Zero);
         });
     }
 
     [Test]
-    public void CreateMissingImplTasksForTicket_RefreshFailureCreatesNothing()
+    public void PerformAction_RefreshRequestSnapshots_InvalidProofLeavesMemoryUnchanged()
     {
         WfTicket ticket = CreateTicket();
-        WfReqTask scopedTask = ticket.Tasks.Single(task => task.Id == 20);
         ImplTaskCreationApiConnection apiConnection = new(ticket) { ReturnInvalidSnapshotProof = true };
         WfHandler handler = CreateHandler(ticket, apiConnection);
 
         Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await handler.CreateMissingImplTasksForTicket(ticket, scopedTask));
+            await handler.ActionHandler!.PerformAction(RefreshAction(), ticket, WfObjectScopes.Ticket));
 
         Assert.Multiple(() =>
         {
             Assert.That(Element(ticket, 201).IpString, Is.EqualTo("10.0.0.10/32"));
             Assert.That(Element(ticket, 301).IpString, Is.EqualTo("10.0.0.10/32"));
             Assert.That(apiConnection.InsertCount, Is.Zero);
-            Assert.That(ticket.Tasks.SelectMany(task => task.ImplementationTasks), Is.Empty);
         });
     }
 
     [Test]
-    public async Task CreateMissingImplTasksForTicket_CurrentTicketSkipsRefreshMutation()
+    public async Task RefreshRequestSnapshots_NonTicketScopePerformsNoMutation()
     {
         WfTicket ticket = CreateTicket();
         WfReqTask scopedTask = ticket.Tasks.Single(task => task.Id == 20);
-        WfObjectTaskHelper.CopyRequestedStateSnapshot(Element(ticket, 201), Element(ticket, 101));
-        WfObjectTaskHelper.CopyRequestedStateSnapshot(Element(ticket, 301), Element(ticket, 101));
+        ImplTaskCreationApiConnection apiConnection = new(ticket);
+        WfHandler handler = CreateHandler(ticket, apiConnection);
+
+        await handler.ActionHandler!.PerformAction(RefreshAction(), scopedTask, WfObjectScopes.RequestTask);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.SnapshotMutationCount, Is.Zero);
+            Assert.That(Element(ticket, 201).IpString, Is.EqualTo("10.0.0.10/32"));
+            Assert.That(Element(ticket, 301).IpString, Is.EqualTo("10.0.0.10/32"));
+        });
+    }
+
+    [Test]
+    public async Task CreateMissingImplTasksForTicket_DoesNotRefreshSnapshots()
+    {
+        WfTicket ticket = CreateTicket();
+        WfReqTask scopedTask = ticket.Tasks.Single(task => task.Id == 20);
         ImplTaskCreationApiConnection apiConnection = new(ticket);
         WfHandler handler = CreateHandler(ticket, apiConnection);
 
@@ -96,6 +100,8 @@ internal sealed class WfHandlerRequestSnapshotRefreshTest
         Assert.Multiple(() =>
         {
             Assert.That(apiConnection.SnapshotMutationCount, Is.Zero);
+            Assert.That(Element(ticket, 201).IpString, Is.EqualTo("10.0.0.10/32"));
+            Assert.That(Element(ticket, 301).IpString, Is.EqualTo("10.0.0.10/32"));
             Assert.That(apiConnection.InsertCount, Is.EqualTo(1));
         });
     }
@@ -129,12 +135,22 @@ internal sealed class WfHandlerRequestSnapshotRefreshTest
             PhaseActive = new() { { WorkflowPhases.planning, false } }
         });
         ActionHandler actionHandler = new(apiConnection, handler);
+        handler.ActionHandler = actionHandler;
         WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConnection, actionHandler,
             false, WorkflowPhases.request, false);
         FieldInfo field = typeof(WfHandler).GetField("dbAcc", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new MissingFieldException(nameof(WfHandler), "dbAcc");
         field.SetValue(handler, dbAccess);
         return handler;
+    }
+
+    private static WfStateAction RefreshAction()
+    {
+        return new WfStateAction
+        {
+            Name = "refresh request snapshots",
+            ActionType = kRefreshRequestSnapshotsActionType
+        };
     }
 
     private static WfTicket CreateTicket()
@@ -211,13 +227,4 @@ internal sealed class WfHandlerRequestSnapshotRefreshTest
         return (long)id["_eq"]!;
     }
 
-    private static int BatchIndex(ImplTaskCreationApiConnection apiConnection)
-    {
-        return apiConnection.QueryLog.IndexOf(FWO.Api.Client.Queries.RequestQueries.updateRequestElementSnapshots);
-    }
-
-    private static int FirstInsertIndex(ImplTaskCreationApiConnection apiConnection)
-    {
-        return apiConnection.QueryLog.IndexOf(FWO.Api.Client.Queries.RequestQueries.newImplementationTask);
-    }
 }

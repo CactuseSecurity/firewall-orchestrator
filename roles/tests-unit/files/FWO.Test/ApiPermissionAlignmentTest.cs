@@ -110,7 +110,7 @@ namespace FWO.Test
         private static readonly List<string> kDistinctTableRoots = ["alert", "modelling_connection"];
 
         /// <summary>
-        /// Request-element columns refreshed by the Create Implementation Task workflow action.
+        /// Request-element columns refreshed by the Refresh Request Snapshots workflow action.
         /// </summary>
         private static readonly List<string> kRequestSnapshotColumns =
         [
@@ -203,8 +203,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Create Implementation Task executes through the middleware-server role and refreshes ticket-local
-        /// snapshots before producing firewall work, so every column of that narrow mutation must remain writable.
+        /// Refresh Request Snapshots executes through the middleware-server role, so every column of its narrow
+        /// ticket-local snapshot mutation must remain writable.
         /// </summary>
         [Test]
         public void RequestSnapshots_AreWritableByTheWorkflowActionRole()

@@ -16,7 +16,8 @@ namespace FWO.Ai.Harness.Agent;
 /// window, and ends with the conversation for the next run (see <see cref="ConversationSnapshot"/>). A tool not marked read-only
 /// runs only once its <see cref="ToolApprovalRequestContent"/> has been answered. A turn of an AI function that is switched
 /// off or not allowed for the roles of the user is refused before it reaches the MCP server or the AI provider, and a
-/// turn of the reason check is offered no tools (see <see cref="AgentFeatureGate"/>).
+/// turn of the reason check is offered no tools (see <see cref="AgentFeatureGate"/>). The user can stop a run (see
+/// <see cref="RunStop"/>): it then ends early with what it finished.
 /// </summary>
 public sealed class FwoUserAgent : DelegatingAIAgent
 {
@@ -26,10 +27,13 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// </summary>
     internal const string kInstructionsPromptName = "fwo_agent_instructions";
 
+    private static readonly List<AgentResponseUpdate> kNoResponseUpdates = [];
+
     private readonly IChatReducer historyReducer;
     private readonly AgentSettings agentSettings;
     private readonly IReadOnlyCollection<string> userRoles;
     private readonly McpConnectionSettings userConnection;
+    private readonly RunStop runStop;
     private readonly Func<HttpMessageHandler>? mcpHandlerFactory;
     private readonly ILoggerFactory? loggerFactory;
     private readonly ILogger logger;
@@ -37,22 +41,24 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// <summary>
     /// Creates the user agent, see <see cref="FwoAgentFactory.CreateUserAgent"/>.
     /// </summary>
-    /// <param name="sharedAgent">Agent shared by all users, running the turns; it keeps no history</param>
+    /// <param name="runAgent">Agent running the turn of this request; it keeps no history</param>
     /// <param name="historyReducer">Compacts the history of a run, see <see cref="HistoryCompaction"/></param>
     /// <param name="agentSettings">Settings of the factory, deciding which AI functions the user may run; not changed later</param>
     /// <param name="userRoles">Roles of the user, from the JWT, deciding whether the user may run an AI function</param>
-    /// <param name="userConnection">MCP endpoint and the provider of the user's JWT</param>
+    /// <param name="userConnection">MCP endpoint, the provider of the user's JWT and the number of tool calls at a time</param>
+    /// <param name="runStop">Stop of the run, which the agent of the run also observes</param>
     /// <param name="mcpHandlerFactory">Creates the handler sending the MCP requests of a run, e.g. of a test server;
     /// a new <see cref="SocketsHttpHandler"/> per run if null</param>
     /// <param name="loggerFactory">Logger factory of the MCP clients and of failed runs</param>
-    internal FwoUserAgent(AIAgent sharedAgent, IChatReducer historyReducer, AgentSettings agentSettings, IReadOnlyCollection<string> userRoles,
-        McpConnectionSettings userConnection, Func<HttpMessageHandler>? mcpHandlerFactory, ILoggerFactory? loggerFactory)
-        : base(sharedAgent)
+    internal FwoUserAgent(AIAgent runAgent, IChatReducer historyReducer, AgentSettings agentSettings, IReadOnlyCollection<string> userRoles,
+        McpConnectionSettings userConnection, RunStop runStop, Func<HttpMessageHandler>? mcpHandlerFactory, ILoggerFactory? loggerFactory)
+        : base(runAgent)
     {
         this.historyReducer = historyReducer;
         this.agentSettings = agentSettings;
         this.userRoles = userRoles;
         this.userConnection = userConnection;
+        this.runStop = runStop;
         this.mcpHandlerFactory = mcpHandlerFactory;
         this.loggerFactory = loggerFactory;
         logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<FwoUserAgent>();
@@ -91,61 +97,116 @@ public sealed class FwoUserAgent : DelegatingAIAgent
 
     /// <summary>
     /// Reads the turn input, refuses it if its AI function is switched off or not allowed for the roles of the user,
-    /// connects to the MCP server, loads the tools the turn is offered and the instructions, compacts the history if
-    /// needed, runs the turn on the shared agent with the history and the new input, and returns the conversation for
-    /// the next run.
+    /// prepares the turn (see <see cref="PrepareTurnUnlessStoppedAsync"/>), runs it on the agent of the run with the
+    /// history and the new input, and returns the conversation for the next run. A turn stopped while it is prepared
+    /// ends with the conversation the client sent, without a summary of a compaction that had not finished.
     /// </summary>
     private async IAsyncEnumerable<AgentResponseUpdate> RunTurnAsync(IEnumerable<ChatMessage> messages, AgentSession? session,
         AgentRunOptions? options, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         TurnInput turnInput = TurnInput.Read(messages, options);
         AgentFeature feature = AgentFeatureGate.EnsureAllowed(turnInput, agentSettings, userRoles);
-        await using FwoMcpConnection mcpConnection = await FwoMcpConnection.ConnectAsync(userConnection, mcpHandlerFactory?.Invoke(),
-            loggerFactory, cancellationToken);
-        List<ChatMessage> newMessages = await turnInput.GetNewMessagesAsync(mcpConnection, cancellationToken);
-        List<ChatMessage> runMessages = (await historyReducer.ReduceAsync(turnInput.History, cancellationToken)).ToList();
-        runMessages.AddRange(newMessages);
-        List<AITool> tools = await GetToolsAsync(mcpConnection, feature, cancellationToken);
-        List<ChatMessage> instructionMessages = await mcpConnection.GetPromptMessagesAsync(kInstructionsPromptName, cancellationToken: cancellationToken);
-        ChatClientAgentRunOptions runOptions = CreateRunOptions(tools, JoinInstructions(instructionMessages));
-        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(runMessages, session, runOptions, cancellationToken))
+        await using PreparedTurn? turn = await PrepareTurnUnlessStoppedAsync(turnInput, feature, cancellationToken);
+        if (turn == null)
+        {
+            runStop.MarkEndedByStop();
+            List<ChatMessage> receivedMessages = [.. turnInput.History, .. turnInput.SentInput];
+            yield return ConversationSnapshot.CreateStopped(receivedMessages, kNoResponseUpdates);
+            yield break;
+        }
+        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(turn.RunMessages, session, turn.RunOptions, cancellationToken))
         {
             yield return update;
         }
     }
 
     /// <summary>
+    /// Prepares a turn: connects to the MCP server, gets the new messages, compacts the history if needed, and loads the
+    /// tools the turn is offered and the instructions. A stop of the run cancels the preparation.
+    /// </summary>
+    /// <returns>The turn ready to run; null if the run was stopped before.</returns>
+    private async Task<PreparedTurn?> PrepareTurnUnlessStoppedAsync(TurnInput turnInput, AgentFeature feature, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, runStop.StopToken);
+        CancellationToken preparationToken = preparation.Token;
+        PreparedTurn turn = new(userConnection.MaxConcurrentToolCalls);
+        try
+        {
+            turn.McpConnection = await FwoMcpConnection.ConnectAsync(userConnection, mcpHandlerFactory?.Invoke(), loggerFactory, preparationToken);
+            List<ChatMessage> newMessages = await turnInput.GetNewMessagesAsync(turn.McpConnection, preparationToken);
+            turn.RunMessages = (await historyReducer.ReduceAsync(turnInput.History, preparationToken)).ToList();
+            turn.RunMessages.AddRange(newMessages);
+            List<AITool> tools = await GetToolsAsync(turn.McpConnection, feature, turn.ToolCallSlots, preparationToken);
+            List<ChatMessage> instructionMessages = await turn.McpConnection.GetPromptMessagesAsync(kInstructionsPromptName,
+                cancellationToken: preparationToken);
+            turn.RunOptions = CreateRunOptions(tools, JoinInstructions(instructionMessages));
+            return turn;
+        }
+        catch (Exception) when (IsStopped(cancellationToken))
+        {
+            await turn.DisposeAsync();
+            return null;
+        }
+        catch
+        {
+            await turn.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Returns the tools offered to the model in a turn of the given AI function: the tools of the user for the chat, of
     /// which those not marked read-only need the user's approval; none for the reason check, which only assesses the data
-    /// of its prompt (see <see cref="AgentFeatureGate.OffersTools"/>).
+    /// of its prompt (see <see cref="AgentFeatureGate.OffersTools"/>). Each tool can be stopped with the run, and the
+    /// calls of one step run at the same time in the given slots (see <see cref="StoppableTool"/>).
     /// </summary>
-    private static async Task<List<AITool>> GetToolsAsync(FwoMcpConnection mcpConnection, AgentFeature feature, CancellationToken cancellationToken)
+    private async Task<List<AITool>> GetToolsAsync(FwoMcpConnection mcpConnection, AgentFeature feature, SemaphoreSlim toolCallSlots,
+        CancellationToken cancellationToken)
     {
         if (!AgentFeatureGate.OffersTools(feature))
         {
             return [];
         }
         List<AITool> mcpTools = await mcpConnection.ListToolsAsync(cancellationToken);
-        return ToolApproval.RequireApprovalUnlessReadOnly(mcpTools);
+        return StoppableTool.WrapAll(ToolApproval.RequireApprovalUnlessReadOnly(mcpTools), runStop, toolCallSlots);
     }
 
     /// <summary>
-    /// Runs the turn on the shared agent and ends with the snapshot of the conversation. If the run fails after it ran
-    /// a tool, the snapshot up to the last tool result is sent before the failure is passed on (see
-    /// <see cref="ConversationSnapshot.CreateAfterFailure"/>); a cancelled run ends without snapshot.
+    /// Tells whether the user stopped the run, while the request is still going on.
+    /// </summary>
+    private bool IsStopped(CancellationToken cancellationToken)
+    {
+        return runStop.IsStopRequested && !cancellationToken.IsCancellationRequested;
+    }
+
+    /// <summary>
+    /// Runs the turn on the agent of the run and ends with the snapshot of the conversation. Right after the result of a
+    /// tool call the user approved, the snapshot up to that result is sent as well, so that a client dropping the
+    /// connection before the end still knows that the call ran. If the run fails after it ran a tool, the snapshot up to
+    /// the last tool result is sent before the failure is passed on (see <see cref="ConversationSnapshot.CreateUpToLastToolResult"/>);
+    /// a run whose request was cancelled ends without snapshot. A run the user stopped ends without failure, with the
+    /// snapshot of what it finished (see <see cref="ConversationSnapshot.CreateStopped"/>), unless its answer was
+    /// complete before the stop.
     /// </summary>
     private async IAsyncEnumerable<AgentResponseUpdate> RunWithSnapshotAsync(List<ChatMessage> runMessages, AgentSession? session,
         ChatClientAgentRunOptions runOptions, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         List<AgentResponseUpdate> responseUpdates = [];
+        HashSet<string> approvedCallIds = ConversationSnapshot.GetApprovedCallIds(runMessages);
+        bool failedAtStop;
         await using IAsyncEnumerator<AgentResponseUpdate> enumerator =
             InnerAgent.RunStreamingAsync(runMessages, session, runOptions, cancellationToken).GetAsyncEnumerator(cancellationToken);
         while (true)
         {
             (bool hasNext, ExceptionDispatchInfo? failure) = await TryMoveNextAsync(enumerator, cancellationToken);
+            failedAtStop = failure != null && IsStopped(cancellationToken);
+            if (failedAtStop)
+            {
+                break;
+            }
             if (failure != null)
             {
-                AgentResponseUpdate? snapshotAfterFailure = ConversationSnapshot.CreateAfterFailure(runMessages, responseUpdates);
+                AgentResponseUpdate? snapshotAfterFailure = ConversationSnapshot.CreateUpToLastToolResult(runMessages, responseUpdates);
                 if (snapshotAfterFailure != null)
                 {
                     yield return snapshotAfterFailure;
@@ -156,10 +217,34 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             {
                 break;
             }
-            responseUpdates.Add(enumerator.Current);
-            yield return enumerator.Current;
+            AgentResponseUpdate update = enumerator.Current;
+            responseUpdates.Add(update);
+            yield return update;
+            AgentResponseUpdate? snapshotAfterApprovedCall = ConversationSnapshot.HoldsResultOf(update, approvedCallIds)
+                ? ConversationSnapshot.CreateUpToLastToolResult(runMessages, responseUpdates)
+                : null;
+            if (snapshotAfterApprovedCall != null)
+            {
+                yield return snapshotAfterApprovedCall;
+            }
+        }
+        if (failedAtStop || (IsStopped(cancellationToken) && !EndsWithModelMessage(responseUpdates)))
+        {
+            runStop.MarkEndedByStop();
+            yield return ConversationSnapshot.CreateStopped(runMessages, responseUpdates);
+            yield break;
         }
         yield return ConversationSnapshot.Create(runMessages, responseUpdates);
+    }
+
+    /// <summary>
+    /// Tells whether the response ends with a message of the model: an answer or approval requests, i.e. the model step
+    /// was complete. A response the agent loop ended after the tool calls of a stopped run ends with their results.
+    /// </summary>
+    private static bool EndsWithModelMessage(IEnumerable<AgentResponseUpdate> responseUpdates)
+    {
+        ChatMessage? lastMessage = responseUpdates.ToAgentResponse().Messages.LastOrDefault();
+        return lastMessage?.Role == ChatRole.Assistant;
     }
 
     /// <summary>

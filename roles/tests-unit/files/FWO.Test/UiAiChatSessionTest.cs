@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using FWO.Ai.Client;
 using FWO.Ui.Services;
 using Microsoft.Extensions.AI;
+using NSubstitute;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -26,6 +27,10 @@ namespace FWO.Test
         private const string kValue = "42";
         private const string kStoreCallId = "call-request-1";
         private const string kStoredResult = "stored 42";
+        private const string kPartialAnswer = "Stored 4";
+        private const string kStopNote = "The user stopped the previous answer.";
+        private const int kShortStopWaitMilliseconds = 50;
+        private const int kRunsWithOwnId = 2;
 
         private static readonly TimeSpan kWaitTimeout = TimeSpan.FromSeconds(5);
         private static readonly List<string> kQuestionOnly = [kQuestion];
@@ -39,6 +44,9 @@ namespace FWO.Test
         private static readonly Dictionary<string, object?> kStoreArguments = new() { { kValueArgument, kValue } };
         private static readonly List<ChatRole> kToolCallThenNextQuestionRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool, ChatRole.User];
         private static readonly List<string> kStoreCallIds = [kStoreCallId];
+        private static readonly List<ChatRole> kUserOnlyRoles = [ChatRole.User];
+        private static readonly List<string> kStoppedTurnTexts = [kQuestion, kStopNote, kNextQuestion];
+        private static readonly TimeSpan kShortStopWaitTime = TimeSpan.FromMilliseconds(kShortStopWaitMilliseconds);
 
         private static readonly List<TestCaseData> kIgnoredMessages =
         [
@@ -311,6 +319,63 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Cancel_AfterTheApprovedToolRan_KeepsTheToolCall()
+        {
+            Channel<ChatResponseUpdate> updates = Channel.CreateUnbounded<ChatResponseUpdate>();
+            Task resumedRun = await StartResumedRunAfterTheApprovedToolRanAsync(updates);
+
+            Session.Cancel();
+            await resumedRun;
+            test.ChatClient = CreateAnsweringClient(kNextQuestion, kNextAnswer);
+            await Session.SendAsync(kNextQuestion);
+
+            List<ChatMessage> nextMessages = test.ChatClient.Calls.Single().Messages;
+            Assert.Multiple(() =>
+            {
+                Assert.That(Session.GetEntries()[2].State, Is.EqualTo(AiChatAnswerState.Cancelled));
+                Assert.That(nextMessages.Select(message => message.Role), Is.EqualTo(kToolCallThenNextQuestionRoles));
+                Assert.That(GetCallIds(nextMessages), Is.EqualTo(kStoreCallIds));
+                Assert.That(nextMessages.SelectMany(message => message.Contents).OfType<ToolApprovalResponseContent>(), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Approvals_ResumedRunThatCannotBeCompletedAfterTheToolRan_KeepsTheToolCall()
+        {
+            Channel<ChatResponseUpdate> updates = Channel.CreateUnbounded<ChatResponseUpdate>();
+            Task resumedRun = await StartResumedRunAfterTheApprovedToolRanAsync(updates);
+
+            updates.Writer.Complete(new AgentClientException(AgentClientFailure.Timeout, "The AI harness sent nothing."));
+            await resumedRun;
+            test.ChatClient = CreateAnsweringClient(kNextQuestion, kNextAnswer);
+            await Session.SendAsync(kNextQuestion);
+
+            List<ChatMessage> nextMessages = test.ChatClient.Calls.Single().Messages;
+            Assert.Multiple(() =>
+            {
+                Assert.That(Session.GetEntries()[2].State, Is.EqualTo(AiChatAnswerState.Failed));
+                Assert.That(Session.GetEntries()[2].ClientFailure?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
+                Assert.That(nextMessages.Select(message => message.Role), Is.EqualTo(kToolCallThenNextQuestionRoles));
+                Assert.That(GetCallIds(nextMessages), Is.EqualTo(kStoreCallIds));
+            });
+        }
+
+        [Test]
+        public async Task StartNewChat_AfterTheApprovedToolRan_DropsTheToolCall()
+        {
+            Channel<ChatResponseUpdate> updates = Channel.CreateUnbounded<ChatResponseUpdate>();
+            Task resumedRun = await StartResumedRunAfterTheApprovedToolRanAsync(updates);
+
+            Session.StartNewChat();
+            await resumedRun;
+            test.ChatClient = CreateAnsweringClient(kNextQuestion, kNextAnswer);
+            await Session.SendAsync(kNextQuestion);
+
+            List<ChatMessage> nextMessages = test.ChatClient.Calls.Single().Messages;
+            Assert.That(nextMessages.Select(message => message.Role), Is.EqualTo(kUserOnlyRoles));
+        }
+
+        [Test]
         public async Task Cancel_EndsTheRunAsCancelledAndKeepsThePreviousConversation()
         {
             test.ChatClient = ScriptedChatClient.WaitingForCancellation();
@@ -333,6 +398,102 @@ namespace FWO.Test
         public void Cancel_WithoutRun_DoesNothing()
         {
             Assert.DoesNotThrow(Session.Cancel);
+            test.Factory.DidNotReceiveWithAnyArgs().StopRunAsync(default!, default!, default);
+        }
+
+        [Test]
+        public async Task Cancel_StopsTheRunAtTheHarnessAndKeepsWhatItFinished()
+        {
+            Channel<ChatResponseUpdate> updates = Channel.CreateUnbounded<ChatResponseUpdate>();
+            Task run = StartStreamingRun(updates);
+            await updates.Writer.WriteAsync(AiChatTestUpdates.RunStarted(kThreadId));
+            await updates.Writer.WriteAsync(ScriptedChatClient.Text(kPartialAnswer));
+            WaitUntil(() => Session.GetEntries().Count == 2 && Session.GetEntries()[1].Text == kPartialAnswer);
+            StopRunsLike(_ =>
+            {
+                EndAsStopped(updates.Writer);
+                return Task.FromResult(true);
+            });
+
+            Session.Cancel();
+            await run.WaitAsync(kWaitTimeout);
+            string? sentRunId = AiChatTestUpdates.GetRunId(test.ChatClient.Calls.Single().Options);
+            test.ChatClient = CreateAnsweringClient(kNextQuestion, kNextAnswer);
+            await Session.SendAsync(kNextQuestion);
+
+            ScriptedChatCall nextCall = test.ChatClient.Calls.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(sentRunId, Is.Not.Null.And.Not.Empty);
+                test.Factory.Received(1).StopRunAsync(sentRunId!, Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>());
+                Assert.That(Session.GetEntries()[1].State, Is.EqualTo(AiChatAnswerState.Cancelled));
+                Assert.That(Session.GetEntries()[1].Text, Is.EqualTo(kPartialAnswer));
+                Assert.That(AiChatTestUpdates.GetTexts(nextCall.Messages), Is.EqualTo(kStoppedTurnTexts));
+                Assert.That(nextCall.Options?.ConversationId, Is.EqualTo(kThreadId));
+            });
+        }
+
+        [Test]
+        public async Task Cancel_WhenTheStopRequestFails_DropsTheConnectionAtOnce()
+        {
+            test.ChatClient = ScriptedChatClient.WaitingForCancellation();
+            StopRunsLike(_ => Task.FromException<bool>(new AgentClientException(AgentClientFailure.Unavailable, "The AI harness could not be reached.")));
+            Task run = Session.SendAsync(kQuestion);
+            WaitUntil(() => Session.IsRunning && test.ChatClient.Calls.Count == 1);
+
+            Session.Cancel();
+            await run.WaitAsync(kWaitTimeout);
+            test.ChatClient = CreateAnsweringClient(kNextQuestion, kNextAnswer);
+            await Session.SendAsync(kNextQuestion);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Session.GetEntries()[1].State, Is.EqualTo(AiChatAnswerState.Cancelled));
+                Assert.That(AiChatTestUpdates.GetTexts(test.ChatClient.Calls.Single().Messages), Is.EqualTo(kNextQuestionOnly));
+            });
+        }
+
+        [Test]
+        public async Task Cancel_Again_DropsTheConnectionAtOnce()
+        {
+            test.ChatClient = ScriptedChatClient.WaitingForCancellation();
+            StopRunsLike(_ => Task.FromResult(true));
+            Task run = Session.SendAsync(kQuestion);
+            WaitUntil(() => Session.IsRunning && test.ChatClient.Calls.Count == 1);
+
+            Session.Cancel();
+            Session.Cancel();
+            await run.WaitAsync(kWaitTimeout);
+
+            Assert.That(Session.GetEntries()[1].State, Is.EqualTo(AiChatAnswerState.Cancelled));
+            await test.Factory.ReceivedWithAnyArgs(1).StopRunAsync(default!, default!, default);
+        }
+
+        [Test]
+        public async Task Cancel_StoppedRunNotEndingInTime_DropsTheConnection()
+        {
+            Session.StopWaitTime = kShortStopWaitTime;
+            test.ChatClient = ScriptedChatClient.WaitingForCancellation();
+            StopRunsLike(_ => Task.FromResult(true));
+            Task run = Session.SendAsync(kQuestion);
+            WaitUntil(() => Session.IsRunning && test.ChatClient.Calls.Count == 1);
+
+            Session.Cancel();
+            await run.WaitAsync(kWaitTimeout);
+
+            Assert.That(Session.GetEntries()[1].State, Is.EqualTo(AiChatAnswerState.Cancelled));
+            Assert.That(Session.IsRunning, Is.False);
+        }
+
+        [Test]
+        public async Task SendAsync_SendsEachRunWithARunIdOfItsOwn()
+        {
+            await Session.SendAsync(kQuestion);
+            await Session.SendAsync(kNextQuestion);
+
+            List<string?> runIds = test.ChatClient.Calls.Select(call => AiChatTestUpdates.GetRunId(call.Options)).ToList();
+            Assert.That(runIds, Has.Count.EqualTo(kRunsWithOwnId));
+            Assert.That(runIds, Has.None.Null.And.Unique);
         }
 
         [Test]
@@ -605,6 +766,57 @@ namespace FWO.Test
                 new ChatMessage(ChatRole.Assistant, callContents),
                 new ChatMessage(ChatRole.Tool, resultContents)
             ];
+        }
+
+        /// <summary>
+        /// Asks for the approval of a tool call, approves it and starts the resumed run on the given updates, after
+        /// writing the conversation the harness sends right after the approved tool ran and the start of the answer.
+        /// Returns once the session has shown that text, so the run goes on with the model working on its answer.
+        /// </summary>
+        /// <returns>The resumed run, ending once the channel is completed or the run is cancelled</returns>
+        private async Task<Task> StartResumedRunAfterTheApprovedToolRanAsync(Channel<ChatResponseUpdate> updates)
+        {
+            test.ChatClient = ScriptedChatClient.Returning(AiChatTestUpdates.RunStarted(kThreadId),
+                AiChatTestUpdates.ApprovalRequest(kFirstRequest, kStoreTool, kStoreArguments),
+                AiChatTestUpdates.Snapshot(AiChatTestUpdates.Conversation(kQuestion)));
+            await Session.SendAsync(kQuestion);
+            test.ChatClient = ScriptedChatClient.Streaming(updates);
+            await updates.Writer.WriteAsync(AiChatTestUpdates.Snapshot(CreateToolCallConversation()));
+            await updates.Writer.WriteAsync(ScriptedChatClient.Text(kPartialAnswer));
+            Task resumedRun = Session.AnswerApprovalAsync(kFirstRequest, true);
+            WaitUntil(() => Session.GetEntries().Count == 3 && Session.GetEntries()[2].Text == kPartialAnswer);
+            return resumedRun;
+        }
+
+        /// <summary>
+        /// Starts a run answered by the updates written to the given channel.
+        /// </summary>
+        /// <returns>The run, ending once the channel is completed or the run is cancelled</returns>
+        private Task StartStreamingRun(Channel<ChatResponseUpdate> updates)
+        {
+            test.ChatClient = ScriptedChatClient.Streaming(updates);
+            return Session.SendAsync(kQuestion);
+        }
+
+        /// <summary>
+        /// Lets the stop requests of the session be answered by the given function.
+        /// </summary>
+        private void StopRunsLike(Func<NSubstitute.Core.CallInfo, Task<bool>> answer)
+        {
+            test.Factory.StopRunAsync(Arg.Any<string>(), Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>())
+                .Returns(answer);
+        }
+
+        /// <summary>
+        /// Ends the run the way the harness ends a run it stopped: with the conversation of the question and the note for
+        /// the model, and RUN_FINISHED with the outcome cancelled.
+        /// </summary>
+        private static void EndAsStopped(ChannelWriter<ChatResponseUpdate> writer)
+        {
+            List<ChatMessage> stoppedConversation = [new ChatMessage(ChatRole.User, kQuestion), new ChatMessage(ChatRole.User, kStopNote)];
+            writer.TryWrite(AiChatTestUpdates.Snapshot(stoppedConversation));
+            writer.TryWrite(AiChatTestUpdates.RunFinished(true));
+            writer.Complete();
         }
 
         /// <summary>

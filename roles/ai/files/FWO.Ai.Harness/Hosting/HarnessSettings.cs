@@ -53,6 +53,21 @@ public class HarnessSettings
     /// <summary>Longest interval in seconds that may be configured for reading the AI settings again (one hour).</summary>
     public const int kMaxSettingsRefreshSeconds = 3600;
 
+    /// <summary>
+    /// Default time in seconds a tool call going on gets to finish after the user stopped its run, see
+    /// <see cref="Agent.RunStop"/>.
+    /// </summary>
+    public const int kDefaultToolStopGraceSeconds = 5;
+
+    /// <summary>
+    /// Longest time in seconds that may be configured for a tool call to finish after a stop; the UI waits a little
+    /// longer for the end of a stopped run (FwoAgentChatClientFactory.kStopWaitTime), keep both in step.
+    /// </summary>
+    public const int kMaxToolStopGraceSeconds = 20;
+
+    /// <summary>Largest number of tool calls of a run that may be configured to run at the same time.</summary>
+    public const int kMaxConcurrentToolCallsLimit = 16;
+
     private const string kMcpEndpointPurpose = "MCP endpoint";
 
     /// <summary>
@@ -90,6 +105,20 @@ public class HarnessSettings
     /// takes to apply at most. Must be positive and at most <see cref="kMaxSettingsRefreshSeconds"/>.
     /// </summary>
     public int SettingsRefreshSeconds { get; set; } = kDefaultSettingsRefreshSeconds;
+
+    /// <summary>
+    /// Time in seconds a tool call going on gets to finish and keep its result after the user stopped its run; a call
+    /// still going on after it is cancelled (see <see cref="Agent.RunStop"/>). Zero cancels it at once. Must be at most
+    /// <see cref="kMaxToolStopGraceSeconds"/>.
+    /// </summary>
+    public int ToolStopGraceSeconds { get; set; } = kDefaultToolStopGraceSeconds;
+
+    /// <summary>
+    /// Tool calls of a run sent to the MCP server at the same time, when the model asks for several in one step; see
+    /// <see cref="Mcp.McpConnectionSettings.MaxConcurrentToolCalls"/>. Must be positive and at most
+    /// <see cref="kMaxConcurrentToolCallsLimit"/>.
+    /// </summary>
+    public int MaxConcurrentToolCalls { get; set; } = Mcp.McpConnectionSettings.kDefaultMaxConcurrentToolCalls;
 
     /// <summary>
     /// Time without an update of a run after which the AG-UI event stream gets a keep-alive event, see
@@ -131,5 +160,9 @@ public class HarnessSettings
         ArgumentException.ThrowIfNullOrWhiteSpace(TechnicalUserPasswordFile);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(SettingsRefreshSeconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(SettingsRefreshSeconds, kMaxSettingsRefreshSeconds);
+        ArgumentOutOfRangeException.ThrowIfNegative(ToolStopGraceSeconds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ToolStopGraceSeconds, kMaxToolStopGraceSeconds);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxConcurrentToolCalls);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxConcurrentToolCalls, kMaxConcurrentToolCallsLimit);
     }
 }

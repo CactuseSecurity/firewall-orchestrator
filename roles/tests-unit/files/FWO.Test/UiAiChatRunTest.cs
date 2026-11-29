@@ -12,8 +12,14 @@ namespace FWO.Test
     {
         private const string kThreadId = "thread-7";
         private const string kTool = "delete_owner";
+        private const string kCallId = "call-1";
+        private const string kToolResult = "deleted";
+        private const string kQuestion = "question";
+        private const string kAnswer = "answer";
 
         private static readonly List<string> kConversationTexts = ["question", "answer"];
+        private static readonly List<ChatRole> kToolCallRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool];
+        private static readonly List<ChatRole> kAnsweredToolCallRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool, ChatRole.Assistant];
         private static readonly Dictionary<string, object?> kArguments = new() { { "ownerId", 7 }, { "name", "App 1" } };
 
         [Test]
@@ -39,6 +45,51 @@ namespace FWO.Test
                 Assert.That(run.ApprovalRequests.Single().RequestId, Is.EqualTo("request-1"));
                 Assert.That(run.Error?.Message, Is.EqualTo("first"));
                 Assert.That(AiChatTestUpdates.GetTexts(run.Conversation!), Is.EqualTo(kConversationTexts));
+            });
+        }
+
+        [Test]
+        public void Apply_TellsARunTheUserStoppedOnlyByRunFinishedCancelled()
+        {
+            AiChatRun finishedRun = new();
+            AiChatRun stoppedRun = new();
+
+            finishedRun.Apply(AiChatTestUpdates.RunFinished(false));
+            finishedRun.Apply(ScriptedChatClient.Text(kAnswer));
+            bool stopChangedText = stoppedRun.Apply(AiChatTestUpdates.RunFinished(true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(finishedRun.Stopped, Is.False);
+                Assert.That(stoppedRun.Stopped, Is.True);
+                Assert.That(stopChangedText, Is.False);
+            });
+        }
+
+        [Test]
+        public void Apply_KeepsTheLastConversationEndingWithAToolResult()
+        {
+            AiChatRun run = new();
+            List<AIContent> callContents = [new FunctionCallContent(kCallId, kTool, kArguments)];
+            List<AIContent> resultContents = [new FunctionResultContent(kCallId, kToolResult)];
+            List<ChatMessage> toolCallConversation =
+            [
+                new ChatMessage(ChatRole.User, kQuestion),
+                new ChatMessage(ChatRole.Assistant, callContents),
+                new ChatMessage(ChatRole.Tool, resultContents)
+            ];
+            List<ChatMessage> answeredConversation = [.. toolCallConversation, new ChatMessage(ChatRole.Assistant, kAnswer)];
+
+            run.Apply(AiChatTestUpdates.Snapshot(AiChatTestUpdates.Conversation(kQuestion)));
+            List<ChatMessage>? beforeToolCall = run.ConversationUpToToolResults;
+            run.Apply(AiChatTestUpdates.Snapshot(toolCallConversation));
+            run.Apply(AiChatTestUpdates.Snapshot(answeredConversation));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(beforeToolCall, Is.Null);
+                Assert.That(run.Conversation?.Select(message => message.Role), Is.EqualTo(kAnsweredToolCallRoles));
+                Assert.That(run.ConversationUpToToolResults?.Select(message => message.Role), Is.EqualTo(kToolCallRoles));
             });
         }
 

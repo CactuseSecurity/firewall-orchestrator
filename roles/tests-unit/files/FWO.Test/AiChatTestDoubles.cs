@@ -100,8 +100,8 @@ internal sealed class AiChatTestSession : IDisposable
     internal AiChatTestSession(ScriptedChatClient chatClient)
     {
         ChatClient = chatClient;
-        IFwoAgentChatClientFactory factory = Substitute.For<IFwoAgentChatClientFactory>();
-        factory.CreateChatClient(Arg.Any<Func<CancellationToken, Task<string?>>>()).Returns(callInfo =>
+        Factory = Substitute.For<IFwoAgentChatClientFactory>();
+        Factory.CreateChatClient(Arg.Any<Func<CancellationToken, Task<string?>>>()).Returns(callInfo =>
         {
             TokenProvider = callInfo.Arg<Func<CancellationToken, Task<string?>>>();
             return ChatClient;
@@ -109,11 +109,17 @@ internal sealed class AiChatTestSession : IDisposable
         IAccessTokenSource accessTokenSource = Substitute.For<IAccessTokenSource>();
         accessTokenSource.GetAccessToken().Returns(kAccessToken);
         Authentication = new AiChatAuthenticationStateProvider(kUserDn);
-        Session = new AiChatSession(factory, accessTokenSource, Authentication);
+        Session = new AiChatSession(Factory, accessTokenSource, Authentication);
     }
 
     /// <summary>Answers the runs; may be replaced between runs.</summary>
     internal ScriptedChatClient ChatClient { get; set; }
+
+    /// <summary>
+    /// Factory of the chat clients, also answering the stop requests; a stop request answers false (the harness does
+    /// not know the run) unless a test configures it.
+    /// </summary>
+    internal IFwoAgentChatClientFactory Factory { get; }
 
     /// <summary>The token provider the session gave to the last chat client.</summary>
     internal Func<CancellationToken, Task<string?>>? TokenProvider { get; private set; }
@@ -144,6 +150,23 @@ internal static class AiChatTestUpdates
     internal static ChatResponseUpdate RunStarted(string threadId)
     {
         return new ChatResponseUpdate { RawRepresentation = new RunStartedEvent { ThreadId = threadId, RunId = "run-1" } };
+    }
+
+    /// <summary>
+    /// Returns the RUN_FINISHED update of a run, with the outcome cancelled of a run the user stopped, else success.
+    /// </summary>
+    internal static ChatResponseUpdate RunFinished(bool stopped)
+    {
+        RunFinishedOutcome outcome = stopped ? new RunFinishedCancelledOutcome() : new RunFinishedSuccessOutcome();
+        return new ChatResponseUpdate { RawRepresentation = new RunFinishedEvent { ThreadId = "thread-1", RunId = "run-1", Outcome = outcome } };
+    }
+
+    /// <summary>
+    /// Returns the run id the chat options of a run name, see <see cref="AgentConversation.CreateRunOptions"/>.
+    /// </summary>
+    internal static string? GetRunId(ChatOptions? options)
+    {
+        return (options?.RawRepresentationFactory?.Invoke(null!) as RunAgentInput)?.RunId;
     }
 
     /// <summary>

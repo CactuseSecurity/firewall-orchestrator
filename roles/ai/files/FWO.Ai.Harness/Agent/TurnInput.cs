@@ -42,6 +42,12 @@ internal sealed class TurnInput
     internal IReadOnlyList<ChatMessage> History { get; }
 
     /// <summary>
+    /// The new input the run sends itself: the new user message or the answers to tool approval requests; none for a
+    /// run naming a prompt, whose messages come from the MCP server (see <see cref="GetNewMessagesAsync"/>).
+    /// </summary>
+    internal IReadOnlyList<ChatMessage> SentInput => newInput;
+
+    /// <summary>
     /// Name of the MCP prompt the run names as new input, null for a run sending a text or answering approval requests.
     /// </summary>
     internal string? PromptName => prompt?.Name;

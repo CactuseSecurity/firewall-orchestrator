@@ -8,6 +8,7 @@ of a modelled connection. It is a shared library and provides an `IChatClient` o
 |---|---|
 | Endpoint | `<middleware server uri>agui` (`FwoAgentChatClientFactory.kAgUiPath`), published by the Apache of the middleware |
 | Chat clients | `IFwoAgentChatClientFactory` (`FwoAgentChatClientFactory`): `CreateChatClient(accessTokenProvider)` returns an `IChatClient` |
+| Stopping a run | `IFwoAgentChatClientFactory.StopRunAsync(runId, accessTokenProvider)`, see [Stopping a run](#stopping-a-run) |
 | Prompts | `AgentPromptRequest.ToChatOptions`: an MCP prompt as the user's turn |
 | Conversation | `AgentConversation`: the snapshot of the conversation and the thread of a run |
 | Failures | `AgentClientException` with `AgentClientFailure` |
@@ -39,6 +40,8 @@ token provider at the start of every run and sends the token it returns, so that
 - The messages of the call are the conversation, see [Conversation](#conversation).
 - `ChatOptions.ConversationId` is the AG-UI thread id; a new thread id if none is given. The harness keeps no state of
   a thread, the thread only groups the runs of a conversation.
+- `AgentConversation.CreateRunOptions(threadId, runId)` sends the run with a run id of the caller
+  (`AgentConversation.CreateRunId`), which the caller needs to stop it; otherwise the AG-UI chat client creates one.
 - `AgentPromptRequest.ToChatOptions(threadId)` sends an MCP prompt as the user's turn: the prompt in
   `forwardedProps.prompt` (`{ "name": ..., "arguments": { ... } }`, see [MCP prompts](ai-harness.md#mcp-prompts)),
   with the conversation so far and no new user message. The options are for one run only.
@@ -53,6 +56,7 @@ token provider at the start of every run and sends the token it returns, so that
 | `TOOL_CALL_*`, `TOOL_CALL_RESULT` | `FunctionCallContent` (`InformationalOnly`, the harness ran it) and `FunctionResultContent` |
 | `MESSAGES_SNAPSHOT` | update without contents, `RawRepresentation` is the `MessagesSnapshotEvent`; `AgentConversation.TryGetSnapshot` reads the conversation |
 | `RUN_FINISHED` with outcome `interrupt` | one `ToolApprovalRequestContent` per tool approval the run waits for |
+| `RUN_FINISHED` with outcome `cancelled` | update without contents, `RawRepresentation` is the `RunFinishedEvent`; `AgentConversation.IsStopped` tells a run the user stopped |
 | `RUN_ERROR` | `ErrorContent` with the message and code of the harness, which sends no details |
 | any other type | ignored by the formatter of the SDK, also types defined after this client, so that newer servers can send more events |
 
@@ -79,10 +83,28 @@ conversation.Add(new ChatMessage(ChatRole.User, nextQuestion));
 
 A run that fails (`ErrorContent`, or an exception) sends no snapshot; the caller keeps the conversation it sent. A
 run that failed after it ran a tool is the exception: it sends a snapshot up to the last tool result before its error.
-For a run that failed or ended without answer text, `AgentConversation.GetConversationUpToToolResults` returns the
-conversation to keep: the snapshot up to its last tool result if the run ran tools (trailing model messages without
-text left out), else null, and the caller keeps the conversation it sent. The harness takes only user texts, assistant texts and tool calls, and tool results from the conversation; system and
+Right after the result of a tool call the user approved, the harness also sends a snapshot up to that result, so that
+a caller that cancels the run while the model is still working, or loses it, knows that the call ran. For a run that
+failed, was cancelled or ended without answer text, `AgentConversation.GetConversationUpToToolResults` returns the
+conversation to keep: the last snapshot of the run that ends with a tool result if the run ran tools (trailing model
+messages without text left out), else null, and the caller keeps the conversation it sent. A call that the
+cancellation interrupts while it runs may have changed data without a snapshot telling so. The harness takes only user texts, assistant texts and tool calls, and tool results from the conversation; system and
 developer messages and other contents are dropped (see [Conversation](ai-harness.md#conversation)).
+
+## Stopping a run
+
+`StopRunAsync(runId, accessTokenProvider)` asks the harness to stop a run of the user going on (`POST
+<middleware server uri>agui/stop` with `{ "runId": ... }` and the user's JWT, see
+[Stopping a run](ai-harness.md#stopping-a-run)). It returns true if the harness stops the run, false if no run of the
+user with this id goes on (404), e.g. as it has just ended, and throws an `AgentClientException` like a run for a
+refused request (see [Failures](#failures)), a harness that cannot be reached, or no answer within 10 seconds
+(`Timeout`). The run itself goes on until the harness ends it on its own event stream: with the snapshot and
+`RUN_FINISHED` with the outcome `cancelled` (`AgentConversation.IsStopped`). Its snapshot is the conversation to send
+with the next run: the user's input, the tool calls the run finished and a note for the model; the text of an answer
+the model had not finished is not part of it.
+
+A caller that stopped a run waits for it to end at most `FwoAgentChatClientFactory.kStopWaitTime` (30 seconds, more
+than the longest time the harness lets a tool call finish) and then drops the connection.
 
 ## Tool approval
 
@@ -198,9 +220,20 @@ The session follows [Conversation](#conversation): every run sends the snapshot 
 user message (at most 10000 characters, `AiChatSession.kMaxMessageLength`) on the thread of the previous run. A run
 without snapshot keeps the messages it sent plus its answer. A failed or cancelled run leaves the conversation as it was
 before the run, so the next message is sent without the failed one; the answer shows the failure with the texts of the
-reason check (`AiReasonCheckDisplay.FailureMessage`). A run that failed or ended without answer after it ran tools, e.g.
-an approved call after which the provider failed, keeps its tool calls and results in the conversation
-(`AgentConversation.GetConversationUpToToolResults`), so that the AI knows of them and does not ask for them again.
+reason check (`AiReasonCheckDisplay.FailureMessage`). A run that failed, whose connection was dropped or that ended without answer after it
+ran tools, e.g. an approved call after which the provider failed or the user cancelled the run, keeps its tool calls and
+results in the conversation (`AiChatRun.ConversationUpToToolResults`, see
+`AgentConversation.GetConversationUpToToolResults`), so that the AI knows of them and does not ask for them again;
+"New Chat" and a change of the user drop them with the rest of the conversation.
+
+"Cancel" stops the run at the harness (`AiChatSession.Cancel`, see [Stopping a run](#stopping-a-run)): each run is
+sent with a run id of its own, and the first "Cancel" sends the stop request for it. The run then ends as stopped
+(`AiChatRun.Stopped`): the answer counts as cancelled and keeps the text received so far for the user, and the
+conversation becomes the snapshot of the harness, so the question and the tool calls that ran stay in it, but not the
+unfinished answer. If the harness does not know the run, refuses the stop request (e.g. with 429 once the user's
+budget of runs per minute is used up) or cannot be reached, if the run has not ended 30 seconds after
+the stop request (`AiChatSession.StopWaitTime`), or when the user clicks "Cancel" again, the session drops the
+connection instead, and the conversation stays as before the run apart from the tool calls kept as described above.
 
 A run ending with tool approval requests keeps its snapshot and shows each call with its tool name and its arguments
 (indented JSON, cut to 2000 characters). No new message can be sent until the user approved or rejected every call;
@@ -232,16 +265,21 @@ reached through the Apache of the middleware at `https://<middleware host>:8888/
   - `FwoAgentChatClientEventStreamTest`: the server-sent event format, events split across reads, text passed on while
     the response streams, several messages, interrupts, run errors, snapshots, unknown events, protocol errors and the
     size limit.
-  - `ConnectionReasonCheckTest`, `ReasonVerdictParserTest`, `AgUiBoundedReadStreamTest` and `AgUiRunIdleTimeoutTest`.
+  - `AgUiStopRequestTest`: the stop request (endpoint, token, body), a run not going on, the mapping of refusals,
+    connection failures, the timeout and the cancellation by the caller.
+  - `AgentConversationTest`, `ConnectionReasonCheckTest`, `ReasonVerdictParserTest`, `AgUiBoundedReadStreamTest` and
+    `AgUiRunIdleTimeoutTest`.
   - the AI chat of the UI, with a scripted chat client (`AiChatTestDoubles`): `UiAiChatSessionTest` (conversation and
-    thread across runs, approvals, failures, cancelling, new chat, change of the user), `UiAiChatRunTest`,
+    thread across runs, approvals, failures, cancelling with and without the stop of the harness, new chat, change of
+    the user), `UiAiChatRunTest`,
     `UiAiChatDisplayTest`, and the components in `UiAiChatPanelTest` (including the output encoding),
     `UiAiChatNavButtonTest` and `UiAiChatFooterOffsetTest`.
 - `roles/tests-unit/files/FWO.Ai.Tests`:
   - `ClientHarnessTest`: the client against the AG-UI endpoint of the harness pipeline on a test server, with the MCP
     server pipeline on another one: a reason check with language and its snapshot, a conversation sent again, interrupt
     and resume with approval and rejection and the run after it, a run error without snapshot, runs refused with
-    401, 403 and 429, a model slower than the idle timeout kept alive by the keep-alive events, and a silent harness
-    ending the run as timeout.
+    401, 403 and 429, a model slower than the idle timeout kept alive by the keep-alive events, a silent harness
+    ending the run as timeout, and a run stopped through `StopRunAsync`.
   - `ClientConformanceTest`: the constants shared with the harness and the MCP server (including the idle timeout of
-    four keep-alive intervals), and that the MCP server offers every argument the reason check sends.
+    four keep-alive intervals, and the path, body and run ids of the stop request), and that the MCP server offers
+    every argument the reason check sends.

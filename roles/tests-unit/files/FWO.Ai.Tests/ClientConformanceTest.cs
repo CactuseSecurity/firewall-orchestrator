@@ -3,11 +3,13 @@ using FWO.Ai.Client.ReasonChecks;
 using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Hosting;
 using FWO.Ai.Mcp.Prompts;
+using FWO.Ai.Client.AgUi;
 using FWO.Basics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using ModelContextProtocol.Client;
 using NUnit.Framework;
+using System.Text.Json;
 
 namespace FWO.Ai.Tests;
 
@@ -94,5 +96,19 @@ internal class ClientConformanceTest
         Assert.That(AgentPromptRequest.kPromptProperty, Is.EqualTo(PromptRequest.kPromptProperty));
         Assert.That(AgentPromptRequest.kPromptNameProperty, Is.EqualTo(PromptRequest.kNameProperty));
         Assert.That(AgentPromptRequest.kPromptArgumentsProperty, Is.EqualTo(PromptRequest.kArgumentsProperty));
+    }
+
+    /// <summary>
+    /// Verifies that the client posts the stop request to the path of the harness and names the run the way the harness
+    /// reads it, with run ids the harness accepts, and that it waits longer for a stopped run than the harness lets a tool
+    /// call finish.
+    /// </summary>
+    [Test]
+    public void StopContract_MatchesHarness()
+    {
+        Assert.That(kPathSeparator + FwoAgentChatClientFactory.kStopPath, Is.EqualTo(HarnessServerSetup.kStopPath));
+        Assert.That(AgUiStopRequest.kRunIdProperty, Is.EqualTo(JsonNamingPolicy.CamelCase.ConvertName(nameof(RunStopRequest.RunId))));
+        Assert.That(RunRegistry.IsValidRunId(AgentConversation.CreateRunId()), Is.True);
+        Assert.That(FwoAgentChatClientFactory.kStopWaitTime, Is.GreaterThan(TimeSpan.FromSeconds(HarnessSettings.kMaxToolStopGraceSeconds)));
     }
 }

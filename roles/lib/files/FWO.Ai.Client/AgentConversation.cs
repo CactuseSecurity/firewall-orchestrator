@@ -15,11 +15,54 @@ namespace FWO.Ai.Client;
 /// A tool that is not read-only runs only after the user approved it: the run then ends with a
 /// <see cref="ToolApprovalRequestContent"/> per tool call, which is not part of the snapshot. The next run sends the
 /// snapshot followed by one user message with the answers (<see cref="ToolApprovalRequestContent.CreateResponse"/>).
-/// A run that fails or ends without answer text after it ran tools keeps them in the conversation, see
-/// <see cref="GetConversationUpToToolResults"/>.
+/// A run that fails, is cancelled or ends without answer text after it ran tools keeps them in the conversation, see
+/// <see cref="GetConversationUpToToolResults"/>. A run the user stopped (see <see cref="IFwoAgentChatClientFactory.StopRunAsync"/>)
+/// ends with a snapshot as well (see <see cref="IsStopped"/>).
 /// </remarks>
 public static class AgentConversation
 {
+    private const string kRunIdPrefix = "run_";
+    private const string kRunIdFormat = "N";
+
+    /// <summary>
+    /// Creates a new run id, to name a run so that it can be stopped (see <see cref="CreateRunOptions"/>).
+    /// </summary>
+    public static string CreateRunId()
+    {
+        return kRunIdPrefix + Guid.NewGuid().ToString(kRunIdFormat);
+    }
+
+    /// <summary>
+    /// Returns the chat options of one run on the given thread with the given run id (AG-UI runId), which
+    /// <see cref="IFwoAgentChatClientFactory.StopRunAsync"/> names to stop the run. The options are for this run only.
+    /// </summary>
+    /// <param name="threadId">Thread (AG-UI threadId) of the conversation; a new thread if null or blank</param>
+    /// <param name="runId">Run id of the run, e.g. of <see cref="CreateRunId"/>; unique among the runs of the user</param>
+    /// <exception cref="ArgumentException">The run id is blank.</exception>
+    public static ChatOptions CreateRunOptions(string? threadId, string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        return new ChatOptions
+        {
+            ConversationId = string.IsNullOrWhiteSpace(threadId) ? null : threadId,
+            // the AG-UI chat client takes over the run id of the input this factory returns
+            RawRepresentationFactory = _ => new RunAgentInput { RunId = runId }
+        };
+    }
+
+    /// <summary>
+    /// Tells whether an update ends a run the user stopped: RUN_FINISHED with the outcome cancelled. The run's last
+    /// snapshot (see <see cref="TryGetSnapshot(ChatResponseUpdate, out List{ChatMessage}?)"/>) is then the conversation to
+    /// send with the next run: the user's input, the tool calls the run finished, and a note for the model that the user
+    /// stopped the answer. A model answer that had not finished is not part of it.
+    /// </summary>
+    /// <param name="update">Update of a run</param>
+    public static bool IsStopped(ChatResponseUpdate update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return update.RawRepresentation is RunFinishedEvent { Outcome: RunFinishedCancelledOutcome };
+    }
+
     /// <summary>
     /// Returns the conversation of a MESSAGES_SNAPSHOT update.
     /// </summary>
@@ -60,13 +103,14 @@ public static class AgentConversation
     }
 
     /// <summary>
-    /// Returns the conversation to keep after a run that failed or ended without answer text, if the run ran tools: the
-    /// conversation the harness sent, up to its last tool result. A run that fails after it ran a tool sends the
-    /// conversation up to the last tool result before its error; a run without answer sends its whole conversation,
-    /// whose trailing model messages without text are left out. The tool calls ran, possibly changing data, so they
-    /// belong to the conversation, also so that the model does not ask for an approved call again.
+    /// Returns the conversation to keep after a run that failed, was cancelled or ended without answer text, if the run
+    /// ran tools: the conversation the harness sent, up to its last tool result. The harness sends the conversation up
+    /// to the last tool result right after the result of an approved tool call, which a caller keeps if it cancels the
+    /// run later, and before the error of a run that fails after it ran a tool; a run without answer sends its whole
+    /// conversation, whose trailing model messages without text are left out. The tool calls ran, possibly changing
+    /// data, so they belong to the conversation, also so that the model does not ask for an approved call again.
     /// </summary>
-    /// <param name="snapshot">The conversation the harness sent at the end of the run; null if it sent none</param>
+    /// <param name="snapshot">A conversation the harness sent in the run; null if it sent none</param>
     /// <returns>The conversation ending with a tool result; null if the snapshot does not end with one, as the run then
     /// ran no tool and the caller keeps the conversation it sent.</returns>
     public static List<ChatMessage>? GetConversationUpToToolResults(List<ChatMessage>? snapshot)

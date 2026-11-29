@@ -102,6 +102,15 @@ internal static class HarnessTestSetup
     }
 
     /// <summary>
+    /// Creates the agent of the default test user holding the given roles, for a run the given stop can stop.
+    /// </summary>
+    internal static FwoUserAgent CreateUserAgent(FwoAgentFactory factory, RunStop runStop, params string[] roles)
+    {
+        string accessToken = McpTestServer.CreateMiddlewareToken(roles);
+        return factory.CreateUserAgent(CreateMcpSettings(_ => ValueTask.FromResult(accessToken)), roles, runStop);
+    }
+
+    /// <summary>
     /// Creates the connection settings of the MCP server of the test server, asking the given provider for the token.
     /// </summary>
     internal static McpConnectionSettings CreateMcpSettings(Func<CancellationToken, ValueTask<string>> accessTokenProvider)

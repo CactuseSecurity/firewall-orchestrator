@@ -13,15 +13,16 @@ See [Deployment](#deployment) for how the installer deploys it.
 
 | Feature | Provided by |
 |---|---|
-| UI protocol | AG-UI endpoint `POST /agui` (`MapAGUIServer` of the Agent Framework), answers as server-sent events |
+| UI protocol | AG-UI endpoint `POST /agui` (`AgUiRunEndpoint`, on the AG-UI event conversion of the Agent Framework), answers as server-sent events; stop request `POST /agui/stop` (`RunStopEndpoint`) |
 | AI API abstraction | `IChatClient` of Microsoft.Extensions.AI, created from the provider SDKs: `OllamaSharp`, `Microsoft.Extensions.AI.OpenAI`, `Anthropic`, `Google.GenAI` |
-| Agent | One `ChatClientAgent` shared by all users (`FwoAgentFactory`), keeping no history; per request an `FwoUserAgent` with the user's JWT |
+| Agent | Per request a `ChatClientAgent` on the provider client shared by all users (`FwoAgentFactory`), keeping no history, inside an `FwoUserAgent` with the user's JWT |
 | Conversation | Stateless: every run sends the whole conversation (`TurnInput`, `ConversationFilter`), and the harness returns it at the end of the run as `MESSAGES_SNAPSHOT` (`ConversationSnapshot`) |
 | Tool management | The tools of the FWO MCP server that the user may call, loaded with the user's JWT for each run (`McpClientTool` of the MCP C# SDK) |
 | Prompt management | A run names an MCP prompt in `forwardedProps.prompt` |
 | Instructions | The MCP prompt `fwo_agent_instructions`, got with the user's JWT for each run and sent as instructions (system prompt) |
 | Agent loop | Function invocation of Microsoft.Extensions.AI, configured by the harness |
 | Tool confirmation | AG-UI interrupt for every tool that is not read-only, answered by a resume entry |
+| Stopping a run | Stop request of the user; the run ends with what it finished (`RunStop`, `StoppableModelClient`, `StoppableTool`) |
 | AI functions | Chat and reason check, switched on and off in the AI settings; runs of a function switched off are refused (`AgentFeatureGate`) |
 | Context compaction | Summary of the older history by the model, triggered by the estimated size of the history |
 
@@ -39,6 +40,9 @@ See [Deployment](#deployment) for how the installer deploys it.
 }
 ```
 
+- **Run id**: `runId` is required (at most 128 characters, no control characters, else 400) and names the run for the
+  [stop request](#stopping-a-run); a second run of the same user with the run id of a run going on is refused with 409.
+  The FWO client creates a new one per run (`AgentConversation.CreateRunId`).
 - **Client tools** (`tools` of the input) are not supported; such a run fails with `RUN_ERROR`.
 - **Errors** reach the client as `RUN_ERROR` without details; the harness logs them.
 - `state` and `context` of the input are ignored.
@@ -80,10 +84,15 @@ by the new user message. Left out of the snapshot are the tool approvals, as an 
 interrupt and an answered one as the tool call and result it caused, and the tool calls the agent loop left unanswered.
 A failed run sends no snapshot, so the client keeps the conversation it sent, unless it failed after it ran a tool,
 e.g. when the provider fails after an approved call: then it sends a snapshot up to the last tool result before
-`RUN_ERROR` (`ConversationSnapshot.CreateAfterFailure`, text after the last tool result is left out). The tool calls
-ran, possibly changing data, so they stay in the conversation, and the model does not ask for an approved call again.
-A cancelled run sends no snapshot. The AG-UI hosting closes the last text message of the run only after the snapshot,
-which AG-UI allows.
+`RUN_ERROR` (`ConversationSnapshot.CreateUpToLastToolResult`, text after the last tool result is left out). The same
+snapshot is sent right after the result of a tool call the user approved in the answers of the run
+(`ConversationSnapshot.GetApprovedCallIds`, `HoldsResultOf`), before the model is asked for the answer, so that a
+client that cancels the run then, or loses it, still keeps the call. The tool calls ran, possibly changing data, so
+they stay in the conversation, and the model does not ask for an approved call again. Only approved calls get this
+snapshot, which keeps the response small: approved calls run once at the start of a resumed run, while read-only calls
+can be made again. A run the user stopped ends with a snapshot as well (see [Stopping a run](#stopping-a-run)); a run
+whose connection the client drops sends nothing further. The AG-UI event conversion closes the last text message of the
+run only after the snapshot, which AG-UI allows.
 
 The `threadId` only groups the runs of a conversation for the client; a run without one gets a new id, which the
 client reads from `RUN_STARTED`. As the harness keeps no state of a thread, several runs on the same thread may run at
@@ -179,14 +188,56 @@ read-only call of that response is dropped when the answer arrives; the model ca
 
 A new tool that changes data is confirmed even if nobody remembers to configure it (fail closed).
 
+### Stopping a run
+
+AG-UI defines the outcome `cancelled` of `RUN_FINISHED`, but no request to stop a run: a client can only drop the
+connection, which loses what the run did. The harness therefore offers a stop request next to the AG-UI endpoint, with
+the JWT of the user like a run:
+
+```json
+POST /agui/stop
+{ "runId": "run-1" }
+```
+
+- **Answer**: 202 if a run of the user with this run id is going on and is now stopped, 404 if none is (also for the
+  run of another user, or a run that has ended), 400 for a missing or invalid run id, 401 and 403 like a run. The
+  stop request does not wait for the run to end; the run ends on its own event stream.
+- **Own runs only**: `RunRegistry` keeps the runs going on by the user's directory identity (the partition of the
+  [limits](#limits)) and run id, so a user can only stop their own runs.
+- **What is stopped** (`RunStop`, one per run, also ending with the request):
+  - the model request going on is cancelled at once, and what it streamed so far is discarded
+    (`StoppableModelClient`, between the function invocation and the provider client). This covers the reasoning
+    and the answer of the model, and the summary of the [context compaction](#context-compaction): a stopped summary
+    leaves the history as it was. The preparation of the turn (MCP connection, tools, instructions) is cancelled as well.
+  - tool calls not started yet do not run; their result tells the model so (`StoppableTool.kNotRunResult`).
+  - tool calls running get `ToolStopGraceSeconds` (default 5) to finish, and then keep their real result. A call still
+    running after that is cancelled: the MCP client sends `notifications/cancelled`, which cancels the
+    `CancellationToken` of the tool on the MCP server. Its result tells the model that the user stopped it and that it
+    may have partially run (`StoppableTool.kStoppedResult`), as an API request it had sent may still have been done.
+  - the agent loop ends after the step going on (`FunctionInvocationContext.Terminate`): no further model request.
+- **End of the run**: `MESSAGES_SNAPSHOT` and `RUN_FINISHED` with `{ "outcome": { "type": "cancelled" } }` instead of
+  success (`AgUiRunEndpoint.WithStopOutcomeAsync`). A text message the model had started is closed before. The
+  snapshot (`ConversationSnapshot.CreateStopped`) holds the history, the new input, the response up to its last tool
+  result, and a user message telling the model that the user stopped the previous answer and that it should answer the
+  next message (`ConversationSnapshot.kStopNote`), so that the model does not finish the old answer. Approval answers
+  are left out as in every snapshot: an approved call that ran is part of the response with its result, one that had
+  not run is dropped and does not run later.
+- A stop that arrives once the model has written its answer completely changes nothing: the run ends with success.
+
+MCP tools should pass their `CancellationToken` on to the API calls they make, so that a cancelled call ends soon. The
+harness gives the MCP server no other way to stop a tool.
+
 ### Limits
 
 - Only JWTs of users holding an FWO role that is neither technical nor anonymous and carrying the user's directory
   identity (`x-hasura-uuid`) are accepted, like by the MCP server (401 without, 403 otherwise). The directory identity
   partitions the limits of a user.
 - `RunsPerMinute` (default 10) runs per user within any minute; more are rejected with 429 and `Retry-After`. Each
-  approval answer is a run.
-- `MaxConcurrentRunsPerUser` (default 3) runs per user at a time; one more is rejected with 429 right away.
+  approval answer is a run, and each [stop request](#stopping-a-run) counts against the same budget. A stop request
+  refused with 429 leaves the run going on; the UI then drops its connection (see [AI chat in the UI](ai-client.md#ai-chat-in-the-ui)).
+- `MaxConcurrentRunsPerUser` (default 3) runs per user at a time; one more is rejected with 429 right away. Stop
+  requests are not counted here.
+- A stop request may have at most 1 KiB (`RunStopEndpoint.kMaxRequestBodyBytes`).
 - `MaxRequestBodyBytes` (default 10 MiB, at most 64 MiB) per request (413 otherwise). It bounds the conversation a run
   sends; the compaction keeps the conversation the harness returns below the context window of the model, and also
   compacts a history of more than 10000 messages, so it can be sent again. The default leaves room for a conversation
@@ -202,7 +253,11 @@ The loop is the function invocation of Microsoft.Extensions.AI, configured by th
   not part of the snapshot.
 - `MaxConsecutiveErrorsPerRequest` (default 3) is the number of failed tool call rounds in a row before the turn fails.
 - Exception details of failed tools are not passed to the model.
-- Tools are not called concurrently.
+- Tool calls the model requests in one response run at the same time, at most `MaxConcurrentToolCalls` (default 2,
+  at most 16) per run; the others wait for a free slot. The MCP server handles 2 requests per user at a time by default
+  and queues 4 more (see [AI MCP server](ai-mcp.md)), so a higher value only helps if it allows more.
+- Each run gets a `ChatClientAgent` and function invocation of its own on the provider client shared by all runs, so
+  that a stop cancels only the requests of its run (see [Stopping a run](#stopping-a-run)).
 - Each run connects to the MCP server with the JWT of its request and loads the user's tools and the instructions; the
   connection is closed when the run ends.
 - The instructions are the text of the MCP prompt `fwo_agent_instructions` (`FwoUserAgent.kInstructionsPromptName`,
@@ -252,6 +307,10 @@ Server settings:
   `/usr/local/fworch/etc/secrets/ai_harness_pwd`): the technical user the harness reads the AI settings with, see
   [Reading the AI settings](#reading-the-ai-settings).
 - `SettingsRefreshSeconds` (default 30, at most 3600): time between two readings of the AI settings.
+- `ToolStopGraceSeconds` (default 5, 0 to 20): time the running tool calls of a stopped run may take to finish before
+  they are cancelled, see [Stopping a run](#stopping-a-run). The UI waits 30 seconds for a stopped run to end
+  (`FwoAgentChatClientFactory.kStopWaitTime`), so the maximum stays below that.
+- `MaxConcurrentToolCalls` (default 2, 1 to 16): tool calls of a run at a time, see [Agent loop](#agent-loop).
 
 AI settings (`FWO.Data.Ai.AiSettings`, config keys in `AiSettings.kKeys`):
 
@@ -369,6 +428,8 @@ The JWT public key is read from the FWO config file (`ConfigFile.JwtPublicKey`),
   the service. The harness reads it with a technical user that can read this one credential only, and keeps it in
   memory, like the access token; neither is logged.
 - Exception details of failed tool calls are not passed on to the model, and run errors not to the client.
+- A user can only stop their own runs; a stop request naming the run of another user is answered like one naming no
+  run (404), so run ids of other users cannot be probed.
 - Tools that are not marked read-only need an approval answer before they run. The harness takes the answer, and the
   call it names, from the client: the client acts for the user with the user's JWT, which bounds what the call can do.
 - Tool results, the replies of the model and the conversation a client sends are untrusted data. The summary is
@@ -412,12 +473,17 @@ the providers do (`ProviderHistoryRules`).
 `HarnessAgentFactoryHolderTest` and `HarnessTechnicalUserLoginTest` test reading and applying the AI settings;
 `AiHarnessAccessGuardTest` in FWO.Test checks the Hasura permissions of the role `ai-harness`.
 `HarnessKeepAliveAgentTest` tests the keep-alive events of a silent run, also through the server pipeline.
+`HarnessRunStopTest`, `HarnessStoppableModelClientTest`, `HarnessStoppableToolTest` and `HarnessRunRegistryTest` test
+the parts of a stop; `HarnessFwoUserAgentStopTest` stops runs during the model answer, before the start, during a tool
+call that finishes within the grace period or is cancelled on the MCP server after it, during parallel tool calls and
+during the compaction; `HarnessRunStopEndpointTest` tests the stop request through the server pipeline (outcome
+`cancelled` after the closed text message, runs of other users, refusals, run ids, and that it counts against the budget of runs).
 `ClientHarnessTest` runs the chat client of the UI (`FWO.Ai.Client`, see [AI client](ai-client.md)) against the same
 endpoint, over several runs of a conversation, through an interrupt, and with a model slower than the idle timeout of
-the client. Because they reference the harness sources,
+the client, and stops a run going on through the stop request of the client. Because they reference the harness sources,
 the installer copies `FWO.Ai.Harness` to the middleware host next to `FWO.Ai.Mcp` (`roles/ai`).
 
 The integration test `roles/tests-integration/tasks/test-ai-harness.yml` checks the installed service: its loopback
 listener, the hidden JWT signing key, and that the harness and its Apache endpoint refuse runs without a token (401) and
-of a user without an FWO role (403). It never sends a run of an FWO user, as that would reach the AI provider once one
+of a user without an FWO role (403), and stop requests likewise, which also shows that Apache passes `/agui/stop` on. It never sends a run of an FWO user, as that would reach the AI provider once one
 is configured.

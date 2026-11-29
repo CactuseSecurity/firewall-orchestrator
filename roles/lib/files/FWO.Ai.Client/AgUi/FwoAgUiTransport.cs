@@ -55,7 +55,7 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     public async IAsyncEnumerable<BaseEvent> SendAsync(RunAgentInput input, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
-        string accessToken = await GetAccessTokenAsync(cancellationToken);
+        string accessToken = await GetAccessTokenAsync(accessTokenProvider, cancellationToken);
         using HttpRequestMessage request = CreateRequest(input, accessToken);
         using RunIdleTimeout runIdleTimeout = new(idleTimeout, cancellationToken);
         using HttpResponseMessage response = await SendRequestAsync(request, runIdleTimeout);
@@ -110,10 +110,13 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     }
 
     /// <summary>
-    /// Returns the access token of the user. The token is never part of an error message.
+    /// Returns the access token of the user, for a run or a stop request. The token is never part of an error message.
     /// </summary>
+    /// <param name="accessTokenProvider">Returns the JWT of the user; null if the user has none</param>
+    /// <param name="cancellationToken">Cancels getting the token</param>
     /// <exception cref="AgentClientException">The user has no token, or it contains white space or control characters.</exception>
-    private async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken)
+    internal static async Task<string> GetAccessTokenAsync(Func<CancellationToken, Task<string?>> accessTokenProvider,
+        CancellationToken cancellationToken)
     {
         string? accessToken = await accessTokenProvider(cancellationToken);
         if (string.IsNullOrWhiteSpace(accessToken))

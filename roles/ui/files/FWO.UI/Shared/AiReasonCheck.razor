@@ -15,7 +15,7 @@
     </button>
     @if (running)
     {
-        <span class="spinner-border spinner-border-sm ms-2 ai-check-spinner" role="status"></span>
+        <Loading CssClass="ms-2 ai-check-spinner" />
         <span class="ms-1">@(userConfig.GetText(AiReasonCheckDisplay.kRunningTextKey))</span>
         <button type="button" class="btn btn-sm btn-secondary ms-2 ai-check-cancel" @onclick="CancelRun">
             @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))

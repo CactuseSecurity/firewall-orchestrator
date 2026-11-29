@@ -21,8 +21,27 @@ internal static class AgUiEndpoint
     /// <exception cref="ArgumentException">The uri is relative or uses another scheme than http or https.</exception>
     internal static Uri Create(Uri middlewareServerUri)
     {
+        return CreateBelow(middlewareServerUri, FwoAgentChatClientFactory.kAgUiPath);
+    }
+
+    /// <summary>
+    /// Returns the endpoint of the stop request of the harness below the middleware server uri.
+    /// </summary>
+    /// <param name="middlewareServerUri">Uri of the middleware server, e.g. https://host:8888/</param>
+    /// <exception cref="ArgumentNullException">The uri is null.</exception>
+    /// <exception cref="ArgumentException">The uri is relative or uses another scheme than http or https.</exception>
+    internal static Uri CreateStop(Uri middlewareServerUri)
+    {
+        return CreateBelow(middlewareServerUri, FwoAgentChatClientFactory.kStopPath);
+    }
+
+    /// <summary>
+    /// Returns the given path below the middleware server uri.
+    /// </summary>
+    private static Uri CreateBelow(Uri middlewareServerUri, string relativePath)
+    {
         EndpointGuard.RequireHttpOrHttps(middlewareServerUri, kMiddlewareServerUriPurpose);
-        return new Uri(WithTrailingSlash(middlewareServerUri), FwoAgentChatClientFactory.kAgUiPath);
+        return new Uri(WithTrailingSlash(middlewareServerUri), relativePath);
     }
 
     /// <summary>

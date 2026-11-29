@@ -18,6 +18,10 @@
             - id: message-1
               role: user
               content: Which roles do I have?
+        # the stop request of a run (HarnessServerSetup.kStopPath), published below the AG-UI path
+        ai_harness_test_stop_uri: "{{ test_middleware_uri | regex_replace('/+$', '') }}{{ ai_harness_agui_path }}/stop"
+        ai_harness_test_stop:
+          runId: integration-test-run
 
     - name: wait for the ai harness to listen on its loopback url
       wait_for:
@@ -121,6 +125,32 @@
           Accept: "text/event-stream"
           Authorization: "Bearer {{ ai_harness_test_token_pair.json.AccessToken }}"
         body: "{{ ai_harness_test_run }}"
+        body_format: json
+        validate_certs: true
+        ca_path: "{{ internalca_trust_bundle }}"
+      changed_when: false
+
+    # 401 proves that apache passes stop requests on to the harness, 403 that the harness checks
+    # the token of a stop request like that of a run; neither stops or starts a run
+    - name: apache must pass stop requests on and the ai harness must refuse them without a token
+      ansible.builtin.uri:
+        url: "{{ ai_harness_test_stop_uri }}"
+        method: POST
+        status_code: 401
+        body: "{{ ai_harness_test_stop }}"
+        body_format: json
+        validate_certs: true
+        ca_path: "{{ internalca_trust_bundle }}"
+      changed_when: false
+
+    - name: the ai harness must refuse stop requests of a user without an fwo role
+      ansible.builtin.uri:
+        url: "{{ ai_harness_test_stop_uri }}"
+        method: POST
+        status_code: 403
+        headers:
+          Authorization: "Bearer {{ ai_harness_test_token_pair.json.AccessToken }}"
+        body: "{{ ai_harness_test_stop }}"
         body_format: json
         validate_certs: true
         ca_path: "{{ internalca_trust_bundle }}"

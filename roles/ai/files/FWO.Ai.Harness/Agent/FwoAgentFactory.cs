@@ -7,23 +7,24 @@ using Microsoft.Extensions.Logging;
 namespace FWO.Ai.Harness.Agent;
 
 /// <summary>
-/// Creates the agents of the FWO users on Microsoft Agent Framework. All users share one <see cref="ChatClientAgent"/>
-/// that runs the agent loop, keeps no history (the harness is stateless) and offers no tools itself. For each request
-/// the harness creates an <see cref="FwoUserAgent"/>, which calls the tools of the FWO MCP server with the JWT of the
-/// calling user. One factory serves all users of the harness server and is thread-safe.
+/// Creates the agents of the FWO users on Microsoft Agent Framework. All users share the chat client of the AI provider
+/// and the history compaction. For each request the harness creates an <see cref="FwoUserAgent"/> on a
+/// <see cref="ChatClientAgent"/> of its own, which runs the agent loop of that run, keeps no history (the harness is
+/// stateless), offers no tools itself and can be stopped by the user (see <see cref="RunStop"/>). The user agent calls
+/// the tools of the FWO MCP server with the JWT of the calling user. One factory serves all users of the harness server
+/// and is thread-safe.
 /// </summary>
 public sealed class FwoAgentFactory : IDisposable
 {
     /// <summary>
-    /// Name of the shared agent and of every user agent.
+    /// Name of the agent of every run and of every user agent.
     /// </summary>
     public const string kAgentName = "fwo-agent";
 
     private const int kMinIterationsPerRequest = 1;
 
-    private readonly IChatClient agentLoopClient;
+    private readonly IChatClient providerClient;
     private readonly IChatReducer historyReducer;
-    private readonly ChatClientAgent sharedAgent;
     private readonly AgentSettings agentSettings;
     private readonly ILoggerFactory? loggerFactory;
     private readonly Func<HttpMessageHandler>? mcpHandlerFactory;
@@ -63,9 +64,8 @@ public sealed class FwoAgentFactory : IDisposable
             this.agentSettings = settings;
             this.loggerFactory = loggerFactory;
             this.mcpHandlerFactory = mcpHandlerFactory;
+            this.providerClient = providerClient;
             historyReducer = HistoryCompaction.CreateReducer(providerClient, contextWindowTokens, reserveTokens);
-            agentLoopClient = CreateAgentLoopClient(providerClient, settings, loggerFactory);
-            sharedAgent = new ChatClientAgent(agentLoopClient, CreateAgentOptions(), loggerFactory);
         }
         catch
         {
@@ -75,23 +75,29 @@ public sealed class FwoAgentFactory : IDisposable
     }
 
     /// <summary>
-    /// Creates the agent running the turns of a user with the user's JWT. It connects to the MCP server only when a
-    /// turn runs, so creating it per request is cheap. It refuses the turns of AI functions that are switched off in the
-    /// agent settings of the factory or not allowed there for the roles of the user, see <see cref="AgentFeatureGate"/>.
+    /// Creates the agent running the turn of a user's request with the user's JWT. It connects to the MCP server only
+    /// when the turn runs, so creating it per request is cheap. It refuses the turns of AI functions that are switched off
+    /// in the agent settings of the factory or not allowed there for the roles of the user, see <see cref="AgentFeatureGate"/>.
     /// </summary>
-    /// <param name="userConnection">MCP endpoint and the provider of the user's JWT</param>
+    /// <param name="userConnection">MCP endpoint, the provider of the user's JWT and the number of tool calls at a time</param>
     /// <param name="userRoles">Roles of the user, read from the validated JWT of the request</param>
+    /// <param name="runStop">Stop of the run, requested by the user; the run cannot be stopped if null</param>
+    /// <exception cref="ArgumentOutOfRangeException">The number of tool calls at a time is not positive.</exception>
     /// <exception cref="ObjectDisposedException">The factory has been disposed.</exception>
-    public FwoUserAgent CreateUserAgent(McpConnectionSettings userConnection, IReadOnlyCollection<string> userRoles)
+    public FwoUserAgent CreateUserAgent(McpConnectionSettings userConnection, IReadOnlyCollection<string> userRoles, RunStop? runStop = null)
     {
         ArgumentNullException.ThrowIfNull(userConnection);
         ArgumentNullException.ThrowIfNull(userRoles);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(userConnection.MaxConcurrentToolCalls);
         ObjectDisposedException.ThrowIf(disposed, this);
-        return new FwoUserAgent(sharedAgent, historyReducer, agentSettings, [.. userRoles], userConnection, mcpHandlerFactory, loggerFactory);
+        RunStop stop = runStop ?? new RunStop(TimeSpan.Zero);
+        IChatClient agentLoopClient = CreateAgentLoopClient(new StoppableModelClient(providerClient, stop), agentSettings, loggerFactory);
+        ChatClientAgent runAgent = new(agentLoopClient, CreateAgentOptions(), loggerFactory);
+        return new FwoUserAgent(runAgent, historyReducer, agentSettings, [.. userRoles], userConnection, stop, mcpHandlerFactory, loggerFactory);
     }
 
     /// <summary>
-    /// Disposes the chat client shared by the agents, and with it the provider client.
+    /// Disposes the provider client shared by the agents.
     /// </summary>
     public void Dispose()
     {
@@ -100,8 +106,7 @@ public sealed class FwoAgentFactory : IDisposable
         {
             return;
         }
-        // the agent loop client delegates to the provider client and disposes it
-        agentLoopClient.Dispose();
+        providerClient.Dispose();
     }
 
     /// <summary>
@@ -137,25 +142,29 @@ public sealed class FwoAgentFactory : IDisposable
     }
 
     /// <summary>
-    /// Creates the agent loop: the model is called again with the tool results until it answers without tool calls,
-    /// bounded by the maximum number of iterations. Exception details of failed tools are not passed to the model.
-    /// The agent detects this function invocation and uses it instead of adding its own.
+    /// Creates the agent loop of a run: the model is called again with the tool results until it answers without tool
+    /// calls, bounded by the maximum number of iterations. The tool calls the model asks for in one step run at the same
+    /// time, as many at a time as the MCP connection allows (see <see cref="StoppableTool"/>). Exception details of failed
+    /// tools are not passed to the model. The agent detects this function invocation and uses it instead of adding its own.
     /// </summary>
-    private static IChatClient CreateAgentLoopClient(IChatClient providerClient, AgentSettings agentSettings, ILoggerFactory? loggerFactory)
+    /// <param name="modelClient">Chat client of the AI provider for this run, see <see cref="StoppableModelClient"/></param>
+    /// <param name="agentSettings">Limits of the agent loop</param>
+    /// <param name="loggerFactory">Logger factory of the function invocation</param>
+    private static IChatClient CreateAgentLoopClient(IChatClient modelClient, AgentSettings agentSettings, ILoggerFactory? loggerFactory)
     {
-        return providerClient.AsBuilder()
+        return modelClient.AsBuilder()
             .UseFunctionInvocation(loggerFactory, functionInvocation =>
             {
                 functionInvocation.MaximumIterationsPerRequest = agentSettings.MaxIterationsPerRequest;
                 functionInvocation.MaximumConsecutiveErrorsPerRequest = agentSettings.MaxConsecutiveErrorsPerRequest;
                 functionInvocation.IncludeDetailedErrors = false;
-                functionInvocation.AllowConcurrentInvocation = false;
+                functionInvocation.AllowConcurrentInvocation = true;
             })
             .Build();
     }
 
     /// <summary>
-    /// Creates the history of the shared agent, which stores nothing: the harness is stateless and every run sends the
+    /// Creates the history of the agent of a run, which stores nothing: the harness is stateless and every run sends the
     /// whole conversation, so a session used for more than one run must not add its history to the next run.
     /// </summary>
     private static InMemoryChatHistoryProvider CreateStatelessHistoryProvider()
@@ -169,7 +178,7 @@ public sealed class FwoAgentFactory : IDisposable
     }
 
     /// <summary>
-    /// Creates the options of the shared agent: its name and a history that stores nothing. The instructions and the
+    /// Creates the options of the agent of a run: its name and a history that stores nothing. The instructions and the
     /// tools are set per run, see <see cref="FwoUserAgent"/>.
     /// </summary>
     /// <remarks>

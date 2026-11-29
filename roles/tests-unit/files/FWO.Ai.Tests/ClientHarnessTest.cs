@@ -41,6 +41,11 @@ internal class ClientHarnessTest
     private const int kShortKeepAliveIntervalMilliseconds = 30;
     private const int kShortIdleTimeoutMilliseconds = 500;
     private const int kIdleTimeoutsOfSlowModel = 3;
+    private const int kSnapshotsAfterApprovedCall = 2;
+    private const int kSnapshotsWithoutApprovedCall = 1;
+    private const int kStopWaitTimeoutSeconds = 30;
+    private const int kFirstRequest = 0;
+    private const string kPartialAnswer = "You are a rep";
 
     private static readonly Uri kTestServerUri = new("http://localhost/");
     private static readonly TimeSpan kShortKeepAliveInterval = TimeSpan.FromMilliseconds(kShortKeepAliveIntervalMilliseconds);
@@ -55,6 +60,9 @@ internal class ClientHarnessTest
     private static readonly List<ChatRole> kToolTurnRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool, ChatRole.Assistant];
     private static readonly List<ChatRole> kToolCallRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool];
     private static readonly List<ChatMessage> kNoMessages = [];
+    private static readonly List<ChatMessage> kQuestionMessages = [new(ChatRole.User, kQuestion)];
+    private static readonly List<string> kQuestionAndStopNote = [kQuestion, FWO.Ai.Harness.Agent.ConversationSnapshot.kStopNote];
+    private static readonly TimeSpan kStopWaitTimeout = TimeSpan.FromSeconds(kStopWaitTimeoutSeconds);
 
     /// <summary>
     /// Verifies that a connection reason check runs the MCP prompt with the reason and the language through the harness,
@@ -185,6 +193,7 @@ internal class ClientHarnessTest
 
         Assert.That(resumed.Text, Is.EqualTo(kAnswer));
         Assert.That(toolCalls.StoredValues, Is.EqualTo(approved ? kApprovedValues : kNoValues));
+        Assert.That(resumed.SnapshotCount, Is.EqualTo(approved ? kSnapshotsAfterApprovedCall : kSnapshotsWithoutApprovedCall));
         Assert.That(resumed.Conversation?.Select(message => message.Role), Is.EqualTo(kToolTurnRoles));
         Assert.That(HarnessTestSetup.GetCallIds(resumed.Conversation!), Is.EqualTo(kCallIds));
         Assert.That(HarnessTestSetup.GetResultCallIds(resumed.Conversation!), Is.EqualTo(kCallIds));
@@ -226,6 +235,44 @@ internal class ClientHarnessTest
         Assert.That(HarnessTestSetup.GetCallIds(resumed.Conversation!), Is.EqualTo(kCallIds));
         Assert.That(HarnessTestSetup.GetResultCallIds(resumed.Conversation!), Is.EqualTo(kCallIds));
         Assert.That(toolCalls.StoredValues, Is.EqualTo(kApprovedValues));
+    }
+
+    /// <summary>
+    /// Verifies that a resumed run sends the conversation up to the result of the approved tool call right after the
+    /// tool ran, while the model is still working on the answer, so that a client cancelling the run then keeps the
+    /// call that was made, and that a provider accepts that conversation as history of the next run.
+    /// </summary>
+    [Test]
+    public async Task Resume_CancelledAfterApprovedToolRan_HasSentConversationWithToolCall()
+    {
+        McpTestToolCalls toolCalls = new();
+        await using WebApplication mcpApp = await McpTestServer.StartWith(mcpServer => McpTestWriteTools.Register(mcpServer, toolCalls));
+        BlockingAnswer blockingAnswer = new();
+        ScriptedChatClient chatClient = new ScriptedChatClient { Strict = true }
+            .RespondWithFunctionCall(kCallId, McpTestWriteTools.kStoreValueTool, CreateArguments(kValue))
+            .Respond(blockingAnswer.AnswerAsync)
+            .RespondWithText(kNextAnswer);
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+        List<ChatMessage> questionMessages = [new ChatMessage(ChatRole.User, kQuestion)];
+        ClientRun interrupted = await ClientRun.RunAsync(client, questionMessages, new ChatOptions { ConversationId = kThreadId });
+        ToolApprovalRequestContent request = interrupted.ApprovalRequests.Single();
+        List<AIContent> approvalAnswer = [request.CreateResponse(true)];
+        List<ChatMessage> resumeMessages = [.. interrupted.Conversation!, new ChatMessage(ChatRole.User, approvalAnswer)];
+
+        List<ChatMessage>? conversation = await ReadUntilSnapshotThenCancelAsync(client, resumeMessages, blockingAnswer.Started);
+        blockingAnswer.Release(kAnswer);
+
+        Assert.That(toolCalls.StoredValues, Is.EqualTo(kApprovedValues));
+        Assert.That(conversation?.Select(message => message.Role), Is.EqualTo(kToolCallRoles));
+        Assert.That(HarnessTestSetup.GetCallIds(conversation!), Is.EqualTo(kCallIds));
+        Assert.That(HarnessTestSetup.GetResultCallIds(conversation!), Is.EqualTo(kCallIds));
+        List<ChatMessage> nextMessages = [.. conversation!, new ChatMessage(ChatRole.User, kNextQuestion)];
+        ClientRun next = await ClientRun.RunAsync(client, nextMessages, new ChatOptions { ConversationId = kThreadId });
+        Assert.That(next.Text, Is.EqualTo(kNextAnswer));
+        Assert.That(chatClient.Rejections, Is.Empty);
     }
 
     /// <summary>
@@ -360,11 +407,67 @@ internal class ClientHarnessTest
     }
 
     /// <summary>
+    /// Verifies that a run sent with a run id of its own can be stopped through the factory: the harness ends it as
+    /// stopped, with a conversation of the question and the note for the model but without the partial answer, and a
+    /// stop request for a run that is not going on reports so.
+    /// </summary>
+    [Test]
+    public async Task StopRun_OfRunGoingOn_EndsItAsStoppedWithTheQuestion()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        PartialAnswerChatClient providerClient = new(new ScriptedChatClient(), kFirstRequest, kPartialAnswer);
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, providerClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        string accessToken = McpTestServer.CreateMiddlewareToken(Roles.Reporter);
+        using IChatClient client = CreateClient(factory, accessToken);
+        string runId = AgentConversation.CreateRunId();
+
+        Task<ClientRun> run = ClientRun.RunAsync(client, kQuestionMessages, AgentConversation.CreateRunOptions(kThreadId, runId));
+        await providerClient.Started.WaitAsync(kStopWaitTimeout);
+        bool stopping = await factory.StopRunAsync(runId, _ => Task.FromResult<string?>(accessToken));
+        ClientRun stoppedRun = await run.WaitAsync(kStopWaitTimeout);
+        bool stoppingUnknownRun = await factory.StopRunAsync(AgentConversation.CreateRunId(), _ => Task.FromResult<string?>(accessToken));
+
+        Assert.That(stopping, Is.True);
+        Assert.That(stoppedRun.Stopped, Is.True);
+        Assert.That(stoppedRun.Text, Is.EqualTo(kPartialAnswer));
+        Assert.That(stoppedRun.Errors, Is.Empty);
+        Assert.That(stoppedRun.Conversation?.Select(message => message.Text), Is.EqualTo(kQuestionAndStopNote));
+        Assert.That(stoppingUnknownRun, Is.False);
+    }
+
+    /// <summary>
     /// Creates a chat client sending its runs to the harness on the test server with the given token.
     /// </summary>
     private static IChatClient CreateClient(FwoAgentChatClientFactory factory, string accessToken)
     {
         return factory.CreateChatClient(_ => Task.FromResult<string?>(accessToken));
+    }
+
+    /// <summary>
+    /// Streams a run until the harness sent a conversation, waits until the model has been asked for the answer, and
+    /// cancels the run, as a user cancelling while the model works.
+    /// </summary>
+    /// <returns>The conversation the harness sent; null if it sent none.</returns>
+    private static async Task<List<ChatMessage>?> ReadUntilSnapshotThenCancelAsync(IChatClient client, List<ChatMessage> messages, Task modelAsked)
+    {
+        using CancellationTokenSource cancellation = new();
+        List<ChatMessage>? conversation = null;
+        Assert.CatchAsync<OperationCanceledException>(async () =>
+        {
+            ChatOptions options = new() { ConversationId = kThreadId };
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options, cancellation.Token))
+            {
+                if (AgentConversation.TryGetSnapshot(update, out List<ChatMessage>? snapshot))
+                {
+                    conversation = snapshot;
+                    await modelAsked;
+                    await cancellation.CancelAsync();
+                }
+            }
+        });
+        return conversation;
     }
 
     /// <summary>
@@ -402,11 +505,17 @@ internal class ClientHarnessTest
         /// <summary>Conversation the harness sent at the end of the run; null if it sent none.</summary>
         internal List<ChatMessage>? Conversation { get; private set; }
 
+        /// <summary>Number of conversations the harness sent in the run.</summary>
+        internal int SnapshotCount { get; private set; }
+
         /// <summary>Tool approval requests that interrupted the run.</summary>
         internal List<ToolApprovalRequestContent> ApprovalRequests { get; } = [];
 
         /// <summary>Errors the run ended with.</summary>
         internal List<ErrorContent> Errors { get; } = [];
+
+        /// <summary>Whether the harness ended the run as stopped by the user.</summary>
+        internal bool Stopped { get; private set; }
 
         /// <summary>
         /// Sends a run with the given messages and options and collects its updates.
@@ -433,11 +542,13 @@ internal class ClientHarnessTest
             if (AgentConversation.TryGetSnapshot(update, out List<ChatMessage>? conversation))
             {
                 Conversation = conversation;
+                SnapshotCount++;
             }
             if (update.Role == ChatRole.Assistant || update.Role == null)
             {
                 text.Append(update.Text);
             }
+            Stopped = Stopped || AgentConversation.IsStopped(update);
             ApprovalRequests.AddRange(update.Contents.OfType<ToolApprovalRequestContent>());
             Errors.AddRange(update.Contents.OfType<ErrorContent>());
         }

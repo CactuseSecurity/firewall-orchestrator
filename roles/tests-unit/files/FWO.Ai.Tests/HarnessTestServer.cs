@@ -21,7 +21,9 @@ internal static class HarnessTestServer
     internal const string kRunFinished = "RUN_FINISHED";
     internal const string kRunError = "RUN_ERROR";
     internal const string kTextMessageContent = "TEXT_MESSAGE_CONTENT";
+    internal const string kTextMessageEnd = "TEXT_MESSAGE_END";
     internal const string kToolCallStart = "TOOL_CALL_START";
+    internal const string kToolCallResult = "TOOL_CALL_RESULT";
     internal const string kMessagesSnapshot = "MESSAGES_SNAPSHOT";
     internal const string kCustom = "CUSTOM";
 
@@ -81,6 +83,36 @@ internal static class HarnessTestServer
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         }
         return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
+    /// <summary>
+    /// Sends a stop request with the given body, optionally with a bearer token.
+    /// </summary>
+    internal static async Task<HttpResponseMessage> PostStop(HttpClient httpClient, string? accessToken, string body)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, HarnessServerSetup.kStopPath);
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        if (accessToken != null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+        return await httpClient.SendAsync(request);
+    }
+
+    /// <summary>
+    /// Creates the body of a stop request for the given run id.
+    /// </summary>
+    internal static string CreateStopBody(string runId)
+    {
+        return new JsonObject { ["runId"] = runId }.ToJsonString();
+    }
+
+    /// <summary>
+    /// Returns the run id of an AG-UI input made by <see cref="CreateRunInput"/>.
+    /// </summary>
+    internal static string GetRunId(JsonObject runInput)
+    {
+        return runInput["runId"]!.GetValue<string>();
     }
 
     /// <summary>
@@ -154,11 +186,12 @@ internal static class HarnessTestServer
     }
 
     /// <summary>
-    /// Returns the messages of the single snapshot of the conversation among the events.
+    /// Returns the messages of the last snapshot of the conversation among the events, i.e. the conversation at the end
+    /// of the run; a resumed run also sends one right after the result of an approved tool call.
     /// </summary>
     internal static List<JsonElement> GetSnapshotMessages(IEnumerable<JsonElement> events)
     {
-        JsonElement snapshot = events.Single(aguiEvent => aguiEvent.GetProperty("type").GetString() == kMessagesSnapshot);
+        JsonElement snapshot = events.Last(aguiEvent => aguiEvent.GetProperty("type").GetString() == kMessagesSnapshot);
         return snapshot.GetProperty("messages").EnumerateArray().ToList();
     }
 

@@ -1,6 +1,7 @@
 using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Hosting;
 using FWO.Basics;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -44,10 +45,12 @@ internal class HarnessServerTest
     private const string kReason = "Needed for the monthly payroll export to the bank.";
     private const string kClientTool = "client_tool";
     private const string kProviderFailure = "provider unavailable";
+    private const string kTextMessagePrefix = "TEXT_MESSAGE_";
     private const int kSingleRunPerMinute = 1;
     private const int kSingleConcurrentRun = 1;
     private const int kTwoConcurrentRuns = 2;
     private const int kTokenLifetimeMinutes = 5;
+    private const int kMappedEndpoints = 2;
     private const long kSmallBodyLimit = 64L * 1024;
 
     private static readonly List<string> kApprovedValues = [kValue];
@@ -60,6 +63,14 @@ internal class HarnessServerTest
     private static readonly List<string> kOtherValues = [kOtherValue];
     private static readonly List<string> kCallIds = [kCallId];
     private static readonly List<string> kToolTurnRoles = ["user", "assistant", "tool", "assistant"];
+    private static readonly List<string> kEventsAfterApprovedResult =
+    [
+        HarnessTestServer.kToolCallResult, HarnessTestServer.kMessagesSnapshot, HarnessTestServer.kMessagesSnapshot, HarnessTestServer.kRunFinished
+    ];
+    private static readonly List<string> kEventsAfterRejectedResult =
+    [
+        HarnessTestServer.kToolCallResult, HarnessTestServer.kMessagesSnapshot, HarnessTestServer.kRunFinished
+    ];
 
     /// <summary>
     /// Verifies that a run without a token is rejected without asking the model.
@@ -242,7 +253,19 @@ internal class HarnessServerTest
         Assert.That(HarnessTestServer.GetText(resumeEvents), Is.EqualTo(kAnswer));
         Assert.That(toolCalls.StoredValues, Is.EqualTo(approved ? kApprovedValues : kNoValues));
         Assert.That(HarnessTestServer.GetSnapshotRoles(resumeEvents), Is.EqualTo(kToolTurnRoles));
+        Assert.That(GetEventTypesFromToolResult(resumeEvents), Is.EqualTo(approved ? kEventsAfterApprovedResult : kEventsAfterRejectedResult));
         Assert.That(chatClient.Rejections, Is.Empty);
+    }
+
+    /// <summary>
+    /// Returns the types of the events from the first tool result on, without the parts of the answer text.
+    /// </summary>
+    private static List<string> GetEventTypesFromToolResult(List<JsonElement> events)
+    {
+        List<string> eventTypes = HarnessTestServer.GetEventTypes(events);
+        int toolResultIndex = eventTypes.IndexOf(HarnessTestServer.kToolCallResult);
+        Assert.That(toolResultIndex, Is.GreaterThanOrEqualTo(0), "The run sent no tool result.");
+        return eventTypes.Skip(toolResultIndex).Where(eventType => !eventType.StartsWith(kTextMessagePrefix, StringComparison.Ordinal)).ToList();
     }
 
     /// <summary>
@@ -468,18 +491,27 @@ internal class HarnessServerTest
     }
 
     /// <summary>
-    /// Verifies that the AG-UI endpoint carries the run policy and the default body size limit.
+    /// Verifies that the AG-UI endpoint carries the run policy and the default body size limit, that the stop request
+    /// carries a small body size limit and no run policy, so that a user running the most runs at a time can still stop
+    /// one, and that both require authorization.
     /// </summary>
     [Test]
-    public async Task AgUiEndpoint_UsesRunPolicyAndBodySizeLimit()
+    public async Task AgUiAndStopEndpoints_UseTheirPoliciesAndBodySizeLimits()
     {
         await using WebApplication mcpApp = await McpTestServer.Start();
         await using WebApplication app = await HarnessTestServer.Start(mcpApp, new ScriptedChatClient());
 
-        Endpoint endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(dataSource => dataSource.Endpoints).Single();
+        List<RouteEndpoint> endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(dataSource => dataSource.Endpoints).OfType<RouteEndpoint>().ToList();
+        RouteEndpoint runEndpoint = endpoints.Single(endpoint => endpoint.RoutePattern.RawText == HarnessServerSetup.kAgUiPath);
+        RouteEndpoint stopEndpoint = endpoints.Single(endpoint => endpoint.RoutePattern.RawText == HarnessServerSetup.kStopPath);
 
-        Assert.That(endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo(HarnessRateLimiting.kRunPolicy));
-        Assert.That(endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(HarnessSettings.kDefaultMaxRequestBodyBytes));
+        Assert.That(endpoints, Has.Count.EqualTo(kMappedEndpoints));
+        Assert.That(runEndpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo(HarnessRateLimiting.kRunPolicy));
+        Assert.That(runEndpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(HarnessSettings.kDefaultMaxRequestBodyBytes));
+        Assert.That(stopEndpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>(), Is.Null);
+        Assert.That(stopEndpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(RunStopEndpoint.kMaxRequestBodyBytes));
+        Assert.That(runEndpoint.Metadata.GetMetadata<IAuthorizeData>(), Is.Not.Null);
+        Assert.That(stopEndpoint.Metadata.GetMetadata<IAuthorizeData>(), Is.Not.Null);
     }
 
     /// <summary>
@@ -527,9 +559,10 @@ internal class HarnessServerTest
         using AgentFactoryHolder agentFactories = new(HarnessTestSetup.CreateFactory(mcpApp, new ScriptedChatClient()));
         DefaultHttpContext basicContext = new();
         basicContext.Request.Headers.Authorization = "Basic dXNlcjpwYXNz";
+        using RunStop runStop = new(TimeSpan.Zero);
 
-        Assert.That(HarnessServerSetup.SelectUserAgent(new DefaultHttpContext(), agentFactories, new HarnessSettings()), Is.Null);
-        Assert.That(HarnessServerSetup.SelectUserAgent(basicContext, agentFactories, new HarnessSettings()), Is.Null);
+        Assert.That(HarnessServerSetup.SelectUserAgent(new DefaultHttpContext(), agentFactories, new HarnessSettings(), runStop), Is.Null);
+        Assert.That(HarnessServerSetup.SelectUserAgent(basicContext, agentFactories, new HarnessSettings(), runStop), Is.Null);
     }
 
     /// <summary>

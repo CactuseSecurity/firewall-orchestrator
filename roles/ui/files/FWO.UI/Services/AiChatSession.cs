@@ -52,6 +52,8 @@ namespace FWO.Ui.Services
         private string? conversationUserDn;
         private AiChatEntry? pendingApprovalEntry;
         private CancellationTokenSource? runCancellation;
+        private string? runId;
+        private bool stopRequested;
         private long conversationGeneration;
         private long lastNotifyMilliseconds;
         private int panelWidth = kDefaultPanelWidth;
@@ -133,6 +135,12 @@ namespace FWO.Ui.Services
 
         /// <summary>The message the user is writing, kept while the panel is minimized.</summary>
         public string Draft { get; set; } = "";
+
+        /// <summary>
+        /// Longest time a run the harness was asked to stop may take to end before its connection is dropped; see
+        /// <see cref="Cancel"/>. Shortened by tests only.
+        /// </summary>
+        internal TimeSpan StopWaitTime { get; set; } = FwoAgentChatClientFactory.kStopWaitTime;
 
         /// <summary>
         /// Returns the entries of the conversation, oldest first.
@@ -242,16 +250,32 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Cancels the run going on; the conversation stays as it was before the run.
+        /// Cancels the run going on: asks the harness to stop it (see <see cref="IFwoAgentChatClientFactory.StopRunAsync"/>),
+        /// which ends the run with what it finished, so that only the step of the AI going on is discarded. The run goes on
+        /// until the harness ends it, at most for <see cref="StopWaitTime"/>. If the harness does
+        /// not know the run or cannot be asked, or when cancelling again, the connection is dropped at once; the
+        /// conversation then stays as it was before the run, unless tool calls ran in it (see
+        /// <see cref="KeepToolCallsOfRunWithoutAnswerLocked"/>).
         /// </summary>
         public void Cancel()
         {
             CancellationTokenSource? cancellation;
+            string? stoppingRunId = null;
             lock (stateLock)
             {
                 cancellation = runCancellation;
+                if (cancellation != null && !stopRequested)
+                {
+                    stoppingRunId = runId;
+                    stopRequested = true;
+                }
             }
-            CancelRun(cancellation);
+            if (stoppingRunId == null)
+            {
+                CancelRun(cancellation);
+                return;
+            }
+            _ = StopRunAsync(stoppingRunId, cancellation!);
         }
 
         /// <summary>
@@ -299,17 +323,20 @@ namespace FWO.Ui.Services
             AiChatEntry answer = new(AiChatEntryKind.Assistant);
             using CancellationTokenSource cancellation = new();
             string? runThreadId;
+            string newRunId = AgentConversation.CreateRunId();
             lock (stateLock)
             {
                 entries.Add(answer);
                 runCancellation = cancellation;
+                runId = newRunId;
+                stopRequested = false;
                 runThreadId = threadId;
             }
             NotifyChanged();
             AiChatRun run = new();
             try
             {
-                await StreamRunAsync(messages, runThreadId, run, answer, cancellation.Token);
+                await StreamRunAsync(messages, runThreadId, newRunId, run, answer, cancellation.Token);
                 lock (stateLock)
                 {
                     if (generation == conversationGeneration)
@@ -320,17 +347,17 @@ namespace FWO.Ui.Services
             }
             catch (Exception) when (cancellation.IsCancellationRequested)
             {
-                SetOutcome(answer, run, AiChatAnswerState.Cancelled, null);
+                SetOutcome(answer, run, AiChatAnswerState.Cancelled, null, generation);
             }
             catch (AgentClientException exception)
             {
                 LogClientFailure(exception);
-                SetOutcome(answer, run, AiChatAnswerState.Failed, exception);
+                SetOutcome(answer, run, AiChatAnswerState.Failed, exception, generation);
             }
             catch (Exception exception)
             {
                 Log.WriteError(kLogTitle, "The run of the AI chat failed.", exception);
-                SetOutcome(answer, run, AiChatAnswerState.Failed, null);
+                SetOutcome(answer, run, AiChatAnswerState.Failed, null, generation);
             }
             finally
             {
@@ -339,13 +366,14 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Streams the run, showing the answer text in the entry while it grows.
+        /// Streams the run, showing the answer text in the entry while it grows. The run is sent with its own run id, so
+        /// that <see cref="Cancel"/> can stop it.
         /// </summary>
-        private async Task StreamRunAsync(List<ChatMessage> messages, string? runThreadId, AiChatRun run, AiChatEntry answer,
+        private async Task StreamRunAsync(List<ChatMessage> messages, string? runThreadId, string runRunId, AiChatRun run, AiChatEntry answer,
             CancellationToken cancellationToken)
         {
             IChatClient chatClient = chatClientFactory.CreateChatClient(_ => accessTokenSource.GetAccessToken());
-            ChatOptions options = new() { ConversationId = runThreadId };
+            ChatOptions options = AgentConversation.CreateRunOptions(runThreadId, runRunId);
             await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(messages, options, cancellationToken))
             {
                 if (run.Apply(update))
@@ -360,9 +388,11 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Applies the outcome of a run that ended: its error, the tool calls waiting for approval, or its answer. The
-        /// conversation of the chat becomes the one the harness returned. For a run that failed or ended without answer
-        /// it stays as before, unless the run ran tools (see <see cref="KeepToolCallsOfRunWithoutAnswerLocked"/>).
+        /// Applies the outcome of a run that ended: its error, its stop, the tool calls waiting for approval, or its answer.
+        /// The conversation of the chat becomes the one the harness returned; for a stopped run it holds what the run
+        /// finished (see <see cref="AgentConversation.IsStopped"/>). For a run that failed or ended without answer it stays
+        /// as before, unless the run ran tools (see <see cref="KeepToolCallsOfRunWithoutAnswerLocked"/>), as for a run
+        /// whose connection was dropped or that could not be done (see <see cref="SetOutcome"/>).
         /// </summary>
         private void CompleteLocked(AiChatEntry answer, AiChatRun run, List<ChatMessage> messages)
         {
@@ -373,6 +403,10 @@ namespace FWO.Ui.Services
                 Log.WriteWarning(kLogTitle, $"The run on thread {run.ThreadId} failed: {run.Error.ErrorCode} {run.Error.Message}");
                 KeepToolCallsOfRunWithoutAnswerLocked(run);
                 answer.State = AiChatAnswerState.Failed;
+            }
+            else if (run.Stopped)
+            {
+                CompleteStoppedLocked(answer, run);
             }
             else if (run.ApprovalRequests.Count > 0)
             {
@@ -392,17 +426,35 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Keeps the tool calls a run made before it failed or ended without answer, e.g. an approved call after which
-        /// the AI provider failed: the conversation becomes the one the harness returned, up to its last tool result.
-        /// The calls ran, possibly changing data, so the AI must know of them and must not ask for them again. A run
-        /// that ran no tool leaves the conversation as before.
+        /// Ends a run the harness stopped as the user cancelled it: the answer counts as cancelled, keeping the text received
+        /// so far for the user, and the conversation becomes the one the harness returned, which holds the user's input and
+        /// the finished tool calls but not the unfinished answer.
+        /// </summary>
+        private void CompleteStoppedLocked(AiChatEntry answer, AiChatRun run)
+        {
+            if (run.Conversation != null)
+            {
+                conversation = run.Conversation;
+            }
+            else
+            {
+                KeepToolCallsOfRunWithoutAnswerLocked(run);
+            }
+            answer.State = AiChatAnswerState.Cancelled;
+        }
+
+        /// <summary>
+        /// Keeps the tool calls a run made before it failed, was cancelled or ended without answer, e.g. an approved call
+        /// after which the AI provider failed or the user cancelled the run: the conversation becomes the one the harness
+        /// returned, up to its last tool result (<see cref="AiChatRun.ConversationUpToToolResults"/>). The calls ran,
+        /// possibly changing data, so the AI must know of them and must not ask for them again. A run that ran no tool
+        /// leaves the conversation as before.
         /// </summary>
         private void KeepToolCallsOfRunWithoutAnswerLocked(AiChatRun run)
         {
-            List<ChatMessage>? conversationWithToolCalls = AgentConversation.GetConversationUpToToolResults(run.Conversation);
-            if (conversationWithToolCalls != null)
+            if (run.ConversationUpToToolResults != null)
             {
-                conversation = conversationWithToolCalls;
+                conversation = run.ConversationUpToToolResults;
             }
         }
 
@@ -437,15 +489,21 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Sets the outcome of a run that was cancelled or failed, keeping the text received so far.
+        /// Sets the outcome of a run that was cancelled or failed, keeping the text received so far and the tool calls
+        /// that ran (see <see cref="KeepToolCallsOfRunWithoutAnswerLocked"/>). The conversation of a run whose
+        /// conversation was dropped in the meantime (see <see cref="conversationGeneration"/>) is not changed.
         /// </summary>
-        private void SetOutcome(AiChatEntry answer, AiChatRun run, AiChatAnswerState state, AgentClientException? clientFailure)
+        private void SetOutcome(AiChatEntry answer, AiChatRun run, AiChatAnswerState state, AgentClientException? clientFailure, long generation)
         {
             lock (stateLock)
             {
                 answer.Text = run.Text;
                 answer.State = state;
                 answer.ClientFailure = clientFailure;
+                if (generation == conversationGeneration)
+                {
+                    KeepToolCallsOfRunWithoutAnswerLocked(run);
+                }
             }
         }
 
@@ -459,6 +517,7 @@ namespace FWO.Ui.Services
                 if (runCancellation == cancellation)
                 {
                     runCancellation = null;
+                    runId = null;
                 }
                 if (generation == conversationGeneration)
                 {
@@ -480,6 +539,8 @@ namespace FWO.Ui.Services
             pendingApprovalEntry = null;
             conversationUserDn = null;
             runCancellation = null;
+            runId = null;
+            stopRequested = false;
             running = false;
             hasNewAnswer = false;
             conversationGeneration++;
@@ -582,6 +643,40 @@ namespace FWO.Ui.Services
             else
             {
                 Log.WriteError(kLogTitle, logText, exception);
+            }
+        }
+
+        /// <summary>
+        /// Asks the harness to stop the run and drops its connection if it has not ended after <see cref="StopWaitTime"/>.
+        /// If the harness does not know the run, e.g. as it has
+        /// ended, or the stop request fails, the connection is dropped at once.
+        /// </summary>
+        /// <param name="stoppingRunId">Run id of the run</param>
+        /// <param name="cancellation">Cancellation of the run, which drops its connection</param>
+        private async Task StopRunAsync(string stoppingRunId, CancellationTokenSource cancellation)
+        {
+            try
+            {
+                bool stopping = await chatClientFactory.StopRunAsync(stoppingRunId, _ => accessTokenSource.GetAccessToken(), cancellation.Token);
+                if (!stopping)
+                {
+                    CancelRun(cancellation);
+                    return;
+                }
+                cancellation.CancelAfter(StopWaitTime);
+            }
+            catch (ObjectDisposedException)
+            {
+                // the run has ended in the meantime
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                // the connection was dropped in the meantime
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kLogTitle, $"Could not stop the run of the AI chat, dropping its connection: {exception.Message}");
+                CancelRun(cancellation);
             }
         }
 

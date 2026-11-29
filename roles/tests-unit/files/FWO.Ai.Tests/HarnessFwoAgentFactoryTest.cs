@@ -248,27 +248,32 @@ internal class HarnessFwoAgentFactoryTest
     }
 
     /// <summary>
-    /// Verifies that the user agents of a factory run on one shared chat client agent with the name of the agent,
-    /// with one function invocation with the configured limits, without detailed errors and without concurrent calls.
+    /// Verifies that each user agent of a factory runs on a chat client agent of its own with the name of the agent, on
+    /// the provider client shared by the factory below a client stopping the model requests of the run, with a function
+    /// invocation with the configured limits, without detailed errors and with the tool calls of a step running together.
     /// </summary>
     [Test]
-    public async Task CreateUserAgent_SharesOneAgentAndFunctionInvocationWithConfiguredLimits()
+    public async Task CreateUserAgent_RunsOnAgentOfItsOwnWithConfiguredLimits()
     {
         await using WebApplication app = await McpTestServer.Start();
         AgentSettings agentSettings = new() { MaxIterationsPerRequest = kConfiguredIterations, MaxConsecutiveErrorsPerRequest = kConfiguredErrors };
-        using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, new ScriptedChatClient(), agentSettings);
+        ScriptedChatClient providerClient = new();
+        using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, providerClient, agentSettings);
         FwoUserAgent firstAgent = HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter);
         FwoUserAgent secondAgent = HarnessTestSetup.CreateUserAgent(factory, Roles.Admin);
 
         FunctionInvokingChatClient functionInvocation = GetFunctionInvocation(firstAgent);
+        ChatClientAgent firstRunAgent = firstAgent.GetService<ChatClientAgent>()!;
 
-        Assert.That(firstAgent.GetService<ChatClientAgent>(), Is.SameAs(secondAgent.GetService<ChatClientAgent>()));
-        Assert.That(firstAgent.GetService<ChatClientAgent>()!.Name, Is.EqualTo(FwoAgentFactory.kAgentName));
-        Assert.That(GetFunctionInvocation(secondAgent), Is.SameAs(functionInvocation));
+        Assert.That(firstRunAgent, Is.Not.SameAs(secondAgent.GetService<ChatClientAgent>()));
+        Assert.That(firstRunAgent.Name, Is.EqualTo(FwoAgentFactory.kAgentName));
+        Assert.That(firstRunAgent.ChatClient.GetService<StoppableModelClient>(), Is.Not.Null);
+        Assert.That(firstRunAgent.ChatClient.GetService<ScriptedChatClient>(), Is.SameAs(providerClient));
+        Assert.That(secondAgent.GetService<ChatClientAgent>()!.ChatClient.GetService<ScriptedChatClient>(), Is.SameAs(providerClient));
         Assert.That(functionInvocation.MaximumIterationsPerRequest, Is.EqualTo(kConfiguredIterations));
         Assert.That(functionInvocation.MaximumConsecutiveErrorsPerRequest, Is.EqualTo(kConfiguredErrors));
         Assert.That(functionInvocation.IncludeDetailedErrors, Is.False);
-        Assert.That(functionInvocation.AllowConcurrentInvocation, Is.False);
+        Assert.That(functionInvocation.AllowConcurrentInvocation, Is.True);
     }
 
     /// <summary>

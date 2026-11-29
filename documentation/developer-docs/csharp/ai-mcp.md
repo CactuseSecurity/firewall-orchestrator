@@ -62,7 +62,11 @@ To add a tool:
 3. Register the class in `McpServerSetup.AddFwoMcpServer` (`WithTools<T>()`).
 4. A tool that reads FWO data must call the API with the JWT of the caller, so that the Hasura permissions (tenant,
    visible managements, editable owners) still apply. A tool must never use a technical identity of its own.
-5. Add unit tests in `roles/tests-unit/files/FWO.Ai.Tests`, for the result and for the roles that may and may not
+5. Take a `CancellationToken` parameter and pass it on to the API calls. When the user stops an answer, the AI harness
+   cancels a tool call still running after a short grace period, which cancels this token (see
+   [Stopping a run](ai-harness.md#stopping-a-run)). A tool that changes data should check the token before it starts
+   to change anything, not between two changes that belong together.
+6. Add unit tests in `roles/tests-unit/files/FWO.Ai.Tests`, for the result and for the roles that may and may not
    call it. The test MCP server (`McpTestServer`) also offers the test-only tool `McpTestRoleRestrictedTools`, restricted
    to `admin` and `auditor`, for tests of the role filter that do not depend on a production tool.
 

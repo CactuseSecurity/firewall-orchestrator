@@ -173,8 +173,8 @@ internal class HarnessToolApprovalTest
     }
 
     /// <summary>
-    /// Verifies that a run offers the read-only production tool as it is and the test tool, which is not read-only,
-    /// as a function requiring approval.
+    /// Verifies that a run offers the read-only production tool without approval and the test tool, which is not
+    /// read-only, as a function requiring approval, both so that the run can stop them.
     /// </summary>
     [Test]
     public async Task RunAsync_WrapsOnlyToolsNotMarkedReadOnly()
@@ -188,8 +188,12 @@ internal class HarnessToolApprovalTest
         await agent.RunAsync(kQuestion);
 
         IList<AITool> offeredTools = chatClient.ReceivedOptions.Single()!.Tools!;
-        Assert.That(offeredTools.Single(tool => tool.Name == HarnessTestSetup.kCurrentUserTool), Is.InstanceOf<McpClientTool>());
-        Assert.That(offeredTools.Single(tool => tool.Name == McpTestWriteTools.kStoreValueTool), Is.InstanceOf<ApprovalRequiredAIFunction>());
+        AITool readOnlyTool = offeredTools.Single(tool => tool.Name == HarnessTestSetup.kCurrentUserTool);
+        AITool writeTool = offeredTools.Single(tool => tool.Name == McpTestWriteTools.kStoreValueTool);
+        Assert.That(offeredTools, Is.All.InstanceOf<StoppableTool>());
+        Assert.That(readOnlyTool.GetService<McpClientTool>(), Is.Not.Null);
+        Assert.That(readOnlyTool.GetService<ApprovalRequiredAIFunction>(), Is.Null);
+        Assert.That(writeTool.GetService<ApprovalRequiredAIFunction>(), Is.Not.Null);
     }
 
     /// <summary>

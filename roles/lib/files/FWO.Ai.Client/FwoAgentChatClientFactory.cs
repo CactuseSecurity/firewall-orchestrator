@@ -6,7 +6,8 @@ namespace FWO.Ai.Client;
 
 /// <summary>
 /// Creates the chat clients of the FWO agent on the AG-UI endpoint of the FWO AI harness, published by the middleware's
-/// Apache at <c>&lt;middleware server uri&gt;agui</c>. Each chat client is the AG-UI chat client of the AG-UI .NET SDK
+/// Apache at <c>&lt;middleware server uri&gt;agui</c>, and sends the stop requests of the harness
+/// (<c>&lt;middleware server uri&gt;agui/stop</c>). Each chat client is the AG-UI chat client of the AG-UI .NET SDK
 /// (<see cref="AGUIChatClient"/>) on a transport sending the runs with the user's JWT. The harness is stateless: a
 /// caller sends the whole conversation with every run, see <see cref="AgentConversation"/>.
 /// </summary>
@@ -17,6 +18,21 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// of the harness and ai_harness_agui_path of the installer.
     /// </summary>
     public const string kAgUiPath = "agui";
+
+    /// <summary>
+    /// Path of the stop request relative to the middleware server uri, below the AG-UI path, so that the Apache passes it
+    /// on to the harness as well. Keep in step with HarnessServerSetup.kStopPath of the harness.
+    /// </summary>
+    public const string kStopPath = kAgUiPath + "/stop";
+
+    /// <summary>
+    /// Longest time a caller waits for a run it stopped to end before it drops the connection: longer than the longest
+    /// time the harness lets a tool call finish after a stop (HarnessSettings.kMaxToolStopGraceSeconds, 20 seconds).
+    /// </summary>
+    public static readonly TimeSpan kStopWaitTime = TimeSpan.FromSeconds(30);
+
+    /// <summary>Longest time to wait for the answer to a stop request.</summary>
+    internal static readonly TimeSpan kStopRequestTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Default idle timeout of a run: the longest time the harness may send nothing, while the client waits for the
@@ -55,6 +71,7 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     public FwoAgentChatClientFactory(Uri middlewareServerUri, TimeSpan? idleTimeout = null)
     {
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
+        StopEndpoint = AgUiEndpoint.CreateStop(middlewareServerUri);
         this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         httpClient = CreateHttpClient();
         ownsHttpClient = true;
@@ -71,6 +88,7 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
+        StopEndpoint = AgUiEndpoint.CreateStop(middlewareServerUri);
         this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         this.httpClient = httpClient;
         ownsHttpClient = false;
@@ -78,6 +96,9 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
 
     /// <summary>The AG-UI endpoint the runs are posted to.</summary>
     internal Uri Endpoint { get; }
+
+    /// <summary>The endpoint the stop requests are posted to.</summary>
+    internal Uri StopEndpoint { get; }
 
     /// <summary>The HTTP client the runs are sent with.</summary>
     internal HttpClient HttpClient => httpClient;
@@ -97,6 +118,17 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
         FwoAgUiTransport transport = new(httpClient, Endpoint, accessTokenProvider, MaxResponseBytes, idleTimeout);
         AGUIChatClient aguiChatClient = new(new AGUIChatClientOptions { Transport = transport });
         return new FwoAgentChatClient(aguiChatClient);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentException">The run id is blank.</exception>
+    /// <exception cref="ObjectDisposedException">The factory has been disposed.</exception>
+    public Task<bool> StopRunAsync(string runId, Func<CancellationToken, Task<string?>> accessTokenProvider, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentNullException.ThrowIfNull(accessTokenProvider);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return AgUiStopRequest.SendAsync(httpClient, StopEndpoint, runId, accessTokenProvider, kStopRequestTimeout, cancellationToken);
     }
 
     /// <summary>

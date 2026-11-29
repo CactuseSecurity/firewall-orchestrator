@@ -5734,9 +5734,11 @@ INSERT INTO txt VALUES ('H0003', 'English', 'Window: The button "AI chat" opens 
     Its width can be changed by dragging its left edge. While the chat is open, the messages at the bottom are shown to the left of it.
 ');
 INSERT INTO txt VALUES ('H0004', 'German',  'Nachrichten: Geben Sie Ihre Frage ein und senden Sie sie mit "Senden" oder Strg+Enter. Die Antwort erscheint, w&auml;hrend die KI sie schreibt, und kann mit "Abbrechen" abgebrochen werden.
+    "Abbrechen" stoppt nur, was die KI gerade tut: Der bisher geschriebene Text bleibt sichtbar, die KI setzt ihn aber nicht fort und kennt ihn sp&auml;ter nicht. Ihre Frage und bereits ausgef&uuml;hrte Aktionen bleiben Teil des Gespr&auml;chs. Eine laufende Aktion erh&auml;lt einige Sekunden, um fertig zu werden; sonst wird sie abgebrochen und wurde m&ouml;glicherweise teilweise ausgef&uuml;hrt.
     Eine Antwort l&auml;uft auch bei minimiertem Chat weiter. Ein Symbol an der Schaltfl&auml;che "KI-Chat" zeigt, dass die KI antwortet, dass eine neue Antwort vorliegt oder dass die KI auf Ihre Freigabe wartet.
 ');
 INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and send it with "Send" or Ctrl+Enter. The answer appears while the AI writes it and can be stopped with "Cancel".
+    "Cancel" only stops what the AI is doing at that moment: the text written so far stays visible, but the AI does not continue it and does not know it later. Your question and the actions already run stay part of the conversation. An action that is running gets a few seconds to finish; otherwise it is cancelled and may have been carried out in part.
     An answer goes on while the chat is minimized. A symbol at the button "AI chat" shows that the AI is answering, that a new answer has arrived, or that the AI is waiting for your approval.
 ');
 INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt sie die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.

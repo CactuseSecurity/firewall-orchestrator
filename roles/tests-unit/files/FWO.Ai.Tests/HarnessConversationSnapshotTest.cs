@@ -20,6 +20,9 @@ internal class HarnessConversationSnapshotTest
     private const string kCallId = "call-1";
     private const string kUnansweredCallId = "call-2";
     private const string kRequestId = "request-1";
+    private const string kRejectedCallId = "call-3";
+    private const string kRejectedRequestId = "request-2";
+    private const string kOpenRequestId = "request-3";
     private const string kUserName = "mcp-user";
     private const string kRole = "reporter";
     private const string kNameProperty = "name";
@@ -146,16 +149,17 @@ internal class HarnessConversationSnapshotTest
 
         Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.Create(null!, noUpdates));
         Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.Create(noMessages, null!));
-        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.CreateAfterFailure(null!, noUpdates));
-        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.CreateAfterFailure(noMessages, null!));
+        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.CreateUpToLastToolResult(null!, noUpdates));
+        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.CreateUpToLastToolResult(noMessages, null!));
     }
 
     /// <summary>
-    /// Verifies that the snapshot of a run that failed after it ran a tool ends with the last tool result: the text the
-    /// model wrote afterwards is left out, and a provider accepts the conversation as history.
+    /// Verifies that the snapshot up to the last tool result, as sent after an approved call or before the error of a
+    /// run, ends with that result: the text the model wrote afterwards is left out, and a provider accepts the
+    /// conversation as history.
     /// </summary>
     [Test]
-    public void CreateAfterFailure_AfterToolResult_EndsWithLastToolResult()
+    public void CreateUpToLastToolResult_AfterToolResult_EndsWithLastToolResult()
     {
         List<ChatMessage> runMessages = [new ChatMessage(ChatRole.User, kQuestion)];
         List<AgentResponseUpdate> responseUpdates =
@@ -165,7 +169,7 @@ internal class HarnessConversationSnapshotTest
             CreateUpdate(ChatRole.Assistant, "message-3", new TextContent(kPartialAnswer))
         ];
 
-        AgentResponseUpdate? update = ConversationSnapshot.CreateAfterFailure(runMessages, responseUpdates);
+        AgentResponseUpdate? update = ConversationSnapshot.CreateUpToLastToolResult(runMessages, responseUpdates);
 
         Assert.That(update, Is.Not.Null);
         List<ChatMessage> conversation = ReadSnapshot(update!);
@@ -181,7 +185,7 @@ internal class HarnessConversationSnapshotTest
     /// tool call that got no result, so that the client keeps the conversation it sent.
     /// </summary>
     [Test]
-    public void CreateAfterFailure_WithoutToolResult_ReturnsNull()
+    public void CreateUpToLastToolResult_WithoutToolResult_ReturnsNull()
     {
         List<ChatMessage> runMessages = [new ChatMessage(ChatRole.User, kQuestion)];
         List<AgentResponseUpdate> noUpdates = [];
@@ -191,8 +195,54 @@ internal class HarnessConversationSnapshotTest
             CreateUpdate(ChatRole.Assistant, "message-2", new FunctionCallContent(kUnansweredCallId, kToolName))
         ];
 
-        Assert.That(ConversationSnapshot.CreateAfterFailure(runMessages, noUpdates), Is.Null);
-        Assert.That(ConversationSnapshot.CreateAfterFailure(runMessages, textAndUnansweredCall), Is.Null);
+        Assert.That(ConversationSnapshot.CreateUpToLastToolResult(runMessages, noUpdates), Is.Null);
+        Assert.That(ConversationSnapshot.CreateUpToLastToolResult(runMessages, textAndUnansweredCall), Is.Null);
+    }
+
+    /// <summary>
+    /// Verifies that only the calls of answers approving them count as approved: a rejected call and a call that was
+    /// only requested do not.
+    /// </summary>
+    [Test]
+    public void GetApprovedCallIds_ReturnsOnlyApprovedCalls()
+    {
+        ToolApprovalRequestContent approvedRequest = new(kRequestId, new FunctionCallContent(kCallId, kToolName));
+        ToolApprovalRequestContent rejectedRequest = new(kRejectedRequestId, new FunctionCallContent(kRejectedCallId, kToolName));
+        ToolApprovalRequestContent openRequest = new(kOpenRequestId, new FunctionCallContent(kUnansweredCallId, kToolName));
+        List<AIContent> requestContents = [approvedRequest, rejectedRequest, openRequest];
+        List<AIContent> responseContents = [approvedRequest.CreateResponse(true), rejectedRequest.CreateResponse(false)];
+        List<ChatMessage> runMessages =
+        [
+            new ChatMessage(ChatRole.User, kQuestion),
+            new ChatMessage(ChatRole.Assistant, requestContents),
+            new ChatMessage(ChatRole.User, responseContents)
+        ];
+
+        HashSet<string> approvedCallIds = ConversationSnapshot.GetApprovedCallIds(runMessages);
+
+        Assert.That(approvedCallIds, Is.EquivalentTo(kCallIds));
+        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.GetApprovedCallIds(null!));
+    }
+
+    /// <summary>
+    /// Verifies that an update holds the result of an approved call only if it holds a result with the id of such a
+    /// call, not if it holds its call, another result or text.
+    /// </summary>
+    [Test]
+    public void HoldsResultOf_DetectsOnlyResultsOfTheGivenCalls()
+    {
+        HashSet<string> approvedCallIds = [kCallId];
+        AgentResponseUpdate approvedResult = CreateUpdate(ChatRole.Tool, "message-1", new FunctionResultContent(kCallId, kRole));
+        AgentResponseUpdate otherResult = CreateUpdate(ChatRole.Tool, "message-2", new FunctionResultContent(kRejectedCallId, kRole));
+        AgentResponseUpdate approvedCall = CreateUpdate(ChatRole.Assistant, "message-3", new FunctionCallContent(kCallId, kToolName));
+        AgentResponseUpdate text = CreateUpdate(ChatRole.Assistant, "message-4", new TextContent(kAnswer));
+
+        Assert.That(ConversationSnapshot.HoldsResultOf(approvedResult, approvedCallIds), Is.True);
+        Assert.That(ConversationSnapshot.HoldsResultOf(otherResult, approvedCallIds), Is.False);
+        Assert.That(ConversationSnapshot.HoldsResultOf(approvedCall, approvedCallIds), Is.False);
+        Assert.That(ConversationSnapshot.HoldsResultOf(text, approvedCallIds), Is.False);
+        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.HoldsResultOf(null!, approvedCallIds));
+        Assert.Throws<ArgumentNullException>(() => ConversationSnapshot.HoldsResultOf(text, null!));
     }
 
     /// <summary>

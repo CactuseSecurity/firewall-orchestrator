@@ -48,6 +48,17 @@
                                 </div>
                             </div>
                         </div>
+                        @if (Phase == WorkflowPhases.review)
+                        {
+                            <div class="col-sm-6">
+                                <div class="form-group row">
+                                    <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("implemented_rule_uids")):</label>
+                                    <div class="col-sm-9">
+                                        <label class="col-sm-12 h-100 border bg-secondary">@(PlanningImplTaskDisplayLogic.ImplementedRuleUids(WfHandler.ActImplTask))</label>
+                                    </div>
+                                </div>
+                            </div>
+                        }
                     }
                     else if(WfObjectTaskHelper.IsManagementObjectTask(WfHandler.ActImplTask.TaskType))
                     {

@@ -23,6 +23,10 @@
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenManagementEditor(implementationTask) : null)
                             @ReadOnlyValue(userConfig.GetText("device"), DeviceName(implementationTask),
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenDeviceEditor(implementationTask) : null)
+                            @if (ReviewMode)
+                            {
+                                @ReadOnlyValue(userConfig.GetText("implemented_rule_uids"), ImplementedRuleUids(implementationTask), "col-xl-6 col-lg-6 mb-2")
+                            }
                             @if (ShowsFreeText(implementationTask))
                             {
                                 @ReadOnlyValue(userConfig.GetText("free_text"), implementationTask.FreeText ?? "", "col-xl-6 col-lg-6 mb-2",
@@ -136,6 +140,11 @@
     [Parameter] public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
     [Parameter] public bool CreationMode { get; set; }
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
+    /// <summary>
+    /// Shows the tasks of the review phase: read-only, without deletion, with the uids of the implemented rules; the
+    /// configured actions stay available.
+    /// </summary>
+    [Parameter] public bool ReviewMode { get; set; }
 
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
@@ -402,7 +411,7 @@
     /// <summary>Renders the buttons of the configured actions of an implementation task.</summary>
     /// <param name="implementationTask">The implementation task.</param>
     private RenderFragment ImplementationTaskActionButtons(WfImplTask implementationTask) =>
-        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask),
+        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask, ReviewMode),
             action => PerformImplementationTaskAction(implementationTask, action));
 
     /// <summary>Performs a configured action on an implementation task, then reloads the ticket and resets the parent, also if the action fails.</summary>
@@ -447,10 +456,24 @@
     /// <param name="implementationTask">The implementation task.</param>
     private static bool CanEditFreeText(WfImplTask implementationTask) => PlanningImplTaskDisplayLogic.CanEditFreeText(implementationTask);
 
-    /// <summary>A new implementation task only needs a changeable request task, an existing one must be changeable itself.</summary>
-    private bool CanEditImplementationTask(WfImplTask implementationTask) => CreationMode
-        ? WorkflowTaskActions.CanChangeRequestTasks(WfHandler, [RequestTask])
-        : WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, RequestTask);
+    /// <summary>
+    /// A new implementation task only needs a changeable request task, an existing one must be changeable itself; in the
+    /// review phase no task may be changed.
+    /// </summary>
+    private bool CanEditImplementationTask(WfImplTask implementationTask)
+    {
+        if (ReviewMode)
+        {
+            return false;
+        }
+        return CreationMode
+            ? WorkflowTaskActions.CanChangeRequestTasks(WfHandler, [RequestTask])
+            : WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, RequestTask);
+    }
+
+    /// <summary>Returns the uids of the rules implementing the task.</summary>
+    /// <param name="implementationTask">The implementation task.</param>
+    private static string ImplementedRuleUids(WfImplTask implementationTask) => PlanningImplTaskDisplayLogic.ImplementedRuleUids(implementationTask);
 
     /// <summary>Returns the uid of the rule deleted by a rule delete task.</summary>
     /// <param name="implementationTask">The implementation task.</param>

@@ -12,6 +12,11 @@
     <Body>
         @if (WfHandler.DisplayTicketMode)
         {
+            @if (WfHandler.IsBlockedByFourEyes(WfHandler.ActTicket))
+            {
+                @* the planner of the ticket may only look at it in the review *@
+                <div class="alert alert-warning review-four-eyes-hint" role="alert">@(userConfig.GetText("E5115"))</div>
+            }
             <form>
                 <div class="form-group row">
                     <div class="col-sm-2">
@@ -154,8 +159,22 @@
                 {
                     <h5>@(userConfig.GetText("implementation_tasks"))</h5>
 
-                    <DisplayImplTaskTable Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" 
-                        AllImplTasks="WfHandler.AllTicketImplTasks" StartImplPhase="StartImplementationPhase"/>
+                    @if (UseReviewDetailsView)
+                    {
+                        <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
+                            WfHandler="WfHandler" States="States" Phase="Phase" ReviewMode="true"
+                            ListView="@(userConfig.ReqReviewerEditMode == ReviewerEditMode.ListView)"
+                            OfferedActions="offeredActions" PerformTicketAction="PerformAction"
+                            CanPromoteTicket="@CanShowTicketPromotionButton()"
+                            ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
+                            PromoteTicket="OpenApprovalTicketPromotion"
+                            ResetParent="Reset" Closed="Close" />
+                    }
+                    else
+                    {
+                        <DisplayImplTaskTable Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" 
+                            AllImplTasks="WfHandler.AllTicketImplTasks" StartImplPhase="StartImplementationPhase"/>
+                    }
                 }
                 @if (TicketFieldVisibility.ShowComments)
                 {
@@ -302,7 +321,10 @@
     private bool UsePlanningDetailsView => Phase == WorkflowPhases.planning
         && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic
         && !IsReadOnlyDisplay;
-    private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView;
+    private bool UseReviewDetailsView => Phase == WorkflowPhases.review
+        && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic
+        && !IsReadOnlyDisplay;
+    private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView || UseReviewDetailsView;
 
     private bool CanShowOfferedAction(WfStateAction action)
     {
@@ -407,11 +429,12 @@
 
     /// <summary>
     /// Returns whether the ticket promotion is offered; not on an outdated ticket, as the promotion would start from its
-    /// displayed state.
+    /// displayed state, and not to the planner of the ticket in the review if the four eyes principle is active.
     /// </summary>
     private bool CanShowTicketPromotionButton()
     {
         return !WfHandler.ActTicketOutdated
+            && !WfHandler.IsBlockedByFourEyes(WfHandler.ActTicket)
             && WfHandler.CanPromoteTicketInCurrentPhase()
             && (CheckPromoteTicket() || CanSaveTicketChangesForApprovalView());
     }

@@ -24,6 +24,8 @@ namespace FWO.Ui.Services
         public const string kDevice = "device";
         /// <summary>Column key of the rule position of an implementation task.</summary>
         public const string kRulePosition = "rule_position";
+        /// <summary>Column key of the uids of the rules implementing a task, shown in the review phase.</summary>
+        public const string kImplementedRuleUids = "implemented_rule_uids";
 
         /// <summary>Columns whose request-task cells are taken from the approval task list view.</summary>
         private static readonly IReadOnlyList<string> kRequestTaskKeys =
@@ -67,9 +69,10 @@ namespace FWO.Ui.Services
         /// (see <see cref="ApprovalTaskListRowBuilder.ObjectVisibilityFor"/>), otherwise null.</param>
         /// <param name="implColumns">The columns needed by the implementation tasks of the table (see
         /// <see cref="ImplementationColumnsFor"/>); null for a table without implementation tasks.</param>
+        /// <param name="showImplementedRules">Whether the uids of the implemented rules are shown next to the rule columns (review phase).</param>
         public static List<TaskListColumn> VisibleColumns(TaskListTable table, PlanningTaskListMode mode,
             AccessTaskFieldVisibilityConfig visibility, ObjectTaskFieldVisibilityConfig? objectVisibility = null,
-            PlanningImplColumns? implColumns = null)
+            PlanningImplColumns? implColumns = null, bool showImplementedRules = false)
         {
             bool allTasks = mode == PlanningTaskListMode.AllTasks;
             implColumns ??= PlanningImplColumns.None;
@@ -87,6 +90,7 @@ namespace FWO.Ui.Services
             {
                 AddObjectColumns(columns, table, allTasks, implColumns, visibility);
             }
+            AddImplementedRulesColumn(columns, table, implColumns, showImplementedRules);
             AddIf(columns, allTasks && metadataVisibility.ShowReason, new(ApprovalTaskListRowBuilder.kReason, "reason"));
             // the free text of request tasks follows the approval task list view; that of implementation tasks is
             // shown (and edited) in the same column, so the column stays as long as an implementation task needs it
@@ -174,6 +178,25 @@ namespace FWO.Ui.Services
             columns.Add(new(kRulePosition, "rule_position"));
             AddIf(columns, visibility.ShowRuleAction, new(ApprovalTaskListRowBuilder.kRuleAction, "rule_action"));
             AddIf(columns, visibility.ShowTracking, new(ApprovalTaskListRowBuilder.kTrack, "track"));
+        }
+
+        /// <summary>
+        /// Adds the uids of the implemented rules after the device, if requested and the table has the device column:
+        /// the access table always, the other tables if they hold rule implementation tasks.
+        /// </summary>
+        /// <param name="columns">The columns to add to.</param>
+        /// <param name="table">The table.</param>
+        /// <param name="implColumns">The columns needed by the implementation tasks of the table.</param>
+        /// <param name="showImplementedRules">Whether the uids of the implemented rules are requested.</param>
+        private static void AddImplementedRulesColumn(List<TaskListColumn> columns, TaskListTable table, PlanningImplColumns implColumns,
+            bool showImplementedRules)
+        {
+            if (!showImplementedRules || (table != TaskListTable.Access && implColumns.RuleColumns == PlanningRuleColumns.None))
+            {
+                return;
+            }
+            int deviceIndex = columns.FindIndex(column => column.Key == kDevice);
+            columns.Insert(deviceIndex < 0 ? columns.Count : deviceIndex + 1, new(kImplementedRuleUids, kImplementedRuleUids));
         }
 
         /// <summary>
@@ -291,7 +314,7 @@ namespace FWO.Ui.Services
             return new PlanningTaskListRow(requestTask, implementationTask, cells) { TaskGroup = taskGroup };
         }
 
-        /// <summary>Adds the device of rule implementation tasks and the rule position, action, tracking, source, destination and services of rule tasks.</summary>
+        /// <summary>Adds the device and implemented rules of rule implementation tasks and the rule position, action, tracking, source, destination and services of rule tasks.</summary>
         /// <param name="cells">The cells of the row.</param>
         /// <param name="requestTask">The request task the implementation task belongs to.</param>
         /// <param name="implementationTask">The implementation task.</param>
@@ -302,6 +325,7 @@ namespace FWO.Ui.Services
             {
                 cells[kDevice] = Cell(implLogic.DeviceName(implementationTask, requestTask),
                     canEdit ? () => implActions.EditDevice(implementationTask, requestTask) : null);
+                cells[kImplementedRuleUids] = new([.. implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid))], null);
             }
             if (!PlanningImplTaskDisplayLogic.IsRuleTask(implementationTask))
             {

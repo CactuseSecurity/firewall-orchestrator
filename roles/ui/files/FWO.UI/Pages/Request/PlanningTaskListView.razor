@@ -37,6 +37,11 @@
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
     /// <summary>Performs a configured action on all request tasks of a row (a single task or a bundle displayed as one).</summary>
     [Parameter] public Func<IReadOnlyList<WfReqTask>, WfStateAction, Task> PerformRequestTaskAction { get; set; } = (_, _) => Task.CompletedTask;
+    /// <summary>
+    /// Shows the tasks of the review phase: all tasks are read-only, implementation tasks are neither created nor deleted, and
+    /// the uids of the implemented rules are shown; the configured actions stay available.
+    /// </summary>
+    [Parameter] public bool ReviewMode { get; set; }
 
     private PlanningTaskListMode mode = PlanningTaskListMode.AllTasks;
     private List<RuleAction> ruleActions = [];
@@ -58,9 +63,16 @@
         Refresh = () => InvokeAsync(StateHasChanged)
     });
 
-    /// <summary>Loads the rule actions, trackings and protocols displayed for implementation tasks.</summary>
+    /// <summary>
+    /// Starts the review with only the implementation tasks, as they are reviewed; the planning starts with all tasks. Loads
+    /// the rule actions, trackings and protocols displayed for implementation tasks.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        if (ReviewMode)
+        {
+            mode = PlanningTaskListMode.ImplementationTasks;
+        }
         try
         {
             ruleActions = await apiConnection.SendQueryAsync<List<RuleAction>>(StmQueries.getRuleActions);
@@ -82,7 +94,8 @@
         return PlanningTaskListRowBuilder.VisibleColumns(table, mode, visibility,
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(table, taskGroups, Context.ObjectVisibility),
             PlanningTaskListRowBuilder.ImplementationColumnsFor(table, taskGroups, CanEditImplementationTask,
-                (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)));
+                (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)),
+            ReviewMode);
     }
 
     /// <summary>Creates the row builder; editable cells of implementation tasks open the editors of this view.</summary>
@@ -118,9 +131,17 @@
     /// <summary>Returns whether a row offers actions: a configured action, or creating (request task) or deleting (implementation task) an implementation task.</summary>
     private bool HasActions(PlanningTaskListRow row) => row.ImplementationTask is WfImplTask implementationTask
         ? CanEditImplementationTask(implementationTask, row.RequestTask)
-            || WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, row.RequestTask).Count > 0
-        : WorkflowTaskActions.CanChangeRequestTasks(WfHandler, row.TaskGroup)
+            || ImplementationTaskActions(implementationTask, row.RequestTask).Count > 0
+        : CanAddImplementationTask(row.TaskGroup)
             || WorkflowTaskActions.VisibleForRequestTasks(WfHandler, row.TaskGroup).Count > 0;
+
+    /// <summary>Returns the configured actions offered for an implementation task; in the review phase also if its content is read-only.</summary>
+    private IReadOnlyList<WfStateAction> ImplementationTaskActions(WfImplTask implementationTask, WfReqTask requestTask) =>
+        WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, requestTask, ReviewMode);
+
+    /// <summary>Returns whether the user may add an implementation task to the request tasks of a row; never in the review phase.</summary>
+    private bool CanAddImplementationTask(IReadOnlyList<WfReqTask> taskGroup) =>
+        !ReviewMode && WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup);
 
     /// <summary>
     /// Request tasks offer their configured actions and the creation of an implementation task, implementation tasks
@@ -131,7 +152,7 @@
         @<text>
             @if (row.ImplementationTask is WfImplTask implementationTask)
             {
-                <ConfiguredTaskActions OfferedActions="WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, row.RequestTask)" ActionVisibility="_ => true"
+                <ConfiguredTaskActions OfferedActions="ImplementationTaskActions(implementationTask, row.RequestTask)" ActionVisibility="_ => true"
                     ActionRequested="action => PerformImplementationTaskAction(row.RequestTask, implementationTask, action)" />
                 @if (CanEditImplementationTask(implementationTask, row.RequestTask))
                 {
@@ -144,7 +165,7 @@
             {
                 <ConfiguredTaskActions OfferedActions="WorkflowTaskActions.VisibleForRequestTasks(WfHandler, row.TaskGroup)" ActionVisibility="_ => true"
                     ActionRequested="action => PerformRequestTaskAction(row.TaskGroup, action)" />
-                @if (WorkflowTaskActions.CanChangeRequestTasks(WfHandler, row.TaskGroup))
+                @if (CanAddImplementationTask(row.TaskGroup))
                 {
                     <button type="button" class="btn btn-sm btn-success planning-task-list-add" @onclick="() => AddImplementationTask(TaskBundleHelper.CreationRequestTask(row.TaskGroup))">
                         @(DisplayService.DisplayButtonWithTooltip(userConfig, "add", Icons.Add, userConfig.GetText("implementation")))
@@ -166,9 +187,9 @@
         }
     }
 
-    /// <summary>Returns whether the user may change an implementation task and its request task.</summary>
+    /// <summary>Returns whether the user may change an implementation task and its request task; never in the review phase.</summary>
     private bool CanEditImplementationTask(WfImplTask implementationTask, WfReqTask requestTask) =>
-        WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
+        !ReviewMode && WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
 
     /// <summary>Saves the implementation task changed in an editor and resets the parent.</summary>
     private async Task SaveImplementationTask()

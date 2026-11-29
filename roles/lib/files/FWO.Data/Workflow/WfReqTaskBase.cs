@@ -32,6 +32,8 @@ namespace FWO.Data.Workflow
         public const string AppRoleId = "AppRoleId";
         public const string SvcGrpId = "SvcGrpId";
         public const string FlowBundleId = "FlowBundleId";
+        /// <summary>Dn of the user who last worked on the request task in the planning phase, see the four eyes principle of the review.</summary>
+        public const string Planner = "Planner";
         /// <summary>Stored result ("true" or "false") of the compliance check of an access task.</summary>
         public const string ComplianceOk = "compliance_ok";
         /// <summary>Extra configurations of the modelled connection as requested, see ModellingRequestExtraConfigs.</summary>

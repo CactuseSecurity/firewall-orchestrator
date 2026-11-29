@@ -257,6 +257,23 @@
                 </Dropdown>
             </div>
         </SettingsRow>
+        <SettingsRow LabelKey="review_edit_mode" TooltipKey="H5576e" LabelFor="dropdown-input-sel_review_edit_mode">
+            <div class="settings-input-md">
+                <Dropdown Id="sel_review_edit_mode" ElementType="ReviewerEditMode"
+                          @bind-SelectedElement="configData!.ReqReviewerEditMode"
+                          ElementToString="ReviewerEditModeText"
+                          Elements="Enum.GetValues<ReviewerEditMode>()">
+                    <ElementTemplate Context="mode">
+                        @(ReviewerEditModeText(mode))
+                    </ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqReviewFourEyes" TooltipKey="H5576f" LabelFor="cbx_review_four_eyes">
+            <div class="form-check form-switch">
+                <input id="cbx_review_four_eyes" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqReviewFourEyes">
+            </div>
+        </SettingsRow>
         <SettingsRow LabelKey="time_object_origin_suffixes" TooltipKey="H5576b">
             <button type="button" class="btn btn-sm btn-warning" @onclick="() => editTimeObjectOriginSuffixesMode = true">
                 @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
@@ -451,6 +468,19 @@ else
             PlannerEditMode.Classic => "planning_edit_mode_classic",
             PlannerEditMode.PlanningView => "planning_edit_mode_planning_view",
             PlannerEditMode.ListView => "planning_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
+    /// <summary>Returns the displayed name of a review display mode.</summary>
+    /// <param name="mode">The review display mode.</param>
+    private string ReviewerEditModeText(ReviewerEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            ReviewerEditMode.Classic => "review_edit_mode_classic",
+            ReviewerEditMode.CardView => "review_edit_mode_card_view",
+            ReviewerEditMode.ListView => "review_edit_mode_list_view",
             _ => "undefined"
         });
     }

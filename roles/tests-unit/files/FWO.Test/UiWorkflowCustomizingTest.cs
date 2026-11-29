@@ -403,7 +403,9 @@ namespace FWO.Test
                 ReqAvailableTaskTypes = "[]",
                 ReqPriorities = "[]",
                 ReqAllowOwnerChangesByPlanner = true,
-                ReqPlannerEditMode = PlannerEditMode.PlanningView
+                ReqPlannerEditMode = PlannerEditMode.PlanningView,
+                ReqReviewerEditMode = ReviewerEditMode.ListView,
+                ReqReviewFourEyes = true
             };
 
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderCustomizing(context, globalConfig);
@@ -412,11 +414,15 @@ namespace FWO.Test
             {
                 IElement ownerCheckbox = wrapper.Find("#cbx_allow_owner_changes_by_planner");
                 IElement plannerMode = wrapper.Find("#dropdown-sel_planning_edit_mode");
+                IElement reviewMode = wrapper.Find("#dropdown-sel_review_edit_mode");
+                IElement fourEyes = wrapper.Find("#cbx_review_four_eyes");
 
                 Assert.Multiple(() =>
                 {
                     Assert.That(ownerCheckbox.HasAttribute("checked"), Is.True);
                     Assert.That(plannerMode, Is.Not.Null);
+                    Assert.That(reviewMode, Is.Not.Null);
+                    Assert.That(fourEyes.HasAttribute("checked"), Is.True);
                     Assert.That(wrapper.Markup, Does.Contain("sel_approval_edit_mode"));
                 });
             });

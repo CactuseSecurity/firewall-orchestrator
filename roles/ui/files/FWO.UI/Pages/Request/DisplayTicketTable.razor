@@ -11,7 +11,7 @@
 }
 
 <div class="m-2 vheight75">
-    <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="WfHandler.TicketList" PageSize="0" ColumnReorder="true">
+    <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="Tickets ?? WfHandler.TicketList" PageSize="0" ColumnReorder="true">
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("actions"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
             <Template>
                 <div class="btn-group">
@@ -122,6 +122,10 @@
     /// </summary>
     [Parameter]
     public bool Overview { get; set; } = false;
+
+    /// <summary>The tickets to display, e.g. those of a selected owner; the ticket list of the workflow handler if not given.</summary>
+    [Parameter]
+    public List<WfTicket>? Tickets { get; set; }
 
 
     private async Task Reset()
@@ -234,7 +238,9 @@
     private bool UseTaskDetailsView => (Phase == WorkflowPhases.approval
         && userConfig.ReqApprovalEditMode != ApprovalEditMode.Classic)
         || (Phase == WorkflowPhases.planning
-        && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic);
+        && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic)
+        || (Phase == WorkflowPhases.review
+        && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic);
 
     private bool openApprovalTaskDetails;
 }

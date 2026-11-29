@@ -291,6 +291,56 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void VisibleColumns_ShowImplementedRulesAfterTheDeviceOnlyIfRequested()
+    {
+        AccessTaskFieldVisibilityConfig visibility = new();
+        PlanningImplColumns deleteOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other,
+            Singles(RequestTaskWithImplTask(6, WfTaskType.rule_delete)), kNotEditable, kNoTimeRestriction);
+        PlanningImplColumns genericOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other,
+            Singles(RequestTaskWithImplTask(9, WfTaskType.generic)), kNotEditable, kNoTimeRestriction);
+
+        List<string> access = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks,
+            visibility, showImplementedRules: true));
+        List<string> accessPlanning = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks, visibility));
+        List<string> ruleDelete = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
+            visibility, null, deleteOnly, true));
+        List<string> generic = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
+            visibility, null, genericOnly, true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(access.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
+                Is.EqualTo(access.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+            Assert.That(accessPlanning, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
+            Assert.That(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
+                Is.EqualTo(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+            Assert.That(generic, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
+        });
+    }
+
+    [Test]
+    public void Build_RuleImplementationTasksShowTheirImplementedRuleUids()
+    {
+        WfImplTask implTask = AccessImplTask(71, 7);
+        implTask.ImplementedRuleUids = ["uid-1", " ", "uid-2"];
+        WfReqTask requestTask = AccessRequestTask(7, [implTask]);
+        WfReqTask genericTask = RequestTaskWithImplTask(9, WfTaskType.generic);
+        genericTask.ImplementationTasks[0].ImplementedRuleUids = ["uid-generic"];
+
+        PlanningTaskListRow row = CreateBuilder([requestTask], false)
+            .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks).Single();
+        PlanningTaskListRow genericRow = CreateBuilder([genericTask], false)
+            .Build(Singles(genericTask), TaskListTable.Other, PlanningTaskListMode.ImplementationTasks).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).Values, Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
+            Assert.That(row.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).CanEdit, Is.False);
+            Assert.That(genericRow.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).Values, Is.Empty);
+        });
+    }
+
+    [Test]
     public async Task Build_EditableImplementationCellsOpenTheirEditors()
     {
         WfImplTask implTask = AccessImplTask(71, 7);

@@ -123,6 +123,13 @@ namespace FWO.Ui.Services
                 .FirstOrDefault(element => element.Field == ElemFieldType.rule.ToString())?.RuleUid ?? "";
         }
 
+        /// <summary>Returns the uids of the rules found in the imported data as implementation of a task, separated by commas.</summary>
+        /// <param name="implementationTask">The implementation task.</param>
+        public static string ImplementedRuleUids(WfImplTask implementationTask)
+        {
+            return string.Join(", ", implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)));
+        }
+
         /// <summary>Returns the name of the rule action.</summary>
         /// <param name="implementationTask">The implementation task.</param>
         public string RuleActionName(WfImplTask implementationTask)

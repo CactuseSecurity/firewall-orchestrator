@@ -375,6 +375,13 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqPlannerEditMode"), JsonPropertyName("reqPlannerEditMode")]
         public PlannerEditMode ReqPlannerEditMode { get; set; } = PlannerEditMode.Classic;
 
+        [JsonProperty("reqReviewerEditMode"), JsonPropertyName("reqReviewerEditMode")]
+        public ReviewerEditMode ReqReviewerEditMode { get; set; } = ReviewerEditMode.Classic;
+
+        /// <summary>Four eyes principle: the planner of a ticket may not review it.</summary>
+        [JsonProperty("reqReviewFourEyes"), JsonPropertyName("reqReviewFourEyes")]
+        public bool ReqReviewFourEyes { get; set; } = false;
+
         [JsonProperty("reqImplicitApprovalComment"), JsonPropertyName("reqImplicitApprovalComment")]
         public string ReqImplicitApprovalComment { get; set; } = "Automatically approved because the request task was promoted beyond the approval phase.";
 

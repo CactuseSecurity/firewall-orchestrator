@@ -15,12 +15,13 @@
 
 @if(InitComplete)
 {
-    <ImplOptSelection SelectOwner="SelectOwner" SelectDevice="SelectDevice" Owners="Owners" WfHandler="wfHandler" />
+    <ImplOptSelection Views="views" View="view" SelectView="SelectView" Filter="filter" FilterChanged="Select"
+        Owners="Owners" WfHandler="wfHandler" />
 
     @if(DisplayTickets)
     {
-        <DisplayTicketTable Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" 
-            ResetParent="Reset" StartImplPhase="StartImplementTask"/>
+        <DisplayTicketTable Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" Tickets="wfHandler.SelectedTickets"
+            ResetParent="ResetAndSelect" StartImplPhase="StartImplementTask"/>
     }
     else
     {
@@ -51,9 +52,10 @@ else
     private bool InitComplete = false;
     private bool WorkInProgress = false;
 
-    private bool DisplayTickets = true;
-    private Device selectedDeviceOpt = new ();
-    private FwoOwner selectedOwnerOpt = new (){ Id = -1 };
+    private IReadOnlyList<ImplTaskPageView> views = [ImplTaskPageView.Tickets];
+    private ImplTaskPageView view = ImplTaskPageView.Tickets;
+    private readonly ImplTaskFilter filter = new();
+    private bool DisplayTickets => view == ImplTaskPageView.Tickets;
     private bool JumpedIn = false;
 
 
@@ -67,8 +69,11 @@ else
             {
                 Owners = await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi);
             }
-            wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.implementation, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient)){};
+            wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.implementation, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient));
             await Reset();
+            // the promotion mode of the phase is known after the initialization
+            views = ImplTaskViewOptions.OfferedViews(userConfig, wfHandler);
+            view = views[0];
             await HandleTicketId();
             await Select();
             wfHandler.SetContinueEnv(ObjAction.implement);
@@ -107,44 +112,33 @@ else
         }
     }
 
+    /// <summary>Selects the tickets and implementation tasks matching the filters.</summary>
     private async Task Select()
     {
-        if(userConfig.ReqOwnerBased)
-        {
-            await SelectOwner(selectedOwnerOpt);
-        }
-        else
-        {
-            await SelectDevice(selectedDeviceOpt);
-        }
-    }
-
-    private async Task SelectOwner(FwoOwner newOwnerOpt)
-    {
         try
         {
-            selectedOwnerOpt = newOwnerOpt;
-            DisplayTickets = wfHandler.SelectOwnerImplTasks(selectedOwnerOpt);
+            ImplTaskViewOptions.Select(wfHandler, userConfig, filter, Owners);
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("select_owner"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText(userConfig.ReqOwnerBased ? "select_owner" : "select_device"), "", true);
         }
     }
 
-    private async Task SelectDevice(Device newDeviceOpt)
+    /// <summary>Changes between the tickets and the implementation tasks.</summary>
+    /// <param name="newView">The view to display.</param>
+    private async Task SelectView(ImplTaskPageView newView)
     {
-        try
-        {
-            selectedDeviceOpt = newDeviceOpt;
-            DisplayTickets = wfHandler.SelectDeviceImplTasks(selectedDeviceOpt);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (Exception exception)
-        {
-            DisplayMessageInUi(exception, userConfig.GetText("select_device"), "", true);
-        }
+        view = newView;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Reloads the tickets and selects them again, as the selection holds the loaded tickets.</summary>
+    private async Task ResetAndSelect()
+    {
+        await Reset();
+        await Select();
     }
 
     private async Task Reset()

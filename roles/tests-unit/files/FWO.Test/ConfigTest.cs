@@ -154,6 +154,18 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ConfigData_DefaultsReviewerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqReviewerEditMode, Is.EqualTo(ReviewerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewFourEyesToOff()
+        {
+            Assert.That(new ConfigData().ReqReviewFourEyes, Is.False);
+        }
+
+        [Test]
         public void ConfigData_DisablesPlannerOwnerChangesByDefault()
         {
             Assert.That(new ConfigData().ReqAllowOwnerChangesByPlanner, Is.False);

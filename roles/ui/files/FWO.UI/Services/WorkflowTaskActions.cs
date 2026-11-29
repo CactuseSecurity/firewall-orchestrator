@@ -112,14 +112,35 @@ namespace FWO.Ui.Services
                 : Visible(wfHandler, taskGroup[0], WfObjectScopes.RequestTask, CanChangeRequestTasks(wfHandler, taskGroup));
         }
 
+        /// <summary>
+        /// Returns whether the user may act on a reviewed implementation task, e.g. change its state. As in the classic review,
+        /// only the implementation task must be in the current phase, as the request task may still be in an earlier state.
+        /// </summary>
+        /// <param name="wfHandler">The workflow handler providing the read-only mode and the phase.</param>
+        /// <param name="implementationTask">The implementation task.</param>
+        /// <remarks>Not on an outdated ticket, whose states the action would be based on, and not for the planner of the ticket
+        /// if the four eyes principle is active.</remarks>
+        public static bool CanActOnReviewedImplementationTask(WfHandler wfHandler, WfImplTask implementationTask)
+        {
+            return !wfHandler.ReadOnlyMode
+                && !wfHandler.ActTicketOutdated
+                && wfHandler.CanChangeActTicket()
+                && wfHandler.CanActOnImplTaskInCurrentPhase(implementationTask);
+        }
+
         /// <summary>Returns the actions offered for an implementation task.</summary>
         /// <param name="wfHandler">The workflow handler providing the action handler and the phase.</param>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="requestTask">The request task the implementation task belongs to.</param>
-        public static IReadOnlyList<WfStateAction> VisibleForImplementationTask(WfHandler wfHandler, WfImplTask implementationTask, WfReqTask requestTask)
+        /// <param name="reviewMode">Whether the task is reviewed: then its state may change, see
+        /// <see cref="CanActOnReviewedImplementationTask"/>, although its content is read-only.</param>
+        public static IReadOnlyList<WfStateAction> VisibleForImplementationTask(WfHandler wfHandler, WfImplTask implementationTask,
+            WfReqTask requestTask, bool reviewMode = false)
         {
-            return Visible(wfHandler, implementationTask, WfObjectScopes.ImplementationTask,
-                CanChangeImplementationTask(wfHandler, implementationTask, requestTask));
+            bool canActOnTask = reviewMode
+                ? CanActOnReviewedImplementationTask(wfHandler, implementationTask)
+                : CanChangeImplementationTask(wfHandler, implementationTask, requestTask);
+            return Visible(wfHandler, implementationTask, WfObjectScopes.ImplementationTask, canActOnTask);
         }
 
         /// <summary>

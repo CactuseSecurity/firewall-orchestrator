@@ -2,12 +2,14 @@ namespace FWO.Ai.Client.AgUi;
 
 /// <summary>
 /// Read-only stream passing on at most a given number of bytes of another stream. The SSE parser buffers each event
-/// until its end, so without a bound a broken or hostile response could make it buffer without limit.
+/// until its end, so without a bound a broken or hostile response could make it buffer without limit. Each read that
+/// returned data is reported, e.g. to restart the idle timeout of the run (see <see cref="RunIdleTimeout"/>).
 /// </summary>
 internal sealed class BoundedReadStream : Stream
 {
     private readonly Stream innerStream;
     private readonly long maxBytes;
+    private readonly Action? dataRead;
     private long bytesRead;
 
     /// <summary>
@@ -15,10 +17,12 @@ internal sealed class BoundedReadStream : Stream
     /// </summary>
     /// <param name="innerStream">Stream to read from</param>
     /// <param name="maxBytes">Maximum number of bytes to read</param>
-    internal BoundedReadStream(Stream innerStream, long maxBytes)
+    /// <param name="dataRead">Called after each read that returned data within the limit; nothing is called if null</param>
+    internal BoundedReadStream(Stream innerStream, long maxBytes, Action? dataRead = null)
     {
         this.innerStream = innerStream;
         this.maxBytes = maxBytes;
+        this.dataRead = dataRead;
     }
 
     /// <inheritdoc/>
@@ -86,7 +90,7 @@ internal sealed class BoundedReadStream : Stream
     }
 
     /// <summary>
-    /// Counts the bytes read against the limit.
+    /// Counts the bytes read against the limit and reports a read that returned data.
     /// </summary>
     /// <exception cref="AgentClientException">The stream exceeds the maximum number of bytes.</exception>
     private int Count(int readBytes)
@@ -95,6 +99,10 @@ internal sealed class BoundedReadStream : Stream
         if (bytesRead > maxBytes)
         {
             throw AgUiFailures.Protocol($"The response of the run is larger than {maxBytes} bytes.");
+        }
+        if (readBytes > 0)
+        {
+            dataRead?.Invoke();
         }
         return readBytes;
     }

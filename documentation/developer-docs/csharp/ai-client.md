@@ -108,16 +108,21 @@ contains the access token.
 | 413, e.g. a conversation too long to be sent again | `RequestTooLarge` |
 | 404, 502, 503, 504, or the harness cannot be reached (`HttpRequestException`, e.g. connection refused or TLS failure, as inner exception) | `Unavailable` |
 | any other status, e.g. 500 while no AI provider is configured, or a redirect | `ServerError` |
-| the run takes longer than the run timeout | `Timeout` |
+| the harness sends nothing for the idle timeout (no response headers, no event, no keep-alive), or the run is cancelled other than by the caller, e.g. by the timeout of a given HTTP client | `Timeout` |
 | the response is no AG-UI event stream (malformed JSON, an event without type), breaks the AG-UI event lifecycle, ends or breaks off before the run finished, or exceeds the size limit | `ProtocolError` |
 
 A run cancelled by the caller's `CancellationToken` ends with an `OperationCanceledException`.
 
 ## Timeouts and limits
 
-- The run timeout (constructor argument of the factory, default `kDefaultRunTimeout` of 5 minutes) bounds the whole
-  run, including reading the events. An HTTP client of its own has no timeout of its own (`Timeout.InfiniteTimeSpan`);
-  the timeout of a given HTTP client applies as well.
+- The idle timeout (constructor argument of the factory, default `kDefaultIdleTimeout` of 60 seconds) ends a run once
+  the harness sent nothing for that long: while the client waits for the response headers, and between any two reads
+  of the response. Every byte read restarts it (`RunIdleTimeout`), also those of an SSE comment or of the keep-alive
+  event the harness sends after 15 seconds without an update (see [AG-UI endpoint](ai-harness.md#ag-ui-endpoint)), so
+  the idle timeout is four keep-alive intervals and only ends a run whose harness or connection is gone. A run as a
+  whole has no time limit in the client: the harness bounds how long the model may take (request timeout of the AI
+  settings, `aiRequestTimeoutSeconds`) and how many model requests a run makes. An HTTP client of its own has no
+  timeout of its own (`Timeout.InfiniteTimeSpan`); the timeout of a given HTTP client applies as well.
 - A response may have at most 64 MiB (the answer, the tool calls and the snapshot); a run beyond it is a protocol error.
   The formatter buffers each event until it ends, so the response size bounds a single event as well.
 - The harness limits the request body (default 10 MiB, see [Limits](ai-harness.md#limits)), and with it the length of
@@ -222,11 +227,12 @@ reached through the Apache of the middleware at `https://<middleware host>:8888/
 - `roles/tests-unit/files/FWO.Test`, with a fake HTTP handler (`AgUiTestDoubles`):
   - `FwoAgentChatClientFactoryTest`: the endpoint guard, the requests of the runs (prompt, thread, conversation,
     resume entries), the token asked for every run, the mapping of the statuses including `Retry-After`, connection
-    failures, the run timeout versus the cancellation by the caller, and the disposal of the HTTP client.
+    failures, the idle timeout (no response headers, silence after `RUN_STARTED`, a run longer than the idle timeout
+    kept alive by SSE comments) versus the cancellation by the caller, and the disposal of the HTTP client.
   - `FwoAgentChatClientEventStreamTest`: the server-sent event format, events split across reads, text passed on while
     the response streams, several messages, interrupts, run errors, snapshots, unknown events, protocol errors and the
     size limit.
-  - `ConnectionReasonCheckTest`, `ReasonVerdictParserTest` and `AgUiBoundedReadStreamTest`.
+  - `ConnectionReasonCheckTest`, `ReasonVerdictParserTest`, `AgUiBoundedReadStreamTest` and `AgUiRunIdleTimeoutTest`.
   - the AI chat of the UI, with a scripted chat client (`AiChatTestDoubles`): `UiAiChatSessionTest` (conversation and
     thread across runs, approvals, failures, cancelling, new chat, change of the user), `UiAiChatRunTest`,
     `UiAiChatDisplayTest`, and the components in `UiAiChatPanelTest` (including the output encoding),
@@ -234,7 +240,8 @@ reached through the Apache of the middleware at `https://<middleware host>:8888/
 - `roles/tests-unit/files/FWO.Ai.Tests`:
   - `ClientHarnessTest`: the client against the AG-UI endpoint of the harness pipeline on a test server, with the MCP
     server pipeline on another one: a reason check with language and its snapshot, a conversation sent again, interrupt
-    and resume with approval and rejection and the run after it, a run error without snapshot, and runs refused with
-    401, 403 and 429.
-  - `ClientConformanceTest`: the constants shared with the harness and the MCP server, and that the MCP server offers
-    every argument the reason check sends.
+    and resume with approval and rejection and the run after it, a run error without snapshot, runs refused with
+    401, 403 and 429, a model slower than the idle timeout kept alive by the keep-alive events, and a silent harness
+    ending the run as timeout.
+  - `ClientConformanceTest`: the constants shared with the harness and the MCP server (including the idle timeout of
+    four keep-alive intervals), and that the MCP server offers every argument the reason check sends.

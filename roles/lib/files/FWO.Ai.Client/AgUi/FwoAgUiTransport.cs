@@ -10,7 +10,8 @@ namespace FWO.Ai.Client.AgUi;
 /// <summary>
 /// AG-UI transport of the FWO agent chat client, in place of the HTTP transport of the AG-UI SDK: it sends each run
 /// with the JWT of the user, maps a refused run to an <see cref="AgentClientException"/> (keeping the Retry-After of the
-/// harness), bounds the size of the response, and decodes the server-sent events with the formatter of the SDK.
+/// harness), bounds the size of the response and the time the harness may send nothing (see <see cref="RunIdleTimeout"/>),
+/// and decodes the server-sent events with the formatter of the SDK.
 /// </summary>
 internal sealed class FwoAgUiTransport : IAGUITransport
 {
@@ -21,6 +22,7 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     private readonly Uri endpoint;
     private readonly Func<CancellationToken, Task<string?>> accessTokenProvider;
     private readonly long maxResponseBytes;
+    private readonly TimeSpan idleTimeout;
     private readonly SseEventStreamFormatter formatter = new();
 
     /// <summary>
@@ -30,33 +32,38 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     /// <param name="endpoint">AG-UI endpoint of the harness, checked by <see cref="AgUiEndpoint"/></param>
     /// <param name="accessTokenProvider">Returns the JWT of the user for each run; null if the user has none</param>
     /// <param name="maxResponseBytes">Maximum size of the response of a run</param>
+    /// <param name="idleTimeout">Longest time the harness may send nothing during a run</param>
     internal FwoAgUiTransport(HttpClient httpClient, Uri endpoint, Func<CancellationToken, Task<string?>> accessTokenProvider,
-        long maxResponseBytes)
+        long maxResponseBytes, TimeSpan idleTimeout)
     {
         this.httpClient = httpClient;
         this.endpoint = endpoint;
         this.accessTokenProvider = accessTokenProvider;
         this.maxResponseBytes = maxResponseBytes;
+        this.idleTimeout = idleTimeout;
     }
 
     /// <summary>
     /// Posts the run and returns its events as they arrive, up to the end of the run (RUN_FINISHED or RUN_ERROR). The
     /// rest of the response is not read, so that nothing the harness sends after the end can change the result or keep
-    /// the run waiting; the harness keeps no state of the run that would need the response to be read to its end.
+    /// the run waiting; the harness keeps no state of the run that would need the response to be read to its end. The
+    /// run ends once the harness sends nothing for the idle timeout, from sending the request to the end of the run.
     /// </summary>
     /// <exception cref="AgentClientException">The token is missing or unusable, the harness refused the run or could not
-    /// be reached, or the response is no valid AG-UI event stream, exceeds the limit or ends before the run finished.</exception>
+    /// be reached, sent nothing for the idle timeout, or the response is no valid AG-UI event stream, exceeds the limit
+    /// or ends before the run finished.</exception>
     public async IAsyncEnumerable<BaseEvent> SendAsync(RunAgentInput input, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
         string accessToken = await GetAccessTokenAsync(cancellationToken);
         using HttpRequestMessage request = CreateRequest(input, accessToken);
-        using HttpResponseMessage response = await SendRequestAsync(request, cancellationToken);
+        using RunIdleTimeout runIdleTimeout = new(idleTimeout, cancellationToken);
+        using HttpResponseMessage response = await SendRequestAsync(request, runIdleTimeout);
         AgUiFailures.ThrowIfRefused(response, DateTimeOffset.UtcNow);
-        await using Stream body = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using BoundedReadStream boundedBody = new(body, maxResponseBytes);
-        await using IAsyncEnumerator<BaseEvent> events = formatter.ReadAsync(boundedBody, cancellationToken).GetAsyncEnumerator(cancellationToken);
-        while (await MoveNextAsync(events))
+        await using Stream body = await response.Content.ReadAsStreamAsync(runIdleTimeout.Token);
+        await using BoundedReadStream boundedBody = new(body, maxResponseBytes, runIdleTimeout.Restart);
+        await using IAsyncEnumerator<BaseEvent> events = formatter.ReadAsync(boundedBody, runIdleTimeout.Token).GetAsyncEnumerator(runIdleTimeout.Token);
+        while (await MoveNextAsync(events, runIdleTimeout))
         {
             BaseEvent aguiEvent = events.Current;
             yield return aguiEvent;
@@ -69,16 +76,23 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     }
 
     /// <summary>
-    /// Moves to the next event of the response, mapping a malformed or broken stream to a protocol error.
+    /// Moves to the next event of the response, mapping the expiry of the idle timeout to a timeout and a malformed or
+    /// broken stream to a protocol error.
     /// </summary>
     /// <param name="events">Events of the response</param>
+    /// <param name="runIdleTimeout">Idle timeout of the run</param>
     /// <returns>Whether there is a next event</returns>
-    /// <exception cref="AgentClientException">The stream is no valid AG-UI event stream, or broke off before the run finished.</exception>
-    internal static async Task<bool> MoveNextAsync(IAsyncEnumerator<BaseEvent> events)
+    /// <exception cref="AgentClientException">The harness sent nothing for the idle timeout, or the stream is no valid
+    /// AG-UI event stream, or broke off before the run finished.</exception>
+    internal static async Task<bool> MoveNextAsync(IAsyncEnumerator<BaseEvent> events, RunIdleTimeout runIdleTimeout)
     {
         try
         {
             return await events.MoveNextAsync();
+        }
+        catch (Exception exception) when (runIdleTimeout.HasExpired && exception is OperationCanceledException or IOException)
+        {
+            throw runIdleTimeout.CreateTimeoutException(exception);
         }
         catch (JsonException exception)
         {
@@ -131,12 +145,17 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     /// <summary>
     /// Sends the request, returning as soon as the response headers arrived.
     /// </summary>
-    /// <exception cref="AgentClientException">The harness could not be reached.</exception>
-    private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <exception cref="AgentClientException">The harness could not be reached, or sent no response headers within the
+    /// idle timeout.</exception>
+    private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, RunIdleTimeout runIdleTimeout)
     {
         try
         {
-            return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, runIdleTimeout.Token);
+        }
+        catch (OperationCanceledException exception) when (runIdleTimeout.HasExpired)
+        {
+            throw runIdleTimeout.CreateTimeoutException(exception);
         }
         catch (HttpRequestException exception)
         {

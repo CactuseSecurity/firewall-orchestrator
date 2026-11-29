@@ -90,7 +90,8 @@ internal static class HarnessServerSetup
     /// Creates the agent of the calling user, calling the MCP server with the bearer token of the request, which the
     /// authorization has validated, and deciding about the AI functions with the roles of that token
     /// (<see cref="JwtClaimTypes.kRole"/>). The agent factory of the current AI settings is leased until the response has
-    /// ended, so that a change of the settings does not dispose it during the run. Returns null, i.e. 404, for a request
+    /// ended, so that a change of the settings does not dispose it during the run. The event stream of the run is kept
+    /// alive while the agent sends nothing (see <see cref="KeepAliveAgent"/>). Returns null, i.e. 404, for a request
     /// without bearer token.
     /// </summary>
     /// <exception cref="InvalidOperationException">No AI settings are in effect, see <see cref="AgentFactoryHolder.UnavailableReason"/>.</exception>
@@ -110,7 +111,8 @@ internal static class HarnessServerSetup
             ConnectionTimeout = settings.McpConnectionTimeout
         };
         List<string> userRoles = [.. context.User.FindAll(JwtClaimTypes.kRole).Select(roleClaim => roleClaim.Value)];
-        return lease.Factory.CreateUserAgent(userConnection, userRoles);
+        FwoUserAgent userAgent = lease.Factory.CreateUserAgent(userConnection, userRoles);
+        return new KeepAliveAgent(userAgent, settings.KeepAliveInterval);
     }
 
     /// <summary>

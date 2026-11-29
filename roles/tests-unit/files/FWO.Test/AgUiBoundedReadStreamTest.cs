@@ -5,8 +5,8 @@ using NUnit.Framework;
 namespace FWO.Test;
 
 /// <summary>
-/// Tests the stream bounding the response of a run: it passes reads on up to the limit, refuses more, and supports
-/// reading only.
+/// Tests the stream bounding the response of a run: it passes reads on up to the limit, refuses more, reports reads
+/// returning data, and supports reading only.
 /// </summary>
 [TestFixture]
 [Parallelizable]
@@ -32,6 +32,27 @@ internal class AgUiBoundedReadStreamTest
         Assert.That(syncBytes, Is.EqualTo(kLimit));
         Assert.That(asyncBytes, Is.EqualTo(kLimit));
         Assert.That(syncStream.Read(buffer, 0, buffer.Length), Is.Zero);
+    }
+
+    /// <summary>
+    /// Verifies that each read returning data is reported, synchronously and asynchronously, but not the read at the end
+    /// of the stream, which returns no data.
+    /// </summary>
+    [Test]
+    public async Task Read_WithData_ReportsRead()
+    {
+        byte[] content = new byte[kLimit];
+        int reportedReads = 0;
+        using BoundedReadStream stream = new(new MemoryStream(content), kLimit, () => reportedReads++);
+        byte[] buffer = new byte[kLimit / 2];
+
+        int syncBytes = stream.Read(buffer, 0, buffer.Length);
+        int asyncBytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+        int endBytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+
+        Assert.That(syncBytes + asyncBytes, Is.EqualTo(kLimit));
+        Assert.That(endBytes, Is.Zero);
+        Assert.That(reportedReads, Is.EqualTo(2));
     }
 
     /// <summary>

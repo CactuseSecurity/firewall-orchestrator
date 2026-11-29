@@ -13,13 +13,14 @@ namespace FWO.Ai.Tests;
 
 /// <summary>
 /// Tests that the constants the chat client of the UI (FWO.Ai.Client) shares with the harness and the MCP server are
-/// in step: the AG-UI path, the forwarded prompt properties, and the name, arguments and limits of the reason check
-/// prompt.
+/// in step: the AG-UI path, the forwarded prompt properties, the idle timeout and the keep-alive interval, and the name,
+/// arguments and limits of the reason check prompt.
 /// </summary>
 [TestFixture]
 internal class ClientConformanceTest
 {
     private const string kPathSeparator = "/";
+    private const int kKeepAlivesPerIdleTimeout = 4;
 
     /// <summary>
     /// Verifies that the MCP server offers the prompt of the connection reason check with every argument the client
@@ -70,6 +71,17 @@ internal class ClientConformanceTest
         Assert.That(ConnectionReasonCheck.kKindConnection, Is.EqualTo(RequestApplicationPrompts.kKindConnection));
         Assert.That(ConnectionReasonCheck.kKindInterface, Is.EqualTo(RequestApplicationPrompts.kKindInterface));
         Assert.That(ConnectionReasonCheck.kKindInterfaceUsage, Is.EqualTo(RequestApplicationPrompts.kKindInterfaceUsage));
+    }
+
+    /// <summary>
+    /// Verifies that the idle timeout of the client is four keep-alive intervals of the harness, so that a run whose
+    /// model takes long is not ended while the harness keeps the event stream alive.
+    /// </summary>
+    [Test]
+    public void IdleTimeout_IsFourKeepAliveIntervals()
+    {
+        Assert.That(FwoAgentChatClientFactory.kDefaultIdleTimeout, Is.EqualTo(KeepAliveAgent.kDefaultInterval * kKeepAlivesPerIdleTimeout));
+        Assert.That(new HarnessSettings().KeepAliveInterval, Is.EqualTo(KeepAliveAgent.kDefaultInterval));
     }
 
     /// <summary>

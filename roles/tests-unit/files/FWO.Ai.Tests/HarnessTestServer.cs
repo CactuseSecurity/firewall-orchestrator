@@ -23,6 +23,7 @@ internal static class HarnessTestServer
     internal const string kTextMessageContent = "TEXT_MESSAGE_CONTENT";
     internal const string kToolCallStart = "TOOL_CALL_START";
     internal const string kMessagesSnapshot = "MESSAGES_SNAPSHOT";
+    internal const string kCustom = "CUSTOM";
 
     private const string kLoopbackUrlWithFreePort = "http://127.0.0.1:0";
     private const string kEventDataPrefix = "data:";
@@ -119,8 +120,16 @@ internal static class HarnessTestServer
     /// </summary>
     internal static async Task<List<JsonElement>> ReadEventsAsync(HttpResponseMessage response)
     {
-        string body = await response.Content.ReadAsStringAsync();
-        return body.Split('\n')
+        return ParseEvents(await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// Parses the server-sent events of a part of an AG-UI response, e.g. of a single line; other lines, such as SSE
+    /// comments and the blank lines between the events, are left out.
+    /// </summary>
+    internal static List<JsonElement> ParseEvents(string text)
+    {
+        return text.Split('\n')
             .Where(line => line.StartsWith(kEventDataPrefix, StringComparison.Ordinal))
             .Select(line => JsonDocument.Parse(line[kEventDataPrefix.Length..]).RootElement.Clone())
             .ToList();

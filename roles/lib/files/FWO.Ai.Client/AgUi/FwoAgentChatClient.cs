@@ -6,22 +6,19 @@ using System.Text.Json;
 namespace FWO.Ai.Client.AgUi;
 
 /// <summary>
-/// Chat client of the FWO agent: the AG-UI chat client of the SDK on the <see cref="FwoAgUiTransport"/>, bounded by the
-/// run timeout. Violations of the AG-UI event lifecycle, which the AG-UI chat client detects, are reported as
-/// <see cref="AgentClientFailure.ProtocolError"/>, a run longer than the timeout as <see cref="AgentClientFailure.Timeout"/>.
+/// Chat client of the FWO agent: the AG-UI chat client of the SDK on the <see cref="FwoAgUiTransport"/>, which bounds
+/// a run by its idle timeout. Violations of the AG-UI event lifecycle, which the AG-UI chat client detects, are reported
+/// as <see cref="AgentClientFailure.ProtocolError"/>, a run cancelled other than by the caller as
+/// <see cref="AgentClientFailure.Timeout"/>.
 /// </summary>
 internal sealed class FwoAgentChatClient : DelegatingChatClient
 {
-    private readonly TimeSpan runTimeout;
-
     /// <summary>
     /// Wraps the AG-UI chat client.
     /// </summary>
     /// <param name="aguiChatClient">AG-UI chat client sending the runs</param>
-    /// <param name="runTimeout">Longest time a run may take, until its last update has been read</param>
-    internal FwoAgentChatClient(IChatClient aguiChatClient, TimeSpan runTimeout) : base(aguiChatClient)
+    internal FwoAgentChatClient(IChatClient aguiChatClient) : base(aguiChatClient)
     {
-        this.runTimeout = runTimeout;
     }
 
     /// <summary>
@@ -51,10 +48,8 @@ internal sealed class FwoAgentChatClient : DelegatingChatClient
     public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        using CancellationTokenSource runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        runCancellation.CancelAfter(runTimeout);
-        IAsyncEnumerable<ChatResponseUpdate> updates = base.GetStreamingResponseAsync(messages, options, runCancellation.Token);
-        await using IAsyncEnumerator<ChatResponseUpdate> enumerator = updates.GetAsyncEnumerator(runCancellation.Token);
+        IAsyncEnumerable<ChatResponseUpdate> updates = base.GetStreamingResponseAsync(messages, options, cancellationToken);
+        await using IAsyncEnumerator<ChatResponseUpdate> enumerator = updates.GetAsyncEnumerator(cancellationToken);
         while (await MoveNextAsync(enumerator, cancellationToken))
         {
             yield return enumerator.Current;
@@ -62,13 +57,15 @@ internal sealed class FwoAgentChatClient : DelegatingChatClient
     }
 
     /// <summary>
-    /// Moves to the next update, mapping a timeout and a protocol violation to an <see cref="AgentClientException"/>.
+    /// Moves to the next update, mapping a cancellation that is not the caller's and a protocol violation to an
+    /// <see cref="AgentClientException"/>.
     /// </summary>
     /// <param name="enumerator">Updates of the run</param>
     /// <param name="callerToken">Cancellation token of the caller: its cancellation is passed on as it is</param>
     /// <returns>Whether there is a next update</returns>
-    /// <exception cref="AgentClientException">The run timed out or broke the AG-UI event lifecycle.</exception>
-    private async Task<bool> MoveNextAsync(IAsyncEnumerator<ChatResponseUpdate> enumerator, CancellationToken callerToken)
+    /// <exception cref="AgentClientException">The run was cancelled other than by the caller, e.g. by the timeout of a
+    /// given HTTP client, or broke the AG-UI event lifecycle.</exception>
+    private static async Task<bool> MoveNextAsync(IAsyncEnumerator<ChatResponseUpdate> enumerator, CancellationToken callerToken)
     {
         try
         {
@@ -76,8 +73,7 @@ internal sealed class FwoAgentChatClient : DelegatingChatClient
         }
         catch (OperationCanceledException exception) when (!callerToken.IsCancellationRequested)
         {
-            throw new AgentClientException(AgentClientFailure.Timeout, $"The run took longer than the run timeout of {runTimeout}.",
-                innerException: exception);
+            throw new AgentClientException(AgentClientFailure.Timeout, "The run was cancelled, but not by the caller.", innerException: exception);
         }
         catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
         {

@@ -2,9 +2,11 @@ using FWO.Ai.Client;
 using FWO.Ai.Client.AgUi;
 using Microsoft.Extensions.AI;
 using NUnit.Framework;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 
 namespace FWO.Test;
@@ -34,8 +36,13 @@ internal class FwoAgentChatClientFactoryTest
     private const string kToolName = "store_value";
     private const string kToolArgumentName = "value";
     private const string kToolArgumentValue = "x";
-    private const string kFinishedRun = "data: {\"type\":\"RUN_STARTED\",\"threadId\":\"t\",\"runId\":\"r\"}\n\n"
-        + "data: {\"type\":\"RUN_FINISHED\",\"threadId\":\"t\",\"runId\":\"r\"}\n\n";
+    private const string kRunStartedEvent = "data: {\"type\":\"RUN_STARTED\",\"threadId\":\"t\",\"runId\":\"r\"}\n\n";
+    private const string kRunFinishedEvent = "data: {\"type\":\"RUN_FINISHED\",\"threadId\":\"t\",\"runId\":\"r\"}\n\n";
+    private const string kFinishedRun = kRunStartedEvent + kRunFinishedEvent;
+    private const string kSseComment = ": ping\n\n";
+    private const int kSteadyIdleTimeoutMilliseconds = 1000;
+    private const int kSteadyGapMilliseconds = 100;
+    private const int kSteadyComments = 15;
     private const string kBearerScheme = "Bearer";
     private const string kJsonMediaType = "application/json";
     private const string kProtocolVersion = "1.0";
@@ -47,7 +54,7 @@ internal class FwoAgentChatClientFactoryTest
     private const string kUriWithUserInfo = "ftp://admin:" + kUserInfoSecret + "@" + kUserInfoHost + ":8888/";
 
     private static readonly Uri kMiddlewareServerUri = new(kMiddlewareUri);
-    private static readonly List<TimeSpan> kInvalidRunTimeouts = [TimeSpan.Zero, TimeSpan.FromSeconds(-1), TimeSpan.MaxValue];
+    private static readonly List<TimeSpan> kInvalidIdleTimeouts = [TimeSpan.Zero, TimeSpan.FromSeconds(-1), TimeSpan.MaxValue];
     private static readonly IReadOnlyDictionary<string, string> kPromptArguments = new Dictionary<string, string> { [kReasonArgument] = kReason };
     private static readonly List<string> kEventStreamAccept = [AgUiFakeHandler.kEventStreamMediaType];
     private static readonly List<string?> kUnusableTokens = [null, "", " ", "secret token", "token\r\nX-Injected: 1"];
@@ -127,17 +134,17 @@ internal class FwoAgentChatClientFactoryTest
     }
 
     /// <summary>
-    /// Verifies that a run timeout that is not positive or too long for the cancellation is refused.
+    /// Verifies that an idle timeout that is not positive or too long for the cancellation is refused.
     /// </summary>
-    [TestCaseSource(nameof(kInvalidRunTimeouts))]
-    public void Constructor_WithInvalidRunTimeout_Throws(TimeSpan runTimeout)
+    [TestCaseSource(nameof(kInvalidIdleTimeouts))]
+    public void Constructor_WithInvalidIdleTimeout_Throws(TimeSpan idleTimeout)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new FwoAgentChatClientFactory(kMiddlewareServerUri, runTimeout));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new FwoAgentChatClientFactory(new HttpClient(), kMiddlewareServerUri, runTimeout));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FwoAgentChatClientFactory(kMiddlewareServerUri, idleTimeout));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FwoAgentChatClientFactory(new HttpClient(), kMiddlewareServerUri, idleTimeout));
     }
 
     /// <summary>
-    /// Verifies that the own HTTP client leaves the timeout to the run timeout, which defaults to five minutes.
+    /// Verifies that the own HTTP client leaves the timeout to the idle timeout, which defaults to 60 seconds.
     /// </summary>
     [Test]
     public void Constructor_WithOwnHttpClient_HasNoClientTimeout()
@@ -145,7 +152,8 @@ internal class FwoAgentChatClientFactoryTest
         using FwoAgentChatClientFactory factory = new(kMiddlewareServerUri);
 
         Assert.That(factory.HttpClient.Timeout, Is.EqualTo(Timeout.InfiniteTimeSpan));
-        Assert.That(factory.RunTimeout, Is.EqualTo(FwoAgentChatClientFactory.kDefaultRunTimeout));
+        Assert.That(factory.IdleTimeout, Is.EqualTo(FwoAgentChatClientFactory.kDefaultIdleTimeout));
+        Assert.That(FwoAgentChatClientFactory.kDefaultIdleTimeout, Is.EqualTo(TimeSpan.FromMinutes(1)));
         Assert.That(factory.Endpoint, Is.EqualTo(new Uri(kEndpoint)));
     }
 
@@ -418,23 +426,46 @@ internal class FwoAgentChatClientFactoryTest
     }
 
     /// <summary>
-    /// Verifies that a run exceeding the run timeout, while waiting for the response or while reading it, is reported
-    /// as timeout.
+    /// Verifies that a harness sending nothing for the idle timeout, while the client waits for the response headers or
+    /// for the next event after the run started, ends the run as timeout, naming the timeout but not the token.
     /// </summary>
     [Test]
-    public void Runs_ExceedingRunTimeout_ThrowTimeout()
+    public async Task Runs_WithHarnessSilentForIdleTimeout_ThrowTimeout()
     {
-        TimeSpan runTimeout = TimeSpan.FromMilliseconds(kShortTimeoutMilliseconds);
-        Pipe unfinishedStream = new();
+        TimeSpan idleTimeout = TimeSpan.FromMilliseconds(kShortTimeoutMilliseconds);
+        Pipe silentAfterStart = new();
+        await WriteAsync(silentAfterStart, kRunStartedEvent);
 
         AgentClientException? waitingException = Assert.ThrowsAsync<AgentClientException>(
-            () => RunAsync(AgUiFakeHandler.Hanging(), kQuestionOnly, runTimeout: runTimeout));
+            () => RunAsync(AgUiFakeHandler.Hanging(), kQuestionOnly, idleTimeout: idleTimeout));
         AgentClientException? readingException = Assert.ThrowsAsync<AgentClientException>(
-            () => RunAsync(AgUiFakeHandler.WithEventStream(unfinishedStream.Reader.AsStream()), kQuestionOnly, runTimeout: runTimeout));
+            () => RunAsync(AgUiFakeHandler.WithEventStream(silentAfterStart.Reader.AsStream()), kQuestionOnly, idleTimeout: idleTimeout));
 
         Assert.That(waitingException?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
         Assert.That(waitingException?.InnerException, Is.InstanceOf<OperationCanceledException>());
+        Assert.That(waitingException?.Message, Does.Contain(idleTimeout.ToString()));
+        Assert.That(waitingException?.Message, Does.Not.Contain(kAccessToken));
         Assert.That(readingException?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
+        Assert.That(readingException?.Message, Does.Contain(idleTimeout.ToString()));
+    }
+
+    /// <summary>
+    /// Verifies that a run lasting longer than the idle timeout is not ended while the harness keeps sending, even if it
+    /// only sends SSE comments: every byte restarts the idle timeout, and the comments are no events.
+    /// </summary>
+    [Test]
+    public async Task Runs_WithDataWithinIdleTimeout_DoNotTimeOut()
+    {
+        TimeSpan idleTimeout = TimeSpan.FromMilliseconds(kSteadyIdleTimeoutMilliseconds);
+        Pipe steadyStream = new();
+        Task writing = WriteSteadilyAsync(steadyStream);
+        Stopwatch stopwatch = Stopwatch.StartNew();
+
+        ChatResponse response = await RunAsync(AgUiFakeHandler.WithEventStream(steadyStream.Reader.AsStream()), kQuestionOnly, idleTimeout: idleTimeout);
+        await writing;
+
+        Assert.That(stopwatch.Elapsed, Is.GreaterThan(idleTimeout));
+        Assert.That(response.Messages.SelectMany(message => message.Contents).OfType<ErrorContent>(), Is.Empty);
     }
 
     /// <summary>
@@ -454,11 +485,35 @@ internal class FwoAgentChatClientFactoryTest
     /// Runs the conversation with a chat client of a factory using the given handler, returning the response.
     /// </summary>
     private static async Task<ChatResponse> RunAsync(AgUiFakeHandler handler, IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-        TimeSpan? runTimeout = null)
+        TimeSpan? idleTimeout = null)
     {
-        using FwoAgentChatClientFactory factory = new(new HttpClient(handler), kMiddlewareServerUri, runTimeout);
+        using FwoAgentChatClientFactory factory = new(new HttpClient(handler), kMiddlewareServerUri, idleTimeout);
         IChatClient chatClient = factory.CreateChatClient(ProvideToken);
         return await chatClient.GetResponseAsync(messages, options);
+    }
+
+    /// <summary>
+    /// Writes the text to the stream of the response.
+    /// </summary>
+    private static async Task WriteAsync(Pipe stream, string text)
+    {
+        await stream.Writer.WriteAsync(Encoding.UTF8.GetBytes(text));
+    }
+
+    /// <summary>
+    /// Writes a run that lasts longer than the idle timeout of <see cref="Runs_WithDataWithinIdleTimeout_DoNotTimeOut"/>:
+    /// RUN_STARTED, then SSE comments at gaps far below the idle timeout, then RUN_FINISHED.
+    /// </summary>
+    private static async Task WriteSteadilyAsync(Pipe stream)
+    {
+        await WriteAsync(stream, kRunStartedEvent);
+        for (int comment = 0; comment < kSteadyComments; comment++)
+        {
+            await Task.Delay(kSteadyGapMilliseconds);
+            await WriteAsync(stream, kSseComment);
+        }
+        await WriteAsync(stream, kRunFinishedEvent);
+        await stream.Writer.CompleteAsync();
     }
 
     /// <summary>

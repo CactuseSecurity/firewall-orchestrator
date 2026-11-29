@@ -18,8 +18,13 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// </summary>
     public const string kAgUiPath = "agui";
 
-    /// <summary>Default of the longest time a run may take.</summary>
-    public static readonly TimeSpan kDefaultRunTimeout = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// Default idle timeout of a run: the longest time the harness may send nothing, while the client waits for the
+    /// response or reads it. The harness sends a keep-alive event after 15 seconds without an update (KeepAliveAgent.kDefaultInterval
+    /// of the harness), so the idle timeout is four keep-alive intervals and only ends a run whose harness or connection
+    /// is gone. How long the model may take is bounded by the harness (request timeout of the AI settings).
+    /// </summary>
+    public static readonly TimeSpan kDefaultIdleTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// Default of the maximum size of the response of a run (64 MiB): the answer, the tool calls and the snapshot of the
@@ -27,8 +32,8 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// </summary>
     internal const long kMaxResponseBytes = 64L * 1024 * 1024;
 
-    /// <summary>Longest run timeout the cancellation of a run supports.</summary>
-    internal static readonly TimeSpan kMaxRunTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+    /// <summary>Longest idle timeout the cancellation of a run supports.</summary>
+    internal static readonly TimeSpan kMaxIdleTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
 
     /// <summary>
     /// Lifetime of a pooled connection of an own HTTP client, so that a changed address of the middleware host is
@@ -38,19 +43,19 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
 
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
-    private readonly TimeSpan runTimeout;
+    private readonly TimeSpan idleTimeout;
     private bool disposed;
 
     /// <summary>
     /// Creates a factory with an HTTP client of its own, which it disposes.
     /// </summary>
     /// <param name="middlewareServerUri">Uri of the middleware server, e.g. https://host:8888/</param>
-    /// <param name="runTimeout">Longest time a run may take; <see cref="kDefaultRunTimeout"/> if null</param>
+    /// <param name="idleTimeout">Longest time the harness may send nothing during a run; <see cref="kDefaultIdleTimeout"/> if null</param>
     /// <exception cref="ArgumentException">The uri is relative or uses another scheme than http or https.</exception>
-    public FwoAgentChatClientFactory(Uri middlewareServerUri, TimeSpan? runTimeout = null)
+    public FwoAgentChatClientFactory(Uri middlewareServerUri, TimeSpan? idleTimeout = null)
     {
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
-        this.runTimeout = ValidateRunTimeout(runTimeout);
+        this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         httpClient = CreateHttpClient();
         ownsHttpClient = true;
     }
@@ -60,13 +65,13 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// </summary>
     /// <param name="httpClient">HTTP client to send the runs with</param>
     /// <param name="middlewareServerUri">Uri of the middleware server, e.g. https://host:8888/</param>
-    /// <param name="runTimeout">Longest time a run may take; <see cref="kDefaultRunTimeout"/> if null</param>
+    /// <param name="idleTimeout">Longest time the harness may send nothing during a run; <see cref="kDefaultIdleTimeout"/> if null</param>
     /// <exception cref="ArgumentException">The uri is relative or uses another scheme than http or https.</exception>
-    public FwoAgentChatClientFactory(HttpClient httpClient, Uri middlewareServerUri, TimeSpan? runTimeout = null)
+    public FwoAgentChatClientFactory(HttpClient httpClient, Uri middlewareServerUri, TimeSpan? idleTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
-        this.runTimeout = ValidateRunTimeout(runTimeout);
+        this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         this.httpClient = httpClient;
         ownsHttpClient = false;
     }
@@ -77,8 +82,8 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// <summary>The HTTP client the runs are sent with.</summary>
     internal HttpClient HttpClient => httpClient;
 
-    /// <summary>Longest time a run may take.</summary>
-    internal TimeSpan RunTimeout => runTimeout;
+    /// <summary>Longest time the harness may send nothing during a run.</summary>
+    internal TimeSpan IdleTimeout => idleTimeout;
 
     /// <summary>Maximum size of the response of a run, see <see cref="kMaxResponseBytes"/>.</summary>
     internal long MaxResponseBytes { get; init; } = kMaxResponseBytes;
@@ -89,9 +94,9 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     {
         ArgumentNullException.ThrowIfNull(accessTokenProvider);
         ObjectDisposedException.ThrowIf(disposed, this);
-        FwoAgUiTransport transport = new(httpClient, Endpoint, accessTokenProvider, MaxResponseBytes);
+        FwoAgUiTransport transport = new(httpClient, Endpoint, accessTokenProvider, MaxResponseBytes, idleTimeout);
         AGUIChatClient aguiChatClient = new(new AGUIChatClientOptions { Transport = transport });
-        return new FwoAgentChatClient(aguiChatClient, runTimeout);
+        return new FwoAgentChatClient(aguiChatClient);
     }
 
     /// <summary>
@@ -113,7 +118,7 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// <summary>
     /// Creates an HTTP client of its own: certificates are validated against the trust store of the host (where the
     /// FWO internal CA is installed), redirects are not followed so that the token is only sent to the endpoint, and
-    /// the run timeout bounds a run instead of the timeout of the client.
+    /// the idle timeout bounds a run instead of the timeout of the client.
     /// </summary>
     private static HttpClient CreateHttpClient()
     {
@@ -122,15 +127,15 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     }
 
     /// <summary>
-    /// Returns the run timeout, the default if none is given.
+    /// Returns the idle timeout, the default if none is given.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The timeout is not positive or too long.</exception>
-    private static TimeSpan ValidateRunTimeout(TimeSpan? runTimeout)
+    private static TimeSpan ValidateIdleTimeout(TimeSpan? idleTimeout)
     {
-        TimeSpan timeout = runTimeout ?? kDefaultRunTimeout;
-        if (timeout <= TimeSpan.Zero || timeout > kMaxRunTimeout)
+        TimeSpan timeout = idleTimeout ?? kDefaultIdleTimeout;
+        if (timeout <= TimeSpan.Zero || timeout > kMaxIdleTimeout)
         {
-            throw new ArgumentOutOfRangeException(nameof(runTimeout), "The run timeout must be positive and at most 24 days.");
+            throw new ArgumentOutOfRangeException(nameof(idleTimeout), "The idle timeout must be positive and at most 24 days.");
         }
         return timeout;
     }

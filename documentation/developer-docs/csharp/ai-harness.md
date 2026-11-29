@@ -42,6 +42,14 @@ See [Deployment](#deployment) for how the installer deploys it.
 - **Client tools** (`tools` of the input) are not supported; such a run fails with `RUN_ERROR`.
 - **Errors** reach the client as `RUN_ERROR` without details; the harness logs them.
 - `state` and `context` of the input are ignored.
+- **Keep-alive**: while the agent sends nothing for 15 seconds (e.g. while the history is compacted, the model reads a
+  long conversation before its first token, or a tool runs), the harness sends `{"type":"CUSTOM","name":"keepalive","value":null}`,
+  and again after each further 15 seconds (`KeepAliveAgent`, wrapped around the agent of each request). A client can
+  therefore end a run after a short idle timeout (the UI after 60 seconds, see [Timeouts and limits](ai-client.md#timeouts-and-limits))
+  without ending runs whose model takes long; the [request timeout](#request-timeout) bounds the model. The AG-UI
+  protocol defines no heartbeat, and SSE comment lines are the usual keep-alive, but the AG-UI hosting starts the
+  response only with the first update of the agent and writes nothing but events. So the keep-alive is an event, which
+  clients ignore, and the first one also starts the response with `RUN_STARTED`. It is not part of the snapshot.
 
 ### Conversation
 
@@ -403,8 +411,10 @@ the providers do (`ProviderHistoryRules`).
 `HarnessFwoAiConfigReaderTest`, `HarnessFwoAiSettingsSourceTest`, `HarnessAiSettingsRefresherTest`,
 `HarnessAgentFactoryHolderTest` and `HarnessTechnicalUserLoginTest` test reading and applying the AI settings;
 `AiHarnessAccessGuardTest` in FWO.Test checks the Hasura permissions of the role `ai-harness`.
+`HarnessKeepAliveAgentTest` tests the keep-alive events of a silent run, also through the server pipeline.
 `ClientHarnessTest` runs the chat client of the UI (`FWO.Ai.Client`, see [AI client](ai-client.md)) against the same
-endpoint, over several runs of a conversation and through an interrupt. Because they reference the harness sources,
+endpoint, over several runs of a conversation, through an interrupt, and with a model slower than the idle timeout of
+the client. Because they reference the harness sources,
 the installer copies `FWO.Ai.Harness` to the middleware host next to `FWO.Ai.Mcp` (`roles/ai`).
 
 The integration test `roles/tests-integration/tasks/test-ai-harness.yml` checks the installed service: its loopback

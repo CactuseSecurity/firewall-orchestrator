@@ -38,8 +38,13 @@ internal class ClientHarnessTest
     private const char kLongContextCharacter = 'x';
     private const int kSingleRunPerMinute = 1;
     private const int kContextOverLimit = ReasonCheckLimits.kMaxContextLength + 500;
+    private const int kShortKeepAliveIntervalMilliseconds = 30;
+    private const int kShortIdleTimeoutMilliseconds = 500;
+    private const int kIdleTimeoutsOfSlowModel = 3;
 
     private static readonly Uri kTestServerUri = new("http://localhost/");
+    private static readonly TimeSpan kShortKeepAliveInterval = TimeSpan.FromMilliseconds(kShortKeepAliveIntervalMilliseconds);
+    private static readonly TimeSpan kShortIdleTimeout = TimeSpan.FromMilliseconds(kShortIdleTimeoutMilliseconds);
     private static readonly List<string> kApprovedValues = [kValue];
     private static readonly List<string> kNoValues = [];
     private static readonly List<string> kCallIds = [kCallId];
@@ -306,6 +311,52 @@ internal class ClientHarnessTest
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.RateLimited));
         Assert.That(exception?.RetryAfter, Is.EqualTo(TimeSpan.FromSeconds(HarnessRateLimiting.kRetryAfterSeconds)));
+    }
+
+    /// <summary>
+    /// Verifies that a run whose model takes several idle timeouts of the client completes, as the keep-alive events of
+    /// the harness restart the idle timeout while the model sends nothing.
+    /// </summary>
+    [Test]
+    public async Task Run_WithModelSlowerThanIdleTimeout_CompletesThroughKeepAlive()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        BlockingAnswer blockingAnswer = new();
+        ScriptedChatClient chatClient = new ScriptedChatClient().Respond(blockingAnswer.AnswerAsync);
+        HarnessSettings settings = new() { McpEndpoint = HarnessTestSetup.kTestMcpEndpoint, KeepAliveInterval = kShortKeepAliveInterval };
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient, settings);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri, kShortIdleTimeout);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+        Task<ChatResponse> running = client.GetResponseAsync(kQuestion);
+        await blockingAnswer.Started;
+
+        await Task.Delay(kShortIdleTimeout * kIdleTimeoutsOfSlowModel);
+        blockingAnswer.Release(kNextAnswer);
+        ChatResponse response = await running;
+
+        Assert.That(response.Text, Is.EqualTo(kNextAnswer));
+    }
+
+    /// <summary>
+    /// Verifies that a run whose harness sends nothing for the idle timeout of the client, as its keep-alive interval is
+    /// longer, ends as timeout.
+    /// </summary>
+    [Test]
+    public async Task Run_WithHarnessSilentForIdleTimeout_ThrowsTimeout()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        BlockingAnswer blockingAnswer = new();
+        ScriptedChatClient chatClient = new ScriptedChatClient().Respond(blockingAnswer.AnswerAsync);
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri, kShortIdleTimeout);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+
+        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        blockingAnswer.Release(kAnswer);
+
+        Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
     }
 
     /// <summary>

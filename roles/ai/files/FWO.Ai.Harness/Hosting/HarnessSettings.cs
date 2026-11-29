@@ -92,6 +92,13 @@ public class HarnessSettings
     public int SettingsRefreshSeconds { get; set; } = kDefaultSettingsRefreshSeconds;
 
     /// <summary>
+    /// Time without an update of a run after which the AG-UI event stream gets a keep-alive event, see
+    /// <see cref="KeepAliveAgent"/>. Not read from the configuration, as the idle timeout of the FWO UI depends on it;
+    /// set by tests only.
+    /// </summary>
+    internal TimeSpan KeepAliveInterval { get; init; } = KeepAliveAgent.kDefaultInterval;
+
+    /// <summary>
     /// Reads and checks the settings of the harness server.
     /// </summary>
     /// <param name="configuration">Configuration of the harness server</param>

@@ -28,7 +28,10 @@ public enum AgentClientFailure
     /// <summary>The harness failed, e.g. because no AI provider is configured (500 or another status).</summary>
     ServerError,
 
-    /// <summary>The run took longer than the run timeout of the client.</summary>
+    /// <summary>
+    /// The harness sent nothing for the idle timeout of the client (no response headers, no event and no keep-alive), or
+    /// the run was cancelled other than by the caller, e.g. by the timeout of a given HTTP client.
+    /// </summary>
     Timeout,
 
     /// <summary>The response was not a valid AG-UI event stream, or ended without finishing the run.</summary>

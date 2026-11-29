@@ -274,7 +274,8 @@
 @* ==== POPUPS ==== *@
 <ReportSelectTime @bind-Display="ShowSelectTimeDialog" SelectedReportType="actReportFilters.ReportType" @bind-ActTimeFilter="actReportFilters.TimeFilter"
                   @bind-SavedTimeFilter="actReportFilters.SavedTimeFilter" DisplayTime="actReportFilters.SetDisplayedTimeSelection" />
-<ReportCreateTicket @bind-Display="ShowCreateTicketDialog" SelectedRules="selectedItemsRuleReportTable" />
+<ReportCreateTicket @bind-Display="ShowCreateTicketDialog" SelectedRules="selectedItemsRuleReportTable"
+                    Managements="@(currentReport?.ReportData.ManagementData ?? [])" />
 
 
 @code

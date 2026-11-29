@@ -5042,6 +5042,8 @@ INSERT INTO txt VALUES ('E4003', 'German',  'Keine &Auml;nderungen f&uuml;r die 
 INSERT INTO txt VALUES ('E4003', 'English', 'No changes found for given criteria');
 INSERT INTO txt VALUES ('E4004', 'German',  'Nutzungsdaten nicht unterst&uuml;tzt f&uuml;r: ');
 INSERT INTO txt VALUES ('E4004', 'English', 'Usage data not supported for: ');
+INSERT INTO txt VALUES ('E4005', 'German',  'Kein L&ouml;schticket erstellt f&uuml;r diese Regeln, da sie auf keinem Gateway des Reports aktiv sind: ');
+INSERT INTO txt VALUES ('E4005', 'English', 'No delete ticket created for these rules, as they are not active on any gateway of the report: ');
 INSERT INTO txt VALUES ('E4010', 'German',  'Betreff fehlt');
 INSERT INTO txt VALUES ('E4010', 'English', 'Subject missing');
 INSERT INTO txt VALUES ('E4011', 'German',  'Email-Adressen nicht konsistent');

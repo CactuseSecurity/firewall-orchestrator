@@ -65,6 +65,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether the modelled connection of such a rule task is a common service, which may get a ruleset of its own.</summary>
         public bool IsCommonService { get; init; }
 
+        /// <summary>
+        /// Configured key of the App labels (appLabelKey), by which a rule side of labels is restricted to an app (see
+        /// <see cref="FWO.Data.Labelling.AppBoundLabels"/>); null or empty if App labels are not used.
+        /// </summary>
+        public string? AppLabelKey { get; init; }
+
         /// <summary>Configured App label value format and prefix of the rulesets of common services, which name the ruleset; null for the defaults.</summary>
         public GuardicoreRulesetFormat? RulesetFormat { get; init; }
 

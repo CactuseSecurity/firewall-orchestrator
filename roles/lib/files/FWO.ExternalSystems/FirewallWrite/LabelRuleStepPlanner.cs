@@ -63,8 +63,11 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             string ruleset = Ruleset(implTask, context);
             List<WfImplElement> target = [.. implTask.ImplElements.Where(element => element.ImplAction != nameof(RequestAction.delete))];
-            string sources = SideJson(target, nameof(ElemFieldType.source), implTask);
-            string destinations = SideJson(target, nameof(ElemFieldType.destination), implTask);
+            RuleSide sourceSide = Side(target, nameof(ElemFieldType.source), implTask);
+            RuleSide destinationSide = Side(target, nameof(ElemFieldType.destination), implTask);
+            CheckAppBound(sourceSide, destinationSide, context, implTask);
+            string sources = sourceSide.ToJson();
+            string destinations = destinationSide.ToJson();
             List<FirewallWriteStep> steps = [];
             foreach ((string protocol, ProtocolPorts ports) in PortsByProtocol(target, implTask))
             {
@@ -112,21 +115,19 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// share its group name ("OS: Linux &amp; Stage: Prod", see <see cref="LabelAndGroups"/>) and name one label each; an
         /// element of a group without label name (e.g. an app role "AppRole: AR4711-001") stands for the label of that name.
         /// </summary>
-        private static string SideJson(List<WfImplElement> elements, string field, WfImplTask implTask)
+        private static RuleSide Side(List<WfImplElement> elements, string field, WfImplTask implTask)
         {
             List<WfImplElement> sideElements = [.. elements.Where(element => element.Field == field)];
-            Dictionary<string, List<string>> labelGroups = [];
-            List<string> groupOrder = [];
-            List<string> subnets = [];
+            RuleSide side = new();
             foreach (WfImplElement element in sideElements)
             {
                 if (IpAddressSet.TryParseInterval(element.IpString, element.IpEnd, out IpInterval interval))
                 {
-                    subnets.AddRange(CidrBlocks(interval));
+                    side.Subnets.AddRange(CidrBlocks(interval));
                 }
                 else if (element.GroupName?.Contains(DynamicIpLabel.kKeyValueSeparator, StringComparison.Ordinal) == true)
                 {
-                    AddToLabelGroup(labelGroups, groupOrder, element);
+                    AddToLabelGroup(side.LabelGroups, side.GroupOrder, element);
                 }
                 else
                 {
@@ -134,25 +135,32 @@ namespace FWO.ExternalSystems.FirewallWrite
                         $"'{element.GroupName ?? element.Name}' is neither a label (\"key{DynamicIpLabel.kKeyValueSeparator}value\") nor an address.");
                 }
             }
-            if (labelGroups.Count == 0 && subnets.Count == 0)
+            if (side.LabelGroups.Count == 0 && side.Subnets.Count == 0)
             {
                 throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                     $"Implementation task {implTask.Id} has no {field}; a rule side is not widened to any.");
             }
-            JsonObject side = [];
-            if (labelGroups.Count > 0)
+            return side;
+        }
+
+        /// <summary>
+        /// A rule of an app (not a common service) needs a side restricted to the hosts of an app, so that labels cannot open
+        /// flows between the hosts of all apps (e.g. "OS: Windows" to "OS: Windows"): each label group of the side contains
+        /// the App label or the label of an app role or app zone (see <see cref="AppBoundLabels"/>). Addresses are not
+        /// checked against the app here, a side of addresses only counts as restricted. Modelling checks the same when the
+        /// connection is saved; this check also covers request data that did not pass the modelling UI.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown if neither side is restricted to an app.</exception>
+        private static void CheckAppBound(RuleSide sourceSide, RuleSide destinationSide, FirewallWriteContext context, WfImplTask implTask)
+        {
+            if (context.IsCommonService || sourceSide.IsAppBound(context.AppLabelKey) || destinationSide.IsAppBound(context.AppLabelKey))
             {
-                JsonArray orLabels = [.. groupOrder.Select(group => (JsonNode)new JsonObject
-                {
-                    ["and_labels"] = new JsonArray([.. LabelsOfGroup(group, labelGroups[group]).Select(label => (JsonNode)JsonValue.Create(label))])
-                })];
-                side["labels"] = new JsonObject { ["or_labels"] = orLabels };
+                return;
             }
-            if (subnets.Count > 0)
-            {
-                side["subnets"] = new JsonArray([.. subnets.Distinct(StringComparer.Ordinal).Select(subnet => (JsonNode)JsonValue.Create(subnet))]);
-            }
-            return side.ToJsonString();
+            string appLabel = string.IsNullOrWhiteSpace(context.AppLabelKey) ? "" : $"the {context.AppLabelKey.Trim()} label, ";
+            throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Implementation task {implTask.Id}: neither source nor " +
+                $"destination is restricted to an app; each label group of one side needs {appLabel}an {DynamicIpLabel.kAppRoleKey} or an " +
+                $"{DynamicIpLabel.kAppZoneKey} label, so that the rule does not open flows between the hosts of all apps.");
         }
 
         private static void AddToLabelGroup(Dictionary<string, List<string>> labelGroups, List<string> groupOrder, WfImplElement element)
@@ -169,6 +177,42 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 labels.Add(labelName);
             }
+        }
+
+        /// <summary>A rule side as it is written: the label groups by group name in their order, and the addresses as CIDR subnets.</summary>
+        private sealed class RuleSide
+        {
+            public Dictionary<string, List<string>> LabelGroups { get; } = [];
+            public List<string> GroupOrder { get; } = [];
+            public List<string> Subnets { get; } = [];
+
+            /// <summary>The labels of each AND-group in group order.</summary>
+            public IEnumerable<List<string>> GroupLabels => GroupOrder.Select(group => LabelsOfGroup(group, LabelGroups[group]));
+
+            /// <summary>True if each label group contains a label that restricts it to an app.</summary>
+            public bool IsAppBound(string? appLabelKey) =>
+                GroupLabels.All(labels => AppBoundLabels.IsAppBoundGroup(labels.Select(LabelKey), appLabelKey));
+
+            /// <summary>The side as Guardicore rule JSON: "labels" with "or_labels" of "and_labels", and "subnets".</summary>
+            public string ToJson()
+            {
+                JsonObject side = [];
+                if (LabelGroups.Count > 0)
+                {
+                    JsonArray orLabels = [.. GroupLabels.Select(labels => (JsonNode)new JsonObject
+                    {
+                        ["and_labels"] = new JsonArray([.. labels.Select(label => (JsonNode)JsonValue.Create(label))])
+                    })];
+                    side["labels"] = new JsonObject { ["or_labels"] = orLabels };
+                }
+                if (Subnets.Count > 0)
+                {
+                    side["subnets"] = new JsonArray([.. Subnets.Distinct(StringComparer.Ordinal).Select(subnet => (JsonNode)JsonValue.Create(subnet))]);
+                }
+                return side.ToJsonString();
+            }
+
+            private static string LabelKey(string labelName) => DynamicIpLabel.FromName(labelName)?.Key ?? "";
         }
 
         /// <summary>The labels of an AND-group: the label names of its elements, or the group itself if they name none.</summary>

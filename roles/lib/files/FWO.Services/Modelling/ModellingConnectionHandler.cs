@@ -412,6 +412,11 @@ namespace FWO.Services.Modelling
                     return false;
                 }
             }
+            if (!IsAppBoundIfLabelled())
+            {
+                DisplayMessageInUi(null, userConfig.GetText(EditConnection), userConfig.GetText("E9032"), true);
+                return false;
+            }
             return true;
         }
 

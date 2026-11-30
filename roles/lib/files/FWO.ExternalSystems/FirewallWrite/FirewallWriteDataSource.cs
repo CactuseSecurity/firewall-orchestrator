@@ -18,7 +18,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <param name="ConnectionMarker">Configured marker of modelled connections (modModelledMarker); empty for the default.</param>
     /// <param name="GroupLabelValueFormat">Configured format of the values of app role, app zone and network area labels
     /// (groupLabelValueFormat); empty or invalid for the default.</param>
-    public sealed record ModelledObjectNaming(string? ConnectionMarker, string? GroupLabelValueFormat)
+    /// <param name="AppLabelKey">Configured key of the App labels (appLabelKey), which restricts a rule side of labels to an
+    /// app; null or empty if App labels are not used.</param>
+    public sealed record ModelledObjectNaming(string? ConnectionMarker, string? GroupLabelValueFormat, string? AppLabelKey = null)
     {
         /// <summary>Default marker of modelled connections, as in the default configuration.</summary>
         public const string kDefaultConnectionMarker = "FWOC";
@@ -131,6 +133,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 ExtAppId = NonBlank(app?.ExtAppId),
                 AppName = NonBlank(app?.Name),
                 IsCommonService = app?.IsCommonService ?? false,
+                AppLabelKey = objectNaming.AppLabelKey,
                 RulesetFormat = rulesetFormat
             };
         }

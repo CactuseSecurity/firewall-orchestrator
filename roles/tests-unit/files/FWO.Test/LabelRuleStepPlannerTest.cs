@@ -161,6 +161,56 @@ namespace FWO.Test
             });
         }
 
+        private static WfImplTask LabelOnlyTask(params WfImplElement[] sides) =>
+            FirewallWriteTestSupport.Task(WfTaskType.access, [.. sides, Service(kTcp, 445)]);
+
+        /// <summary>Labels on both sides that match the hosts of all apps, e.g. "OS: Windows" to "OS: Windows", are not written.</summary>
+        [Test]
+        public void LabelSidesWithoutApp_FailUnlessOneSideIsRestrictedToAnApp()
+        {
+            FirewallWriteContext context = Context() with { AppLabelKey = "App" };
+            WfImplTask allWindows = LabelOnlyTask(Label("OS: Windows", ElemFieldType.source), Label("OS: Windows", ElemFieldType.destination));
+            WfImplTask ownWebServers = LabelOnlyTask(GroupLabel("App: APP-1234 & Role: Web", "App: APP-1234", ElemFieldType.source),
+                GroupLabel("App: APP-1234 & Role: Web", "Role: Web", ElemFieldType.source), Label("OS: Windows", ElemFieldType.destination));
+            WfImplTask oneGroupWithoutApp = LabelOnlyTask(Label("App: APP-1234", ElemFieldType.source), Label("OS: Linux", ElemFieldType.source),
+                Label("OS: Windows", ElemFieldType.destination));
+            WfImplTask appZoneDestination = LabelOnlyTask(Label("OS: Windows", ElemFieldType.source), Label("AppZone: AZ4711", ElemFieldType.destination));
+            WfImplTask areaLabels = LabelOnlyTask(Label("NetworkArea: NA10", ElemFieldType.source), Label("NetworkArea: NA20", ElemFieldType.destination));
+            WfImplTask lowerCaseAppKey = LabelOnlyTask(Label("app: APP-1234", ElemFieldType.source), Label("OS: Windows", ElemFieldType.destination));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Kind(() => Plan(allWindows, context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(Kind(() => Plan(ownWebServers, context)), Is.Null);
+                Assert.That(Kind(() => Plan(oneGroupWithoutApp, context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "every group of the side");
+                Assert.That(Kind(() => Plan(appZoneDestination, context)), Is.Null);
+                Assert.That(Kind(() => Plan(areaLabels, context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(Kind(() => Plan(lowerCaseAppKey, context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "keys compare exactly");
+                Assert.That(Kind(() => Plan(ownWebServers, Context())), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "no App label key configured");
+                Assert.That(Kind(() => Plan(allWindows, context with { IsCommonService = true })), Is.Null, "common services are exempt");
+            });
+        }
+
+        [Test]
+        public void LabelSidesWithoutApp_MessageNamesTheRestrictingLabels()
+        {
+            WfImplTask allWindows = LabelOnlyTask(Label("OS: Windows", ElemFieldType.source), Label("OS: Windows", ElemFieldType.destination));
+
+            FirewallWriteException exception = Assert.Throws<FirewallWriteException>(() => Plan(allWindows, Context() with { AppLabelKey = " App " }))!;
+
+            Assert.That(exception.Message, Does.Contain("restricted to an app").And.Contain("the App label").And.Contain("AppRole").And.Contain("AppZone"));
+        }
+
+        /// <summary>A side of addresses only is not checked against the app and counts as restricted.</summary>
+        [Test]
+        public void AddressSide_CountsAsRestricted()
+        {
+            WfImplTask task = LabelOnlyTask(Label("OS: Windows", ElemFieldType.source),
+                FirewallWriteTestSupport.Network("host", "10.0.0.5", "10.0.0.5", ElemFieldType.destination));
+
+            Assert.That(Kind(() => Plan(task, Context() with { AppLabelKey = "App" })), Is.Null);
+        }
+
         [Test]
         public void CidrBlocks_CoverIntervalsExactly()
         {

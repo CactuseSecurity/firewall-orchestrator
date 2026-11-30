@@ -97,6 +97,12 @@
   issue #5553). It switches the selection of labels as source and destination in modelling (#5552) on; when off,
   labels already assigned to connections stay stored and are shown read-only, and reports keep showing imported
   labels. Which firewalls get label-based configurations is set by the device specific setting labelCreation
+- modelling, firewall write: a connection or interface with labels needs one side restricted to an app, so that an app
+  owner cannot open flows between the hosts of all apps (e.g. "OS: Windows" to "OS: Windows"): the side holds only app
+  servers, app roles and label groups containing an App label (key appLabelKey), and no network areas or other groups.
+  Saving checks it (E9032); the Guardicore writer checks it again for each rule (each label group of one side contains
+  an App, AppRole or AppZone label, addresses count as restricted) and fails the task otherwise. Common services are
+  exempt
 - api: modeller, recertifier, reporter and reporter-viewall may read labelling.rule_label, label_value, label_key
   (reporter and recertifier only for the rules they see) and id / import id / time of label_change_event
 - provisioning: Guardicore as firewall write target (issue #4946). Groups are written as dynamic IP labels:

@@ -1,7 +1,8 @@
 @inject UserConfig userConfig
 
 @{
-    List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+    List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+        CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(Value);
 }
 
 <div class="dss-string-map">
@@ -16,7 +17,7 @@
     @for (int index = 0; index < rows.Count; index++)
     {
         int rowIndex = index;
-        DeviceSpecificStringMapRow row = rows[rowIndex];
+        CheckPointLayerGuardZoneNameReplacementRow row = rows[rowIndex];
         <div class="row g-2 mb-2">
             <div class="col">
                 <input type="text" class="dss-string-map-key form-control form-control-sm" value="@row.Key"
@@ -57,15 +58,17 @@
     /// <summary>Adds one empty row.</summary>
     private Task Add()
     {
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
-        rows.Add(new DeviceSpecificStringMapRow("", ""));
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(Value);
+        rows.Add(new CheckPointLayerGuardZoneNameReplacementRow("", ""));
         return Publish(rows);
     }
 
     /// <summary>Changes a row's search substring.</summary>
     private Task ChangeKey(int index, ChangeEventArgs change)
     {
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(Value);
         rows[index] = rows[index] with { Key = change.Value?.ToString() ?? "" };
         return Publish(rows);
     }
@@ -73,7 +76,8 @@
     /// <summary>Changes a row's replacement value.</summary>
     private Task ChangeValue(int index, ChangeEventArgs change)
     {
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(Value);
         rows[index] = rows[index] with { Value = change.Value?.ToString() ?? "" };
         return Publish(rows);
     }
@@ -81,12 +85,13 @@
     /// <summary>Deletes one row.</summary>
     private Task Delete(int index)
     {
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(Value);
         rows.RemoveAt(index);
         return Publish(rows);
     }
 
     /// <summary>Reports rows to the owning settings form.</summary>
-    private Task Publish(IEnumerable<DeviceSpecificStringMapRow> rows) =>
-        ValueChanged.InvokeAsync(DeviceSpecificStringMap.SerializeRows(rows));
+    private Task Publish(IEnumerable<CheckPointLayerGuardZoneNameReplacementRow> rows) =>
+        ValueChanged.InvokeAsync(CheckPointLayerGuardZoneNameReplacementsEditorValue.SerializeRows(rows));
 }

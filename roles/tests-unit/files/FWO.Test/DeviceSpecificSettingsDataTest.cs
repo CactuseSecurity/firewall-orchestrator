@@ -360,23 +360,24 @@ internal class DeviceSpecificSettingsDataTest
     }
 
     [Test]
-    public void LayerGuardZoneNameReplacements_IsStringMapAtEveryScopeWithEmptyDefault()
+    public void LayerGuardZoneNameReplacements_UsesZoneSpecificEditorAtEveryScopeWithEmptyDefault()
     {
         DeviceSpecificFieldDefinition field = Field(
             DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(field.Kind, Is.EqualTo(DeviceSpecificFieldKind.StringMap));
+            Assert.That(field.Kind, Is.EqualTo(DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements));
             Assert.That(field.MinLevel, Is.EqualTo(DeviceSpecificScopeType.Global));
             Assert.That(field.MaxLevel, Is.EqualTo(DeviceSpecificScopeType.Gateway));
-            Assert.That(DeviceSpecificStringMap.ParseRows(field.Read(new GlobalDeviceSpecificSettings())), Is.Empty);
+            Assert.That(CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(
+                field.Read(new GlobalDeviceSpecificSettings())), Is.Empty);
             Assert.That(field.HelpTextKey, Is.EqualTo("H5199ya"));
         }
     }
 
     [Test]
-    public void StringMapEditorValue_RoundTripsRowsAndTrimsOnSave()
+    public void LayerGuardZoneNameReplacementsEditorValue_RoundTripsRowsAndTrimsOnSave()
     {
         Dictionary<string, string> replacements = new()
         {
@@ -384,14 +385,15 @@ internal class DeviceSpecificSettingsDataTest
             ["SERVICES"] = "SVE"
         };
 
-        string editorValue = DeviceSpecificStringMap.Serialize(replacements);
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(editorValue);
-        Dictionary<string, string> stored = DeviceSpecificStringMap.ToDictionary(
+        string editorValue = CheckPointLayerGuardZoneNameReplacementsEditorValue.Serialize(replacements);
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(editorValue);
+        Dictionary<string, string> stored = CheckPointLayerGuardZoneNameReplacementsEditorValue.ToDictionary(
             "[{\"Key\":\" DC-INTERN \",\"Value\":\" DCI \"},{\"Key\":\" SERVICES \",\"Value\":\" SVE \"}]");
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(rows, Is.EqualTo(new List<DeviceSpecificStringMapRow>
+            Assert.That(rows, Is.EqualTo(new List<CheckPointLayerGuardZoneNameReplacementRow>
             {
                 new("DC-INTERN", "DCI"),
                 new("SERVICES", "SVE")
@@ -402,12 +404,13 @@ internal class DeviceSpecificSettingsDataTest
     }
 
     [Test]
-    public void StringMapEditorValue_PreservesIncompleteRowsForEditing()
+    public void LayerGuardZoneNameReplacementsEditorValue_PreservesIncompleteRowsForEditing()
     {
-        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(
+        List<CheckPointLayerGuardZoneNameReplacementRow> rows =
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ParseRows(
             "[{\"Key\":\"\",\"Value\":\"DCI\"},{\"Key\":\"SERVICES\",\"Value\":\"\"}]");
 
-        Assert.That(rows, Is.EqualTo(new List<DeviceSpecificStringMapRow>
+        Assert.That(rows, Is.EqualTo(new List<CheckPointLayerGuardZoneNameReplacementRow>
         {
             new("", "DCI"),
             new("SERVICES", "")
@@ -417,10 +420,10 @@ internal class DeviceSpecificSettingsDataTest
     [TestCase("[{\"Key\":\"\",\"Value\":\"DCI\"}]")]
     [TestCase("[{\"Key\":\"DC-INTERN\",\"Value\":\"\"}]")]
     [TestCase("[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"},{\"Key\":\"dc-intern\",\"Value\":\"duplicate\"}]")]
-    public void StringMapEditorValue_RejectsInvalidRowsOnSave(string editorValue)
+    public void LayerGuardZoneNameReplacementsEditorValue_RejectsInvalidRowsOnSave(string editorValue)
     {
         ArgumentException exception = Assert.Throws<ArgumentException>(() =>
-            DeviceSpecificStringMap.ToDictionary(editorValue))!;
+            CheckPointLayerGuardZoneNameReplacementsEditorValue.ToDictionary(editorValue))!;
 
         Assert.That(exception.ParamName,
             Is.EqualTo(DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey));

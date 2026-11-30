@@ -185,7 +185,8 @@ internal class DeviceSpecificSettingsGuardicoreTest
             DeviceSpecificFieldKind.SingleSelect => field.Options.Last().Value,
             DeviceSpecificFieldKind.Credential => "7",
             DeviceSpecificFieldKind.StringList => "profile1,profile2",
-            DeviceSpecificFieldKind.StringMap => "[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"}]",
+            DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements =>
+                "[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"}]",
             DeviceSpecificFieldKind.FirewallEndpoint => "POST custom-endpoint",
             DeviceSpecificFieldKind.Number => "42",
             _ => "custom value"

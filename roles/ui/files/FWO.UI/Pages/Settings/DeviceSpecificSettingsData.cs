@@ -16,7 +16,7 @@ namespace FWO.Ui.Pages.Settings
         Text,
         TemplateText,
         StringList,
-        StringMap,
+        CheckPointLayerGuardZoneNameReplacements,
         Credential,
         FirewallEndpoint,
         FirewallTemplate,
@@ -689,11 +689,12 @@ namespace FWO.Ui.Pages.Settings
             Key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
             LabelTextKey = "dss_cp_layer_guard_zone_name_replacements",
             HelpTextKey = HelpKey("dss_cp_layer_guard_zone_name_replacements"),
-            Kind = DeviceSpecificFieldKind.StringMap,
-            Read = settings => DeviceSpecificStringMap.Serialize(settings.CheckPointLayerGuardZoneNameReplacements),
+            Kind = DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements,
+            Read = settings => CheckPointLayerGuardZoneNameReplacementsEditorValue.Serialize(
+                settings.CheckPointLayerGuardZoneNameReplacements),
             SetOverride = (changes, value) => changes.Set(
                 DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
-                DeviceSpecificStringMap.ToDictionary(value))
+                CheckPointLayerGuardZoneNameReplacementsEditorValue.ToDictionary(value))
         };
 
         /// <summary>Checks the template with the value rules shared with the import.</summary>

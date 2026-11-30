@@ -27,9 +27,6 @@
   - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
 - UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
   - the header above the modelled objects of the variance report shows the owner name instead of being empty
-- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
-  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
-  - extra small popups keep their minimum height again
 - device specific settings: export, import and snapshots (#5797)
   - admins export the stored settings as JSON file (format `fwo-device-specific-settings`, version 1) with one entry per level, addressed by natural keys (device type name and version, management name, management and gateway name) instead of database ids; `scCredential` is exported as credential name, secrets are never exported; levels of deleted objects are left out and reported
   - the import validates the whole file before anything is written (known keys, allowed levels, values like the settings page, unknown levels and credentials reported, never created), shows the added, changed and removed overrides per level and writes them in one transaction; mode merge (only the values of the file) or replace (the file is the complete state of the levels it names); at most 1 MiB and 10000 levels
@@ -40,6 +37,9 @@
   - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
   - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
   - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
 
 
 ## 9.9.5 - 23.11.2026

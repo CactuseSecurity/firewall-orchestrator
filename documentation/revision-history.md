@@ -16,6 +16,9 @@
   - per management, one line per object (at most 20, most blocking first) with the number of blocked rules, up to 3 example rule uids, the reason, and where to map the object manually (Settings > Flow > Service, Network or Time Objects)
   - all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
   - reasons: service without protocol (cannot be mapped), service with protocol but no ports, network object without IP, time object without start and end, group without usable members, group without flow group, empty rule field
+- Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
+  - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
+  - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 - UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
   - change reports get a "Report" tab in the right sidebar listing the object versions of the reported changes (old and new rule versions, NAT translations, changed objects) and the members of their groups, fetched by id (new queries `getNetworkObjectDetailsByIds`, `getNetworkServiceDetailsByIds`, `getUserDetailsByIds`), including objects of a super manager; the links target this tab
   - the Report and Rule tabs of rule and change reports show the objects and group members as of the generated report, independent of the current time filter; before, the imports of the All tab were used, so users without this tab (e.g. reporters, or after selecting a tenant) got no rule details in the Rule tab

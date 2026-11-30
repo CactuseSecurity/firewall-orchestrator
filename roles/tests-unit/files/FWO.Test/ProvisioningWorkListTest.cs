@@ -83,10 +83,15 @@ namespace FWO.Test
                 };
             }
 
-            /// <summary>Gateways take the mode of the management with the same id.</summary>
-            public ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId)
+            /// <summary>Implementation mode for new rules by gateway id; a gateway not listed follows its mode for rules.</summary>
+            public Dictionary<int, ProvisioningImplementationMode> NewRuleModes { get; } = [];
+
+            /// <summary>Gateways take the mode of the management with the same id, new rules the mode listed in <see cref="NewRuleModes"/>.</summary>
+            public ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId, bool isNewRule)
             {
-                return GetImplementationMode(gatewayId, true);
+                return isNewRule && NewRuleModes.TryGetValue(gatewayId, out ProvisioningImplementationMode newRuleMode)
+                    ? newRuleMode
+                    : GetImplementationMode(gatewayId, true);
             }
 
             public bool WritesRules(int gatewayId)
@@ -517,6 +522,44 @@ namespace FWO.Test
                 Assert.That(ImplTaskIds(released), Is.EqualTo(kFirstImplTask));
                 Assert.That(released.Items[0].ReleasedByButton, Is.True);
             });
+        }
+
+        [Test]
+        public void Build_NewRulesManualOnAnAutomaticGateway_OnlyTheNewRuleIsLeftToAPerson()
+        {
+            FixedModes modes = new();
+            modes.NewRuleModes[kAutomaticManagementId] = ProvisioningImplementationMode.Manual;
+            WfReqTask access = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
+            AddRuleImplTask(access, 11, kAutomaticManagementId);
+            WfReqTask modify = ReqTask(2, 2, kAutomaticManagementId, nameof(WfTaskType.rule_modify));
+            AddRuleImplTask(modify, 12, kAutomaticManagementId, positioned: false);
+
+            ProvisioningWorkList workList = BuildWith(modes, access, modify);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kSecondImplTask));
+                Assert.That(workList.Gaps, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void Build_NewRulesAutomaticOnAManualGateway_OnlyTheNewRuleIsWritten()
+        {
+            FixedModes modes = new();
+            modes.NewRuleModes[kManualManagementId] = ProvisioningImplementationMode.Automatic;
+            WfReqTask access = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
+            AddRuleImplTask(access, 11, kManualManagementId);
+            WfReqTask delete = ReqTask(2, 2, kAutomaticManagementId, nameof(WfTaskType.rule_delete));
+            AddRuleImplTask(delete, 12, kManualManagementId, positioned: false);
+
+            ProvisioningWorkList workList = BuildWith(modes, access, delete);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kFirstImplTask));
+                Assert.That(workList.Items[0].ReleasedByButton, Is.False);
+            }
         }
 
         [Test]

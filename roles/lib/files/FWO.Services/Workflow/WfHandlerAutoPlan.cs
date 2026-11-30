@@ -65,7 +65,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Creates the implementation tasks of an access task: one per entered or found gateway whose settings allow the
-        /// automatic creation and whose implementation mode for rules is Automatic, or one without gateway when all
+        /// automatic creation and whose implementation mode for new rules is Automatic, or one without gateway when all
         /// devices are selected and one task is wanted for them. When no gateway can be determined at all, the
         /// fallback task without gateway is created.
         /// </summary>

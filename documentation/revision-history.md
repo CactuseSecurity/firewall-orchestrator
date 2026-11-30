@@ -216,6 +216,11 @@
   management that writes labels (Guardicore), on the gateway of its management and without path analysis, which cannot
   find a host based firewall; without gateway the fallback task without gateway applies. Entered devices still take
   precedence, access tasks of other vendors keep all gateways of the path analysis
+- device specific settings: new setting implementationModeForNewRules (Automatic or Manual, all levels) for access
+  tasks (new rules); undefined (default) follows implementationModeForRules, so existing installations are unchanged,
+  and while the rules are handed to an external ticket system it takes over new rules as well. "Create implementation
+  tasks" and the provisioning apply it to access tasks, rule_modify and rule_delete keep implementationModeForRules,
+  e.g. Check Point writes rule changes and deletions automatically while new rules are implemented manually
 - maintenance: fworch-cleanup.sql keeps the import controls referenced by rule owner mappings and label change
   events, which would otherwise be deleted with them (on delete cascade) or reopen the assignments they closed
 - upgrade: db upgrade file adds the labelling schema, the rule label columns and the Guardicore

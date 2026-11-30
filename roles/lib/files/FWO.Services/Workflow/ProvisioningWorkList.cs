@@ -72,8 +72,8 @@ namespace FWO.Services.Workflow
         /// <summary>Implementation mode of a management for rules or for objects.</summary>
         ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask);
 
-        /// <summary>Implementation mode for rules of a gateway.</summary>
-        ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId);
+        /// <summary>Implementation mode for rules of a gateway, for a new rule (access task) the mode for new rules.</summary>
+        ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId, bool isNewRule);
 
         /// <summary>Whether rules are written to the management of a gateway, see FirewallVendorProfile.WritesRules.</summary>
         bool WritesRules(int gatewayId);
@@ -340,8 +340,9 @@ namespace FWO.Services.Workflow
             IProvisioningModeSource modes)
         {
             List<int> gatewayIds = [gatewayId, .. modes.GetRuleEnforcingGateways(implTask).Where(id => id != gatewayId).Distinct()];
+            bool isNewRule = WfHandler.IsNewRuleTaskType(implTask.TaskType);
             return gatewayIds
-                .Select(id => (Mode: modes.GetRuleImplementationMode(id), GatewayId: id))
+                .Select(id => (Mode: modes.GetRuleImplementationMode(id, isNewRule), GatewayId: id))
                 .MaxBy(entry => Strictness(entry.Mode));
         }
 

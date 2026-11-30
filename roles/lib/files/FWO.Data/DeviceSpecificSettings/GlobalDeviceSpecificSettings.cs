@@ -39,6 +39,12 @@ public class GlobalDeviceSpecificSettings
 
     public ProvisioningRuleImplementationMode ImplementationModeForRules { get; set; } = ProvisioningRuleImplementationMode.Automatic;
 
+    /// <summary>
+    /// Implementation mode for new rules (access tasks); undefined (the default) follows <see cref="ImplementationModeForRules"/>,
+    /// see <see cref="GetRuleImplementationMode"/>.
+    /// </summary>
+    public ProvisioningNewRuleImplementationMode ImplementationModeForNewRules { get; set; } = ProvisioningNewRuleImplementationMode.Undefined;
+
     /// <summary>External ticket system to hand tasks to in the external ticket system mode; undefined unless set.</summary>
     public ExternalTicketSystemKind RerouteToExternalTicketSystem { get; set; } = ExternalTicketSystemKind.Undefined;
 
@@ -118,6 +124,27 @@ public class GlobalDeviceSpecificSettings
             ProvisioningRuleImplementationMode.Manual => ProvisioningImplementationMode.Manual,
             ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem => ProvisioningImplementationMode.RerouteToExternalTicketSystem,
             _ => ProvisioningImplementationMode.Automatic
+        };
+    }
+
+    /// <summary>
+    /// Returns the implementation mode of a rule task: <see cref="ImplementationModeForNewRules"/> for a new rule
+    /// (access task) if it is set, otherwise the mode for rules. An external ticket system takes
+    /// over whole managements, so while the mode for rules is external ticket system, new rules are handed to it as well.
+    /// </summary>
+    /// <param name="isNewRule">True for access tasks, false for rule_modify and rule_delete tasks.</param>
+    public ProvisioningImplementationMode GetRuleImplementationMode(bool isNewRule)
+    {
+        ProvisioningImplementationMode rulesMode = GetImplementationMode(true);
+        if (!isNewRule || rulesMode == ProvisioningImplementationMode.RerouteToExternalTicketSystem)
+        {
+            return rulesMode;
+        }
+        return ImplementationModeForNewRules switch
+        {
+            ProvisioningNewRuleImplementationMode.Automatic => ProvisioningImplementationMode.Automatic,
+            ProvisioningNewRuleImplementationMode.Manual => ProvisioningImplementationMode.Manual,
+            _ => rulesMode
         };
     }
 

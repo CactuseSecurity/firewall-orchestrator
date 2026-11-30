@@ -38,6 +38,7 @@ remains effective and is shown as a dormant override that can be cleared there.
 | ruleZoneToOverride | string | ANY | All | Global to manager (Fortinet only) |
 | implementationMode | enum | Automatic | All | All |
 | implementationModeForRules | enum | Automatic | All | All |
+| implementationModeForNewRules | enum | undefined (as for rules) | All | All |
 | rerouteToExternalTicketSystem | enum (tufinSecureChange) | undefined | All | Global to manager |
 | scUrl | string | empty | Global, device type, manager | Global to manager |
 | scCredential | integer (credential ID) | undefined | Global, device type, manager | Global to manager |
@@ -72,6 +73,15 @@ Implementation modes are `Automatic`, `Manual`, and
 and `rerouteToExternalTicketSystem`. `rerouteToExternalTicketSystem` stores the
 positive ID of a configured external ticket system (JSON integer); undefined is not
 stored, so the level inherits instead.
+
+`implementationModeForNewRules` applies to access tasks (new rules) only and accepts `Automatic` and `Manual`.
+Undefined is not stored, so the level inherits; if no level sets it, the effective `implementationModeForRules`
+applies, so existing installations behave as before. rule_modify and rule_delete always follow
+`implementationModeForRules`. While `implementationModeForRules` is `rerouteToExternalTicketSystem`, the external
+ticket system takes over the new rules as well, as it takes over whole managements. The value decides both whether
+"Create implementation tasks" creates an implementation task on a gateway for an access task and whether the
+provisioning writes it; e.g. Check Point with rules `Automatic` and new rules `Manual` writes rule changes and
+deletions, while new rules are left to a person.
 
 Positioning offers `DefaultEndOfRulebase`, `cpInlineLayerPerZonePair`, `endOfZone`,
 `endOfAppSection`, `endOfAppSectionDistinguishCommonServices`, and

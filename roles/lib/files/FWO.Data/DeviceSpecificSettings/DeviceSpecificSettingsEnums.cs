@@ -117,6 +117,17 @@ public enum ProvisioningRuleImplementationMode
 }
 
 /// <summary>
+/// Implementation mode for new rules (access tasks); undefined follows the implementation mode for rules. An external
+/// ticket system takes over all rules of a management, so it is no value of its own here.
+/// </summary>
+public enum ProvisioningNewRuleImplementationMode
+{
+    Undefined,
+    Automatic,
+    Manual
+}
+
+/// <summary>
 /// External ticket system a level hands its tasks to while its implementation mode is external ticket system. Its
 /// connection and ticket templates are device specific settings as well.
 /// </summary>

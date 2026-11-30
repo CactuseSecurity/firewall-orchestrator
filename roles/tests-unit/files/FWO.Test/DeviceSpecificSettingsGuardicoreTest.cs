@@ -29,7 +29,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "ruleLoggingOverride",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
-        "implementationMode", "implementationModeForRules", "rerouteToExternalTicketSystem",
+        "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",
         "scUrl", "scCredential", "scLookupRequesterId",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
@@ -322,6 +322,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     [TestCase("positioningAlgorithm", "AllowCategoryEndOfAppSectionDistinguishCommonServices", "allowCategoryEndOfAppSectionDistinguishCommonServices")]
     [TestCase("implementationMode", "RerouteToExternalTicketSystem", "reroute_to_external_ticket_system")]
     [TestCase("implementationModeForRules", "RerouteToExternalTicketSystem", "rerouteToExternalTicketSystem")]
+    [TestCase("implementationModeForNewRules", "Manual", "Manual")]
     [TestCase("rerouteToExternalTicketSystem", "TufinSecureChange", "tufinSecureChange")]
     [TestCase("implementationMode", "Automatic", "Automatic")]
     [TestCase("modellingConnectionIdField", "CustomField", "CustomField")]

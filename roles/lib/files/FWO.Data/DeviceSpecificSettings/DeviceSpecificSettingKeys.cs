@@ -55,6 +55,10 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningRuleImplementationMode> ImplementationModeForRules =
         new("implementationModeForRules", AllScopeTypes);
 
+    /// <summary>Implementation mode for new rules (access tasks); undefined follows implementationModeForRules.</summary>
+    public static readonly DeviceSpecificSettingKey<ProvisioningNewRuleImplementationMode> ImplementationModeForNewRules =
+        new("implementationModeForNewRules", AllScopeTypes);
+
     /// <summary>External ticket system tasks are handed to in the external ticket system mode; undefined unless overridden.</summary>
     public static readonly DeviceSpecificSettingKey<ExternalTicketSystemKind> RerouteToExternalTicketSystem =
         new("rerouteToExternalTicketSystem", AllScopeTypes);
@@ -159,6 +163,7 @@ public static class DeviceSpecificSettingKeys
         RuleZoneToOverride,
         ImplementationMode,
         ImplementationModeForRules,
+        ImplementationModeForNewRules,
         RerouteToExternalTicketSystem,
         ScUrl,
         ScCredential,

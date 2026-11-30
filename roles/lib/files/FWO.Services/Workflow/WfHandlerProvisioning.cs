@@ -219,9 +219,9 @@ namespace FWO.Services.Workflow
             }
 
             /// <inheritdoc/>
-            public ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId)
+            public ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId, bool isNewRule)
             {
-                return handler.GetResolvedSettings(DeviceSpecificScopeType.Gateway, gatewayId).GetImplementationMode(true);
+                return handler.GetResolvedSettings(DeviceSpecificScopeType.Gateway, gatewayId).GetRuleImplementationMode(isNewRule);
             }
 
             /// <inheritdoc/>

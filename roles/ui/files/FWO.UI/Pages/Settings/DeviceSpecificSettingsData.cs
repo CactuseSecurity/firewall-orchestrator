@@ -231,6 +231,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_modelling_connection_id_template", "H5199m" },
             { "dss_provisioning_excluded_object_types", "H5200a" },
             { "dss_resolve_service_groups", "H5200b" },
+            { "dss_implementation_mode_for_new_rules", "H5200c" },
             { "dss_fw_write_check_certificates", "H5199n" },
             { "dss_fw_write_install_policy", "H5199o" },
             { "dss_fw_write_delete_objects", "H5199t" },
@@ -276,6 +277,17 @@ namespace FWO.Ui.Pages.Settings
             new(nameof(ProvisioningRuleImplementationMode.Automatic), "dss_opt_automatic"),
             new(nameof(ProvisioningRuleImplementationMode.Manual), "dss_opt_manual"),
             new(nameof(ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem), "dss_opt_reroute", DeviceSpecificScopeType.Management)
+        ];
+
+        /// <summary>
+        /// Implementation modes for new rules: empty follows the implementation mode for rules; an external ticket system
+        /// takes over all rules of a management, so it is not offered here.
+        /// </summary>
+        private static readonly List<DeviceSpecificFieldOption> NewRuleImplementationModeOptions =
+        [
+            new("", "dss_opt_as_for_rules"),
+            new(nameof(ProvisioningNewRuleImplementationMode.Automatic), "dss_opt_automatic"),
+            new(nameof(ProvisioningNewRuleImplementationMode.Manual), "dss_opt_manual")
         ];
 
         /// <summary>Localized editors; config may store deeper overrides than the UI offers (MaxLevel).</summary>
@@ -340,6 +352,16 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningImplementationMode.RerouteToExternalTicketSystem, "dss_opt_reroute")), maxLevel: DeviceSpecificScopeType.Management),
             EnumField(DeviceSpecificSettingKeys.ImplementationModeForRules, "dss_implementation_mode_for_rules", s => s.ImplementationModeForRules,
                 RuleImplementationModeOptions),
+            new()
+            {
+                Key = DeviceSpecificSettingKeys.ImplementationModeForNewRules,
+                LabelTextKey = "dss_implementation_mode_for_new_rules",
+                HelpTextKey = HelpKey("dss_implementation_mode_for_new_rules"),
+                Kind = DeviceSpecificFieldKind.SingleSelect,
+                Options = NewRuleImplementationModeOptions,
+                Read = ReadNewRuleImplementationMode,
+                SetOverride = SetNewRuleImplementationModeOverride
+            },
             new()
             {
                 Key = DeviceSpecificSettingKeys.RerouteToExternalTicketSystem,
@@ -794,6 +816,25 @@ namespace FWO.Ui.Pages.Settings
             {
                 changes.Set(DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, Enum.Parse<ExternalTicketSystemKind>(value));
             }
+        }
+
+        /// <summary>Undefined, which follows the implementation mode for rules, is shown as the empty option.</summary>
+        private static string ReadNewRuleImplementationMode(GlobalDeviceSpecificSettings settings)
+        {
+            return settings.ImplementationModeForNewRules == ProvisioningNewRuleImplementationMode.Undefined
+                ? ""
+                : settings.ImplementationModeForNewRules.ToString();
+        }
+
+        /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>
+        private static void SetNewRuleImplementationModeOverride(DeviceSpecificSettingsChangeSet changes, string value)
+        {
+            if (value.Length == 0)
+            {
+                changes.Remove(DeviceSpecificSettingKeys.ImplementationModeForNewRules);
+                return;
+            }
+            changes.Set(DeviceSpecificSettingKeys.ImplementationModeForNewRules, Enum.Parse<ProvisioningNewRuleImplementationMode>(value));
         }
 
         /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>

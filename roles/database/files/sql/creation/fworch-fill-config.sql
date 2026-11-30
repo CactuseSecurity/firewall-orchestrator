@@ -40,7 +40,7 @@ insert into config (config_key, config_value, config_user) VALUES ('dailyCheckMo
 insert into config (config_key, config_value, config_user) VALUES ('autoDiscoverStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('autoDiscoverSleepTime', '24', 0);
 insert into config (config_key, config_value, config_user) VALUES ('minCollapseAllDevices', '15', 0);
-insert into config (config_key, config_value, config_user) VALUES ('pwMinLength', '10', 0);
+insert into config (config_key, config_value, config_user) VALUES ('pwMinLength', '15', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwUpperCaseRequired', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwLowerCaseRequired', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwNumberRequired', 'False', 0);

@@ -237,7 +237,7 @@ namespace FWO.Config.Api.Data
         public bool RecRefreshDaily { get; set; } = false;
 
         [JsonProperty("pwMinLength"), JsonPropertyName("pwMinLength")]
-        public int PwMinLength { get; set; } = 10;
+        public int PwMinLength { get; set; } = 15;
 
         [JsonProperty("pwUpperCaseRequired"), JsonPropertyName("pwUpperCaseRequired")]
         public bool PwUpperCaseRequired { get; set; } = false;

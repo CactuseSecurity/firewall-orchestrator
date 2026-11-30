@@ -127,7 +127,7 @@ namespace FWO.Test
             {
                 UserId = userId,
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             };
         }
         [Test]
@@ -497,7 +497,7 @@ namespace FWO.Test
                 await controller.ResetPassword(new UserResetPasswordParameters
                 {
                     UserId = 42,
-                    NewPassword = "new-password"
+                    NewPassword = "new-long-enough-password"
                 });
             });
 
@@ -521,7 +521,7 @@ namespace FWO.Test
             ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());
@@ -637,7 +637,7 @@ namespace FWO.Test
                 UserId = 42,
                 LdapId = 2,
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Value, Is.Empty);
@@ -663,7 +663,7 @@ namespace FWO.Test
                 UserId = 42,
                 LdapId = kOtherLdapId,
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.Multiple(() =>
@@ -690,7 +690,7 @@ namespace FWO.Test
             ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.Multiple(() =>
@@ -716,7 +716,7 @@ namespace FWO.Test
             {
                 UserId = 42,
                 LdapId = kOtherLdapId,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.Multiple(() =>
@@ -820,7 +820,7 @@ namespace FWO.Test
             {
                 UserId = 42,
                 LdapId = 2,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());

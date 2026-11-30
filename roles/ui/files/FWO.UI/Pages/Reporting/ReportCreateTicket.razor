@@ -1,6 +1,7 @@
 @using FWO.Basics
 @using FWO.Middleware.Client
 @using FWO.Compliance
+@using FWO.Report
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Requester}")]
 
@@ -15,6 +16,10 @@
         {
             <p>@(MessageHeader)</p>
             <p>@((MarkupString)Message)</p>
+            @if (rulesWithoutGateway.Count > 0)
+            {
+                <div class="alert alert-warning" role="alert">@(userConfig.GetText("E4005") + string.Join(", ", rulesWithoutGateway))</div>
+            }
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("reason")):</label>
                 <div class="col-sm-8">
@@ -57,11 +62,18 @@
     [Parameter]
     public List<Rule> SelectedRules { get; set; } = [];
 
+    /// <summary>
+    /// Report data of the selected rules: the gateways with their rulebase links decide which gateways a ticket is created for.
+    /// </summary>
+    [Parameter]
+    public List<ManagementReport> Managements { get; set; } = [];
+
     public string MessageHeader { get; set; } = "";
     public string Message { get; set; } = "";
 
     private string commentText = "";
-    private readonly Dictionary<int, List<string>> ruleUidsPerRulebase = new Dictionary<int, List<string>>();
+    private readonly Dictionary<int, List<string>> ruleUidsPerGateway = [];
+    private List<string> rulesWithoutGateway = [];
 
 
     protected override void OnParametersSet()
@@ -71,11 +83,7 @@
             commentText = "";
             AnalyseSelected();
             MessageHeader = userConfig.GetText("rules_to_delete")+ ":";
-            Message = "";
-            foreach(int rulebaseId in ruleUidsPerRulebase.Keys)
-            {
-                Message += string.Join("<br>", ruleUidsPerRulebase[rulebaseId].Select(HtmlOutputEncoder.EncodeText));
-            }
+            Message = string.Join("<br>", ruleUidsPerGateway.Values.SelectMany(ruleUids => ruleUids).Distinct().Select(HtmlOutputEncoder.EncodeText));
         }
     }
 
@@ -85,17 +93,24 @@
         DisplayChanged.InvokeAsync(Display);
     }
 
+    /// <summary>
+    /// Groups the selected rules by the gateways they are active on. A ticket is created per gateway, so that its
+    /// request elements point to that gateway; rules active on no gateway of the report get no ticket.
+    /// </summary>
     private void AnalyseSelected()
     {
-        ruleUidsPerRulebase.Clear();
-        foreach(Rule rule in SelectedRules)
+        ruleUidsPerGateway.Clear();
+        RuleGatewayGroups groups = RuleGatewayGrouping.GroupByGateway(SelectedRules, Managements);
+        foreach ((int gatewayId, List<Rule> rules) in groups.RulesPerGateway)
         {
-            if(!ruleUidsPerRulebase.Keys.Contains(rule.RulebaseId))
-            {
-                ruleUidsPerRulebase.Add(rule.RulebaseId, new List<string>());
-            }
-            ruleUidsPerRulebase[rule.RulebaseId].Add(rule.Uid ?? rule.Name ?? rule.Id.ToString());
+            ruleUidsPerGateway.Add(gatewayId, [.. rules.Select(GetRuleIdentifier)]);
         }
+        rulesWithoutGateway = [.. groups.RulesWithoutGateway.Select(GetRuleIdentifier)];
+    }
+
+    private static string GetRuleIdentifier(Rule rule)
+    {
+        return rule.Uid ?? rule.Name ?? rule.Id.ToString();
     }
 
     private async Task CreateTicket()
@@ -104,9 +119,9 @@
         {
             TicketCreator ticketCreator = new(apiConnection, userConfig, authenticationStateTask!.Result.User, middlewareClient, WorkflowPhases.request,
                 new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient), DisplayMessageInUi);
-            foreach(int rulebaseId in ruleUidsPerRulebase.Keys)
+            foreach((int gatewayId, List<string> ruleUids) in ruleUidsPerGateway)
             {
-                await ticketCreator.CreateUnusedRuleDeleteTicket(rulebaseId, ruleUidsPerRulebase[rulebaseId], commentText, DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
+                await ticketCreator.CreateUnusedRuleDeleteTicket(gatewayId, ruleUids, commentText, DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
             }
         });
         Close();

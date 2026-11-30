@@ -32,6 +32,9 @@ namespace FWO.Test
             "public.management.time_objects"
         ];
 
+        /// <summary>
+        /// Skips the tests where the metadata file is not reachable, e.g. in a test run outside the repository.
+        /// </summary>
         [SetUp]
         public void RequireMetadata()
         {
@@ -114,7 +117,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Returns the remote table an array relationship names, or null if the relationship uses a column of its own table.
+        /// Returns the remote table a relationship names, or null if it uses a column of its own table, as object
+        /// relationships do.
         /// </summary>
         private static JsonElement? RemoteTable(JsonElement relationship)
         {
@@ -133,16 +137,25 @@ namespace FWO.Test
             return null;
         }
 
+        /// <summary>
+        /// Returns the object and array relationships of a tracked table.
+        /// </summary>
         private static IEnumerable<JsonElement> Relationships(JsonElement table)
         {
             return Enumerate(table, "object_relationships").Concat(Enumerate(table, "array_relationships"));
         }
 
+        /// <summary>
+        /// Returns the entries of an array property of a tracked table, or none if the table has no such property.
+        /// </summary>
         private static List<JsonElement> Enumerate(JsonElement table, string property)
         {
             return table.TryGetProperty(property, out JsonElement entries) ? [.. entries.EnumerateArray()] : [];
         }
 
+        /// <summary>
+        /// Returns the metadata entry of time_object in the firewall schema; fails if there is not exactly one.
+        /// </summary>
         private static JsonElement FindTimeObject(JsonDocument metadata)
         {
             return Tables(metadata).Single(table =>
@@ -150,18 +163,28 @@ namespace FWO.Test
                 && table.GetProperty("table").GetProperty("schema").GetString() == kSchema);
         }
 
+        /// <summary>
+        /// Returns the tracked tables of all sources of the metadata.
+        /// </summary>
         private static IEnumerable<JsonElement> Tables(JsonDocument metadata)
         {
             return metadata.RootElement.GetProperty("args").GetProperty("metadata").GetProperty("sources")
                 .EnumerateArray().SelectMany(source => source.GetProperty("tables").EnumerateArray());
         }
 
+        /// <summary>
+        /// Parses the metadata file; the caller disposes the document.
+        /// </summary>
         private static JsonDocument ReadMetadata()
         {
             FileInfo metadataFile = kMetadataFileInfo.Value ?? throw new InvalidOperationException(kMetadataOutOfReach);
             return JsonDocument.Parse(File.ReadAllText(metadataFile.FullName));
         }
 
+        /// <summary>
+        /// Searches the metadata file from the test binaries upwards, in the repository layout and next to the
+        /// installed tests, or returns null if neither is found.
+        /// </summary>
         private static FileInfo? LocateMetadata()
         {
             DirectoryInfo? directory = new(AppContext.BaseDirectory);

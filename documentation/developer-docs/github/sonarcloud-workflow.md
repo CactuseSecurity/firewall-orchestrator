@@ -99,7 +99,13 @@ SonarCloud applies to test code.
   its own version instead. It also switches `TreatWarningsAsErrors` off. So the analysis neither counts a finding twice
   nor fails on a `warning` rule.
 - **Release builds** leave the analyzer out, for example the "Release build" job of the FWO Test Install workflow. The
-  installer is not affected at all: it copies only the `files` directories of the roles to the target, without
+  package is restored in every configuration, because all configurations of a project share the restore result
+  (`obj/project.assets.json`). The target `RemoveSonarAnalyzerOutsideDebug` removes the analyzer before compiling in
+  every configuration other than Debug. So the build configuration decides, not the configuration of the last
+  restore: `dotnet restore` followed by `dotnet build -c Release --no-restore` runs without Sonar, and a Debug build
+  with `--no-restore` after a Release restore runs with it. The globalconfig applies to every configuration, so the
+  analyzer never runs at Sonar's default levels; without the analyzer its entries have no effect. The installer is not
+  affected at all: it copies only the `files` directories of the roles to the target, without
   `roles/Directory.Build.props`. The analyzer runs only in the compiler and adds nothing to the built assemblies, so
   run time is unaffected.
 - **Build time:** the analyzer makes a full Debug rebuild of `roles/FWO.sln` about 20 s slower (about 20 s to 40 s on

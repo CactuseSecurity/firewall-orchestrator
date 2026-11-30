@@ -1,8 +1,10 @@
 """
 Policy tests for Sonar's C# analyzer in the build (documentation/developer-docs/github/sonarcloud-workflow.md).
 
-roles/Directory.Build.props adds the SonarAnalyzer.CSharp package to Debug builds only, so that Release builds stay
-without it. roles/SonarAnalyzer.globalconfig sets the level of each rule. The
+roles/Directory.Build.props runs the SonarAnalyzer.CSharp package in Debug builds only, so that Release builds stay
+without it. All configurations share the restore result, so the package is restored in every configuration and a target
+removes the analyzer from all other configurations at build time. roles/SonarAnalyzer.globalconfig sets the level of
+each rule and applies to every configuration, so that the analyzer never runs at Sonar's default levels. The
 compiler ignores lines it cannot read, and a rule with a misspelled level silently keeps its default level, so every
 line must be a valid severity entry. The entries are sorted by rule number, so that each rule is listed only once.
 """
@@ -22,7 +24,12 @@ GLOBAL_CONFIG_FILE = REPOSITORY_ROOT / "roles" / GLOBAL_CONFIG_FILE_NAME
 # the config lies next to Directory.Build.props, so that every project below roles/ finds it
 GLOBAL_CONFIG_INCLUDE = f"$(MSBuildThisFileDirectory){GLOBAL_CONFIG_FILE_NAME}"
 SONAR_PACKAGE = "SonarAnalyzer.CSharp"
-DEBUG_CONDITION_PATTERN = re.compile(r"^\s*'\$\(Configuration\)'\s*==\s*'Debug'\s*$")
+CONFIGURATION_PROPERTY = "$(Configuration)"
+NON_DEBUG_CONDITION_PATTERN = re.compile(r"^\s*'\$\(Configuration\)'\s*!=\s*'Debug'\s*$")
+ALL_ANALYZERS = "@(Analyzer)"
+SONAR_ANALYZER_CONDITION_PATTERN = re.compile(r"^\s*'%\(Analyzer\.NuGetPackageId\)'\s*==\s*'SonarAnalyzer\.CSharp'\s*$")
+# the .NET SDK adds the analyzers of the restored packages in this target
+RESOLVE_PACKAGE_ANALYZERS_TARGET = "ResolveLockFileAnalyzers"
 GLOBAL_CONFIG_HEADER = "is_global = true"
 SEVERITY_LINE_PATTERN = re.compile(r"^dotnet_diagnostic\.S(?P<number>\d+)\.severity = (?P<level>[a-z]+)$")
 # none is only allowed for rules that the SonarCloud profile does not contain (see the documentation)
@@ -59,9 +66,18 @@ def rule_numbers(lines: list[str]) -> list[int]:
     return numbers
 
 
-def find_sonar_item_group() -> ET.Element:
+def read_build_props() -> ET.Element:
+    """Returns the Project element of roles/Directory.Build.props."""
+    return ET.parse(BUILD_PROPS_FILE).getroot()  # noqa: S314 - a file of this repository, not untrusted data
+
+
+def depends_on_configuration(element: ET.Element) -> bool:
+    """Returns whether the condition of an MSBuild element refers to the build configuration."""
+    return CONFIGURATION_PROPERTY in element.get("Condition", "")
+
+
+def find_sonar_item_group(project: ET.Element) -> ET.Element:
     """Returns the ItemGroup of Directory.Build.props that references the Sonar analyzer package."""
-    project = ET.parse(BUILD_PROPS_FILE).getroot()  # noqa: S314 - a file of this repository, not untrusted data
     for item_group in project.iter("ItemGroup"):
         for package in item_group.iter("PackageReference"):
             if package.get("Include") == SONAR_PACKAGE:
@@ -69,24 +85,78 @@ def find_sonar_item_group() -> ET.Element:
     pytest.fail(f"{BUILD_PROPS_FILE.name} does not reference {SONAR_PACKAGE}")
 
 
-def test_sonar_analyzer_runs_only_in_debug_builds() -> None:
-    item_group = find_sonar_item_group()
+def sonar_packages(item_group: ET.Element) -> list[ET.Element]:
+    """Returns the PackageReference elements of an ItemGroup that reference the Sonar analyzer package."""
+    return [package for package in item_group.iter("PackageReference") if package.get("Include") == SONAR_PACKAGE]
 
-    assert DEBUG_CONDITION_PATTERN.match(item_group.get("Condition", ""))
+
+def removes_sonar_analyzer(target: ET.Element) -> bool:
+    """Returns whether an MSBuild target removes the analyzer items of the Sonar package, and only those."""
+    for analyzer in target.iter("Analyzer"):
+        is_removal = analyzer.get("Remove") == ALL_ANALYZERS
+        if is_removal and SONAR_ANALYZER_CONDITION_PATTERN.match(analyzer.get("Condition", "")):
+            return True
+    return False
+
+
+def find_sonar_removal_target(project: ET.Element) -> ET.Element:
+    """Returns the target of Directory.Build.props that removes the Sonar analyzer."""
+    for target in project.iter("Target"):
+        if removes_sonar_analyzer(target):
+            return target
+    pytest.fail(f"{BUILD_PROPS_FILE.name} has no target that removes the {SONAR_PACKAGE} analyzer")
+
+
+def test_sonar_package_is_restored_in_every_configuration() -> None:
+    item_group = find_sonar_item_group(read_build_props())
+    packages = sonar_packages(item_group)
+
+    assert not depends_on_configuration(item_group)
+    assert [depends_on_configuration(package) for package in packages] == [False]
+
+
+def test_sonar_analyzer_is_removed_outside_debug_builds() -> None:
+    target = find_sonar_removal_target(read_build_props())
+    after_targets = [name.strip() for name in target.get("AfterTargets", "").split(";")]
+
+    assert NON_DEBUG_CONDITION_PATTERN.match(target.get("Condition", ""))
+    assert RESOLVE_PACKAGE_ANALYZERS_TARGET in after_targets
 
 
 def test_sonar_analyzer_package_is_private() -> None:
-    item_group = find_sonar_item_group()
-    packages = [package for package in item_group.iter("PackageReference") if package.get("Include") == SONAR_PACKAGE]
+    packages = sonar_packages(find_sonar_item_group(read_build_props()))
 
     assert [package.get("PrivateAssets") for package in packages] == ["all"]
 
 
-def test_sonar_analyzer_uses_the_global_config() -> None:
-    item_group = find_sonar_item_group()
-    config_files = [config.get("Include", "") for config in item_group.iter("GlobalAnalyzerConfigFiles")]
+def test_sonar_analyzer_uses_the_global_config_in_every_configuration() -> None:
+    project = read_build_props()
+    config_items = [
+        (item_group, config)
+        for item_group in project.findall("ItemGroup")
+        for config in item_group.findall("GlobalAnalyzerConfigFiles")
+    ]
 
-    assert config_files == [GLOBAL_CONFIG_INCLUDE]
+    assert [config.get("Include", "") for _, config in config_items] == [GLOBAL_CONFIG_INCLUDE]
+    assert not any(depends_on_configuration(group) or depends_on_configuration(item) for group, item in config_items)
+
+
+@pytest.mark.parametrize(
+    ("analyzer_item", "removes"),
+    [
+        (
+            """<Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'SonarAnalyzer.CSharp'" />""",
+            True,
+        ),
+        ("""<Analyzer Remove="@(Analyzer)" />""", False),
+        ("""<Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'Other.Analyzer'" />""", False),
+        ("""<Analyzer Include="a.dll" Condition="'%(Analyzer.NuGetPackageId)' == 'SonarAnalyzer.CSharp'" />""", False),
+    ],
+)
+def test_removes_sonar_analyzer(analyzer_item: str, *, removes: bool) -> None:
+    target = ET.fromstring(f"<Target><ItemGroup>{analyzer_item}</ItemGroup></Target>")  # noqa: S314 - test literal
+
+    assert removes_sonar_analyzer(target) is removes
 
 
 def test_global_config_contains_only_valid_severity_entries() -> None:

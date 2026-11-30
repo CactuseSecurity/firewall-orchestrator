@@ -42,6 +42,19 @@ namespace FWO.Ui.Services
 
         private const string kLogTitle = "AI Chat";
 
+        /// <summary>
+        /// Failures of a run that pass, e.g. after logging in again, after waiting, or once the harness is reachable or
+        /// works again. A run refused as the user may not use the agent (403) or as the conversation is too long (413)
+        /// would be refused again.
+        /// </summary>
+        private static readonly HashSet<AgentClientFailure> kTemporaryFailures =
+        [
+            AgentClientFailure.Unauthorized,
+            AgentClientFailure.RateLimited,
+            AgentClientFailure.Unavailable,
+            AgentClientFailure.ServerError
+        ];
+
         private readonly IFwoAgentChatClientFactory chatClientFactory;
         private readonly IAccessTokenSource accessTokenSource;
         private readonly AuthenticationStateProvider authenticationStateProvider;
@@ -210,33 +223,37 @@ namespace FWO.Ui.Services
                 generation = conversationGeneration;
             }
             Draft = "";
-            await RunAsync(messages, generation);
+            await RunAsync(messages, generation, null);
         }
 
         /// <summary>
         /// Answers a tool call waiting for approval. When all tool calls of the answer are answered, the agent runs on
-        /// with the answers: an approved call is run, a rejected one is not.
+        /// with the answers: an approved call is run, a rejected one is not. If that run is refused before it started for
+        /// a failure that passes (see <see cref="CanAnswerApprovalsAgain"/>), no tool call ran and the tool calls wait for
+        /// approval again.
         /// </summary>
         /// <param name="requestId">Id of the approval request</param>
         /// <param name="approved">Whether the user approved the call</param>
         public async Task AnswerApprovalAsync(string requestId, bool approved)
         {
             List<ChatMessage>? messages = null;
+            AiChatEntry? approvalEntry;
             long generation;
             lock (stateLock)
             {
-                AiChatApproval? approval = pendingApprovalEntry?.Approvals
+                approvalEntry = pendingApprovalEntry;
+                AiChatApproval? approval = approvalEntry?.Approvals
                     .FirstOrDefault(pendingApproval => pendingApproval.RequestId == requestId && pendingApproval.Approved == null);
-                if (disposed || running || pendingApprovalEntry == null || approval == null)
+                if (disposed || running || approvalEntry == null || approval == null)
                 {
                     return;
                 }
                 approval.Approved = approved;
                 generation = conversationGeneration;
-                if (pendingApprovalEntry.Approvals.All(pendingApproval => pendingApproval.Approved != null))
+                if (approvalEntry.Approvals.All(pendingApproval => pendingApproval.Approved != null))
                 {
-                    messages = CreateApprovalAnswerMessagesLocked(pendingApprovalEntry);
-                    pendingApprovalEntry.State = AiChatAnswerState.Completed;
+                    messages = CreateApprovalAnswerMessagesLocked(approvalEntry);
+                    approvalEntry.State = AiChatAnswerState.Completed;
                     pendingApprovalEntry = null;
                     running = true;
                 }
@@ -246,7 +263,7 @@ namespace FWO.Ui.Services
                 NotifyChanged();
                 return;
             }
-            await RunAsync(messages, generation);
+            await RunAsync(messages, generation, approvalEntry);
         }
 
         /// <summary>
@@ -318,7 +335,11 @@ namespace FWO.Ui.Services
         /// set <see cref="running"/>. A run of a conversation dropped in the meantime (see <see cref="conversationGeneration"/>)
         /// changes nothing.
         /// </summary>
-        private async Task RunAsync(List<ChatMessage> messages, long generation)
+        /// <param name="messages">Messages of the run</param>
+        /// <param name="generation">Generation of the conversation the run belongs to</param>
+        /// <param name="approvalEntry">The answer whose approved and rejected tool calls the run sends; null for a run
+        /// of a message of the user</param>
+        private async Task RunAsync(List<ChatMessage> messages, long generation, AiChatEntry? approvalEntry)
         {
             AiChatEntry answer = new(AiChatEntryKind.Assistant);
             using CancellationTokenSource cancellation = new();
@@ -353,6 +374,10 @@ namespace FWO.Ui.Services
             {
                 LogClientFailure(exception);
                 SetOutcome(answer, run, AiChatAnswerState.Failed, exception, generation);
+                if (approvalEntry != null && CanAnswerApprovalsAgain(exception))
+                {
+                    ReopenApprovals(approvalEntry, generation);
+                }
             }
             catch (Exception exception)
             {
@@ -474,6 +499,42 @@ namespace FWO.Ui.Services
             answer.Approvals = run.ApprovalRequests.Select(request => new AiChatApproval(request)).ToList();
             answer.State = AiChatAnswerState.WaitingForApproval;
             pendingApprovalEntry = answer;
+        }
+
+        /// <summary>
+        /// Returns whether the user may answer the approval requests again after the run sending the answers failed: the
+        /// harness did not process the run (see <see cref="AgentClientException.NotProcessed"/>), so no tool call ran,
+        /// and the failure passes (see <see cref="kTemporaryFailures"/>).
+        /// </summary>
+        /// <param name="exception">Why the run could not be done</param>
+        internal static bool CanAnswerApprovalsAgain(AgentClientException exception)
+        {
+            return exception.NotProcessed && kTemporaryFailures.Contains(exception.Failure);
+        }
+
+        /// <summary>
+        /// Lets the tool calls of the answer wait for the user's approval again, with the answers of the user cleared,
+        /// as the run that sent them was refused before it started. The conversation is still the one before that run,
+        /// ending with the approval requests. A conversation dropped in the meantime (see <see cref="conversationGeneration"/>)
+        /// is not changed.
+        /// </summary>
+        /// <param name="approvalEntry">The answer whose tool calls wait for approval again</param>
+        /// <param name="generation">Generation of the conversation the run belonged to</param>
+        private void ReopenApprovals(AiChatEntry approvalEntry, long generation)
+        {
+            lock (stateLock)
+            {
+                if (generation != conversationGeneration)
+                {
+                    return;
+                }
+                foreach (AiChatApproval approval in approvalEntry.Approvals)
+                {
+                    approval.Approved = null;
+                }
+                approvalEntry.State = AiChatAnswerState.WaitingForApproval;
+                pendingApprovalEntry = approvalEntry;
+            }
         }
 
         /// <summary>

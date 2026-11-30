@@ -5745,9 +5745,13 @@ INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and s
 ');
 INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt sie die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.
     Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet die KI weiter; bis dahin kann keine neue Nachricht gesendet werden.
+    Ist der KI-Server beim Senden der Antworten nicht erreichbar oder lehnt er sie ab, weil er ausgelastet ist, einen Fehler meldet oder Ihre Anmeldung abgelaufen ist,
+    wurde keine Aktion ausgef&uuml;hrt: Die Aktionen warten dann erneut auf Ihre Freigabe.
 ');
 INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before the AI runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
     The AI goes on once all actions shown are approved or rejected; until then no new message can be sent.
+    If the AI server cannot be reached when the answers are sent, or refuses them because it is busy, reports an error or your login has expired,
+    no action has run: the actions then wait for your approval again.
 ');
 INSERT INTO txt VALUES ('H0006', 'German',  'Verlauf: Das Gespr&auml;ch bleibt erhalten, solange der Browser-Tab offen ist, auch beim Wechsel zwischen den Seiten. Es wird nicht gespeichert:
     Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. Die KI kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.

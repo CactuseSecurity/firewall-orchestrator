@@ -331,6 +331,7 @@ internal class FwoAgentChatClientFactoryTest
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
         Assert.That(exception?.StatusCode, Is.Null);
+        Assert.That(exception?.NotProcessed, Is.True);
         Assert.That(handler.Requests, Is.Empty);
         if (!string.IsNullOrWhiteSpace(accessToken))
         {
@@ -339,7 +340,8 @@ internal class FwoAgentChatClientFactoryTest
     }
 
     /// <summary>
-    /// Verifies the mapping of the statuses of refused runs to failures, keeping the status and leaving out the token.
+    /// Verifies the mapping of the statuses of refused runs to failures, keeping the status and leaving out the token,
+    /// and that a run refused with a status counts as not processed by the harness.
     /// </summary>
     [TestCase(HttpStatusCode.Unauthorized, AgentClientFailure.Unauthorized)]
     [TestCase(HttpStatusCode.Forbidden, AgentClientFailure.Forbidden)]
@@ -361,6 +363,7 @@ internal class FwoAgentChatClientFactoryTest
         Assert.That(exception?.Failure, Is.EqualTo(expectedFailure));
         Assert.That(exception?.StatusCode, Is.EqualTo(statusCode));
         Assert.That(exception?.RetryAfter, Is.Null);
+        Assert.That(exception?.NotProcessed, Is.True);
         Assert.That(exception?.Message, Does.Not.Contain(kAccessToken));
     }
 
@@ -426,6 +429,28 @@ internal class FwoAgentChatClientFactoryTest
     }
 
     /// <summary>
+    /// Verifies that a connection failure only counts as not processed by the harness if the connection could not be
+    /// made: after a connection that broke off once the request was sent, the harness may have started the run.
+    /// </summary>
+    [TestCase(HttpRequestError.NameResolutionError, true)]
+    [TestCase(HttpRequestError.ConnectionError, true)]
+    [TestCase(HttpRequestError.SecureConnectionError, true)]
+    [TestCase(HttpRequestError.ProxyTunnelError, true)]
+    [TestCase(HttpRequestError.ResponseEnded, false)]
+    [TestCase(HttpRequestError.InvalidResponse, false)]
+    [TestCase(HttpRequestError.Unknown, false)]
+    public void Runs_WithConnectionFailure_AreNotProcessedOnlyIfTheConnectionWasNotMade(HttpRequestError error, bool expectedNotProcessed)
+    {
+        HttpRequestException connectionFailure = new(error, "connection failed");
+
+        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+            () => RunAsync(AgUiFakeHandler.Throwing(connectionFailure), kQuestionOnly));
+
+        Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
+        Assert.That(exception?.NotProcessed, Is.EqualTo(expectedNotProcessed));
+    }
+
+    /// <summary>
     /// Verifies that a harness sending nothing for the idle timeout, while the client waits for the response headers or
     /// for the next event after the run started, ends the run as timeout, naming the timeout but not the token.
     /// </summary>
@@ -442,6 +467,7 @@ internal class FwoAgentChatClientFactoryTest
             () => RunAsync(AgUiFakeHandler.WithEventStream(silentAfterStart.Reader.AsStream()), kQuestionOnly, idleTimeout: idleTimeout));
 
         Assert.That(waitingException?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
+        Assert.That(waitingException?.NotProcessed, Is.False);
         Assert.That(waitingException?.InnerException, Is.InstanceOf<OperationCanceledException>());
         Assert.That(waitingException?.Message, Does.Contain(idleTimeout.ToString()));
         Assert.That(waitingException?.Message, Does.Not.Contain(kAccessToken));

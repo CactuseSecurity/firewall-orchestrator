@@ -9,7 +9,20 @@ namespace FWO.Ai.Client.AgUi;
 internal static class AgUiFailures
 {
     /// <summary>
-    /// Throws if the harness refused the run, mapping the HTTP status to the failure.
+    /// Errors of an HTTP request that occur before the request is sent: the connection to the harness, or to a proxy
+    /// in front of it, could not be made.
+    /// </summary>
+    private static readonly HashSet<HttpRequestError> kConnectionNotMadeErrors =
+    [
+        HttpRequestError.NameResolutionError,
+        HttpRequestError.ConnectionError,
+        HttpRequestError.SecureConnectionError,
+        HttpRequestError.ProxyTunnelError
+    ];
+
+    /// <summary>
+    /// Throws if the harness refused the run, mapping the HTTP status to the failure. The harness did not process a
+    /// refused request (see <see cref="AgentClientException.NotProcessed"/>).
     /// </summary>
     /// <param name="response">Response of the harness</param>
     /// <param name="now">Current time, to compute the wait time of a Retry-After date</param>
@@ -22,7 +35,24 @@ internal static class AgUiFailures
         }
         HttpStatusCode statusCode = response.StatusCode;
         throw new AgentClientException(ToFailure(statusCode), $"The AI harness refused the run with HTTP status {(int)statusCode}.",
-            statusCode, GetRetryAfter(response.Headers.RetryAfter, now));
+            statusCode, GetRetryAfter(response.Headers.RetryAfter, now))
+        {
+            NotProcessed = true
+        };
+    }
+
+    /// <summary>
+    /// Creates the exception of a request whose sending failed: the harness is unavailable. The harness did not process
+    /// the request if the connection could not be made (see <see cref="AgentClientException.NotProcessed"/>); a
+    /// connection that broke off after the request was sent leaves that open.
+    /// </summary>
+    /// <param name="exception">Failure of the HTTP client</param>
+    internal static AgentClientException Unreachable(HttpRequestException exception)
+    {
+        return new AgentClientException(AgentClientFailure.Unavailable, "The AI harness could not be reached.", innerException: exception)
+        {
+            NotProcessed = kConnectionNotMadeErrors.Contains(exception.HttpRequestError)
+        };
     }
 
     /// <summary>

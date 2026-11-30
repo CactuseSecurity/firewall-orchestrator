@@ -29,6 +29,7 @@ namespace FWO.Test
         private const string kStoredResult = "stored 42";
         private const string kPartialAnswer = "Stored 4";
         private const string kStopNote = "The user stopped the previous answer.";
+        private const string kStoreAnnouncement = "I will store the values.";
         private const int kShortStopWaitMilliseconds = 50;
         private const int kRunsWithOwnId = 2;
 
@@ -499,14 +500,7 @@ namespace FWO.Test
         [Test]
         public async Task Approvals_WaitUntilAllAreAnsweredAndAreSentAfterTheConversation()
         {
-            List<ChatMessage> interruptedConversation = AiChatTestUpdates.Conversation(kQuestion, "I will store the values.");
-            test.ChatClient = ScriptedChatClient.Returning(AiChatTestUpdates.RunStarted(kThreadId),
-                ScriptedChatClient.Text("I will store the values."),
-                AiChatTestUpdates.ApprovalRequest(kFirstRequest, kStoreTool, kStoreArguments),
-                AiChatTestUpdates.ApprovalRequest(kSecondRequest, kStoreTool),
-                AiChatTestUpdates.Snapshot(interruptedConversation));
-
-            await Session.SendAsync(kQuestion);
+            List<ChatMessage> interruptedConversation = await AskForTwoApprovalsAsync();
 
             AiChatEntry interruptedAnswer = Session.GetEntries()[1];
             Assert.Multiple(() =>
@@ -544,6 +538,73 @@ namespace FWO.Test
                 Assert.That(resumeCall.Options?.ConversationId, Is.EqualTo(kThreadId));
                 Assert.That(interruptedAnswer.State, Is.EqualTo(AiChatAnswerState.Completed));
                 Assert.That(Session.GetEntries().Last().Text, Is.EqualTo(kAnswer));
+                Assert.That(Session.WaitsForApproval, Is.False);
+                Assert.That(Session.CanSend, Is.True);
+            });
+        }
+
+        [TestCase(AgentClientFailure.Unauthorized)]
+        [TestCase(AgentClientFailure.RateLimited)]
+        [TestCase(AgentClientFailure.Unavailable)]
+        [TestCase(AgentClientFailure.ServerError)]
+        public async Task Approvals_ResumedRunRefusedBeforeItStartedForAFailureThatPasses_WaitForApprovalAgain(AgentClientFailure failure)
+        {
+            List<ChatMessage> interruptedConversation = await AskForTwoApprovalsAsync();
+            AgentClientException refusal = new(failure, "refused") { NotProcessed = true };
+            test.ChatClient = ScriptedChatClient.Throwing(refusal);
+
+            await Session.AnswerApprovalAsync(kFirstRequest, true);
+            await Session.AnswerApprovalAsync(kSecondRequest, false);
+
+            AiChatEntry interruptedAnswer = Session.GetEntries()[1];
+            AiChatEntry refusedAnswer = Session.GetEntries()[2];
+            Assert.Multiple(() =>
+            {
+                Assert.That(interruptedAnswer.State, Is.EqualTo(AiChatAnswerState.WaitingForApproval));
+                Assert.That(interruptedAnswer.Approvals.Select(approval => approval.Approved), Has.All.Null);
+                Assert.That(refusedAnswer.State, Is.EqualTo(AiChatAnswerState.Failed));
+                Assert.That(refusedAnswer.ClientFailure, Is.SameAs(refusal));
+                Assert.That(Session.WaitsForApproval, Is.True);
+                Assert.That(Session.CanSend, Is.False);
+                Assert.That(Session.IsRunning, Is.False);
+            });
+
+            test.ChatClient = CreateAnsweringClient(kQuestion, kAnswer);
+            await Session.AnswerApprovalAsync(kFirstRequest, true);
+            await Session.AnswerApprovalAsync(kSecondRequest, false);
+
+            ScriptedChatCall resumeCall = test.ChatClient.Calls.Single();
+            List<ToolApprovalResponseContent> answers = resumeCall.Messages.Last().Contents.OfType<ToolApprovalResponseContent>().ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(AiChatTestUpdates.GetTexts(resumeCall.Messages.SkipLast(1)), Is.EqualTo(AiChatTestUpdates.GetTexts(interruptedConversation)));
+                Assert.That(answers.Select(answer => answer.RequestId), Is.EqualTo(kApprovalRequestIds));
+                Assert.That(answers.Select(answer => answer.Approved), Is.EqualTo(kApprovalAnswers));
+                Assert.That(interruptedAnswer.State, Is.EqualTo(AiChatAnswerState.Completed));
+                Assert.That(Session.GetEntries().Last().Text, Is.EqualTo(kAnswer));
+                Assert.That(Session.WaitsForApproval, Is.False);
+            });
+        }
+
+        [TestCase(AgentClientFailure.Forbidden, true)]
+        [TestCase(AgentClientFailure.RequestTooLarge, true)]
+        [TestCase(AgentClientFailure.Unavailable, false)]
+        [TestCase(AgentClientFailure.Timeout, false)]
+        [TestCase(AgentClientFailure.ProtocolError, false)]
+        public async Task Approvals_ResumedRunFailingForGoodOrAfterItMayHaveStarted_StayAnswered(AgentClientFailure failure, bool notProcessed)
+        {
+            await AskForTwoApprovalsAsync();
+            test.ChatClient = ScriptedChatClient.Throwing(new AgentClientException(failure, "failed") { NotProcessed = notProcessed });
+
+            await Session.AnswerApprovalAsync(kFirstRequest, true);
+            await Session.AnswerApprovalAsync(kSecondRequest, false);
+
+            AiChatEntry interruptedAnswer = Session.GetEntries()[1];
+            Assert.Multiple(() =>
+            {
+                Assert.That(interruptedAnswer.State, Is.EqualTo(AiChatAnswerState.Completed));
+                Assert.That(interruptedAnswer.Approvals.Select(approval => approval.Approved), Is.EqualTo(kApprovalAnswers));
+                Assert.That(Session.GetEntries()[2].State, Is.EqualTo(AiChatAnswerState.Failed));
                 Assert.That(Session.WaitsForApproval, Is.False);
                 Assert.That(Session.CanSend, Is.True);
             });
@@ -766,6 +827,22 @@ namespace FWO.Test
                 new ChatMessage(ChatRole.Assistant, callContents),
                 new ChatMessage(ChatRole.Tool, resultContents)
             ];
+        }
+
+        /// <summary>
+        /// Sends the question, answered by the AI with the request to approve two tool calls.
+        /// </summary>
+        /// <returns>The conversation the run returned, ending before the approval requests</returns>
+        private async Task<List<ChatMessage>> AskForTwoApprovalsAsync()
+        {
+            List<ChatMessage> interruptedConversation = AiChatTestUpdates.Conversation(kQuestion, kStoreAnnouncement);
+            test.ChatClient = ScriptedChatClient.Returning(AiChatTestUpdates.RunStarted(kThreadId),
+                ScriptedChatClient.Text(kStoreAnnouncement),
+                AiChatTestUpdates.ApprovalRequest(kFirstRequest, kStoreTool, kStoreArguments),
+                AiChatTestUpdates.ApprovalRequest(kSecondRequest, kStoreTool),
+                AiChatTestUpdates.Snapshot(interruptedConversation));
+            await Session.SendAsync(kQuestion);
+            return interruptedConversation;
         }
 
         /// <summary>

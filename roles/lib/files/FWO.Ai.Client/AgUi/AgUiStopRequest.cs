@@ -56,7 +56,7 @@ internal static class AgUiStopRequest
         }
         catch (HttpRequestException exception)
         {
-            throw new AgentClientException(AgentClientFailure.Unavailable, "The AI harness could not be reached.", innerException: exception);
+            throw AgUiFailures.Unreachable(exception);
         }
     }
 

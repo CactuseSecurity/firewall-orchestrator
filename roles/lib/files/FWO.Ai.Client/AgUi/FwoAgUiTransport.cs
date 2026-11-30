@@ -123,18 +123,25 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     /// </summary>
     /// <param name="accessTokenProvider">Returns the JWT of the user; null if the user has none</param>
     /// <param name="cancellationToken">Cancels getting the token</param>
-    /// <exception cref="AgentClientException">The user has no token, or it contains white space or control characters.</exception>
+    /// <exception cref="AgentClientException">The user has no token, or it contains white space or control characters;
+    /// the request is then not sent (see <see cref="AgentClientException.NotProcessed"/>).</exception>
     internal static async Task<string> GetAccessTokenAsync(Func<CancellationToken, Task<string?>> accessTokenProvider,
         CancellationToken cancellationToken)
     {
         string? accessToken = await accessTokenProvider(cancellationToken);
         if (string.IsNullOrWhiteSpace(accessToken))
         {
-            throw new AgentClientException(AgentClientFailure.Unauthorized, "There is no access token of the user to send the run with.");
+            throw new AgentClientException(AgentClientFailure.Unauthorized, "There is no access token of the user to send the run with.")
+            {
+                NotProcessed = true
+            };
         }
         if (accessToken.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
         {
-            throw new AgentClientException(AgentClientFailure.Unauthorized, "The access token contains white space or control characters.");
+            throw new AgentClientException(AgentClientFailure.Unauthorized, "The access token contains white space or control characters.")
+            {
+                NotProcessed = true
+            };
         }
         return accessToken;
     }
@@ -171,7 +178,7 @@ internal sealed class FwoAgUiTransport : IAGUITransport
         }
         catch (HttpRequestException exception)
         {
-            throw new AgentClientException(AgentClientFailure.Unavailable, "The AI harness could not be reached.", innerException: exception);
+            throw AgUiFailures.Unreachable(exception);
         }
     }
 }

@@ -123,7 +123,7 @@ namespace FWO.Test
                 }
                 if (typeof(QueryResponseType) == typeof(List<WfExtState>))
                 {
-                    return (QueryResponseType)(object)(DoneStateId == kDoneStateId ? kExtStates : ExtStatesWithDone(DoneStateId));
+                    return (QueryResponseType)(object)ExtStatesWithDone(DoneStateId);
                 }
                 if (typeof(QueryResponseType) == typeof(ConfigItem[]))
                 {
@@ -363,6 +363,7 @@ namespace FWO.Test
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty, "the same task must not be written again");
                 Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: external request {kRequestId} finished")
+                    .And.Contain($"{ExtStates.ExtReqDone} is mapped to internal state {kInProgressStateId}")
                     .And.Contain("not written again"));
             }
         }

@@ -173,8 +173,9 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Whether the provisioning stops after a finished firewall write whose implementation task is still not
-        /// finished, e.g. because its state could not be set: the work list would write the same task again. The stop is
-        /// reported with a workflow alert; the task keeps its state, so a person can set it and start the provisioning again.
+        /// finished, usually because the external state of the request is mapped to an internal state below the end state of
+        /// the implementation phase: the work list would write the same task again. The stop is reported with a workflow
+        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again.
         /// </summary>
         /// <param name="ticket">Ticket just resolved for the provisioning.</param>
         /// <param name="previousRequest">Request just finished, if the provisioning continues after it.</param>
@@ -190,9 +191,14 @@ namespace FWO.Middleware.Server
             {
                 return false;
             }
-            await ReportImplTaskAlert(ticket, reqTask, implTask, $"external request {previousRequest.Id} finished in state {previousRequest.ExtRequestState}, " +
-                $"but the task is still in state {implTask.StateId}. The provisioning of the ticket stops so that the task is not written again; " +
-                "set the state of the task and start the provisioning again.");
+            string extState = previousRequest.ExtRequestState;
+            int? mappedStateId = extStateHandler?.GetInternalStateId(extState);
+            int endStateId = wfHandler.StateMatrix(implTask.TaskType).ImplementationLowestEndState;
+            string mapping = mappedStateId == null ? "no internal state" : $"internal state {mappedStateId}";
+            await ReportImplTaskAlert(ticket, reqTask, implTask, $"external request {previousRequest.Id} finished in state {extState}, " +
+                $"but the task is still in state {implTask.StateId}, below the end state {endStateId} of the implementation phase. " +
+                $"Check the external state mapping: {extState} is mapped to {mapping}. " +
+                "The provisioning of the ticket stops so that the task is not written again; set the state of the task and start the provisioning again.");
             return true;
         }
 

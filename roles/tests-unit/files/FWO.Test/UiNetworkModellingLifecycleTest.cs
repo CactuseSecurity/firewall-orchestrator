@@ -9,6 +9,9 @@ using FWO.Middleware.Client;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.NetworkModelling;
 using FWO.Ui.Services;
+using GraphQL;
+using GraphQL.Client.Http;
+using GraphQL.Client.Serializer.SystemTextJson;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +22,8 @@ using System.Security.Claims;
 namespace FWO.Test
 {
     /// <summary>
-    /// Covers leaving the Network Modelling page while its initial data load is still pending (issue #5846).
+    /// Covers leaving the Network Modelling page while its initial data load is still pending, and the lifetime
+    /// of the ticket state subscription of the selected app (issue #5846).
     /// </summary>
     [TestFixture]
     [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
@@ -35,7 +39,7 @@ namespace FWO.Test
             context.Dispose();
         }
 
-        private IRenderedComponent<NetworkModelling> RenderPage()
+        private IRenderedComponent<NetworkModelling> RenderPage(bool recertActive = false)
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             // only the page's own lifecycle is under test, child components are rendered as stubs
@@ -47,6 +51,7 @@ namespace FWO.Test
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
             SimulatedUserConfig userConfig = new();
             userConfig.User.Roles = [Roles.Admin];
+            userConfig.ModRecertActive = recertActive;
             context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
             context.Services.AddScoped<DomEventService>();
@@ -129,13 +134,219 @@ namespace FWO.Test
             });
         }
 
+        private async Task<IRenderedComponent<NetworkModelling>> RenderPageWithoutApps()
+        {
+            IRenderedComponent<NetworkModelling> page = RenderPage();
+            apiConn.ReleaseOwners([]);
+            await FlushDispatcher();
+            messages.Clear();
+            return page;
+        }
+
+        private async Task SubscribeToTicket(IRenderedComponent<NetworkModelling> page)
+        {
+            MethodInfo subscribe = typeof(NetworkModelling).GetMethod("SubscribeAndSetStatusFromTicket", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(typeof(NetworkModelling).FullName, "SubscribeAndSetStatusFromTicket");
+            // ticket id 0 skips the status queries, so only the subscription is created
+            await context.Renderer.Dispatcher.InvokeAsync(() => (Task)subscribe.Invoke(page.Instance, [new WfTicket()])!);
+        }
+
+        private async Task SwitchApp(IRenderedComponent<NetworkModelling> page, FwoOwner newApp)
+        {
+            MethodInfo reInitApp = typeof(NetworkModelling).GetMethod("ReInitApp", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(typeof(NetworkModelling).FullName, "ReInitApp");
+            await context.Renderer.Dispatcher.InvokeAsync(() => (Task)reInitApp.Invoke(page.Instance, [newApp])!);
+        }
+
+        [Test]
+        public async Task SubscribingToNewTicket_DisposesPreviousSubscription()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+
+            await SubscribeToTicket(page);
+            await SubscribeToTicket(page);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Subscriptions, Has.Count.EqualTo(2));
+                Assert.That(apiConn.Subscriptions[0].Disposed, Is.True);
+                Assert.That(apiConn.Subscriptions[1].Disposed, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task SwitchingApp_DisposesSubscriptionOfPreviousApp()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+
+            // the further app loading fails in this test setup, the subscription is ended before
+            await SwitchApp(page, new FwoOwner { Id = 2, Name = "App 2" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Subscriptions, Has.Count.EqualTo(1));
+                Assert.That(apiConn.Subscriptions[0].Disposed, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task LeavingPage_DisposesSubscription()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+
+            await DisposePage(page);
+
+            Assert.That(apiConn.Subscriptions[0].Disposed, Is.True);
+        }
+
+        private async Task<IRenderedComponent<NetworkModelling>> RenderPageLoadingApp(string heldQuery, bool recertActive = false)
+        {
+            apiConn.HoldQuery(heldQuery);
+            IRenderedComponent<NetworkModelling> page = RenderPage(recertActive);
+            apiConn.ReleaseOwners([new FwoOwner { Id = 1, Name = "App 1", ExtAppId = "APP-1" }]);
+            await FlushDispatcher();
+            Assert.That(apiConn.SentQueries, Does.Contain(heldQuery));
+            // the unheld queries of the app handler fail in this setup while the page is still active
+            messages.Clear();
+            return page;
+        }
+
+        [Test]
+        public async Task LeavingPageWhileConnectionsLoad_ReportsNoHandlerErrorAndDoesNotSubscribe()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageLoadingApp(ModellingQueries.getConnectionsResolved);
+
+            await DisposePage(page);
+            apiConn.FailQuery(ModellingQueries.getConnectionsResolved, new InvalidOperationException("connection lost"));
+            await FlushDispatcher();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConn.Subscriptions, Is.Empty);
+                Assert.That(apiConn.SentQueries, Does.Not.Contain(ExtRequestQueries.getLatestTicketId));
+            });
+        }
+
+        [Test]
+        public async Task LeavingPageWhileChangeStatusLoads_DoesNotSetRecertStatus()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageLoadingApp(ExtRequestQueries.getLatestTicketId, recertActive: true);
+
+            await DisposePage(page);
+            apiConn.ReleaseQuery(ExtRequestQueries.getLatestTicketId, new List<TicketId>());
+            await FlushDispatcher();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetPrivateField<string>(page.Instance, "RecertStatus"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task FailingChangeStatusAfterLeavingPage_ReportsNoError()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageLoadingApp(ExtRequestQueries.getLatestTicketId);
+
+            await DisposePage(page);
+            apiConn.FailQuery(ExtRequestQueries.getLatestTicketId, new InvalidOperationException("connection lost"));
+            await FlushDispatcher();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConn.Subscriptions, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task FailingChangeStatusOnActivePage_ReportsError()
+        {
+            await RenderPageLoadingApp(ExtRequestQueries.getLatestTicketId);
+
+            apiConn.FailQuery(ExtRequestQueries.getLatestTicketId, new InvalidOperationException("connection lost"));
+            await FlushDispatcher();
+
+            Assert.That(messages, Has.Count.EqualTo(1));
+            Assert.That(messages[0].Exception?.Message, Is.EqualTo("connection lost"));
+        }
+
+        [Test]
+        public async Task SwitchingAppAfterLeavingPage_DoesNotInitApp()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            int sentQueryCount = apiConn.SentQueries.Count;
+
+            await DisposePage(page);
+            await SwitchApp(page, new FwoOwner { Id = 2, Name = "App 2" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<ModellingAppHandler>(page.Instance, "appHandler"), Is.Null);
+                Assert.That(apiConn.SentQueries, Has.Count.EqualTo(sentQueryCount));
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SubscribingAfterLeavingPage_CreatesNoSubscription()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+
+            await DisposePage(page);
+            await SubscribeToTicket(page);
+
+            Assert.That(apiConn.Subscriptions, Is.Empty);
+        }
+
+        private sealed class TrackedTicketSubscription(ApiConnection apiConnection, GraphQLRequest request,
+            Action<Exception> exceptionHandler, GraphQlApiSubscription<List<WfTicket>>.SubscriptionUpdate onUpdate)
+            : SimulatedApiSubscription<List<WfTicket>>(apiConnection,
+                new GraphQLHttpClient(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new HttpClient()),
+                request, exceptionHandler, onUpdate)
+        {
+            public bool Disposed => IsDisposed;
+        }
+
         private sealed class NetworkModellingLifecycleApiConn : SimulatedApiConnection
         {
             private readonly TaskCompletionSource statesReleased = new();
             private readonly TaskCompletionSource<List<FwoOwner>> ownersReleased = new();
 
+            private readonly Dictionary<string, TaskCompletionSource<object>> heldQueries = [];
+
             public bool HoldStates { get; set; }
             public List<string> SentQueries { get; } = [];
+            public List<TrackedTicketSubscription> Subscriptions { get; } = [];
+
+            public void HoldQuery(string query)
+            {
+                heldQueries[query] = new();
+            }
+
+            public void ReleaseQuery(string query, object result)
+            {
+                heldQueries[query].TrySetResult(result);
+            }
+
+            public void FailQuery(string query, Exception exception)
+            {
+                heldQueries[query].TrySetException(exception);
+            }
+
+            public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler,
+                GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription,
+                object? variables = null, string? operationName = null)
+            {
+                Assert.That(subscription, Is.EqualTo(RequestQueries.subscribeTicketStateChanges));
+                TrackedTicketSubscription ticketSubscription = new(this, new GraphQLRequest(subscription, variables, operationName), exceptionHandler,
+                    tickets => subscriptionUpdateHandler((SubscriptionResponseType)(object)tickets));
+                Subscriptions.Add(ticketSubscription);
+                return (GraphQlApiSubscription<SubscriptionResponseType>)(object)ticketSubscription;
+            }
 
             public void ReleaseStates()
             {
@@ -155,6 +366,10 @@ namespace FWO.Test
                     return (QueryResponseType)(object)new List<WfExtState>();
                 }
                 SentQueries.Add(query);
+                if (heldQueries.TryGetValue(query, out TaskCompletionSource<object>? heldQuery))
+                {
+                    return (QueryResponseType)await heldQuery.Task;
+                }
                 if (query == RequestQueries.getStates)
                 {
                     if (HoldStates)

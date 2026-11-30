@@ -58,7 +58,8 @@ namespace FWO.Test
             return api;
         }
 
-        private static WfHandler CreateHandler(InMemoryDeviceSpecificSettingsApiConnection api, List<(long Id, int StateId)> promotions)
+        private static WfHandler CreateHandler(InMemoryDeviceSpecificSettingsApiConnection api, List<(long Id, int StateId)> promotions,
+            int implementationInputStateId = kApprovedStateId, int readyStateId = kPlannedStateId)
         {
             WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null)
             {
@@ -69,13 +70,16 @@ namespace FWO.Test
                     return Task.CompletedTask;
                 }
             };
-            SetMatrix(handler, WfTaskType.access.ToString());
-            SetMatrix(handler, WfTaskType.group_create.ToString());
+            SetMatrix(handler, WfTaskType.access.ToString(), implementationInputStateId, readyStateId);
+            SetMatrix(handler, WfTaskType.group_create.ToString(), implementationInputStateId, readyStateId);
             return handler;
         }
 
-        /// <summary>Matrix with approval, active planning and the implementation starting at its end, in the default numbering.</summary>
-        private static void SetMatrix(WfHandler handler, string taskType)
+        /// <summary>
+        /// Matrix in the default numbering; by default with active planning and the implementation input state left at the
+        /// end of the approval, as in the seeded matrices.
+        /// </summary>
+        private static void SetMatrix(WfHandler handler, string taskType, int implementationInputStateId, int readyStateId)
         {
             FieldInfo field = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingFieldException(nameof(WfHandler), "stateMatrixDict");
@@ -84,7 +88,8 @@ namespace FWO.Test
                 MinTicketCompleted = kCompletedStateId,
                 ApprovalLowestEndState = kApprovedStateId,
                 PlanningLowestEndState = kPlannedStateId,
-                MinImplTasksNeeded = kPlannedStateId,
+                MinImplTasksNeeded = implementationInputStateId,
+                ImplementationReadyState = readyStateId,
                 ImplementationLowestEndState = kImplementedStateId
             };
         }
@@ -192,7 +197,7 @@ namespace FWO.Test
         public async Task WithoutTarget_PromotesToTheLowestInputStateOfTheImplementation()
         {
             List<(long Id, int StateId)> promotions = [];
-            WfHandler handler = CreateHandler(CreateApi(), promotions);
+            WfHandler handler = CreateHandler(CreateApi(), promotions, kPlannedStateId);
 
             int promoted = await handler.PromoteRequestTasksOfExternalTicketSystem(
                 CreateTicket(CreateAccessTask(7, kExternalManagementId, kApprovedStateId)), null, null);
@@ -208,7 +213,7 @@ namespace FWO.Test
         public async Task WithoutTargetAndAlreadyAtTheLowestInputStateOfTheImplementation_PromotesNothing()
         {
             List<(long Id, int StateId)> promotions = [];
-            WfHandler handler = CreateHandler(CreateApi(), promotions);
+            WfHandler handler = CreateHandler(CreateApi(), promotions, kPlannedStateId);
 
             int promoted = await handler.PromoteRequestTasksOfExternalTicketSystem(
                 CreateTicket(CreateAccessTask(7, kExternalManagementId, kPlannedStateId)), null, null);
@@ -217,7 +222,31 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task TargetBelowTheLowestInputStateOfTheImplementation_PromotesNothing()
+        public async Task WithoutTargetAndInputStateInsideTheActivePlanning_PromotesNothing()
+        {
+            List<(long Id, int StateId)> promotions = [];
+            WfHandler handler = CreateHandler(CreateApi(), promotions);
+
+            int promoted = await handler.PromoteRequestTasksOfExternalTicketSystem(
+                CreateTicket(CreateAccessTask(7, kExternalManagementId, kApprovedStateId)), null, null);
+
+            Assert.That(promoted, Is.Zero);
+        }
+
+        [Test]
+        public async Task WithoutTargetAndWithoutPlanning_LeavesTheApprovedTask()
+        {
+            List<(long Id, int StateId)> promotions = [];
+            WfHandler handler = CreateHandler(CreateApi(), promotions, kApprovedStateId, kApprovedStateId);
+
+            int promoted = await handler.PromoteRequestTasksOfExternalTicketSystem(
+                CreateTicket(CreateAccessTask(7, kExternalManagementId, kApprovedStateId)), null, null);
+
+            Assert.That(promoted, Is.Zero);
+        }
+
+        [Test]
+        public async Task TargetBelowTheEndOfTheActivePlanning_PromotesNothing()
         {
             List<(long Id, int StateId)> promotions = [];
             WfHandler handler = CreateHandler(CreateApi(), promotions);
@@ -261,7 +290,7 @@ namespace FWO.Test
         {
             List<(long Id, int StateId)> promotions = [];
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
-            WfHandler handler = CreateHandler(api, promotions);
+            WfHandler handler = CreateHandler(api, promotions, kPlannedStateId);
             WfReqTask externalTask = CreateAccessTask(7, kExternalManagementId, kApprovedStateId);
             WfTicket ticket = CreateTicket(externalTask);
             handler.SetTicketEnv(ticket);

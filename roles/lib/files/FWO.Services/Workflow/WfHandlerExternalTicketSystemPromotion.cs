@@ -43,8 +43,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// The request tasks in scope to promote to the target state: tasks whose management hands them to a selected
-        /// external ticket system, that have passed the approval and are below the target state and not yet finished in
-        /// the implementation, e.g. not rejected.
+        /// external ticket system, that have passed the approval, are not yet finished in the implementation, e.g. not
+        /// rejected, and are below a target state not below the state ready for the implementation.
         /// </summary>
         /// <param name="ticket">Ticket whose request tasks are checked.</param>
         /// <param name="scopeTask">Request task in the request task scope; null in the ticket scope.</param>
@@ -60,7 +60,9 @@ namespace FWO.Services.Workflow
             List<WfReqTask> selected = [];
             foreach (WfReqTask reqTask in candidates.OrderBy(task => task.TaskNumber))
             {
-                if (IsReadyForExternalTicketSystemPromotion(reqTask, configuredTargetStateId) && await IsHandedToSelectedExternalTicketSystem(reqTask))
+                if (IsApprovedAndNotImplemented(reqTask)
+                    && await IsHandedToSelectedExternalTicketSystem(reqTask)
+                    && IsBelowValidTargetState(reqTask, configuredTargetStateId))
                 {
                     selected.Add(reqTask);
                 }
@@ -68,31 +70,35 @@ namespace FWO.Services.Workflow
             return selected;
         }
 
-        /// <summary>
-        /// Whether the state of a request task allows the promotion: approved, below the target state and not finished
-        /// in the implementation. A target below the lowest input state of the implementation would not let the ticket
-        /// leave the phases before, so the task is not promoted then and a warning is logged.
-        /// </summary>
-        private bool IsReadyForExternalTicketSystemPromotion(WfReqTask reqTask, int? configuredTargetStateId)
+        /// <summary>Whether a request task has passed the approval and is not finished in the implementation, e.g. rejected.</summary>
+        private bool IsApprovedAndNotImplemented(WfReqTask reqTask)
         {
-            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? matrix))
+            return stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? matrix)
+                && reqTask.StateId >= matrix.ApprovalLowestEndState
+                && reqTask.StateId < matrix.ImplementationLowestEndState;
+        }
+
+        /// <summary>
+        /// Whether a request task is below its target state and the target lets the ticket leave the phases before the
+        /// implementation. A target below the state ready for the implementation, e.g. inside an active planning, would
+        /// leave the task there: it is not promoted then, and a warning is logged while the task has not reached the
+        /// ready state otherwise.
+        /// </summary>
+        private bool IsBelowValidTargetState(WfReqTask reqTask, int? configuredTargetStateId)
+        {
+            int readyStateId = stateMatrixDict.Matrices[reqTask.TaskType].ImplementationReadyState;
+            int targetStateId = TargetStateOf(reqTask, configuredTargetStateId);
+            if (targetStateId < readyStateId)
             {
+                if (reqTask.StateId < readyStateId)
+                {
+                    Log.WriteWarning(kCreateImplTasksLogTitle, $"Request task {reqTask.Id} is not promoted: the target state {targetStateId} is " +
+                        $"below the state {readyStateId} ready for the implementation. Set a target state of at least {readyStateId} " +
+                        "in the action \"Create implementation tasks\".");
+                }
                 return false;
             }
-            int targetStateId = configuredTargetStateId ?? matrix.MinImplTasksNeeded;
-            if (reqTask.StateId < matrix.ApprovalLowestEndState
-                || reqTask.StateId >= targetStateId
-                || reqTask.StateId >= matrix.ImplementationLowestEndState)
-            {
-                return false;
-            }
-            if (targetStateId < matrix.MinImplTasksNeeded)
-            {
-                Log.WriteWarning(kCreateImplTasksLogTitle, $"Request task {reqTask.Id} is not promoted: the target state {targetStateId} is " +
-                    $"below the lowest input state {matrix.MinImplTasksNeeded} of the implementation.");
-                return false;
-            }
-            return true;
+            return reqTask.StateId < targetStateId;
         }
 
         /// <summary>

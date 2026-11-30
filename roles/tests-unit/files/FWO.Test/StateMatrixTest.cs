@@ -558,17 +558,56 @@ namespace FWO.Test
             Assert.That(derived, Is.EqualTo(99));
         }
 
+        [TestCase(false, false, 99, 99)]
+        [TestCase(true, false, 99, 149)]
+        [TestCase(true, false, 49, 149)]
+        [TestCase(true, true, 49, 199)]
+        [TestCase(false, true, 99, 199)]
+        [TestCase(false, false, 49, 49)]
+        [TestCase(true, false, 200, 200)]
+        public void GetImplementationReadyState_RaisesTheInputStateToTheEndOfActivePhasesBefore(bool planningActive, bool verificationActive,
+            int implementationInputState, int expected)
+        {
+            Dictionary<WorkflowPhases, StateMatrix> phases = new()
+            {
+                [WorkflowPhases.request] = new StateMatrix { Active = true, LowestEndState = 49 },
+                [WorkflowPhases.approval] = new StateMatrix { Active = false, LowestEndState = 99 },
+                [WorkflowPhases.planning] = new StateMatrix { Active = planningActive, LowestEndState = 149 },
+                [WorkflowPhases.verification] = new StateMatrix { Active = verificationActive, LowestEndState = 199 },
+                [WorkflowPhases.implementation] = new StateMatrix { Active = true, LowestEndState = 249 },
+                [WorkflowPhases.review] = new StateMatrix { Active = true, LowestEndState = 299 }
+            };
+
+            Assert.That(StateMatrix.GetImplementationReadyState(phases, implementationInputState), Is.EqualTo(expected));
+        }
+
         [Test]
-        public void GetHighestImplementationInputState_IsTheHighestOverAllTaskTypes()
+        public void GetHighestImplementationReadyState_IsTheHighestOverAllTaskTypes()
         {
             StateMatrixDict matrices = new();
-            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { MinImplTasksNeeded = 149 };
-            matrices.Matrices[WfTaskType.group_create.ToString()] = new StateMatrix { MinImplTasksNeeded = 99 };
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { ImplementationReadyState = 149 };
+            matrices.Matrices[WfTaskType.group_create.ToString()] = new StateMatrix { ImplementationReadyState = 99 };
 
             Assert.Multiple(() =>
             {
-                Assert.That(matrices.GetHighestImplementationInputState(), Is.EqualTo(149));
-                Assert.That(new StateMatrixDict().GetHighestImplementationInputState(), Is.Zero);
+                Assert.That(matrices.GetHighestImplementationReadyState(), Is.EqualTo(149));
+                Assert.That(new StateMatrixDict().GetHighestImplementationReadyState(), Is.Zero);
+            });
+        }
+
+        [TestCase(99, 149, true)]
+        [TestCase(149, 149, false)]
+        [TestCase(99, 99, false)]
+        public void HasImplementationInputStateBelowReadyState_FindsATaskTypeWithTheInputStateBelow(int accessInputState, int accessReadyState, bool expected)
+        {
+            StateMatrixDict matrices = new();
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { MinImplTasksNeeded = accessInputState, ImplementationReadyState = accessReadyState };
+            matrices.Matrices[WfTaskType.group_create.ToString()] = new StateMatrix { MinImplTasksNeeded = 99, ImplementationReadyState = 99 };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(matrices.HasImplementationInputStateBelowReadyState(), Is.EqualTo(expected));
+                Assert.That(new StateMatrixDict().HasImplementationInputStateBelowReadyState(), Is.False);
             });
         }
     }

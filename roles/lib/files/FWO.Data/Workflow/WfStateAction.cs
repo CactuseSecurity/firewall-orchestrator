@@ -324,7 +324,7 @@ namespace FWO.Data.Workflow
         /// state, so that a promoted request task no longer holds the ticket in a phase before the implementation.
         /// </summary>
         /// <param name="existingStateIds">Ids of all defined states.</param>
-        /// <param name="requiredStateId">Lowest allowed target state, the lowest input state of the implementation.</param>
+        /// <param name="requiredStateId">Lowest allowed target state, the state ready for the implementation.</param>
         public bool HasValidTargetState(IEnumerable<int> existingStateIds, int requiredStateId)
         {
             if (ExternalTicketSystemTargetStateId is not int targetStateId)

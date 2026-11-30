@@ -243,20 +243,25 @@
 
     /// <summary>
     /// Checks that a target state set for request tasks of an external ticket system exists and is not below the
-    /// lowest input state of the implementation in any task type, as such a task would hold its ticket before.
+    /// state ready for the implementation in any task type, as such a task would hold its ticket before. Without a
+    /// target state it points out if the lowest input state of the implementation is below that state, but saves.
     /// </summary>
     private async Task<bool> HasValidCreateImplTasksTarget()
     {
         StateMatrixDict stateMatrices = new();
         await stateMatrices.Init(WorkflowPhases.implementation, apiConnection);
-        int requiredStateId = stateMatrices.GetHighestImplementationInputState();
+        int requiredStateId = stateMatrices.GetHighestImplementationReadyState();
         CreateImplTasksActionParams actionParams = CreateImplTasksActionParams.FromExternalParams(actAction.ExternalParams);
-        if (actionParams.HasValidTargetState(States.Select(state => state.Id), requiredStateId))
+        if (!actionParams.HasValidTargetState(States.Select(state => state.Id), requiredStateId))
         {
-            return true;
+            DisplayMessageInUi(null, userConfig.GetText("save_action"), userConfig.GetText("E5508") + requiredStateId, true);
+            return false;
         }
-        DisplayMessageInUi(null, userConfig.GetText("save_action"), userConfig.GetText("E5508") + requiredStateId, true);
-        return false;
+        if (actionParams.ExternalTicketSystemTargetStateId == null && stateMatrices.HasImplementationInputStateBelowReadyState())
+        {
+            DisplayMessageInUi(null, userConfig.GetText("save_action"), userConfig.GetText("U5511") + requiredStateId, false);
+        }
+        return true;
     }
 
     private async Task SaveNewAction()

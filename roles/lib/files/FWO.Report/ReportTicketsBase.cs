@@ -95,7 +95,7 @@ namespace FWO.Report
             {
                 report.Append(OutputCsv(ticket.Id.ToString()));
                 report.Append(OutputCsv(ticket.Title));
-                report.Append(OutputCsv(ticket.Tasks.Count.ToString()));
+                report.Append(OutputCsv(BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig).ToString()));
                 report.Append(OutputCsv(ticket.Requester?.Name));
                 report.Append(OutputCsv(ResolveStateName(ticket.StateId)));
                 report.Append(OutputCsv(ticket.CreationDate.ToString()));
@@ -227,7 +227,7 @@ namespace FWO.Report
             report.AppendLine("<tr>");
             report.AppendLine($"<td>{ticket.Id}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Title)}</td>");
-            report.AppendLine($"<td>{ticket.Tasks.Count}</td>");
+            report.AppendLine($"<td>{BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Requester?.Name)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(ticket.StateId))}</td>");
             report.AppendLine($"<td>{ticket.CreationDate}</td>");

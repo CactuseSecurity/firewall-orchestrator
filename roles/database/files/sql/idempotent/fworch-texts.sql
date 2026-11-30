@@ -109,6 +109,8 @@ INSERT INTO txt VALUES ('OnSet',			    'German', 	'Beim Erreichen');
 INSERT INTO txt VALUES ('OnSet',			    'English', 	'On set');
 INSERT INTO txt VALUES ('OnLeave',			    'German', 	'Beim Verlassen');
 INSERT INTO txt VALUES ('OnLeave',			    'English', 	'On leave');
+INSERT INTO txt VALUES ('WhileSet',			    'German', 	'Solange gesetzt');
+INSERT INTO txt VALUES ('WhileSet',			    'English', 	'While set');
 INSERT INTO txt VALUES ('OfferButton',			'German', 	'Schaltfl&auml;che anbieten');
 INSERT INTO txt VALUES ('OfferButton',			'English', 	'Offer button');
 INSERT INTO txt VALUES ('OwnerChange',			'German', 	'Eigent&uuml;merwechsel');
@@ -674,6 +676,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Benachrichtigungen: Der neue Platzhalter <code>@@STATECHANGE_COMMENT@@</code> f&uuml;gt in Betreff und Text von Workflow-Emails den Kommentar bzw. Grund ein, der mit der ausl&ouml;senden Status&auml;nderung eingegeben wurde, z.B. den Grund f&uuml;r die Ablehnung einer Schnittstelle in der Modellierung, den Kommentar einer Genehmigung oder einer Ticket-Weiterleitung. Er wird auch f&uuml;r in der Middleware ausgef&uuml;hrte Aktionen, f&uuml;r dadurch ausgel&ouml;ste automatische Weiterleitungen und f&uuml;r geb&uuml;ndelte Emails zu Antrags-Auftr&auml;gen gef&uuml;llt. <code>@@REASON@@</code> bleibt der Grund des Antrags, <code>@@CONTENT@@</code> ist unver&auml;ndert; zeigt der Text den Ablehnungsgrund bereits &uuml;ber den neuen Platzhalter an, wird er nicht noch einmal am Ende angeh&auml;ngt.</li>
     <li>Workflow: Die Referenz auf ein Ticket eines vorgelagerten Workflows (z.B. bei Anlage &uuml;ber die API) kann angezeigt werden. Ist in den Workflow-Anpassungen eine Bezeichnung (z.B. &quot;ChangeId&quot;) eingetragen, erscheint die Referenz im Ticket-Dialog, als Spalte der Ticketliste und in der &Uuml;berschrift der Auftragsansichten.</li>
     <li>Oberfl&auml;che: Dialoge lassen sich am oberen Rand verschieben und &uuml;ber die rechte untere Ecke in der Gr&ouml;&szlig;e &auml;ndern; Titel und Schlie&szlig;en-Knopf bleiben beim Scrollen sichtbar. Die Einstellungsseiten haben ein einheitliches Layout mit b&uuml;ndig ausgerichteten Eingabefeldern, Schaltern f&uuml;r Ja/Nein-Einstellungen und gruppierten Auswahlfeldern. Das Anmeldefeld steht im oberen Drittel der Seite.</li>
+    <li>Neues Ereignis &quot;Solange gesetzt&quot; f&uuml;r die automatische Weiterleitung (Geltungsbereich Ticket): Die Middleware f&uuml;hrt diese Aktion in einem einstellbaren Intervall (Standard 10 Minuten) aus, solange ein Ticket im Status ist. Die bedingte automatische Weiterleitung bietet zus&auml;tzlich die &quot;Rollout-Pr&uuml;fung&quot;, die wartet, bis alle betroffenen Managements nach Abschluss der Implementierung erfolgreich importiert wurden, einen Status bei Fehler, der bei einer Zeit&uuml;berschreitung nur dann gesetzt wird, wenn die Pr&uuml;fung nicht bestanden ist, sowie den Zielstatus &quot;Im Status bleiben&quot;.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -710,6 +713,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Notifications: the new placeholder <code>@@STATECHANGE_COMMENT@@</code> inserts into the subject and body of workflow emails the comment or reason entered with the triggering state change, e.g. the reason for rejecting an interface in modelling, the comment of an approval or of a ticket promotion. It is also filled for actions executed in the middleware, for automatic promotions triggered by them and for bundled request task emails. <code>@@REASON@@</code> remains the reason of the request and <code>@@CONTENT@@</code> is unchanged; if the body already shows the rejection reason via the new placeholder, it is no longer appended at the end.</li>
     <li>Workflow: the reference to a ticket of a preceding workflow (e.g. when created via the API) can be displayed. If a label (e.g. &quot;ChangeId&quot;) is entered in Workflow Customizing, the reference is shown in the ticket dialog, as a column of the ticket list and in the headline of the task views.</li>
     <li>User interface: dialogs can be moved by their top edge and resized by their lower right corner; title and close button stay visible while scrolling. The settings pages have a uniform layout with aligned input fields, switches for yes/no settings and grouped check boxes. The login form is placed in the upper third of the page.</li>
+    <li>New event &quot;While set&quot; for the auto-forward (scope ticket): the middleware performs this action in a configurable interval (default 10 minutes) as long as a ticket is in the state. The conditional auto-forward additionally offers the &quot;Rollout check&quot;, which waits until all affected managements have been imported successfully after the implementation was completed, an error state that a timeout sets only if the check has not passed, and the target &quot;Remain in state&quot;.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -1507,6 +1511,22 @@ INSERT INTO txt VALUES ('successState',         'German',   'Status bei Erfolg')
 INSERT INTO txt VALUES ('successState',         'English',  'Success state');
 INSERT INTO txt VALUES ('errorState',           'German',   'Status bei Fehler');
 INSERT INTO txt VALUES ('errorState',           'English',  'Error state');
+INSERT INTO txt VALUES ('ifImportedState',      'German',   'Falls importiert Status');
+INSERT INTO txt VALUES ('ifImportedState',      'English',  'If imported state');
+INSERT INTO txt VALUES ('ifNotImportedState',   'German',   'Falls nicht importiert Status');
+INSERT INTO txt VALUES ('ifNotImportedState',   'English',  'If not imported state');
+INSERT INTO txt VALUES ('remain_in_state',      'German',   'Im Status bleiben');
+INSERT INTO txt VALUES ('remain_in_state',      'English',  'Remain in state');
+INSERT INTO txt VALUES ('timeout_minutes',      'German',   'Zeit&uuml;berschreitung nach (Minuten)');
+INSERT INTO txt VALUES ('timeout_minutes',      'English',  'Timeout after (minutes)');
+INSERT INTO txt VALUES ('auto_promote_timeout', 'German',   'Zeit&uuml;berschreitung: seit {1} l&auml;nger als {0} Minuten im Status, daher in den Status bei Fehler verschoben.');
+INSERT INTO txt VALUES ('auto_promote_timeout', 'English',  'Timeout: in the state since {1} for more than {0} minutes, therefore moved into the error state.');
+INSERT INTO txt VALUES ('rollout_check_ok',     'German',   'Rollout-Pr&uuml;fung erfolgreich: alle beteiligten Managements wurden nach Abschluss der Implementierung ({0}) importiert: {1}');
+INSERT INTO txt VALUES ('rollout_check_ok',     'English',  'Rollout check successful: all involved managements were imported after the implementation was completed ({0}): {1}');
+INSERT INTO txt VALUES ('rollout_check_ok_no_mgmt', 'German', 'Rollout-Pr&uuml;fung erfolgreich: das Ticket betrifft kein Management.');
+INSERT INTO txt VALUES ('rollout_check_ok_no_mgmt', 'English', 'Rollout check successful: the ticket does not involve any management.');
+INSERT INTO txt VALUES ('rollout_check_missing', 'German',  'Rollout-Pr&uuml;fung: f&uuml;r folgende Managements wurde noch kein nach Abschluss der Implementierung ({0}) gestarteter Import erfolgreich beendet: {1}');
+INSERT INTO txt VALUES ('rollout_check_missing', 'English', 'Rollout check: no import started after the implementation was completed ({0}) has finished successfully yet for: {1}');
 INSERT INTO txt VALUES ('ext_ticket_system_target_state', 'German',  'Antrags-Auftr&auml;ge an externes Ticketsystem bef&ouml;rdern auf');
 INSERT INTO txt VALUES ('ext_ticket_system_target_state', 'English', 'Promote request tasks of an external ticket system to');
 INSERT INTO txt VALUES ('impl_lowest_input_state', 'German',  'Niedrigster Eingangsstatus der Implementierung');
@@ -1515,6 +1535,8 @@ INSERT INTO txt VALUES ('checkResultLabel',     'German',   'Pr&uuml;fergebnis-L
 INSERT INTO txt VALUES ('checkResultLabel',     'English',  'Check result label');
 INSERT INTO txt VALUES ('PolicyCheck',          'German',   'Policy-Pr&uuml;fung');
 INSERT INTO txt VALUES ('PolicyCheck',          'English',  'Policy Check');
+INSERT INTO txt VALUES ('RolloutCheck',         'German',   'Rollout-Pr&uuml;fung');
+INSERT INTO txt VALUES ('RolloutCheck',         'English',  'Rollout Check');
 INSERT INTO txt VALUES ('free_text', 			'German', 	'Freitext');
 INSERT INTO txt VALUES ('free_text', 			'English', 	'Free Text');
 INSERT INTO txt VALUES ('back_to_ticket', 		'German', 	'Zur&uuml;ck zum Ticket');
@@ -2754,6 +2776,8 @@ INSERT INTO txt VALUES ('externalRequestSleepTime','German','Externes Auftrags-I
 INSERT INTO txt VALUES ('externalRequestSleepTime','English','External Request sleep time (in seconds)');
 INSERT INTO txt VALUES ('externalRequestStartAt',  'German','Externer Auftrags-Start');
 INSERT INTO txt VALUES ('externalRequestStartAt',  'English','External Request start at');
+INSERT INTO txt VALUES ('whileSetActionSleepTime','German','Intervall der Aktionen &quot;Solange gesetzt&quot; (in Minuten)');
+INSERT INTO txt VALUES ('whileSetActionSleepTime','English','Interval of &quot;While set&quot; actions (in minutes)');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','German','Anzahl Wartezyklen');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','English','Number wait cycles');
 INSERT INTO txt VALUES ('autoDiscoverSleepTime','German', 	'Autodiscover-Intervall (in Stunden)');
@@ -5376,6 +5400,8 @@ INSERT INTO txt VALUES ('E8017', 'German',  'Die Aufgabe verweist auf ein Flow-O
 INSERT INTO txt VALUES ('E8017', 'English', 'The task references a flow object or protocol that may not be requested in the request module. Please select the affected elements again.');
 INSERT INTO txt VALUES ('E8018', 'German',  'Die Aktionen dieses Statuswechsels wurden nicht ausgef&uuml;hrt, weil sie f&uuml;r diesen Status bereits ausgef&uuml;hrt wurden. Der Statuswechsel selbst ist gespeichert. Wurde der Status zwischenzeitlich ohne Aktionen gesetzt, etwa &uuml;ber die Workflow-&Uuml;berwachung, m&uuml;ssen Email, externer Antrag und Flow-Erzeugung erneut angesto&szlig;en werden.');
 INSERT INTO txt VALUES ('E8018', 'English', 'The actions of this state change were not executed, because they had already been executed for this state. The state change itself is saved. If the state was set in between without its actions, for instance through workflow monitoring, then mail, external request and flow creation have to be triggered again.');
+INSERT INTO txt VALUES ('E8019', 'German',  'Der Antrag wurde zwischenzeitlich ge&auml;ndert. Sein neuer Status wurde daher nicht gespeichert und die Aktionen dieses Status wurden nicht ausgef&uuml;hrt. Bitte den Antrag neu laden.');
+INSERT INTO txt VALUES ('E8019', 'English', 'The request was changed in the meantime. Its new state was therefore not saved, and the actions of that state were not executed. Please reload the request.');
 
 INSERT INTO txt VALUES ('E8101', 'German',  'Email-Versand kann nicht getestet werden, da der aktuell angemeldete Nutzer keine Email-Adresse hinterlegt hat.');
 INSERT INTO txt VALUES ('E8101', 'English', 'Sending of emails cannot be tested because the logged-in user does not have an email address.');
@@ -7696,11 +7722,13 @@ INSERT INTO txt VALUES ('H5511', 'German',  'Allgemeine Parameter f&uuml;r alle 
 INSERT INTO txt VALUES ('H5511', 'English', 'General parameters for all action types: Here it can be defined, under which conditions an action should be performed.');
 INSERT INTO txt VALUES ('H5512', 'German',  'Name: Der Name, unter dem die Aktion den Status zugeordnet wird (da intern eine Id verarbeitet wird, sind auch doppelt vergebene Namen m&ouml;glich).');
 INSERT INTO txt VALUES ('H5512', 'English', 'Name: The name to be found in the state assignment (as internally the Id is processed, duplicate names are possible).');
-INSERT INTO txt VALUES ('H5513', 'German',  'Ereignis: Es wird zwischen drei Ereignistypen unterschieden: Bei "Beim Erreichen" wird die Aktion beim Erreichen, bei "Beim Verlassen" beim Verlassen des zugeordneten Status ausgel&ouml;st.
+INSERT INTO txt VALUES ('H5513', 'German',  'Ereignis: Es wird zwischen folgenden Ereignistypen unterschieden: Bei "Beim Erreichen" wird die Aktion beim Erreichen, bei "Beim Verlassen" beim Verlassen des zugeordneten Status ausgel&ouml;st.
+    Bei "Solange gesetzt" f&uuml;hrt die Middleware die Aktion im Intervall der Aktionen "Solange gesetzt" wiederholt f&uuml;r jedes Ticket aus, das sich in dem zugeordneten Status befindet. Gedacht ist dies f&uuml;r eine Weiterleitung, die auf etwas wartet, z.B. die bedingte Weiterleitung mit Rollout-Pr&uuml;fung. Das Ereignis steht daher nur f&uuml;r den Aktionstyp "Autom. Weiterleitung" (fester oder bedingter Zielstatus) mit dem Geltungsbereich Ticket zur Verf&uuml;gung; andere Aktionstypen w&uuml;rden bei jedem Durchlauf erneut z.B. Emails versenden oder Daten schreiben. Wird es gew&auml;hlt, solange noch kein Geltungsbereich festgelegt ist, wird der Geltungsbereich Ticket gesetzt; solange es gew&auml;hlt ist, kann nur der Geltungsbereich Ticket ausgew&auml;hlt werden. F&uuml;r die automatische Weiterleitung wird dabei keine Best&auml;tigung per UI-Meldung angeboten, da kein Benutzer beteiligt ist.
     Bei "Schaltfl&auml;che anbieten" wird eine Schaltfl&auml;che zur manuellen Ausf&uuml;hrung in dem ausgew&auml;hlten Objekttyp eingeblendet, solange der zugeordnete Status besteht. In diesem Fall ist auch der auf der Schaltfl&auml;che erscheinende Text auszuf&uuml;llen.
     F&uuml;r den Objekttyp Genehmigung ist die Einblendung von Schaltfl&auml;chen (noch) nicht vorgesehen.
 ');
-INSERT INTO txt VALUES ('H5513', 'English', 'Event: It has to be distinguished between three event types:  For "On set" the action is performed, if the target state is reached, for "On leave", if this state is left.
+INSERT INTO txt VALUES ('H5513', 'English', 'Event: It has to be distinguished between the following event types:  For "On set" the action is performed, if the target state is reached, for "On leave", if this state is left.
+    With "While set" the middleware performs the action repeatedly in the interval of the "While set" actions for every ticket in the assigned state. It is intended for a forward that waits for something, e.g. the conditional forward with rollout check. The event is therefore only available for the action type "Auto-forward" (fixed or conditional target state) with scope Ticket; other action types would e.g. send emails or write data again on every run. Selecting it while no scope is chosen yet sets the scope Ticket; while it is selected, only the scope Ticket can be chosen. For the auto-forward no confirmation via UI message is offered then, as no user is involved.
     With "Offer button" a button for manual execution is displayed in the selected object type as long as it is in the assigned state. In this case also the text for the button has to be filled.
     For approval objects the display of buttons is not provided (yet).
 ');
@@ -7708,9 +7736,11 @@ INSERT INTO txt VALUES ('H5514', 'German',  'Phase: Hier kann die Aktion f&uuml;
 INSERT INTO txt VALUES ('H5514', 'English', 'Phase: Here the action can be permitted for all phases or restricted on a selected phase.');
 INSERT INTO txt VALUES ('H5515', 'German',  'Geltungsbereich: Hier wird festgelegt, auf welchen Objekttyp (Ticket, fachlicher Auftrag, Implementierungs-Auftrag, Genehmigung) sich die Aktion bezieht.
     F&uuml;r Request Task oder Implementation Task kann in einer weiteren Auswahl der zu ber&uuml;cksichtigende Tasktyp eingeschr&auml;nkt werden.
+    Bei dem Ereignis "Solange gesetzt" ist nur der Geltungsbereich Ticket m&ouml;glich.
 ');
 INSERT INTO txt VALUES ('H5515', 'English', 'Scope: Here it can be defined, to which object type (Ticket, Request Task, Implementation Task, Approval) the action should reference.
     For Request Task or Implementation Task the considered task type can be restricted in a further selection field.
+    With the event "While set" only the scope Ticket is possible.
 ');
 INSERT INTO txt VALUES ('H5521', 'German',  'Spezifische Parameter je nach ausgew&auml;hltem Aktionstyp: Hier wird definiert, was bei der Aktion passieren soll.');
 INSERT INTO txt VALUES ('H5521', 'English', 'Specific parameters depending on selected action type: Here can be defined, what should happen in the action.');
@@ -7742,15 +7772,19 @@ INSERT INTO txt VALUES ('H5527', 'German',  'Email verschicken: Es kann zwischen
 INSERT INTO txt VALUES ('H5527', 'English', 'Send Email: There are different options for the direct recipients and optionally for the recipients in Cc to be chosen.
     Furtheron subject and body of the email message have to be defined here. Attached Content defines which workflow content is included in the email: as a file for layouts with attachments, or in place of the @@CONTENT@@ placeholder for layouts without attachments.
 ');
-INSERT INTO txt VALUES ('H5528', 'German',  'Bedingt: W&auml;hlt einen Pr&uuml;faufruf aus. Fuer "Policy-Pr&uuml;fung" wird eine Mehrfachauswahl der verfuegbaren Policies angeboten.
+INSERT INTO txt VALUES ('H5528', 'German',  'Bedingt: W&auml;hlt einen Pr&uuml;faufruf aus: "Policy-Pr&uuml;fung" oder "Rollout-Pr&uuml;fung". Fuer "Policy-Pr&uuml;fung" wird eine Mehrfachauswahl der verfuegbaren Policies angeboten.
     Optional kann ein Label gesetzt werden; dann wird dieses mit dem Pr&uuml;fergebnis "true" oder "false" in den AdditionalInfo der gepr&uuml;ften Request Tasks gespeichert.
-    Gepr&uuml;ft werden nur die in den Request Tasks des aufrufenden Tickets angeforderten Regeln. Der Status "Falls konform" wird nur verwendet, wenn alle ausgew&auml;hlten Policies ohne Verstoss pr&uuml;fen.
-    Andernfalls wird "Falls nicht konform" verwendet.
+    Bei der Policy-Pr&uuml;fung werden nur die in den Request Tasks des aufrufenden Tickets angeforderten Regeln gepr&uuml;ft. Der Status "Falls konform" wird nur verwendet, wenn alle ausgew&auml;hlten Policies ohne Verstoss pr&uuml;fen.
+    Andernfalls wird "Falls nicht konform" verwendet, oder der Status bei Fehler, wenn eine Fehlerbedingung zutrifft.
+    Als Zielstatus kann auch "Im Status bleiben" gew&auml;hlt werden: Das Objekt bleibt dann im aktuellen Status, z.B. um die Pr&uuml;fung mit dem Ereignis "Solange gesetzt" sp&auml;ter zu wiederholen. Ein Zielstatus gleich dem aktuellen Status wirkt ebenso.
+    Der Zielstatus "Automatisch" wird bei der bedingten Weiterleitung nicht unterst&uuml;tzt: Mit ihm gespeicherte Aktionen lassen das Objekt im aktuellen Status und schreiben eine Warnung ins Log.
 ');
-INSERT INTO txt VALUES ('H5528', 'English', 'Conditional: Select a check to execute. For "Policy Check", a multiselect of the available policies is shown.
-    You can optionally set a label; if set, that label is stored with the check result "true" or "false" in the AdditionalInfo of the checked request tasks. 
-    Only the rules requested in the request tasks of the calling ticket are checked. The "If compliant state" target is used only if all selected policies pass without violations.
-    Otherwise, the "If not compliant state" target is used.
+INSERT INTO txt VALUES ('H5528', 'English', 'Conditional: Select a check to execute: "Policy Check" or "Rollout Check". For "Policy Check", a multiselect of the available policies is shown.
+    You can optionally set a label; if set, that label is stored with the check result "true" or "false" in the AdditionalInfo of the checked request tasks.
+    For the policy check, only the rules requested in the request tasks of the calling ticket are checked. The "If compliant state" target is used only if all selected policies pass without violations.
+    Otherwise, the "If not compliant state" target is used, or the error state if an error condition applies.
+    "Remain in state" can be selected as target as well: the object then stays in its current state, e.g. to repeat the check later with the event "While set". A target equal to the current state has the same effect.
+    The target "Automatic" is not supported by the conditional auto-forward: actions saved with it keep the object in its current state and write a warning to the log.
 ');
 INSERT INTO txt VALUES ('H5529', 'German',  'Modellierung aktualisieren: Hier kann einer der unter Modellierungseinstellungen definierten Integrationsstatus ausgew&auml;hlt werden. Der Wert "Keine(r/s)" bedeutet, dass kein Modellierungsstatus gesetzt wird.');
 INSERT INTO txt VALUES ('H5529', 'English', 'Update Modelling: Select one of the integration states defined in the modelling settings. The value "None" means that no modelling state is set.');
@@ -7786,6 +7820,18 @@ INSERT INTO txt VALUES ('H5539', 'German',  'Request Tasks nach Task-Typ b&uuml;
 INSERT INTO txt VALUES ('H5539', 'English', 'Bundle request tasks by task type: If enabled and Requested Connections is selected as attached content, the email contains all matching request tasks of the same task type. Automatic single delivery per task type is only applied when the workflow executes email actions through a collector, i.e. when a ticket is promoted together with its request tasks. In other flows, the option affects the email content but does not necessarily reduce the number of triggered state actions.');
 INSERT INTO txt VALUES ('H5540', 'German',  'Antrags-Auftr&auml;ge an externes Ticketsystem bef&ouml;rdern auf: Antrags-Auftr&auml;ge, deren Management den Umsetzungsmodus externes Ticketsystem mit gew&auml;hltem System hat, bekommen keine Implementierungs-Auftr&auml;ge, da das externe Ticketsystem sie selbst plant. Die Aktion setzt sie nach der Genehmigung auf diesen Status, damit sie das Ticket nicht in der Planung festhalten. Empfohlen ist der Status, an dem &quot;Externe Anfragen erzeugen&quot; h&auml;ngt: der Endstatus der letzten aktiven Phase vor der Implementierung, z.B. &quot;Approved&quot;, mit Planungsphase &quot;Planned&quot;. Ohne Angabe gilt der niedrigste Eingangsstatus der Implementierung aus der Statusmatrix des Antrags-Auftrags; liegt dieser unter dem Endstatus einer aktiven Planung oder Pr&uuml;fung, weist das Speichern darauf hin, und der Status muss hier eingestellt werden. Der Status darf weder unter dem niedrigsten Eingangsstatus der Implementierung noch unter dem Endstatus einer aktiven Planung oder Pr&uuml;fung liegen. Ohne solche Antrags-Auftr&auml;ge hat die Einstellung keine Wirkung.');
 INSERT INTO txt VALUES ('H5540', 'English', 'Promote request tasks of an external ticket system to: Request tasks whose management has the implementation mode external ticket system with a selected system get no implementation tasks, as the external ticket system plans them itself. After the approval the action sets them to this state, so that they do not hold the ticket in the planning. Recommended is the state &quot;Create external requests&quot; is attached to: the end state of the last active phase before the implementation, e.g. &quot;Approved&quot;, with planning phase &quot;Planned&quot;. If not set, the lowest input state of the implementation in the state matrix of the request task applies; if it is below the end state of an active planning or verification phase, saving points this out and the state has to be set here. The state must neither be below the lowest input state of the implementation nor below the end state of an active planning or verification phase. Without such request tasks the setting has no effect.');
+INSERT INTO txt VALUES ('H5540a', 'German',  'Rollout-Pr&uuml;fung: Pr&uuml;ft, ob jedes in den Implementierungs-Auftr&auml;gen (bzw. im fachlichen Auftrag ohne Implementierungs-Auftr&auml;ge) des Tickets betroffene Management von einem Import erfolgreich importiert wurde, der nach Abschluss der Implementierung (sp&auml;testes Ende der Implementierungs-Auftr&auml;ge) gestartet ist. Untergeordnete Managements gelten mit dem Import ihres &uuml;bergeordneten Managements als importiert.
+    Typischerweise wird die Aktion (Geltungsbereich Ticket, Ereignis "Solange gesetzt") dem Status zugeordnet, der "alle Implementierungen erledigt" bedeutet, z.B. "Implementiert". Liegen alle Importe vor, wird das Ticket in den Status "Falls importiert" verschoben. F&uuml;r "Falls nicht importiert" wird "Im Status bleiben" gew&auml;hlt, damit bis zum n&auml;chsten Lauf gewartet wird. Ein Status bei Fehler mit Zeit&uuml;berschreitung (sollte mindestens zwei Import-Intervalle abdecken) begrenzt das Warten: Fehlen nach Ablauf der Zeit noch Importe, wird das Ticket in den Status bei Fehler verschoben.
+    Beim Verschieben wird das Ergebnis als Kommentar am Ticket festgehalten. Benachrichtigungen und Alarme werden als Aktionen ("Email verschicken", "Alarm ausl&ouml;sen") der Zielstatus eingerichtet.');
+INSERT INTO txt VALUES ('H5540a', 'English', 'Rollout check: Checks whether every management affected by the implementation tasks of the ticket (resp. by the request task if it has no implementation tasks) has been imported successfully by an import started after the implementation was completed (latest end of the implementation tasks). Sub-managements count as imported with the import of their super management.
+    Typically the action (scope ticket, event "While set") is attached to the state meaning "all implementations done", e.g. "Implemented". If all imports are found, the ticket is moved into the "If imported state". For "If not imported state" select "Remain in state", so that the check waits for the next run. An error state with a timeout (should cover at least two import intervals) limits the waiting time: if imports are still missing when the time is up, the ticket is moved into the error state.
+    When the ticket is moved, the result is recorded as a ticket comment. Notifications and alerts are set up as actions ("Send email", "Set alert") of the target states.');
+INSERT INTO txt VALUES ('H5540b', 'German',  'Status bei Fehler und Fehlerbedingungen: Ist ein Status bei Fehler gesetzt, werden die Fehlerbedingungen gepr&uuml;ft, wenn die Pr&uuml;fung nicht bestanden ist. Trifft eine zu, wird das Objekt in den Status bei Fehler statt in den Status "Falls nicht konform" bzw. "Falls nicht importiert" verschoben. Eine bestandene Pr&uuml;fung f&uuml;hrt immer in den Status "Falls konform" bzw. "Falls importiert", auch nach einer Zeit&uuml;berschreitung.
+    Aktuell gibt es die Bedingung Zeit&uuml;berschreitung: Das Objekt ist l&auml;nger als die angegebenen Minuten im aktuellen Status. Die Zeit wird ab dem von der Middleware aufgezeichneten Statuswechsel gemessen; ohne aufgezeichneten Wechsel in den aktuellen Status greift die Zeit&uuml;berschreitung nicht. Die Zeit&uuml;berschreitung wird zusammen mit dem Ergebnis der Pr&uuml;fung (z.B. den noch fehlenden Managements) als Kommentar am Ticket festgehalten.');
+INSERT INTO txt VALUES ('H5540b', 'English', 'Error state and error conditions: If an error state is set, the error conditions are checked when the check has not passed. If one of them applies, the object is moved into the error state instead of the "If not compliant state" resp. "If not imported state". A passed check always leads to the "If compliant state" resp. "If imported state", even after a timeout.
+    Currently there is the condition timeout: the object has been in its current state for longer than the given minutes. The time is measured from the state change recorded by the middleware; without a recorded change into the current state the timeout does not apply. The timeout is recorded as a ticket comment together with the result of the check (e.g. the managements still missing).');
+INSERT INTO txt VALUES ('H5540c', 'German',  'Intervall der Aktionen "Solange gesetzt" (in Minuten): legt fest, wie oft die Middleware die Aktionen mit dem Ereignis "Solange gesetzt" ausf&uuml;hrt (Standard 10). Mit 0 werden diese Aktionen nicht ausgef&uuml;hrt.');
+INSERT INTO txt VALUES ('H5540c', 'English', 'Interval of "While set" actions (in minutes): defines how often the middleware performs the actions with the event "While set" (default 10). With 0 these actions are not performed.');
 INSERT INTO txt VALUES ('H5541', 'German',  'In der Status-Matrix werden die verarbeitbaren Status pro Phase und Tasktyp festgelegt.
     Es gibt eine Master-Matrix, welche die Eigenschaften auf Ticket-Ebene beschreibt, sowie und f&uuml;r jeden Tasktyp separate Matrizen.
     Oberhalb der Konfigurationsauswahl k&ouml;nnen Sichtbarkeitsgruppen und &Uuml;bergangsgruppen bearbeitet sowie neue leere Konfigurationen oder Kopien einer ausgew&auml;hlten Konfiguration angelegt werden. Nur inaktive Konfigurationen k&ouml;nnen gel&ouml;scht werden; nicht mehr verwendete Phasenmatrizen werden dabei ebenfalls entfernt. Mitglieder von Sichtbarkeitsgruppen k&ouml;nnen als DN eingegeben oder &uuml;ber die Benutzer- und Gruppensuche ausgew&auml;hlt werden. Beim L&ouml;schen einer Sichtbarkeitsgruppe wird ihre Zuordnung zu &Uuml;bergangsgruppen entfernt. Beim L&ouml;schen einer &Uuml;bergangsgruppe werden auch ihre &Uuml;berg&auml;nge und Phasenzuordnungen gel&ouml;scht. Genau eine Konfiguration ist aktiv und wird zur Laufzeit verwendet.

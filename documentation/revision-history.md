@@ -2,6 +2,9 @@
 
 ## 9.9.6 - 29.11.2026
 
+- request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
+  - creating implementation tasks no longer refreshes snapshots implicitly; when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
+  - installation and upgrade provide the action but do not attach it to a state or alter existing workflow assignments
 - CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
 - dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
 - dependencies: update NuGet packages (AngleSharp to 1.11.0)

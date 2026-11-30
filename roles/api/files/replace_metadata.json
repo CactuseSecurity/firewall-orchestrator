@@ -3264,6 +3264,21 @@
                   "using": {
                     "foreign_key_constraint_on": "ticket_id"
                   }
+                },
+                {
+                  "name": "changer_user",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "changer_id": "uiuser_id"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "uiuser",
+                        "schema": "public"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -4554,6 +4569,17 @@
               "select_permissions": [
                 {
                   "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "connection_id",
+                      "app_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
                   "permission": {
                     "columns": [
                       "connection_id",
@@ -7503,7 +7529,10 @@
                     ],
                     "filter": {
                       "config_key": {
-                        "_eq": "importerHostName"
+                        "_in": [
+                          "importerHostName",
+                          "sshLegacyKeyExchange"
+                        ]
                       }
                     }
                   },
@@ -7547,6 +7576,59 @@
             },
             {
               "table": {
+                "name": "device_specific_config_snapshot",
+                "schema": "public"
+              },
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "content",
+                      "description",
+                      "fwo_version",
+                      "name"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "content",
+                      "created",
+                      "description",
+                      "fwo_version",
+                      "id",
+                      "name"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "content",
+                      "created",
+                      "description",
+                      "fwo_version",
+                      "id",
+                      "name"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
                 "name": "config",
                 "schema": "public"
               },
@@ -7556,6 +7638,21 @@
                   "using": {
                     "foreign_key_constraint_on": "config_user"
                   }
+                },
+                {
+                  "name": "config_user_key",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "config_key": "config_key"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "config_user_key",
+                        "schema": "public"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -7563,9 +7660,20 @@
                   "role": "approver",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7578,9 +7686,20 @@
                   "role": "auditor",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_key",
@@ -7593,9 +7712,20 @@
                   "role": "implementer",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7623,9 +7753,20 @@
                   "role": "modeller",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_key",
@@ -7638,9 +7779,20 @@
                   "role": "planner",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7653,9 +7805,20 @@
                   "role": "recertifier",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_key",
@@ -7668,9 +7831,20 @@
                   "role": "reporter",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7683,9 +7857,20 @@
                   "role": "reporter-viewall",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7698,9 +7883,20 @@
                   "role": "requester",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -7713,9 +7909,20 @@
                   "role": "reviewer",
                   "permission": {
                     "check": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "config_user",
@@ -8000,11 +8207,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8014,11 +8247,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8028,11 +8287,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8056,11 +8341,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8070,11 +8381,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8084,11 +8421,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8098,11 +8461,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8112,11 +8501,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8126,11 +8541,37 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 {
@@ -8140,11 +8581,135 @@
                       "config_value"
                     ],
                     "filter": {
-                      "config_user": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
                     },
-                    "check": null
+                    "check": {
+                      "_and": [
+                        {
+                          "config_user": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "config_user_key": {
+                            "config_key": {
+                              "_is_null": false
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "config_user_key",
+                "schema": "public"
+              },
+              "select_permissions": [
+                {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "reporter",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "reporter-viewall",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "config_key"
+                    ],
+                    "filter": {}
                   }
                 }
               ]
@@ -8457,6 +9022,18 @@
                       "table": {
                         "name": "tenant_to_device",
                         "schema": "public"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rule_hits",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "dev_id",
+                      "table": {
+                        "name": "rule_hit",
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -8974,28 +9551,6 @@
                   }
                 },
                 {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "name",
-                      "id"
-                    ],
-                    "filter": {}
-                  },
-                  "comment": ""
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "name",
-                      "id"
-                    ],
-                    "filter": {}
-                  },
-                  "comment": ""
-                },
-                {
                   "role": "reporter-viewall",
                   "permission": {
                     "columns": [
@@ -9116,6 +9671,12 @@
                   }
                 },
                 {
+                  "name": "impltask",
+                  "using": {
+                    "foreign_key_constraint_on": "impltask_id"
+                  }
+                },
+                {
                   "name": "ticket",
                   "using": {
                     "foreign_key_constraint_on": "ticket_id"
@@ -9138,6 +9699,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -9165,6 +9727,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -9182,6 +9745,7 @@
                   "permission": {
                     "columns": [
                       "id",
+                      "impltask_id",
                       "ticket_id",
                       "locked",
                       "ext_query_variables",
@@ -9217,6 +9781,7 @@
                       "ext_ticket_system",
                       "finish_date",
                       "id",
+                      "impltask_id",
                       "last_creation_response",
                       "last_processing_response",
                       "locked",
@@ -10352,6 +10917,74 @@
                     ],
                     "filter": {},
                     "check": {}
+                  }
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "rule_hit_import_request",
+                "schema": "public"
+              },
+              "object_relationships": [
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ]
+                  }
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "requested_at"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "requested_at"
+                    ],
+                    "filter": {},
+                    "check": null
                   }
                 }
               ],
@@ -12416,7 +13049,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ]
                   },
                   "comment": ""
@@ -12453,8 +13087,12 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
-                    ]
+                      "active",
+                      "email_priority"
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12490,8 +13128,12 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
-                    ]
+                      "active",
+                      "email_priority"
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12527,8 +13169,12 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
-                    ]
+                      "active",
+                      "email_priority"
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -12564,8 +13210,12 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
-                    ]
+                      "active",
+                      "email_priority"
+                    ],
+                    "set": {
+                      "user_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 }
@@ -12602,7 +13252,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "notification_client": {
@@ -12643,7 +13294,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {}
                   },
@@ -12680,7 +13332,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "notification_client": {
@@ -12721,7 +13374,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {}
                   },
@@ -12758,7 +13412,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -12808,7 +13463,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "notification_client": {
@@ -12849,7 +13505,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -12899,7 +13556,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -12949,7 +13607,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -12999,7 +13658,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "notification_client": {
@@ -13040,7 +13700,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "notification_client": {
@@ -13083,7 +13744,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_and": [
@@ -13140,7 +13802,8 @@
                     "columns": [
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {},
                     "check": {}
@@ -13178,7 +13841,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -13242,7 +13906,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -13306,7 +13971,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -13370,7 +14036,8 @@
                       "user_id",
                       "last_sent",
                       "logging",
-                      "active"
+                      "active",
+                      "email_priority"
                     ],
                     "filter": {
                       "_or": [
@@ -14189,6 +14856,7 @@
                       "obj_ip",
                       "obj_ip_end",
                       "obj_name",
+                      "obj_member_names",
                       "obj_typ_id",
                       "removed"
                     ],
@@ -14213,8 +14881,10 @@
                           "obj_typ_id": {
                             "_in": [
                               1,
+                              2,
                               3,
                               4,
+                              11,
                               12
                             ]
                           }
@@ -14396,6 +15066,39 @@
                     "filter": {},
                     "allow_aggregations": true
                   }
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "objgrp_id",
+                      "objgrp_member_id",
+                      "removed",
+                      "active"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "object": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "active": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed": {
+                            "_is_null": true
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
                 },
                 {
                   "role": "recertifier",
@@ -16929,7 +17632,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -16975,7 +17681,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -16999,7 +17708,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17022,7 +17734,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17045,7 +17760,10 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_owner_id": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -17246,7 +17964,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17272,7 +17994,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17298,7 +18024,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17324,7 +18054,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17350,7 +18084,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -17536,7 +18274,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17555,7 +18296,10 @@
                       "report_schedule_repetitions",
                       "report_template_id",
                       "report_schedule_start_time"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -17575,7 +18319,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17594,7 +18341,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -17613,7 +18363,10 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ]
+                    ],
+                    "set": {
+                      "report_schedule_owner": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -17788,7 +18541,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17812,7 +18569,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17836,7 +18597,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17860,7 +18625,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -17884,7 +18653,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -18367,7 +19140,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18383,7 +19159,10 @@
                       "report_parameters",
                       "report_template_comment",
                       "report_template_create"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   },
                   "comment": ""
                 },
@@ -18400,7 +19179,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18416,7 +19198,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 },
                 {
@@ -18432,7 +19217,10 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ]
+                    ],
+                    "set": {
+                      "report_template_owner": "x-hasura-user-id"
+                    }
                   }
                 }
               ],
@@ -18606,7 +19394,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18627,7 +19419,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18648,7 +19444,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18669,7 +19469,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 },
                 {
@@ -18690,7 +19494,11 @@
                         "_eq": "X-Hasura-User-Id"
                       }
                     },
-                    "check": null
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    }
                   }
                 }
               ],
@@ -20954,6 +21762,18 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "rule_hits",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "rule_metadata_id",
+                      "table": {
+                        "name": "rule_hit",
+                        "schema": "firewall"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -21117,6 +21937,261 @@
                     "columns": [],
                     "filter": {},
                     "check": {}
+                  }
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "rule_hit",
+                "schema": "firewall"
+              },
+              "object_relationships": [
+                {
+                  "name": "device",
+                  "using": {
+                    "foreign_key_constraint_on": "dev_id"
+                  }
+                },
+                {
+                  "name": "rule_metadatum",
+                  "using": {
+                    "foreign_key_constraint_on": "rule_metadata_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ]
+                  }
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "reporter",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "dev_id": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            },
+                            {
+                              "device": {
+                                "mgm_id": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "role": "reporter-viewall",
+                  "permission": {
+                    "columns": [
+                      "dev_id",
+                      "rule_last_hit",
+                      "rule_metadata_id"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "columns": [
+                      "rule_last_hit"
+                    ],
+                    "filter": {},
+                    "check": null
                   }
                 }
               ],
@@ -23761,6 +24836,7 @@
                       "mgm_id",
                       "removed",
                       "svc_id",
+                      "svc_member_names",
                       "svc_name",
                       "svc_port",
                       "svc_port_end",
@@ -23785,7 +24861,10 @@
                         },
                         {
                           "svc_typ_id": {
-                            "_eq": 1
+                            "_in": [
+                              1,
+                              2
+                            ]
                           }
                         }
                       ]
@@ -24305,7 +25384,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24326,7 +25406,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24348,7 +25429,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24369,7 +25451,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24391,7 +25474,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24413,7 +25497,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   },
@@ -24435,7 +25520,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24456,7 +25542,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24478,7 +25565,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24500,7 +25588,8 @@
                       "dev_typ_id",
                       "dev_typ_comment",
                       "dev_typ_predef_obj",
-                      "dev_typ_predef_svc"
+                      "dev_typ_predef_svc",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -24522,7 +25611,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -24543,7 +25633,8 @@
                       "dev_typ_predef_obj",
                       "dev_typ_predef_svc",
                       "dev_typ_version",
-                      "is_pure_routing_device"
+                      "is_pure_routing_device",
+                      "dev_typ_supports_rule_hits"
                     ],
                     "filter": {}
                   }
@@ -25277,6 +26368,16 @@
                   }
                 },
                 {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "track_id",
+                      "track_name"
+                    ],
+                    "filter": {}
+                  }
+                },
+                {
                   "role": "modeller",
                   "permission": {
                     "columns": [
@@ -25548,6 +26649,39 @@
                     "filter": {},
                     "allow_aggregations": true
                   }
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcgrp_member_id",
+                      "removed",
+                      "active"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "service": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "active": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed": {
+                            "_is_null": true
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
                 },
                 {
                   "role": "recertifier",
@@ -31095,6 +32229,12 @@
                   }
                 },
                 {
+                  "name": "object_task",
+                  "using": {
+                    "foreign_key_constraint_on": "object_task_id"
+                  }
+                },
+                {
                   "name": "object",
                   "using": {
                     "foreign_key_constraint_on": "network_object_id"
@@ -31157,7 +32297,8 @@
                       "user_id",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 },
@@ -31184,7 +32325,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -31212,7 +32354,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -31240,7 +32383,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 },
@@ -31267,7 +32411,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ]
                   }
                 }
@@ -31295,7 +32440,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31322,7 +32468,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31349,7 +32496,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31376,7 +32524,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31404,7 +32553,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31432,7 +32582,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31459,7 +32610,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31487,7 +32639,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -31515,7 +32668,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31542,7 +32696,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -31571,7 +32726,8 @@
                       "implementation_action",
                       "start_time",
                       "end_time",
-                      "time_obj_id"
+                      "time_obj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": null
@@ -31866,6 +33022,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31896,6 +33053,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31926,6 +33084,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31956,6 +33115,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -31987,6 +33147,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32018,6 +33179,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32048,6 +33210,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32079,6 +33242,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32110,6 +33274,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32140,6 +33305,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "rule_position",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -32184,6 +33350,7 @@
                       "assigned_group",
                       "current_handler",
                       "recent_handler",
+                      "rule_position",
                       "start",
                       "state_id",
                       "stop"
@@ -32524,6 +33691,12 @@
                   }
                 },
                 {
+                  "name": "object_task",
+                  "using": {
+                    "foreign_key_constraint_on": "object_task_id"
+                  }
+                },
+                {
                   "name": "service",
                   "using": {
                     "foreign_key_constraint_on": "service_id"
@@ -32773,7 +33946,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -32807,7 +33981,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -33028,7 +34203,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   },
                   "comment": ""
@@ -33249,7 +34425,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ]
                   }
                 }
@@ -33283,7 +34460,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33316,7 +34494,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33349,7 +34528,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33382,7 +34562,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33416,7 +34597,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33450,7 +34632,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33483,7 +34666,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33517,7 +34701,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   },
@@ -33551,7 +34736,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33584,7 +34770,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {}
                   }
@@ -33619,7 +34806,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": {
@@ -33768,6 +34956,7 @@
                       "flow_nwobj_id",
                       "flow_svcgrp_id",
                       "flow_svcobj_id",
+                      "object_task_id",
                       "flow_timeobj_id"
                     ],
                     "filter": {},
@@ -33803,7 +34992,8 @@
                       "start_time",
                       "end_time",
                       "time_obj_id",
-                      "flow_timeobj_id"
+                      "flow_timeobj_id",
+                      "object_task_id"
                     ],
                     "filter": {},
                     "check": {
@@ -34097,6 +35287,57 @@
                 }
               ],
               "insert_permissions": [
+                {
+                  "role": "approver",
+                  "permission": {
+                    "check": {
+                      "_and": [
+                        {
+                          "task_type": {
+                            "_eq": "object_create"
+                          }
+                        },
+                        {
+                          "request_action": {
+                            "_eq": "create"
+                          }
+                        },
+                        {
+                          "locked": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "ticket": {
+                            "locked": {
+                              "_eq": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "columns": [
+                      "ticket_id",
+                      "locked",
+                      "task_type",
+                      "title",
+                      "mgm_id",
+                      "state_id",
+                      "task_number",
+                      "request_action",
+                      "rule_action",
+                      "rule_tracking",
+                      "target_begin_date",
+                      "target_end_date",
+                      "reason",
+                      "additional_info",
+                      "free_text",
+                      "svc_grp_id",
+                      "nw_obj_grp_id"
+                    ]
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "middleware-server",
                   "permission": {
@@ -34704,6 +35945,38 @@
                 }
               ],
               "delete_permissions": [
+                {
+                  "role": "approver",
+                  "permission": {
+                    "filter": {
+                      "_and": [
+                        {
+                          "task_type": {
+                            "_eq": "object_create"
+                          }
+                        },
+                        {
+                          "request_action": {
+                            "_eq": "create"
+                          }
+                        },
+                        {
+                          "locked": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "ticket": {
+                            "locked": {
+                              "_eq": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
                 {
                   "role": "requester",
                   "permission": {
@@ -35522,6 +36795,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35539,6 +36813,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35556,6 +36831,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35573,6 +36849,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35590,6 +36867,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35607,6 +36885,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35624,6 +36903,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -35641,6 +36921,7 @@
                     "columns": [
                       "active",
                       "phase_visibility_mode",
+                      "promotion_mode",
                       "name",
                       "phase",
                       "id",
@@ -37219,7 +38500,33 @@
               "function": {
                 "name": "devices_in_path",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "approver"
+                },
+                {
+                  "role": "auditor"
+                },
+                {
+                  "role": "implementer"
+                },
+                {
+                  "role": "middleware-server"
+                },
+                {
+                  "role": "modeller"
+                },
+                {
+                  "role": "planner"
+                },
+                {
+                  "role": "requester"
+                },
+                {
+                  "role": "reviewer"
+                }
+              ]
             },
             {
               "function": {
@@ -37231,19 +38538,34 @@
               "function": {
                 "name": "get_visible_devices_per_tenant",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
                 "name": "get_visible_managements_per_tenant",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
                 "name": "recert_get_one_owner_one_mgm",
                 "schema": "public"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             },
             {
               "function": {
@@ -37253,7 +38575,12 @@
               "configuration": {
                 "custom_root_fields": {},
                 "exposed_as": "query"
-              }
+              },
+              "permissions": [
+                {
+                  "role": "middleware-server"
+                }
+              ]
             }
           ],
           "configuration": {

@@ -51,6 +51,10 @@ namespace FWO.Services.Workflow
                     Title = reqTask.Title,
                     TaskNumber = reqTask.TaskNumber,
                     TaskType = reqTask.TaskType,
+                    RequestAction = reqTask.RequestAction,
+                    RuleAction = reqTask.RuleAction,
+                    Tracking = reqTask.Tracking,
+                    SelectedDevices = reqTask.SelectedDevices,
                     Owners = [new() { Owner = owner }],
                     Reason = reqTask.Reason,
                     ManagementId = reqTask.ManagementId,
@@ -97,15 +101,8 @@ namespace FWO.Services.Workflow
         /// <returns>True if the stored ticket could be read.</returns>
         private async Task<bool> TryReloadSavedTicket(long ticketId)
         {
-            WfTicket inMemoryTicket = wfHandler.ActTicket;
-            WfTicket? storedTicket = await wfHandler.ResolveTicket(ticketId);
-            if (storedTicket?.Id == ticketId)
-            {
-                return true;
-            }
-            // a failed read yields an empty ticket, which ResolveTicket has made the current one
-            wfHandler.SetTicketEnv(inMemoryTicket);
-            return false;
+            // a failed read yields null and leaves the in-memory copy the current ticket
+            return await wfHandler.ResolveTicket(ticketId) != null;
         }
 
         public async Task<bool> PromoteTicket(long ticketId, string extReqState)
@@ -159,6 +156,7 @@ namespace FWO.Services.Workflow
             long ticketId = await wfHandler.SaveTicket(wfHandler.ActTicket);
             if (ticketId > 0)
             {
+                await CreateNewInterfaceImplTask(ticketId);
                 await AddRequesterInfoToImplTask(ticketId);
             }
             return ticketId;
@@ -203,6 +201,7 @@ namespace FWO.Services.Workflow
             }
 
             int promotedCount = 0;
+            using IDisposable stateChangeCommentScope = wfHandler.BeginStateChangeComment(comment);
             foreach (WfImplTask implTask in implTasks)
             {
                 await wfHandler.ContinueImplPhase(implTask);
@@ -244,7 +243,7 @@ namespace FWO.Services.Workflow
             wfHandler.ActTicket = new WfTicket()
             {
                 StateId = stateId,
-                Title = ticketTitle + wfHandler.Devices.FirstOrDefault(x => x.Id == deviceId)?.Name ?? "",
+                Title = ticketTitle + wfHandler.Devices.FirstOrDefault(x => x.Id == deviceId)?.Name,
                 Requester = userConfig.User,
                 Reason = ticketReason,
                 Priority = priority,
@@ -277,6 +276,23 @@ namespace FWO.Services.Workflow
             if (ticketId > 0 && !string.IsNullOrWhiteSpace(comment))
             {
                 await wfHandler.ConfAddCommentToTicket(comment);
+            }
+        }
+
+        /// <summary>
+        /// Creates the implementation task of the new interface request task of a ticket. Implementation tasks are not
+        /// created when a ticket is saved any more, but the interface workflow needs this task from the start.
+        /// </summary>
+        private async Task CreateNewInterfaceImplTask(long ticketId)
+        {
+            WfTicket? ticket = await wfHandler.ResolveTicket(ticketId);
+            if (ticket == null)
+            {
+                return;
+            }
+            foreach (WfReqTask reqTask in ticket.Tasks.Where(task => task.TaskType == WfTaskType.new_interface.ToString()))
+            {
+                await wfHandler.CreateNewInterfaceImplTask(reqTask);
             }
         }
 

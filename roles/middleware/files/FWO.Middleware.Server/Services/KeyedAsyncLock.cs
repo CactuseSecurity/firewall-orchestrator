@@ -77,6 +77,19 @@ namespace FWO.Middleware.Server.Services
         }
 
         /// <summary>
+        /// Whether a caller currently holds or waits for the given key.
+        /// </summary>
+        /// <param name="key">Key to look up.</param>
+        /// <returns>True while an entry exists for the key.</returns>
+        public bool Contains(TKey key)
+        {
+            lock (entriesLock)
+            {
+                return entries.ContainsKey(key);
+            }
+        }
+
+        /// <summary>
         /// Waits until the lock for the given key is acquired, unless a cap is exceeded.
         /// </summary>
         /// <param name="key">Key to serialize on.</param>
@@ -99,6 +112,28 @@ namespace FWO.Middleware.Server.Services
             {
                 RemoveReference(key, owner, entry);
                 throw;
+            }
+            return new Releaser(this, key, owner, entry);
+        }
+
+        /// <summary>
+        /// Acquires the lock for the given key only if it is free right now, without waiting for it.
+        /// </summary>
+        /// <param name="key">Key to serialize on.</param>
+        /// <param name="owner">Identity of the caller the per-owner cap is counted for.</param>
+        /// <returns>A handle that releases the lock when disposed, or null if the key is held or a cap is exceeded.</returns>
+        public IDisposable? TryAcquireImmediately(TKey key, string owner)
+        {
+            LockEntry? entry = TryAddReference(key, owner);
+            if (entry == null)
+            {
+                return null;
+            }
+
+            if (!entry.Semaphore.Wait(0))
+            {
+                RemoveReference(key, owner, entry);
+                return null;
             }
             return new Releaser(this, key, owner, entry);
         }

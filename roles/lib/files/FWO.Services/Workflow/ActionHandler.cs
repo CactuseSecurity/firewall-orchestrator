@@ -5,6 +5,7 @@ using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using FWO.Services.RulePositioning;
 using RestSharp;
 using System.Text.Json;
 
@@ -27,7 +28,7 @@ namespace FWO.Services.Workflow
         private string? ScopedUserEmailBcc { get; set; } = "";
         private readonly List<UserGroup>? UserGroups = [];
         private readonly string NoAuthUser = "No Auth User";
-        private static readonly object MiddlewareDelegationLock = new();
+        private static readonly Lock MiddlewareDelegationLock = new();
         private static readonly Dictionary<string, DateTime> MiddlewareDelegations = [];
         private static readonly TimeSpan MiddlewareDelegationDeduplicationWindow = TimeSpan.FromSeconds(5);
         /// <summary>
@@ -47,7 +48,8 @@ namespace FWO.Services.Workflow
 
 
         public ActionHandler(ApiConnection apiConnection, WfHandler wfHandler, List<UserGroup>? userGroups = null, bool useInMwServer = false,
-            IRequestedRulePolicyChecker? requestedRulePolicyChecker = null, IWorkflowRecipientResolver? workflowRecipientResolver = null)
+            IRequestedRulePolicyChecker? requestedRulePolicyChecker = null, IWorkflowRecipientResolver? workflowRecipientResolver = null,
+            IRulePositioningWorkflowCaller? rulePositioningWorkflowCaller = null)
         {
             this.apiConnection = apiConnection;
             this.wfHandler = wfHandler;
@@ -55,6 +57,9 @@ namespace FWO.Services.Workflow
             UserGroups = userGroups;
             this.requestedRulePolicyChecker = requestedRulePolicyChecker ?? wfHandler.RequestedRulePolicyChecker;
             this.workflowRecipientResolver = workflowRecipientResolver ?? wfHandler.WorkflowRecipientResolver;
+            this.rulePositioningWorkflowCaller = useInMwServer
+                ? rulePositioningWorkflowCaller ?? ServiceProvider.Services?.GetService(typeof(IRulePositioningWorkflowCaller)) as IRulePositioningWorkflowCaller
+                : null;
         }
 
         public async Task Init()
@@ -77,6 +82,11 @@ namespace FWO.Services.Workflow
             List<WfStateAction> stateActions = GetRelevantActions(statefulObject, scope);
             foreach (var action in stateActions.Where(x => x.Event == StateActionEvents.OfferButton.ToString()))
             {
+                // bundling regroups the tasks of the whole ticket, so it is only offered on ticket level
+                if (scope != WfObjectScopes.Ticket && action.ActionType == nameof(StateActionTypes.BundleTasks))
+                {
+                    continue;
+                }
                 if (action.Phase == "" || action.Phase == phase.ToString())
                 {
                     offeredActions.Add(action);
@@ -86,7 +96,7 @@ namespace FWO.Services.Workflow
         }
 
         public async Task DoStateChangeActions(WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner = null, long? ticketId = null, string? userGrpDn = null,
-            NotificationPlaceholderData? placeholderData = null)
+            NotificationPlaceholderData? placeholderData = null, WfReqTask? creatingRequestTask = null)
         {
             if (!statefulObject.StateChanged())
             {
@@ -107,7 +117,9 @@ namespace FWO.Services.Workflow
                 return;
             }
 
+            using IDisposable graphCacheScope = RulePositioningGraphCacheScope.Begin();
             await RecordStateChangeExecution(statefulObject, scope);
+            await ActivateRulePositioningForCreation(statefulObject, scope, creatingRequestTask);
 
             if (scope == WfObjectScopes.Ticket)
             {
@@ -180,7 +192,8 @@ namespace FWO.Services.Workflow
             RequestTaskEmailBundle = BuildRequestTaskEmailBundle(group);
             try
             {
-                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn);
+                // all items of the group share their placeholder values, as these are part of the bundle key
+                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn, item.PlaceholderData);
             }
             finally
             {
@@ -273,15 +286,7 @@ namespace FWO.Services.Workflow
             switch (action.ActionType)
             {
                 case nameof(StateActionTypes.AutoPromote):
-                    int? toState = await GetAutoPromoteTargetState(action.ExternalParams, statefulObject, scope);
-                    if (toState == null || states.FirstOrDefault(x => x.Id == toState) != null)
-                    {
-                        await wfHandler.AutoPromote(statefulObject, scope, toState);
-                        if (WfStateAction.HasConfirmUiMessage(action.ExternalParams))
-                        {
-                            wfHandler.DisplayMessage(null, action.Name, BuildAutoPromoteMessage(statefulObject), false);
-                        }
-                    }
+                    await PerformAutoPromote(action, statefulObject, scope);
                     break;
                 case nameof(StateActionTypes.AddApproval):
                     await SetScope(statefulObject, scope);
@@ -308,6 +313,9 @@ namespace FWO.Services.Workflow
                     break;
                 case nameof(StateActionTypes.CreateImplTasks):
                     await CreateImplTasks(action, statefulObject, scope);
+                    break;
+                case nameof(StateActionTypes.CreateExtRequests):
+                    await CreateExtRequests(action, statefulObject, scope);
                     break;
                 case nameof(StateActionTypes.UpdateConnectionOwner):
                     await UpdateConnectionOwner(owner, ticketId);
@@ -362,7 +370,7 @@ namespace FWO.Services.Workflow
                 StateChangedByCreation = statefulObject.StateChangedByCreation(),
                 Phase = wfHandler.Phase.ToString(),
                 ExecutionMode = wfHandler.userConfig.ExecutionMode,
-                NotificationPlaceholders = placeholderData,
+                NotificationPlaceholders = WithStateChangeComment(placeholderData),
                 EmailBundleId = wfHandler.WorkflowEmailBundleId ?? ""
             };
         }
@@ -555,7 +563,7 @@ namespace FWO.Services.Workflow
             }
         }
 
-        private long GetStatefulObjectId(WfStatefulObject statefulObject, WfObjectScopes scope)
+        private static long GetStatefulObjectId(WfStatefulObject statefulObject, WfObjectScopes scope)
         {
             return scope switch
             {
@@ -616,7 +624,7 @@ namespace FWO.Services.Workflow
             }
 
             string timeObjectPrecision = FlowIntegrationConfig.Parse(wfHandler.userConfig.ReqFlowIntegration).TimeObjectPrecision;
-            FlowDbCreator flowDbCreator = new(apiConnection, timeObjectPrecision);
+            FlowDbCreator flowDbCreator = new(apiConnection, timeObjectPrecision, wfHandler.userConfig.ReqTimeObjectOriginSuffixes);
             bool? success = await flowDbCreator.CreateFlowInFlowDb(action, statefulObject, scope, owner, ticketId);
             if (success != null)
             {
@@ -631,10 +639,14 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Creates the implementation tasks still missing for the ticket of the stateful object, using the same
-        /// logic as the automatic creation. Bundles from a preceding bundle tasks action are taken into account.
+        /// Creates the implementation tasks still missing, using the same logic as the automatic creation: in the
+        /// ticket scope for every open request task of the ticket, in the request task scope only for that task, a
+        /// bundled task together with its bundle once every member has reached the state. Bundles from a preceding
+        /// bundle tasks action are taken into account. Afterwards the request tasks in scope that are handed to an
+        /// external ticket system are promoted to the target state of the action, see
+        /// <see cref="CreateImplTasksActionParams"/>, as that system plans them itself.
         /// </summary>
-        /// <param name="action">The executed action.</param>
+        /// <param name="action">The executed action ("Create implementation tasks").</param>
         /// <param name="statefulObject">Ticket or request task the action is attached to.</param>
         /// <param name="scope">Scope of the stateful object.</param>
         public async Task CreateImplTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope)
@@ -645,8 +657,11 @@ namespace FWO.Services.Workflow
                 Log.WriteWarning("Create Implementation Tasks", $"Action '{action.Name}' found no ticket request tasks.");
                 return;
             }
-            int createdCount = await wfHandler.CreateMissingImplTasksForTicket(ticket);
+            WfReqTask? scopeTask = scope == WfObjectScopes.RequestTask ? statefulObject as WfReqTask : null;
+            int createdCount = await wfHandler.CreateMissingImplTasksForTicket(ticket, scopeTask, IsOfferedAsButton(action));
             Log.WriteDebug("Create Implementation Tasks", $"Action '{action.Name}' created {createdCount} implementation tasks for ticket {ticket.Id}.");
+            CreateImplTasksActionParams actionParams = CreateImplTasksActionParams.FromExternalParams(action.ExternalParams);
+            await wfHandler.PromoteRequestTasksOfExternalTicketSystem(wfHandler.ActTicket, scopeTask, actionParams.ExternalTicketSystemTargetStateId);
         }
 
         public async Task BundleTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner, long? ticketId)
@@ -659,7 +674,7 @@ namespace FWO.Services.Workflow
             }
 
             BundleTasksActionParams bundleParams = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
-            List<ComplianceNetworkZone> networkZones = await LoadBundleNetworkZones(bundleParams);
+            List<NetworkZone> networkZones = await LoadBundleNetworkZones(bundleParams);
             RequestTaskBundler bundler = new();
             LogUnresolvedCleanZoneTasks(action, ticket.Tasks, bundleParams, networkZones, bundler);
             Dictionary<long, string> bundleAssignments = bundler.BuildBundleAssignments(ticket.Tasks, bundleParams.BundleType,
@@ -705,7 +720,7 @@ namespace FWO.Services.Workflow
         /// Logs clean-zone bundling candidates whose source or destination IPs do not resolve to configured zones.
         /// </summary>
         private static void LogUnresolvedCleanZoneTasks(WfStateAction action, IEnumerable<WfReqTask> requestTasks,
-            BundleTasksActionParams bundleParams, List<ComplianceNetworkZone> networkZones, RequestTaskBundler bundler)
+            BundleTasksActionParams bundleParams, List<NetworkZone> networkZones, RequestTaskBundler bundler)
         {
             List<long> unresolvedTaskIds = bundler.FindTasksWithUnresolvedCleanZones(requestTasks, bundleParams.CleanZones, networkZones);
             if (unresolvedTaskIds.Count > 0)
@@ -723,7 +738,7 @@ namespace FWO.Services.Workflow
                 + $"{string.Join(", ", unresolvedTaskIds)} because source or destination IPs could not be resolved to configured matrix zones.";
         }
 
-        private async Task<List<ComplianceNetworkZone>> LoadBundleNetworkZones(BundleTasksActionParams bundleParams)
+        private async Task<List<NetworkZone>> LoadBundleNetworkZones(BundleTasksActionParams bundleParams)
         {
             if (!bundleParams.CleanZones || bundleParams.PolicyId == null || bundleParams.PolicyId <= 0)
             {
@@ -740,7 +755,13 @@ namespace FWO.Services.Workflow
                 return [];
             }
 
-            return await apiConnection.SendQueryAsync<List<ComplianceNetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId.Value }) ?? [];
+            return await apiConnection.SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId.Value }) ?? [];
+        }
+
+        /// <summary>Whether a person triggered the action by a button instead of a state change.</summary>
+        private static bool IsOfferedAsButton(WfStateAction action)
+        {
+            return action.Event == StateActionEvents.OfferButton.ToString();
         }
 
         private WfTicket? GetTicketForBundling(WfStatefulObject statefulObject, WfObjectScopes scope)
@@ -815,7 +836,7 @@ namespace FWO.Services.Workflow
                     source = "workflow",
                     userId = 0,
                     title = "Workflow state alert",
-                    description = description,
+                    description,
                     alertCode = (int)AlertCode.WorkflowAlert
                 };
                 await apiConnection.SendQueryAsync<ReturnIdWrapper>(MonitorQueries.addAlert, Variables);

@@ -98,6 +98,32 @@ including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 
   next login with password binds it again.
 - Directories that provide none of these attributes keep the binding by connection and dn only.
 
+## Session revocation
+
+A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
+(`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
+directories. When an administrator reduces the permissions of a user, the sessions of the affected local users are
+ended at once instead of when their access tokens expire:
+
+| Change | Ended sessions |
+|---|---|
+| Delete a user (`DELETE api/User`, or delete the local user only) | the user's (its refresh tokens are deleted with it) |
+| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | the user's |
+| Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
+| Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
+| Delete a group (`DELETE api/Group`) | those of all members of the group |
+
+Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
+Every UI session asks the middleware every 30 seconds whether its refresh token is still live
+(`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
+server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
+or cannot log in any more.
+
+The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
+works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
+matters. Changes made directly in an external directory are not noticed: they take effect at the next token refresh
+or login.
+
 ## Login limits
 
 Every login with credentials makes the middleware search and bind in the active LDAP connections. To keep
@@ -107,7 +133,7 @@ unauthenticated requests from turning into a flood of directory operations, the 
 | Limit | Default | Answer when exceeded |
 |---|---|---|
 | Credentialed login attempts per client address and minute | 30 | `429` with `A0006` and `Retry-After` |
-| Failed logins per user name and client address and minute (running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and calling host and minute (running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
 | Active LDAP connections one login may be tried against | 16 | `503` with `A0007` (logged as error) |
 | Logins waiting for LDAP at the same time | 32 | `429` with `A0006` |
 | LDAP operations running at the same time (user searches, password checks, group and role lookups of all logins) | 4 | queued until a slot is free |
@@ -121,16 +147,47 @@ more than 10 s for a login cannot be used for logins.
 Token refreshes are not rate limited, as they require a valid refresh token, but share the deadline; a refresh that
 runs out of time answers `503` without consuming the token.
 
-The client address is the one the local Apache reverse proxy appends to `X-Forwarded-For`. Addresses of the
-middleware host itself and the UI hosts are exempt from the per-client limit, because every login through the UI
-arrives from the UI server's address. The per-user failure limit still applies to them, so repeated wrong
-passwords for one user through the UI block further attempts for that user from the UI for up to a minute.
+The address of the calling host is the one the local Apache reverse proxy appends to `X-Forwarded-For`. The
+middleware host itself and the UI hosts (`login_trusted_client_hosts`) are trusted callers:
+
+- Their own address is exempt from the per-client limit.
+- They may report the client they log in for in `options.clientAddress` of `GetTokenPair` (and of the deprecated
+  `Get`). The login is then limited and logged with that address. The UI reports the address of the browser, which
+  it reads from the `X-Forwarded-For` entry appended by its own Apache reverse proxy.
+
+Logins through the UI are therefore limited per browser address, like direct logins, and no longer share the
+exemption of the UI server. Users who reach the UI through one shared address (NAT, terminal server) share the limit
+of that address; raise `login_client_attempts_per_minute` if 30 logins per minute are not enough for them. If
+another reverse proxy runs in front of the UI's Apache (e.g. with `ui_comm_mode=allow_http`), every UI user arrives
+with the address of that proxy: add it to `login_trusted_client_hosts` to exempt it from the per-client limit.
+
+`options.clientAddress` has to be exactly one IPv4 or IPv6 address in canonical notation, without port, brackets or
+scope id. Any other value is answered with `400` for every caller. A valid value from a caller that is not trusted
+is ignored and the address of the caller is used, so that a client cannot choose the address it is limited and
+logged with. This also applies to a UI on another host that is missing in `login_trusted_client_hosts`: its logins
+are limited and logged with the address of the UI host. Anyone who can send requests from a trusted host can report
+any client address, so keep the access to these hosts restricted.
+
+The per-user failure limit is counted per calling host, not per reported client: a trusted caller could otherwise
+evade it by reporting a new address with every attempt. Repeated wrong passwords for one user through the UI
+therefore block further attempts for that user from the UI for up to a minute, from whatever browser they come.
 This includes service accounts such as `importer` when they log in from the same host as the UI.
 
-As logins through the UI are not limited per client, the limits that apply to all logins together (logins waiting
-for LDAP, LDAP operations at the same time) can be reached by anyone who sends many logins with arbitrary user names
-through the UI login form. Other users then get `429` or `503` until the flood stops; the directories themselves are
-not overloaded.
+The limits that apply to all logins together (logins waiting for LDAP, LDAP operations at the same time) can still
+be reached by many logins with arbitrary user names from many addresses. Other users then get `429` or `503` until
+the flood stops; the directories themselves are not overloaded.
+
+### Client address in the logs
+
+Apache runs as reverse proxy in front of the UI and the middleware, so both would only see `127.0.0.1` as the source
+of a request. They therefore take the address of the client from the `X-Forwarded-For` entry Apache appends. Only
+that last entry is used and only from the local proxy, so an address a client sends in the header itself is ignored.
+
+- The UI logs the address of the browser with successful and failed logins, logouts and sessions it ends because
+  they were revoked (`from client address ...`). The address is read when the page is requested and kept for the
+  session; it is logged as `unknown` if it could not be determined.
+- The middleware logs the address with issued tokens, failed logins and logins refused by the login limits
+  (`from client ...`). For logins through the UI this is the address of the browser as reported by the UI.
 
 The limits can be changed in `/etc/fworch/fworch.json`; the middleware reads them at startup:
 
@@ -160,10 +217,17 @@ Every request to the middleware REST API with a user token counts against a budg
 the `x-hasura-uuid` claim): by default 600 requests per minute, with bursts of up to one minute's budget. The budget
 is refilled at least every 10 seconds (below 60 per minute: one request every 60 / value seconds); a configured value
 that cannot be refilled exactly within such a period is rounded by at most 3 requests per minute. Endpoints
-whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners` and the Flow catalog lists
-`getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`) additionally
-run at most 2 requests of one user at the same time; up to 4 further requests wait, the rest are rejected. Their
-request bodies are limited to 1 MiB (`413` above). Rejected requests get `429` with `Retry-After: 60`.
+whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners`, `getAvailableInterfacesForApp`,
+`getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
+`getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
+`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
+`Compliance/designatedZoneMatrix/zones`, the device specific settings export, import and snapshot endpoints
+(`GET DeviceSpecificSettings`, `DeviceSpecificSettings/Import`, `DeviceSpecificSettings/Snapshots`, `Snapshots/List`,
+`GET DeviceSpecificSettings/Snapshots/{id}`), the workflow configuration list, export and import (`WorkflowConfiguration/List`,
+`WorkflowConfiguration/Export`, `WorkflowConfiguration/Import`) and the user, tenant and LDAP lists `GET User`, `User/Get`, `GET Tenant`,
+`GET Group`, `Group/Get`, `Group/Members`, `Group/Memberships`, `Group/Resolve`) additionally run at most 2 requests
+of one user at the same time; up to 4 further requests wait, the rest are rejected. Their request bodies are limited
+to 1 MiB (`413` above). Rejected requests get `429` with `Retry-After: 60`.
 
 Service identities (`importer`, `middleware-server`), anonymous login tokens and unauthenticated requests are not
 counted here; logins are limited as described above.
@@ -178,8 +242,38 @@ type are ignored like the login limits:
 }
 ```
 
-The list endpoints above return one page per request: `getIpDataForOwners` at most 10000 applications, the
-object lists at most 1000 items and the group lists at most 250, which is also the default when no limit is sent. Items are ordered by name and
-id; page with `limit` and `offset` (`options.limit`/`options.offset` for `getIpDataForOwners`) until the response
-header `X-Has-More` is `false`. `getFlowComplianceState` accepts at most 100 entries in each of `source`,
+Every REST endpoint returning a list returns one page per request. The maximum page size, which is also the
+default when no limit is sent, is the setting "Max objects per REST API response page" (`maxRestResponseObjectLimit`,
+Settings - Defaults, default 10000, at least 100, at most 100000). The middleware reads it at request time, so a change applies
+without restart. Page with `limit` and `offset` until the response header `X-Has-More` is `false`; a `limit`
+outside 1 to the maximum or a negative `offset` is answered with `400`. Where the keys are sent and how the items
+are ordered:
+
+| Endpoint | Paging keys | Order |
+|---|---|---|
+| `flow/getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects` | root `limit`, `offset` | name, id |
+| `modelling/getIpDataForOwners` | `options.limit`, `options.offset` | name, external app id, id |
+| `modelling/getAvailableInterfacesForApp`, `getAppRolesPerApp`, `getNetworkAreas` | `options.limit`, `options.offset` | name, id |
+| `workflow/getImplTaskTargets` | `options.limit`, `options.offset` | visible targets by name, then id |
+| `workflow/getAuditProofCriticalChanges` | `options.limit`, `options.offset` | newest first |
+| `Rule/GetRulesByFilter` | `options.limit`, `options.offset` | rule id |
+| `Rule/GetRuleLastHits` | `options.limit`, `options.offset` | rule metadata id |
+| `owners/get` | root `limit`, `offset` | name, id |
+| `User/Get`, `Group/Get`, `Group/Members`, `Group/Memberships`, `Group/Resolve` | root `limit`, `offset` | dn |
+| `GET User`, `GET Tenant` | query parameters `limit`, `offset` | id |
+| `GET Group` | query parameters `limit`, `offset` | dn |
+| `GET Compliance/designatedZoneMatrix/zones` | query parameters `limit`, `offset` | zone id |
+| `DeviceSpecificSettings/Snapshots/List` | `options.limit`, `options.offset` | newest first, then id descending |
+| `WorkflowConfiguration/List` | `options.limit`, `options.offset` | name, id |
+
+The page size counts only the listed items. Objects nested in an item are not paged but returned complete: the
+members of the groups in `flow/getAddressGroups` and `getServiceGroups`, the network and service objects of the
+interfaces in `modelling/getAvailableInterfacesForApp`, the app servers in `getAppRolesPerApp` and the subnets in
+`getNetworkAreas`. A page of these endpoints can therefore be much larger than the same number of plain objects;
+clients send a smaller `limit` if needed, and the setting lowers the maximum for all endpoints.
+
+Callers that receive fewer items than the maximum see no difference. The UI reads every page of the user, tenant
+and LDAP group lists it uses, at most 1000 pages per list; a list with further pages after that is reported as an
+error instead of being shown incomplete. The LDAP lists are read completely from the directory for every page and
+cut in the middleware. `getFlowComplianceState` accepts at most 100 entries in each of `source`,
 `destination` and `service`, and at most 100 `policies`.

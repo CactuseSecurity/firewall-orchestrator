@@ -14,7 +14,6 @@ For a feature-centric, thematically grouped view see
 
 ---
 
-## 8.x
 
 ### 8.0 — 19.02.2024
 - New **Network Modelling** module: define the target state of all network connections per application (or other distributed ownerships).
@@ -128,8 +127,6 @@ For a feature-centric, thematically grouped view see
 ### 8.9.6 — 05.01.2026
 - New parameters for notifications.
 
-## 9.x
-
 ### 9.0 — 27.01.2026
 - Complete 80K-line rework of FWO:
   - Database changes to deduplicate rules (rule-to-gateway mapping now 1:n via `rulebase` and `rulebase_link` tables).
@@ -232,8 +229,64 @@ For a feature-centric, thematically grouped view see
 ### 9.4.5 — 27.08.2026
 - Compliance diff reports can optionally show only rules that newly became non-compliant.
 
-## 9.6.x
-
 ### 9.6.1 — 01.10.2026 (DEVELOP)
 - The Rules report can show management rulebases instead of gateways: start rulebases are selected per management, including rulebases without a gateway link, and reported together with the layers and sections following them.
 - Configurable default rules report view (gateway rules or management rulebases), globally and personally. Personal settings override the global gateway-based default; saved report templates retain their view.
+
+### 9.8.2 — 24.10.2026
+- Workflow configuration transfer supports selected-phase exports, custom file names, imports into existing configurations, and safe state-definition validation.
+
+### 9.8.3 — 26.10.2026
+- Implementation tasks are created by the state action "Create implementation tasks"; the device specific settings "Auto plan implementation" and "Auto plan implementation for rules" decide per gateway and management which tasks it creates. Workflow Customizing offers the device input in the request and the path analysis algorithms "For each device" and "First device (if available)".
+
+### 9.8.4 — 29.10.2026
+- Every list endpoint of the middleware REST API is paged (`limit`, `offset`, `X-Has-More`) with one central page size, the new setting "Max objects per REST API response page" (`maxRestResponseObjectLimit`, default 10000).
+- Admins see a warning on every page while certificate checking is switched off for firewall connections, external ticket systems or the email server, and the upgrade lists the unchecked connection types.
+- The Cisco ASA importer checks the SSH host key of the device against a known hosts file on the importer host; admins see the managements whose key is unknown or changed together with instructions.
+- Hardening of report filters, the Report/Get REST call, external ticket and notification email templates, HTML report exports and firewall API error logging; the network syslog receiver is no longer opened.
+
+### 9.8.5 — 30.10.2026
+- The installer handles operating system upgrades: it stops with migration instructions when PostgreSQL moved to a new major version, and rebuilds the python venvs of the importer and the customizing scripts for a new python version.
+- The Docker role was removed; upgrades start from 9.0.16 or newer, older installations upgrade with v9.8.4 first.
+- The Tufin SecureChange ticket templates are device specific settings that can be adapted globally, per device type and per management; the upgrade moves the templates stored with the ticket systems.
+
+### 9.8.6 — 02.11.2026
+- The compliance check fails closed: a criterion that cannot be evaluated makes the rule not assessable instead of compliant, also in the conditional auto-promote of the workflow.
+- The Cisco ASA importer offers the SHA-1 SSH key exchange only when the new device specific setting "Allow SHA-1 SSH key exchange" is switched on.
+- Security hardening of the API permissions, password policy enforcement in the middleware, CSV and HTML exports, installer secrets and local privileges (database, LDAP, browser location, sudoers handling).
+- Updated NuGet packages; the sort, hide, clear search and column filter labels of the FancyTable based tables are shown in the user's language.
+
+### 9.8.7 — 02.11.2026
+- Rule positioning calculates and persists semantic positions for Check Point access-rule implementation tasks, including placement at the end of a uniquely matched zone-pair section.
+- Auto-calculated undefined-internal zones cover complete IPv6 networks, and shared IP range parsing accepts dotted IPv4 netmasks.
+
+### 9.9.0 — 02.11.2026
+- Azure Firewall import module fetches firewall policies (network rules) and IP groups directly via the Azure Resource Manager API (api version 2026-01-01 with fallback to 2024-05-01).
+- Azure parent policies (policy hierarchy) are imported; their rules precede the rules of the child policy.
+- Azure gateway autodiscovery: finds the Azure Firewalls of the subscription and maps each to its firewall policy.
+- New importer setting "Skip unsupported rules": rules that cannot be represented (currently Azure geo-location filters) are skipped with a warning or fail the import.
+
+### 9.9.1 — 09.11.2026
+- Workflow state matrices can configure whether phases after request are promoted from the ticket, from individual tasks, or both. The request phase remains ticket-driven.
+- Access-task elements reference their ticket-local object-create task, keeping object changes consistent.
+- Approval-phase tickets provide a consolidated task-details view with read-only, technical and resolved task displays, configurable field editing, and task-specific editors for access, object, group and time-object tasks.
+- The promotion-mode setting supports an action-buttons-only option in addition to ticket, task and combined promotion.
+
+### 9.9.2 — 10.11.2026
+- Rule hit import: a separate, scheduled import run refreshes the last hit of all rules, also for unchanged configurations; the regular import no longer reads hits. Last hits are stored per gateway (Check Point per gateway, FortiManager per policy package).
+
+### 9.9.4 - 17.11.2026
+- New state action **"Create external requests"** implements a ticket step by step: request tasks of a management with the implementation mode external ticket system go to Tufin SecureChange, implementation tasks with mode automatic are written directly to the firewall; manual targets are left to a person, can be released by button.
+- Direct firewall write of rules on Check Point: new rules at the calculated position (also within sections) with install-on along the setting "Install on"; rules to modify or delete addressed in their imported layer; new rules of one request task in the same layer written once for all their gateways.
+- The routing of firewall config changes moves from "Firewall config changes - General" to the device specific settings (implementation modes for objects and rules, external ticket system, Tufin SecureChange connection, response timeout and retries); the ticket system list is removed.
+- Tasks nobody implements (e.g. no rule position, vendor without rule writing, inconsistent target management) raise a workflow alert; a rejected write rejects the open tasks of the ticket with the reason in their history.
+
+### 9.9.5 - 23.11.2026
+- Notifications: an email priority (Low, Normal, High) can be set per notification; Low and High set the Importance, Priority and X-Priority headers, which common email clients show as a marker.
+
+### 9.9.6 - 30.11.2026
+- The provisioning only starts by the state action "Create external requests", no longer directly by the modelling rollout; the action "Create implementation tasks" promotes approved request tasks of an external ticket system to a configurable state (recommended: the state "Create external requests" is attached to), so Tufin can no longer overtake earlier tasks written to the firewall.
+- Device specific settings can be exported as file, imported into another installation and stored as named snapshots. Levels are addressed by name instead of database IDs, credentials by name, secrets are never exported; the import validates the whole file, previews the changes per level and writes them in one transaction (merge or replace). The same functions are available through the middleware REST API under `/api/DeviceSpecificSettings`.
+- Workflow configurations can be listed, exported and imported (as new configuration or merged into an existing one) through the middleware REST API under `/api/WorkflowConfiguration`, with the same packages as on the workflow settings page.
+- New state action event "While set": the middleware performs the auto-forward (scope ticket) periodically (configurable interval, default 10 minutes) as long as a ticket is in the state.
+- The conditional auto-forward offers a "Rollout check" (all involved managements imported after the implementation), an optional error state that a timeout sets only if the check has not passed, and the target "Remain in state".

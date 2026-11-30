@@ -258,6 +258,118 @@ public sealed class DeviceSpecificSettingsManager
     }
 
     /// <summary>
+    /// Returns all persisted nodes with their stored overrides, validated like <see cref="GetAllNodesAsync"/>: Global
+    /// first and every level before the one below it. Loads them with a single query.
+    /// </summary>
+    public async Task<List<DeviceSpecificStoredNode>> GetAllNodesWithValuesAsync()
+    {
+        List<DeviceSpecificConfigNodeData> nodes =
+            await apiConnection.SendQueryAsync<List<DeviceSpecificConfigNodeData>>(DeviceSpecificSettingsQueries.getAllNodesWithValues);
+        Dictionary<long, DeviceSpecificConfigNodeData> nodesById = nodes.ToDictionary(node => node.Id);
+        List<DeviceSpecificSettingsScope> orderedScopes = DeviceSpecificSettingsHierarchyValidator.ValidateTree(CreateScopeChain(nodes));
+
+        List<DeviceSpecificStoredNode> storedNodes = [];
+        foreach (DeviceSpecificSettingsScope scope in orderedScopes)
+        {
+            DeviceSpecificConfigNodeData node = nodesById[scope.NodeId];
+            ValidateSingleNodeValues(node, scope);
+            Dictionary<DeviceSpecificSettingKey, JToken> values = node.Values.ToDictionary(
+                value => DeviceSpecificSettingKeys.ByDatabaseKey[value.ConfigKey], value => value.ConfigValue);
+            storedNodes.Add(new DeviceSpecificStoredNode(scope, values));
+        }
+        return storedNodes;
+    }
+
+    /// <summary>
+    /// Writes the upserts and removals of several levels with one request, so that either all of them or none are
+    /// stored. Every change set must address a persisted node (node ID set); create missing nodes beforehand with
+    /// <see cref="EnsureNodeAsync"/>.
+    /// </summary>
+    /// <param name="changeSets">Changes per level; empty change sets are skipped.</param>
+    public async Task ApplyChangeSetsAsync(IReadOnlyList<DeviceSpecificSettingsChangeSet> changeSets)
+    {
+        ArgumentNullException.ThrowIfNull(changeSets);
+
+        List<object> upserts = [];
+        List<object> removalConditions = [];
+        foreach (DeviceSpecificSettingsChangeSet changes in changeSets.Where(changeSet => !changeSet.IsEmpty))
+        {
+            DeviceSpecificSettingsHierarchyValidator.ValidateLocator(changes.Scope);
+            if (changes.Scope.NodeId <= 0)
+            {
+                throw new ArgumentException(
+                    $"Device specific settings scope '{changes.Scope.ScopeType}:{changes.Scope.ObjectKey}' has no persisted node.",
+                    nameof(changeSets));
+            }
+
+            foreach (DeviceSpecificSettingOverride upsert in changes.Upserts)
+            {
+                ValidateKeyForScope(upsert.Key, changes.Scope.ScopeType);
+                upserts.Add(new
+                {
+                    node_id = changes.Scope.NodeId,
+                    config_key = upsert.Key.DatabaseKey,
+                    config_value = DeviceSpecificSettingValueSerializer.Serialize(upsert.Key, upsert.Value)
+                });
+            }
+
+            if (changes.Removals.Count > 0)
+            {
+                removalConditions.Add(BuildRemovalCondition(changes));
+            }
+        }
+
+        if (upserts.Count == 0 && removalConditions.Count == 0)
+        {
+            return;
+        }
+
+        await apiConnection.SendQueryAsync<ReturnId>(
+            DeviceSpecificSettingsQueries.applyBulkPatch,
+            new { upserts, removals = BuildRemovalFilter(removalConditions) });
+    }
+
+    /// <summary>Condition matching the removed overrides of one level.</summary>
+    private static object BuildRemovalCondition(DeviceSpecificSettingsChangeSet changes)
+    {
+        foreach (DeviceSpecificSettingKey removal in changes.Removals)
+        {
+            ValidateKeyForScope(removal, changes.Scope.ScopeType);
+        }
+        List<string> removedKeys = [.. changes.Removals.Select(key => key.DatabaseKey)];
+        return new
+        {
+            node_id = new Dictionary<string, object> { ["_eq"] = changes.Scope.NodeId },
+            config_key = new Dictionary<string, object> { ["_in"] = removedKeys }
+        };
+    }
+
+    /// <summary>
+    /// Filter of all removed overrides. Without removals it matches no row: an empty <c>_in</c> list is false, while an
+    /// empty <c>_or</c> list must never reach the delete.
+    /// </summary>
+    private static Dictionary<string, object> BuildRemovalFilter(List<object> removalConditions)
+    {
+        if (removalConditions.Count == 0)
+        {
+            return new Dictionary<string, object> { ["node_id"] = new Dictionary<string, object> { ["_in"] = new List<long>() } };
+        }
+        return new Dictionary<string, object> { ["_or"] = removalConditions };
+    }
+
+    /// <summary>
+    /// Names of the levels whose Tufin SecureChange connection logs in with the given credential. The database cannot
+    /// prevent deleting such a credential, as the settings reference it by value.
+    /// </summary>
+    /// <param name="credentialId">The credential.</param>
+    public async Task<List<string>> GetLevelsUsingCredentialAsync(int credentialId)
+    {
+        List<DeviceSpecificConfigNodeData> nodes = await apiConnection.SendQueryAsync<List<DeviceSpecificConfigNodeData>>(
+            DeviceSpecificSettingsQueries.getNodesUsingCredential, new { credentialId });
+        return [.. nodes.Select(node => node.DisplayName)];
+    }
+
+    /// <summary>
     /// Merges the values stored on the levels of a path, Global first, looking every level's node up by its
     /// scope type and object key.
     /// </summary>
@@ -265,9 +377,43 @@ public sealed class DeviceSpecificSettingsManager
     {
         List<DeviceSpecificSettingsScope> chain = path.ToScopes();
         DeviceSpecificSettingsHierarchyValidator.ValidateRequestedChain(chain);
-        DeviceSpecificSettingsScope requestedScope = chain[^1];
         Dictionary<(DeviceSpecificScopeType ScopeType, string ObjectKey), DeviceSpecificConfigNodeData> storedNodes = await LoadNodesOfChainAsync(chain);
+        return ResolveChain(chain, storedNodes);
+    }
 
+    /// <summary>
+    /// Resolves the settings in effect at the most specific level of every given path, inherited like in
+    /// <see cref="LoadLevelAsync{TSettings}"/>, but loads the stored nodes of all paths with a single query, so the
+    /// cost does not grow with the number of paths. The result is in the order of the paths.
+    /// </summary>
+    /// <param name="paths">Paths to resolve; levels shared by several paths, e.g. Global, are loaded once.</param>
+    public async Task<List<GlobalDeviceSpecificSettings>> LoadEffectiveSettingsAsync(IReadOnlyList<DeviceSpecificScopePath> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count == 0)
+        {
+            return [];
+        }
+
+        List<List<DeviceSpecificSettingsScope>> chains = [.. paths.Select(path => path.ToScopes())];
+        foreach (List<DeviceSpecificSettingsScope> chain in chains)
+        {
+            DeviceSpecificSettingsHierarchyValidator.ValidateRequestedChain(chain);
+        }
+
+        List<DeviceSpecificSettingsScope> distinctScopes = [.. chains.SelectMany(chain => chain).DistinctBy(scope => (scope.ScopeType, scope.ObjectKey))];
+        Dictionary<(DeviceSpecificScopeType ScopeType, string ObjectKey), DeviceSpecificConfigNodeData> storedNodes = await LoadNodesOfChainAsync(distinctScopes);
+        return [.. chains.Select(chain => ResolveChain(chain, storedNodes).Settings)];
+    }
+
+    /// <summary>
+    /// Merges the values of the stored nodes of a requested chain, Global first. Levels without a stored node
+    /// contribute no values.
+    /// </summary>
+    private static ResolvedSettings ResolveChain(List<DeviceSpecificSettingsScope> chain,
+        Dictionary<(DeviceSpecificScopeType ScopeType, string ObjectKey), DeviceSpecificConfigNodeData> storedNodes)
+    {
+        DeviceSpecificSettingsScope requestedScope = chain[^1];
         List<DeviceSpecificConfigNodeData> nodes = [];
         DeviceSpecificSettingsScope resolvedScope = DeviceSpecificSettingsScopeFactory.Copy(requestedScope);
         bool selectedNodeExists = false;

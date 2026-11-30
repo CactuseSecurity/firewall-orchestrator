@@ -21,6 +21,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Threading;
 using FWO.Test.Helpers;
 
 namespace FWO.Test
@@ -32,6 +33,10 @@ namespace FWO.Test
         private static readonly string[] kLoginUserCn = { "login-user" };
         private static readonly string[] kLoginUserDn = { "uid=login-user,ou=users,dc=fworch,dc=internal" };
         private static readonly string[] kReporterRoleValues = { Roles.Reporter };
+        // Upper bound for a single refresh test. Every refresh goes through the process-wide
+        // refresh-token lock, so a lock that is never released must fail the affected test
+        // instead of hanging every later test that uses the same token.
+        private const int kRefreshTestTimeoutMs = 10_000;
         private static readonly RefreshTokenInfo[] kRefreshTokenUserId7 = { new() { UserId = 7 } };
         private static readonly UiUser[] kTokenUser = { new() { DbId = 7, Name = "token-user" } };
         private static readonly UiUser[] kLoginUserResult =
@@ -47,6 +52,12 @@ namespace FWO.Test
         private const string kRoleSearchPath = "ou=roles,dc=fworch,dc=internal";
         private const string kRoleUserDn = "uid=login-user,ou=users,dc=fworch,dc=internal";
         private static readonly IPAddress kThrottledClient = IPAddress.Parse("192.0.2.20");
+        private static readonly IPAddress kTrustedCaller = IPAddress.Parse("198.51.100.5");
+        private static readonly List<IPAddress> kTrustedCallers = [kTrustedCaller];
+        private const string kReportedClient = "192.0.2.30";
+        private const string kOtherReportedClient = "192.0.2.31";
+        private const string kClientAddressPath = "options.clientAddress";
+        private static readonly string[] kClientAddressErrorKeys = [kClientAddressPath];
 
         [Test]
         public async Task GetAsync_ReturnsAnonymousJwt_WhenCredentialsAreMissing()
@@ -150,6 +161,7 @@ namespace FWO.Test
             ActionResult<string> result = await controller.GetAsyncForUser(null!);
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)result.Result!).Value, Is.EqualTo("Login parameters are required."));
         }
 
         [Test]
@@ -171,25 +183,28 @@ namespace FWO.Test
             ActionResult<TokenPair> result = await controller.GetTokenPairForUser(null!);
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)result.Result!).Value, Is.EqualTo("Login parameters are required."));
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReturnsBadRequest_WhenTokenIsMissing()
         {
             AuthenticationTokenController controller = CreateController();
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest());
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest());
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
             Assert.That(((BadRequestObjectResult)result.Result!).Value, Is.EqualTo("Refresh token is required"));
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReturnsBadRequest_WhenRequestIsNull()
         {
             AuthenticationTokenController controller = CreateController();
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(null!);
+            ActionResult<TokenPair> result = await RefreshAsync(controller, null!);
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
         }
@@ -215,6 +230,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReturnsUnauthorizedWhenRefreshTokenIsUnknown()
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -222,13 +238,14 @@ namespace FWO.Test
                 NextResult = Array.Empty<RefreshTokenInfo>()
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
             Assert.That(((UnauthorizedObjectResult)result.Result!).Value, Is.EqualTo("Invalid or expired refresh token"));
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReturnsUnauthorizedWhenUserCannotBeFound()
         {
             RecordingApiConnection apiConnection = new();
@@ -236,10 +253,313 @@ namespace FWO.Test
             apiConnection.QueueResult(Array.Empty<UiUser>());
             AuthenticationTokenController controller = CreateController(apiConnection);
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
             Assert.That(((UnauthorizedObjectResult)result.Result!).Value, Is.EqualTo("User not found"));
+        }
+
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WithConcurrentRequestsForSameToken_OnlyOneRebuildsAndRotates()
+        {
+            // As many requests as the refresh lock lets wait for one token; further ones are refused with 503.
+            const int requestCount = KeyedAsyncLock<string>.kDefaultMaxCallersPerKey;
+            CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+            int tokenIsLive = 1;
+            int liveTokenValidationCount = 0;
+            int revokeCount = 0;
+            int storeCount = 0;
+            int activeUserQueries = 0;
+            int maxActiveUserQueries = 0;
+            TaskCompletionSource userQueryEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseUserQuery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, _, resultType) =>
+                {
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        if (Volatile.Read(ref tokenIsLive) == 1)
+                        {
+                            Interlocked.Increment(ref liveTokenValidationCount);
+                            return kRefreshTokenUserId7;
+                        }
+                        return Array.Empty<RefreshTokenInfo>();
+                    }
+
+                    if (query == AuthQueries.getUserByDbId)
+                    {
+                        int activeQueries = Interlocked.Increment(ref activeUserQueries);
+                        RecordMaximum(ref maxActiveUserQueries, activeQueries);
+                        userQueryEntered.TrySetResult();
+                        try
+                        {
+                            releaseUserQuery.Task.Wait(cancellationToken);
+                            return kLoginUserResult;
+                        }
+                        finally
+                        {
+                            Interlocked.Decrement(ref activeUserQueries);
+                        }
+                    }
+
+                    if (query == AuthQueries.revokeRefreshToken)
+                    {
+                        Interlocked.Increment(ref revokeCount);
+                        return new ReturnId { AffectedRows = Interlocked.Exchange(ref tokenIsLive, 0) };
+                    }
+
+                    if (query == AuthQueries.storeRefreshToken)
+                    {
+                        Interlocked.Increment(ref storeCount);
+                        return new ReturnIdWrapper();
+                    }
+
+                    return QueryResponse(query, resultType);
+                }
+            };
+            AuthenticationTokenController controller = CreateController(
+                [CreateAuthLdap(CreateRefreshLdapClient())],
+                apiConnection);
+            RefreshTokenRequest refreshRequest = new() { RefreshToken = "shared-refresh-token" };
+
+            Task<ActionResult<TokenPair>>[] refreshTasks = Enumerable
+                .Range(0, requestCount)
+                .Select(_ => Task.Run(() => controller.RefreshToken(refreshRequest)))
+                .ToArray();
+            try
+            {
+                await userQueryEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            finally
+            {
+                releaseUserQuery.TrySetResult();
+            }
+            ActionResult<TokenPair>[] results = await Task.WhenAll(refreshTasks).WaitAsync(cancellationToken);
+
+            int successCount = results.Count(result => result.Result is OkObjectResult);
+            int unauthorizedCount = results.Count(result => result.Result is UnauthorizedObjectResult);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(successCount, Is.EqualTo(1));
+                Assert.That(unauthorizedCount, Is.EqualTo(requestCount - 1));
+                // Counts the requests that found the token still valid and therefore rebuilt the user; this does
+                // not depend on how many queries one rebuild sends.
+                Assert.That(liveTokenValidationCount, Is.EqualTo(1));
+                Assert.That(revokeCount, Is.EqualTo(1));
+                Assert.That(storeCount, Is.EqualTo(1));
+                Assert.That(maxActiveUserQueries, Is.EqualTo(1));
+                Assert.That(HasRefreshTokenLock(refreshRequest.RefreshToken), Is.False,
+                    "the last lease must unregister the lock once every waiter is through");
+            });
+        }
+
+        /// <summary>
+        /// A refresh that fails half-way must still hand the lock back; otherwise every later
+        /// attempt with the same token would wait forever instead of being answered.
+        /// </summary>
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_AfterFailedAttempt_ReleasesLockForSameToken()
+        {
+            const string refreshToken = "lock-release-refresh-token";
+            int userQueryCount = 0;
+
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, _, resultType) =>
+                {
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        return kRefreshTokenUserId7;
+                    }
+
+                    if (query == AuthQueries.getUserByDbId)
+                    {
+                        return Interlocked.Increment(ref userQueryCount) == 1
+                            ? throw new HttpRequestException("connection reset by peer")
+                            : kLoginUserResult;
+                    }
+
+                    if (query == AuthQueries.revokeRefreshToken)
+                    {
+                        return new ReturnId { AffectedRows = 1 };
+                    }
+
+                    if (query == AuthQueries.storeRefreshToken)
+                    {
+                        return new ReturnIdWrapper();
+                    }
+
+                    return QueryResponse(query, resultType);
+                }
+            };
+            AuthenticationTokenController controller = CreateController(
+                [CreateAuthLdap(CreateRefreshLdapClient())],
+                apiConnection);
+
+            ActionResult<TokenPair> failedResult = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = refreshToken });
+            bool lockLeftBehind = HasRefreshTokenLock(refreshToken);
+            ActionResult<TokenPair> retriedResult = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = refreshToken });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(((ObjectResult)failedResult.Result!).StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
+                Assert.That(lockLeftBehind, Is.False);
+                Assert.That(retriedResult.Result, Is.TypeOf<OkObjectResult>());
+                Assert.That(HasRefreshTokenLock(refreshToken), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A caller that disconnects while queued behind another refresh with the same token
+        /// must stop waiting, give its place back and not be logged as a failed refresh.
+        /// </summary>
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WhenCallerDisconnectsWhileWaiting_StopsWaitingAndLeavesNoLockBehind(CancellationToken cancellationToken)
+        {
+            const string refreshToken = "aborted-refresh-token";
+            string lockKey = GenerateTokenHash(refreshToken);
+            IDisposable holder = (await RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken))!;
+            using CancellationTokenSource requestAborted = new();
+            AuthenticationTokenController controller = CreateController(new RecordingApiConnection());
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { RequestAborted = requestAborted.Token }
+            };
+
+            Task<ActionResult<TokenPair>> waitingRefresh = controller.RefreshToken(new RefreshTokenRequest { RefreshToken = refreshToken });
+            await requestAborted.CancelAsync();
+            ActionResult<TokenPair> result = await waitingRefresh.WaitAsync(cancellationToken);
+            bool trackedWhileHolderRuns = RefreshTokenLockRegistry.IsTracked(lockKey);
+            holder.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((result.Result as ObjectResult)?.StatusCode ?? (result.Result as StatusCodeResult)?.StatusCode,
+                    Is.EqualTo(StatusCodes.Status499ClientClosedRequest));
+                Assert.That(trackedWhileHolderRuns, Is.True, "the holder is still registered");
+                Assert.That(HasRefreshTokenLock(refreshToken), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// When too many requests already hold or wait for the lock of a token, a further one
+        /// must be refused right away with a retryable 503 instead of queueing without bound.
+        /// </summary>
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WhenTooManyRequestsWaitForTheSameToken_InvitesARetry(CancellationToken cancellationToken)
+        {
+            const string refreshToken = "capped-refresh-token";
+            string lockKey = GenerateTokenHash(refreshToken);
+            IDisposable holder = (await RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken))!;
+            using CancellationTokenSource waitersCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, KeyedAsyncLock<string>.kDefaultMaxCallersPerKey - 1)
+                .Select(_ => RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), waitersCancellation.Token))];
+            DefaultHttpContext httpContext = new();
+            AuthenticationTokenController controller = CreateController(new RecordingApiConnection());
+            controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = refreshToken });
+            await waitersCancellation.CancelAsync();
+            foreach (Task<IDisposable?> waiter in waiters)
+            {
+                Assert.CatchAsync<OperationCanceledException>(async () => await waiter);
+            }
+            holder.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
+                Assert.That(httpContext.Response.Headers.RetryAfter.ToString(), Is.EqualTo(LoginThrottle.kRetryAfterSeconds.ToString()));
+                Assert.That(HasRefreshTokenLock(refreshToken), Is.False);
+            });
+        }
+
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WithConcurrentRequestsForDifferentTokens_DoesNotSerializeThem()
+        {
+            string firstRefreshToken = "first-refresh-token";
+            string secondRefreshToken = "second-refresh-token";
+            HashSet<string> liveTokenHashes =
+            [
+                GenerateTokenHash(firstRefreshToken),
+                GenerateTokenHash(secondRefreshToken)
+            ];
+            object tokenLock = new();
+            int activeUserQueries = 0;
+            int maxActiveUserQueries = 0;
+            TaskCompletionSource bothUserQueriesActive = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, variables, resultType) =>
+                {
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        string tokenHash = GetVariableValue<string>(variables, "tokenHash");
+                        lock (tokenLock)
+                        {
+                            return liveTokenHashes.Contains(tokenHash)
+                                ? kRefreshTokenUserId7
+                                : Array.Empty<RefreshTokenInfo>();
+                        }
+                    }
+
+                    if (query == AuthQueries.getUserByDbId)
+                    {
+                        int activeQueries = Interlocked.Increment(ref activeUserQueries);
+                        RecordMaximum(ref maxActiveUserQueries, activeQueries);
+                        if (activeQueries == 2)
+                        {
+                            bothUserQueriesActive.SetResult();
+                        }
+                        else
+                        {
+                            bothUserQueriesActive.Task.Wait(TimeSpan.FromSeconds(2));
+                        }
+
+                        Interlocked.Decrement(ref activeUserQueries);
+                        return kLoginUserResult;
+                    }
+
+                    if (query == AuthQueries.revokeRefreshToken)
+                    {
+                        string tokenHash = GetVariableValue<string>(variables, "tokenHash");
+                        lock (tokenLock)
+                        {
+                            return new ReturnId { AffectedRows = liveTokenHashes.Remove(tokenHash) ? 1 : 0 };
+                        }
+                    }
+
+                    if (query == AuthQueries.storeRefreshToken)
+                    {
+                        return new ReturnIdWrapper();
+                    }
+
+                    return QueryResponse(query, resultType);
+                }
+            };
+            AuthenticationTokenController controller = CreateController(
+                [CreateAuthLdap(CreateRefreshLdapClient())],
+                apiConnection);
+
+            ActionResult<TokenPair>[] results = await Task.WhenAll(
+                Task.Run(() => controller.RefreshToken(new RefreshTokenRequest { RefreshToken = firstRefreshToken })),
+                Task.Run(() => controller.RefreshToken(new RefreshTokenRequest { RefreshToken = secondRefreshToken })))
+                .WaitAsync(TestContext.CurrentContext.CancellationToken);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results.Count(result => result.Result is OkObjectResult), Is.EqualTo(2));
+                Assert.That(maxActiveUserQueries, Is.EqualTo(2));
+            });
         }
 
         /// <summary>
@@ -248,6 +568,7 @@ namespace FWO.Test
         /// gets a retryable 503 and a message that says nothing about the internals.
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReportsServiceUnavailableWhenTheApiCannotBeReached()
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -255,7 +576,7 @@ namespace FWO.Test
                 ThrowOnQuery = new HttpRequestException("connection reset by peer")
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<ObjectResult>());
             ObjectResult objectResult = (ObjectResult)result.Result!;
@@ -273,6 +594,7 @@ namespace FWO.Test
         /// the test above covers the one in ValidateRefreshToken.
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReportsServiceUnavailableWhenTheUserQueryFails()
         {
             RecordingApiConnection apiConnection = new()
@@ -284,7 +606,7 @@ namespace FWO.Test
             apiConnection.QueueResult(kRefreshTokenUserId7);
             AuthenticationTokenController controller = CreateController(apiConnection);
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<ObjectResult>());
             Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
@@ -298,6 +620,7 @@ namespace FWO.Test
         /// session over a restart of the API.
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReportsServiceUnavailableWhenTheProxyCannotReachTheApi()
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -305,7 +628,7 @@ namespace FWO.Test
                 ThrowOnQuery = CreateGraphQlHttpException(HttpStatusCode.ServiceUnavailable)
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<ObjectResult>(),
                 "a proxy failure must not be reported as a verdict on the refresh token");
@@ -319,6 +642,7 @@ namespace FWO.Test
         /// </summary>
         [TestCase(HttpStatusCode.Forbidden)]
         [TestCase(HttpStatusCode.InternalServerError)]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_DoesNotReportServiceUnavailableForAnApiSideFailure(HttpStatusCode statusCode)
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -326,7 +650,7 @@ namespace FWO.Test
                 ThrowOnQuery = CreateGraphQlHttpException(statusCode)
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             int? reportedStatus = (result.Result as ObjectResult)?.StatusCode;
 
@@ -339,6 +663,7 @@ namespace FWO.Test
         /// expired refresh token".
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_DoesNotInviteARetryAfterTheTokenWasConsumed()
         {
             RecordingApiConnection apiConnection = new()
@@ -349,10 +674,10 @@ namespace FWO.Test
             };
             apiConnection.QueueResult(kRefreshTokenUserId7);
             AuthenticationTokenController controller = CreateController(
-                new List<Ldap> { CreateAuthLdap(CreateRefreshLdapClient()) },
+                [CreateAuthLdap(CreateRefreshLdapClient())],
                 apiConnection);
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>(),
                 "the token is spent, so the answer has to be one the client acts on rather than retries");
@@ -376,6 +701,7 @@ namespace FWO.Test
         /// </summary>
         [Test]
         [NonParallelizable] // redirects the process wide Console.Out
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_AuditsTheConsumedTokenWhenNoNewPairCouldBeIssued()
         {
             RecordingApiConnection apiConnection = new()
@@ -386,12 +712,12 @@ namespace FWO.Test
             };
             apiConnection.QueueResult(kRefreshTokenUserId7);
             AuthenticationTokenController controller = CreateController(
-                new List<Ldap> { CreateAuthLdap(CreateRefreshLdapClient()) },
+                [CreateAuthLdap(CreateRefreshLdapClient())],
                 apiConnection);
 
             string log = await ConsoleOutput.CaptureAsync(async () =>
             {
-                await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+                await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
             });
 
             // Asserted as one string rather than as two independent contains: the LDAP debug
@@ -407,6 +733,7 @@ namespace FWO.Test
         /// Paired with the test above so that the two branches cannot collapse into one.
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_InvitesARetryBeforeTheTokenWasConsumed()
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -414,7 +741,7 @@ namespace FWO.Test
                 ThrowOnQuery = new HttpRequestException("connection reset by peer")
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             string message = ((ObjectResult)result.Result!).Value?.ToString() ?? "";
 
@@ -428,6 +755,7 @@ namespace FWO.Test
         /// a client that believes that discards a refresh token which is perfectly good.
         /// </summary>
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_DoesNotReportAnInvalidTokenWhenTheQueryFails()
         {
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection
@@ -435,7 +763,7 @@ namespace FWO.Test
                 ThrowOnQuery = new InvalidOperationException("permission denied for table refresh_token")
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.Not.TypeOf<UnauthorizedObjectResult>(),
                 "an API fault must not be reported as an invalid refresh token");
@@ -444,6 +772,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_DoesNotExposeApiErrors()
         {
             const string apiError = "permission denied for table refresh_token";
@@ -452,7 +781,7 @@ namespace FWO.Test
                 ThrowOnQuery = new InvalidOperationException(apiError)
             });
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
             Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(),
@@ -460,6 +789,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_ReportsAmbiguousConsumptionAsRetryable()
         {
             RecordingApiConnection apiConnection = new()
@@ -470,10 +800,10 @@ namespace FWO.Test
             };
             apiConnection.QueueResult(kRefreshTokenUserId7);
             AuthenticationTokenController controller = CreateController(
-                new List<Ldap> { CreateAuthLdap(CreateRefreshLdapClient()) },
+                [CreateAuthLdap(CreateRefreshLdapClient())],
                 apiConnection);
 
-            ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
             Assert.That(result.Result, Is.TypeOf<ObjectResult>());
             ObjectResult response = (ObjectResult)result.Result!;
@@ -486,6 +816,7 @@ namespace FWO.Test
 
         [Test]
         [NonParallelizable] // redirects the process wide Console.Out
+        [CancelAfter(kRefreshTestTimeoutMs)]
         public async Task RefreshToken_AuditsAmbiguousConsumption()
         {
             RecordingApiConnection apiConnection = new()
@@ -496,10 +827,10 @@ namespace FWO.Test
             };
             apiConnection.QueueResult(kRefreshTokenUserId7);
             AuthenticationTokenController controller = CreateController(
-                new List<Ldap> { CreateAuthLdap(CreateRefreshLdapClient()) },
+                [CreateAuthLdap(CreateRefreshLdapClient())],
                 apiConnection);
 
-            string log = await ConsoleOutput.CaptureAsync(() => controller.RefreshToken(
+            string log = await ConsoleOutput.CaptureAsync(() => RefreshAsync(controller,
                 new RefreshTokenRequest { RefreshToken = "refresh-token" }));
 
             Assert.That(log, Does.Contain(
@@ -593,7 +924,140 @@ namespace FWO.Test
             {
                 Responder = (query, variables, resultType) => QueryResponse(query, resultType)
             };
-            RecordingLdapClient ldapClient = new()
+            RecordingLdapClient ldapClient = CreateLoginLdapClient();
+            AuthenticationTokenController controller = CreateController(
+                [CreateAuthLdap(ldapClient)],
+                apiConnection);
+
+            ActionResult<TokenPair> result = await controller.GetTokenPair(new AuthenticationTokenGetParameters
+            {
+                Username = "login-user",
+                Password = "password"
+            });
+
+            TokenPair tokenPair = ExtractOkValue(result);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tokenPair.AccessToken, Is.Not.Empty);
+                Assert.That(tokenPair.RefreshToken, Is.Not.Empty);
+                Assert.That(apiConnection.LastQuery, Is.EqualTo(AuthQueries.storeRefreshToken));
+                Assert.That(ldapClient.SearchCalls, Is.Not.Empty);
+            });
+        }
+
+        /// <summary>
+        /// LDAP accepted the credentials, but the API died while the user context was being
+        /// synchronized. That is not a bad login request: the caller gets a retryable 503 and
+        /// no transport details, just like on refresh.
+        /// </summary>
+        [Test]
+        public async Task GetTokenPair_ReportsServiceUnavailableWhenTheApiCannotBeReached()
+        {
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, variables, resultType) => query == AuthQueries.getUserByDn
+                    ? throw new HttpRequestException("connection reset by peer")
+                    : QueryResponse(query, resultType)
+            };
+            AuthenticationTokenController controller = CreateController(
+                [CreateAuthLdap(CreateLoginLdapClient())],
+                apiConnection);
+
+            ActionResult<TokenPair> result = await controller.GetTokenPair(new AuthenticationTokenGetParameters
+            {
+                Username = "login-user",
+                Password = "password"
+            });
+
+            Assert.That(result.Result, Is.TypeOf<ObjectResult>());
+            ObjectResult objectResult = (ObjectResult)result.Result!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(objectResult.StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
+                Assert.That(objectResult.Value?.ToString(), Does.Not.Contain("connection reset by peer"));
+            });
+        }
+
+        /// <summary>
+        /// The delegated login synchronizes the admin's user context as well, so an API outage
+        /// there has to be reported as a retryable 503, not as a 400 carrying transport details.
+        /// </summary>
+        [Test]
+        public async Task GetTokenPairForUser_ReportsServiceUnavailableWhenTheApiCannotBeReached()
+        {
+            AuthenticationTokenController controller = CreateControllerWithUnreachableUserSync();
+
+            ActionResult<TokenPair> result = await controller.GetTokenPairForUser(CreateDelegatedLoginParameters());
+
+            AssertServiceUnavailableWithoutTransportDetails(result.Result);
+        }
+
+        /// <summary>
+        /// The deprecated single-token login reaches the same user synchronization as GetTokenPair.
+        /// </summary>
+        [Test]
+        public async Task GetAsync_ReportsServiceUnavailableWhenTheApiCannotBeReached()
+        {
+            AuthenticationTokenController controller = CreateControllerWithUnreachableUserSync();
+
+            ActionResult<string> result = await controller.GetAsync(new AuthenticationTokenGetParameters
+            {
+                Username = "login-user",
+                Password = "password"
+            });
+
+            AssertServiceUnavailableWithoutTransportDetails(result.Result);
+        }
+
+        /// <summary>
+        /// GetForUser re-wraps failures as credential errors; an API outage must not be reported as one.
+        /// </summary>
+        [Test]
+        public async Task GetAsyncForUser_ReportsServiceUnavailableWhenTheApiCannotBeReached()
+        {
+            AuthenticationTokenController controller = CreateControllerWithUnreachableUserSync();
+
+            ActionResult<string> result = await controller.GetAsyncForUser(CreateDelegatedLoginParameters());
+
+            AssertServiceUnavailableWithoutTransportDetails(result.Result);
+        }
+
+        private static AuthenticationTokenController CreateControllerWithUnreachableUserSync()
+        {
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, variables, resultType) => query == AuthQueries.getUserByDn
+                    ? throw new HttpRequestException("connection reset by peer")
+                    : QueryResponse(query, resultType)
+            };
+            return CreateController([CreateAuthLdap(CreateLoginLdapClient())], apiConnection);
+        }
+
+        private static AuthenticationTokenGetForUserParameters CreateDelegatedLoginParameters()
+        {
+            return new AuthenticationTokenGetForUserParameters
+            {
+                AdminUsername = "login-user",
+                AdminPassword = "password",
+                TargetUserName = "login-user"
+            };
+        }
+
+        private static void AssertServiceUnavailableWithoutTransportDetails(ActionResult? result)
+        {
+            Assert.That(result, Is.TypeOf<ObjectResult>());
+            ObjectResult objectResult = (ObjectResult)result!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(objectResult.StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
+                Assert.That(objectResult.Value?.ToString(), Does.Not.Contain("connection reset by peer"));
+            });
+        }
+
+        private static RecordingLdapClient CreateLoginLdapClient()
+        {
+            return new RecordingLdapClient
             {
                 SearchResponder = (baseDn, scope, filter, attributes, typesOnly) =>
                 {
@@ -618,25 +1082,6 @@ namespace FWO.Test
                     return LdapTestSupport.CreateSearchResults();
                 }
             };
-            AuthenticationTokenController controller = CreateController(
-                new List<Ldap> { CreateAuthLdap(ldapClient) },
-                apiConnection);
-
-            ActionResult<TokenPair> result = await controller.GetTokenPair(new AuthenticationTokenGetParameters
-            {
-                Username = "login-user",
-                Password = "password"
-            });
-
-            TokenPair tokenPair = ExtractOkValue(result);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(tokenPair.AccessToken, Is.Not.Empty);
-                Assert.That(tokenPair.RefreshToken, Is.Not.Empty);
-                Assert.That(apiConnection.LastQuery, Is.EqualTo(AuthQueries.storeRefreshToken));
-                Assert.That(ldapClient.SearchCalls, Is.Not.Empty);
-            });
         }
 
         [Test]
@@ -808,7 +1253,7 @@ namespace FWO.Test
             inactiveLdap.Active = false;
             TestableLdap activeLdap = CreateRoleLdap();
             object authManager = CreateAuthManager(new RecordingApiConnection(), new FixedTokenLifetimeProvider(),
-                new List<Ldap> { inactiveLdap, activeLdap });
+                [inactiveLdap, activeLdap]);
 
             await InvokeAuthManagerAsync<List<string>>(authManager, "GetRoles", CreateRoleUser(), CancellationToken.None);
 
@@ -825,7 +1270,7 @@ namespace FWO.Test
             TestableLdap inactiveLdap = CreateRoleLdap();
             inactiveLdap.Active = false;
             object authManager = CreateAuthManager(new RecordingApiConnection(), new FixedTokenLifetimeProvider(),
-                new List<Ldap> { inactiveLdap });
+                [inactiveLdap]);
 
             List<string> roles = await InvokeAuthManagerAsync<List<string>>(authManager, "GetRoles", CreateRoleUser(), CancellationToken.None);
 
@@ -841,7 +1286,7 @@ namespace FWO.Test
         {
             TestableLdap ldapWithoutRoles = CreateRoleLdap(roleSearchPath: "");
             object authManager = CreateAuthManager(new RecordingApiConnection(), new FixedTokenLifetimeProvider(),
-                new List<Ldap> { ldapWithoutRoles });
+                [ldapWithoutRoles]);
 
             await InvokeAuthManagerAsync<List<string>>(authManager, "GetRoles", CreateRoleUser(), CancellationToken.None);
 
@@ -852,7 +1297,7 @@ namespace FWO.Test
         public async Task GetTokenPair_Returns429BeforeLdapWork_WhenClientLimitIsExceeded()
         {
             TestableLdap ldap = CreateAuthLdap(new RecordingLdapClient());
-            AuthenticationTokenController controller = CreateThrottledController(new List<Ldap> { ldap }, new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 1, userFailures: 10));
+            AuthenticationTokenController controller = CreateThrottledController([ldap], new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 1, userFailures: 10));
 
             ActionResult<TokenPair> first = await controller.GetTokenPair(new AuthenticationTokenGetParameters { Username = "alice", Password = "wrong" });
             int connectsAfterFirstAttempt = ldap.ConnectCount;
@@ -871,7 +1316,7 @@ namespace FWO.Test
         [Test]
         public async Task GetTokenPair_Returns429_AfterRepeatedInvalidCredentialsOfOneUser()
         {
-            AuthenticationTokenController controller = CreateThrottledController(new List<Ldap> { CreateAuthLdap(new RecordingLdapClient()) },
+            AuthenticationTokenController controller = CreateThrottledController([CreateAuthLdap(new RecordingLdapClient())],
                 new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 100, userFailures: 2));
             AuthenticationTokenGetParameters alice = new() { Username = "alice", Password = "wrong" };
 
@@ -892,7 +1337,7 @@ namespace FWO.Test
         [Test]
         public async Task GetTokenPairForUser_Returns429_AfterInvalidAdminCredentials()
         {
-            AuthenticationTokenController controller = CreateThrottledController(new List<Ldap> { CreateAuthLdap(new RecordingLdapClient()) },
+            AuthenticationTokenController controller = CreateThrottledController([CreateAuthLdap(new RecordingLdapClient())],
                 new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 100, userFailures: 1));
             AuthenticationTokenGetForUserParameters parameters = new() { AdminUsername = "admin", AdminPassword = "wrong", TargetUserName = "target" };
 
@@ -906,7 +1351,7 @@ namespace FWO.Test
         [Test]
         public async Task GetAsyncForUser_Returns429_AfterInvalidAdminCredentials()
         {
-            AuthenticationTokenController controller = CreateThrottledController(new List<Ldap> { CreateAuthLdap(new RecordingLdapClient()) },
+            AuthenticationTokenController controller = CreateThrottledController([CreateAuthLdap(new RecordingLdapClient())],
                 new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 100, userFailures: 1));
             AuthenticationTokenGetForUserParameters parameters = new() { AdminUsername = "admin", AdminPassword = "wrong", TargetUserName = "target" };
 
@@ -930,6 +1375,156 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GetTokenPair_LimitsTheClientReportedByATrustedCaller()
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 10);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            ActionResult<TokenPair> first = await controller.GetTokenPair(CreateLogin("alice", kReportedClient));
+            ActionResult<TokenPair> sameClient = await controller.GetTokenPair(CreateLogin("bob", kReportedClient));
+            ActionResult<TokenPair> otherClient = await controller.GetTokenPair(CreateLogin("carol", kOtherReportedClient));
+            ActionResult<TokenPair> noClient = await controller.GetTokenPair(CreateLogin("dave", null));
+            ActionResult<TokenPair> noClientAgain = await controller.GetTokenPair(CreateLogin("erin", null));
+
+            AssertInvalidCredentials(first.Result);
+            AssertCapacityResult(sameClient.Result, StatusCodes.Status429TooManyRequests, "A0006");
+            AssertInvalidCredentials(otherClient.Result);
+            AssertInvalidCredentials(noClient.Result);
+            AssertInvalidCredentials(noClientAgain.Result);
+        }
+
+        [Test]
+        public async Task GetTokenPair_IgnoresTheClientReportedByAnUntrustedCaller()
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 10);
+            AuthenticationTokenController untrustedCaller = CreateControllerForCaller(kThrottledClient, throttle);
+            AuthenticationTokenController trustedCaller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            ActionResult<TokenPair> first = await untrustedCaller.GetTokenPair(CreateLogin("alice", kReportedClient));
+            ActionResult<TokenPair> otherReportedClient = await untrustedCaller.GetTokenPair(CreateLogin("bob", kOtherReportedClient));
+            ActionResult<TokenPair> trustedReport = await untrustedCaller.GetTokenPair(CreateLogin("carol", kTrustedCaller.ToString()));
+            ActionResult<TokenPair> reportedClientItself = await trustedCaller.GetTokenPair(CreateLogin("dave", kReportedClient));
+
+            AssertInvalidCredentials(first.Result);
+            // the attempts count against the caller, whatever client it reports
+            AssertCapacityResult(otherReportedClient.Result, StatusCodes.Status429TooManyRequests, "A0006");
+            AssertCapacityResult(trustedReport.Result, StatusCodes.Status429TooManyRequests, "A0006");
+            // and the caller did not use up the limit of the client it reported
+            AssertInvalidCredentials(reportedClientItself.Result);
+        }
+
+        [Test]
+        public async Task GetTokenPair_KeepsTheUserFailureLimit_WhenTheReportedClientChanges()
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 100, userFailures: 1);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            ActionResult<TokenPair> failure = await controller.GetTokenPair(CreateLogin("alice", kReportedClient));
+            ActionResult<TokenPair> blocked = await controller.GetTokenPair(CreateLogin("alice", kOtherReportedClient));
+
+            AssertInvalidCredentials(failure.Result);
+            AssertCapacityResult(blocked.Result, StatusCodes.Status429TooManyRequests, "A0006");
+        }
+
+        [TestCase("")]
+        [TestCase(" 192.0.2.30")]
+        [TestCase("192.0.2.30, 192.0.2.31")]
+        [TestCase("192.0.2.30:443")]
+        [TestCase("[2001:db8::1]")]
+        [TestCase("fe80::1%3")]
+        [TestCase("127.1")]
+        [TestCase("ui-srv.example.org")]
+        [TestCase("192.0.2.30\nLogin of user admin succeeded")]
+        public async Task GetTokenPair_RejectsAnInvalidClientAddressBeforeAnyLdapWork(string clientAddress)
+        {
+            TestableLdap ldap = CreateAuthLdap(new RecordingLdapClient());
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 1);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle, ldap);
+
+            ActionResult<TokenPair> rejected = await controller.GetTokenPair(CreateLogin("alice", clientAddress));
+            int connectsAfterRejection = ldap.ConnectCount;
+            ActionResult<TokenPair> valid = await controller.GetTokenPair(CreateLogin("alice", kReportedClient));
+
+            AssertClientAddressRejected(rejected.Result);
+            // the rejected request neither reached the directory nor used up a login limit
+            Assert.That(connectsAfterRejection, Is.Zero);
+            AssertInvalidCredentials(valid.Result);
+            Assert.That(ldap.ConnectCount, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public async Task GetTokenPair_RejectsAnInvalidClientAddressOfAnUntrustedCaller()
+        {
+            TestableLdap ldap = CreateAuthLdap(new RecordingLdapClient());
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 1);
+            AuthenticationTokenController controller = CreateControllerForCaller(kThrottledClient, throttle, ldap);
+
+            ActionResult<TokenPair> rejected = await controller.GetTokenPair(CreateLogin("alice", "192.0.2.30, 192.0.2.31"));
+
+            AssertClientAddressRejected(rejected.Result);
+            Assert.That(ldap.ConnectCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task GetAsync_LimitsTheClientReportedByATrustedCaller()
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 10);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            ActionResult<string> first = await controller.GetAsync(CreateLogin("alice", kReportedClient));
+            ActionResult<string> sameClient = await controller.GetAsync(CreateLogin("bob", kReportedClient));
+            ActionResult<string> otherClient = await controller.GetAsync(CreateLogin("carol", kOtherReportedClient));
+
+            AssertInvalidCredentials(first.Result);
+            AssertCapacityResult(sameClient.Result, StatusCodes.Status429TooManyRequests, "A0006");
+            AssertInvalidCredentials(otherClient.Result);
+        }
+
+        [Test]
+        public async Task GetAsync_RejectsAnInvalidClientAddress()
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 1, userFailures: 1);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            ActionResult<string> rejected = await controller.GetAsync(CreateLogin("alice", "192.0.2.30:443"));
+
+            AssertClientAddressRejected(rejected.Result);
+        }
+
+        [Test]
+        public void ValidateLogin_AcceptsARequestWithoutClientAddress()
+        {
+            Dictionary<string, string[]> withoutParameters = AuthenticationTokenController.ValidateLogin(null, out IPAddress? clientWithoutParameters);
+            Dictionary<string, string[]> withoutOptions = AuthenticationTokenController.ValidateLogin(
+                new AuthenticationTokenGetParameters { Options = null }, out IPAddress? clientWithoutOptions);
+            Dictionary<string, string[]> withDefaults = AuthenticationTokenController.ValidateLogin(
+                new AuthenticationTokenGetParameters(), out IPAddress? clientWithDefaults);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutParameters, Is.Empty);
+                Assert.That(withoutOptions, Is.Empty);
+                Assert.That(withDefaults, Is.Empty);
+                Assert.That(clientWithoutParameters, Is.Null);
+                Assert.That(clientWithoutOptions, Is.Null);
+                Assert.That(clientWithDefaults, Is.Null);
+                Assert.That(new AuthenticationTokenGetParameters().Options, Is.Not.Null, "options default to an empty object");
+            });
+        }
+
+        [Test]
+        public void ValidateLogin_ReturnsTheNormalizedClientAddress()
+        {
+            Dictionary<string, string[]> errors = AuthenticationTokenController.ValidateLogin(CreateLogin("alice", $"::ffff:{kReportedClient}"), out IPAddress? client);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors, Is.Empty);
+                Assert.That(client, Is.EqualTo(IPAddress.Parse(kReportedClient)));
+            });
+        }
+
+        [Test]
         public async Task GetAsync_Returns429_WhenClientLimitIsExceeded()
         {
             AuthenticationTokenController controller = CreateThrottledController([], new RecordingApiConnection(), CreateLoginThrottle(clientAttempts: 1, userFailures: 10));
@@ -944,7 +1539,7 @@ namespace FWO.Test
         public async Task GetTokenPair_Returns503WithoutLdapWork_WhenMoreActiveLdapsThanTheCap()
         {
             List<TestableLdap> ldaps = CreateTooManyLdaps();
-            AuthenticationTokenController controller = CreateController(new List<Ldap>(ldaps), new RecordingApiConnection());
+            AuthenticationTokenController controller = CreateController([.. ldaps], new RecordingApiConnection());
 
             ActionResult<TokenPair> result = await controller.GetTokenPair(new AuthenticationTokenGetParameters { Username = "alice", Password = "secret" });
 
@@ -955,7 +1550,7 @@ namespace FWO.Test
         [Test]
         public async Task GetAsyncForUser_ReportsCapacityInsteadOfInvalidCredentials()
         {
-            AuthenticationTokenController controller = CreateController(new List<Ldap>(CreateTooManyLdaps()), new RecordingApiConnection());
+            AuthenticationTokenController controller = CreateController([.. CreateTooManyLdaps()], new RecordingApiConnection());
 
             ActionResult<string> result = await controller.GetAsyncForUser(new AuthenticationTokenGetForUserParameters
             {
@@ -970,7 +1565,7 @@ namespace FWO.Test
         [Test]
         public async Task GetTokenPairForUser_ReportsCapacityInsteadOfInvalidCredentials()
         {
-            AuthenticationTokenController controller = CreateController(new List<Ldap>(CreateTooManyLdaps()), new RecordingApiConnection());
+            AuthenticationTokenController controller = CreateController([.. CreateTooManyLdaps()], new RecordingApiConnection());
 
             ActionResult<TokenPair> result = await controller.GetTokenPairForUser(new AuthenticationTokenGetForUserParameters
             {
@@ -990,7 +1585,7 @@ namespace FWO.Test
                 Responder = (query, _, resultType) => QueryResponse(query, resultType)
             };
             apiConnection.QueueResult(kRefreshTokenUserId7);
-            AuthenticationTokenController controller = CreateController(new List<Ldap>(CreateTooManyLdaps()), apiConnection);
+            AuthenticationTokenController controller = CreateController([.. CreateTooManyLdaps()], apiConnection);
 
             ActionResult<TokenPair> result = await controller.RefreshToken(new RefreshTokenRequest { RefreshToken = "refresh-token" });
 
@@ -1002,13 +1597,101 @@ namespace FWO.Test
         public void AuthManagerGetRoles_StopsBeforeConnecting_WhenCancelled()
         {
             TestableLdap roleLdap = CreateRoleLdap();
-            object authManager = CreateAuthManager(new RecordingApiConnection(), new FixedTokenLifetimeProvider(), new List<Ldap> { roleLdap });
+            object authManager = CreateAuthManager(new RecordingApiConnection(), new FixedTokenLifetimeProvider(), [roleLdap]);
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
 
             Assert.CatchAsync<OperationCanceledException>(async () =>
                 await InvokeAuthManagerAsync<List<string>>(authManager, "GetRoles", CreateRoleUser(), cancellation.Token));
             Assert.That(roleLdap.ConnectCount, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Login_LogsTheReportedClient_WhenTheCredentialsAreInvalid(bool deprecatedEndpoint)
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 10, userFailures: 10);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                AssertInvalidCredentials(await InvokeLogin(controller, CreateLogin("alice", kReportedClient), deprecatedEndpoint)));
+
+            Assert.That(log, Does.Contain($"Error generating token for user \"alice\" from client {kReportedClient}"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Login_LogsTheReportedClient_WhenTheDirectoriesAreAtCapacity(bool deprecatedEndpoint)
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 10, userFailures: 10);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle,
+                [.. CreateTooManyLdaps()], new RecordingApiConnection());
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                AssertCapacityResult(await InvokeLogin(controller, CreateLogin("alice", kReportedClient), deprecatedEndpoint),
+                    StatusCodes.Status503ServiceUnavailable, "A0007"));
+
+            Assert.That(log, Does.Contain($"Login attempt for user \"alice\" from client {kReportedClient} refused: A0007"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Login_LogsTheReportedClient_WhenTheApiCannotBeReached(bool deprecatedEndpoint)
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 10, userFailures: 10);
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, variables, resultType) => query == AuthQueries.getUserByDn
+                    ? throw new HttpRequestException("connection reset by peer")
+                    : QueryResponse(query, resultType)
+            };
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle,
+                [CreateAuthLdap(CreateLoginLdapClient())], apiConnection);
+            AuthenticationTokenGetParameters login = new()
+            {
+                Username = "login-user",
+                Password = "password",
+                Options = new AuthenticationTokenGetOptions { ClientAddress = kReportedClient }
+            };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                AssertServiceUnavailableWithoutTransportDetails(await InvokeLogin(controller, login, deprecatedEndpoint)));
+
+            Assert.That(log, Does.Contain($"Could not reach the API while logging in user \"login-user\" from client {kReportedClient}"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task DelegatedLogin_LogsTheCaller_WhenTheAdminCredentialsAreInvalid(bool deprecatedEndpoint)
+        {
+            using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 10, userFailures: 10);
+            AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
+            AuthenticationTokenGetForUserParameters parameters = new() { AdminUsername = "admin", AdminPassword = "wrong", TargetUserName = "target" };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                Assert.That(await InvokeDelegatedLogin(controller, parameters, deprecatedEndpoint), Is.TypeOf<BadRequestObjectResult>()));
+
+            Assert.That(log, Does.Contain($"Error generating token for user \"admin\" from client {kTrustedCaller}"));
+        }
+
+        /// <summary>
+        /// Logs in through GetTokenPair or the deprecated Get endpoint.
+        /// </summary>
+        private static async Task<ActionResult?> InvokeLogin(AuthenticationTokenController controller, AuthenticationTokenGetParameters login, bool deprecatedEndpoint)
+        {
+            return deprecatedEndpoint
+                ? (await controller.GetAsync(login)).Result
+                : (await controller.GetTokenPair(login)).Result;
+        }
+
+        /// <summary>
+        /// Logs in on behalf of another user through GetTokenPairForUser or the deprecated GetForUser endpoint.
+        /// </summary>
+        private static async Task<ActionResult?> InvokeDelegatedLogin(AuthenticationTokenController controller, AuthenticationTokenGetForUserParameters login, bool deprecatedEndpoint)
+        {
+            return deprecatedEndpoint
+                ? (await controller.GetAsyncForUser(login)).Result
+                : (await controller.GetTokenPairForUser(login)).Result;
         }
 
         private static AuthenticationTokenController CreateController()
@@ -1037,6 +1720,71 @@ namespace FWO.Test
             httpContext.Connection.RemoteIpAddress = kThrottledClient;
             controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
             return controller;
+        }
+
+        /// <summary>
+        /// Builds a controller whose requests come from the given caller and share the given login limits.
+        /// </summary>
+        private static AuthenticationTokenController CreateControllerForCaller(IPAddress caller, LoginThrottle loginThrottle, TestableLdap? ldap = null)
+        {
+            List<Ldap> ldaps = [ldap ?? CreateAuthLdap(new RecordingLdapClient())];
+            return CreateControllerForCaller(caller, loginThrottle, ldaps, new RecordingApiConnection());
+        }
+
+        /// <summary>
+        /// Builds a controller whose requests come from the given caller, with the given directories and API.
+        /// </summary>
+        private static AuthenticationTokenController CreateControllerForCaller(IPAddress caller, LoginThrottle loginThrottle, List<Ldap> ldaps, ApiConnection apiConnection)
+        {
+            AuthenticationTokenController controller = CreateController(ldaps, apiConnection, loginThrottle);
+            DefaultHttpContext httpContext = new();
+            httpContext.Connection.RemoteIpAddress = caller;
+            controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+            return controller;
+        }
+
+        /// <summary>
+        /// Login limits that trust <see cref="kTrustedCaller"/>, like the middleware trusts the UI hosts.
+        /// </summary>
+        private static LoginThrottle CreateTrustingLoginThrottle(int clientAttempts, int userFailures)
+        {
+            return new LoginThrottle(new LoginThrottleSettings
+            {
+                ClientAttemptsPerMinute = clientAttempts,
+                UserFailuresPerMinute = userFailures,
+                TrustedClientAddresses = kTrustedCallers
+            });
+        }
+
+        private static AuthenticationTokenGetParameters CreateLogin(string userName, string? clientAddress)
+        {
+            return new AuthenticationTokenGetParameters
+            {
+                Username = userName,
+                Password = "wrong",
+                Options = new AuthenticationTokenGetOptions { ClientAddress = clientAddress }
+            };
+        }
+
+        /// <summary>
+        /// Asserts that a login reached the directories and failed there, i.e. that no login limit refused it.
+        /// </summary>
+        private static void AssertInvalidCredentials(IActionResult? result)
+        {
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)result!).Value, Is.Not.InstanceOf<ValidationProblemDetails>());
+        }
+
+        private static void AssertClientAddressRejected(IActionResult? result)
+        {
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            ValidationProblemDetails? problem = ((BadRequestObjectResult)result!).Value as ValidationProblemDetails;
+            Assert.That(problem, Is.Not.Null);
+            Assert.Multiple(() =>
+            {
+                Assert.That(problem!.Errors.Keys, Is.EquivalentTo(kClientAddressErrorKeys));
+                Assert.That(problem.Errors[kClientAddressPath], Does.Contain(AuthenticationTokenGetOptions.kClientAddressDescription));
+            });
         }
 
         private static LoginThrottle CreateLoginThrottle(int clientAttempts, int userFailures)
@@ -1131,7 +1879,7 @@ namespace FWO.Test
             return Activator.CreateInstance(
                 authManagerType,
                 new JwtWriter(new RsaSecurityKey(rsa)),
-                ldaps ?? new List<Ldap>(),
+                ldaps ?? [],
                 apiConnection,
                 tokenLifetimeProvider ?? new FixedTokenLifetimeProvider())!;
         }
@@ -1191,6 +1939,53 @@ namespace FWO.Test
         {
             Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
             return (TokenPair)((OkObjectResult)result.Result!).Value!;
+        }
+
+        /// <summary>
+        /// Refreshes through the controller, bounded by the test's <see cref="CancelAfterAttribute"/> timeout.
+        /// </summary>
+        private static Task<ActionResult<TokenPair>> RefreshAsync(AuthenticationTokenController controller, RefreshTokenRequest request)
+        {
+            return controller.RefreshToken(request).WaitAsync(TestContext.CurrentContext.CancellationToken);
+        }
+
+        private static void RecordMaximum(ref int target, int candidate)
+        {
+            int current;
+            do
+            {
+                current = Volatile.Read(ref target);
+                if (candidate <= current)
+                {
+                    return;
+                }
+            }
+            while (Interlocked.CompareExchange(ref target, candidate, current) != current);
+        }
+
+        /// <summary>
+        /// Derives the lock key exactly as the controller does, so the lock assertions follow
+        /// any change of the production key instead of silently checking a different key.
+        /// </summary>
+        private static string GenerateTokenHash(string token)
+        {
+            return AuthManager.GenerateTokenHash(token);
+        }
+
+        /// <summary>
+        /// Whether the controller still holds a lock entry for the given refresh token.
+        /// </summary>
+        private static bool HasRefreshTokenLock(string refreshToken)
+        {
+            return RefreshTokenLockRegistry.IsTracked(GenerateTokenHash(refreshToken));
+        }
+
+        private static T GetVariableValue<T>(object? variables, string propertyName)
+        {
+            Assert.That(variables, Is.Not.Null);
+            object? value = variables!.GetType().GetProperty(propertyName)!.GetValue(variables);
+            Assert.That(value, Is.TypeOf<T>());
+            return (T)value!;
         }
 
         private sealed class RecordingApiConnection : SimulatedApiConnection

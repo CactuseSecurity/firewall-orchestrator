@@ -21,8 +21,8 @@ namespace FWO.Test;
 [TestFixture]
 internal class ApplicationAddressesControllerTest
 {
-    private static readonly List<string> kControllerRoutes = new() { "api/modelling" };
-    private static readonly List<string> kModellerRole = new() { Roles.Modeller };
+    private static readonly List<string> kControllerRoutes = ["api/modelling"];
+    private static readonly List<string> kModellerRole = [Roles.Modeller];
 
     [Test]
     public void GetUsesApplicationAddressesRoute()
@@ -266,9 +266,9 @@ internal class ApplicationAddressesControllerTest
             {
                 Filter = new()
                 {
-                    ApplicationId = new() { 7, 8 },
-                    ApplicationName = new() { "application *", "second application" },
-                    AppIdExternal = new() { "app-*" }
+                    ApplicationId = [7, 8],
+                    ApplicationName = ["application *", "second application"],
+                    AppIdExternal = ["app-*"]
                 },
                 Limit = 20,
                 Offset = 5
@@ -303,7 +303,7 @@ internal class ApplicationAddressesControllerTest
         {
             Options = new()
             {
-                Filter = new() { AppIdExternal = new() { "APP-7", "app-7", " app-7 " } }
+                Filter = new() { AppIdExternal = ["APP-7", "app-7", " app-7 "] }
             }
         };
 
@@ -320,7 +320,7 @@ internal class ApplicationAddressesControllerTest
     [Test]
     public void ApplicationAddressVariablesContainOnlyTheVisibleApplicationIds()
     {
-        List<int> applicationIds = new() { 7, 8 };
+        List<int> applicationIds = [7, 8];
 
         string variables = SerializeVariables(ApplicationAddressQueryBuilder.BuildApplicationAddressVariables(applicationIds));
 
@@ -341,7 +341,7 @@ internal class ApplicationAddressesControllerTest
         {
             Assert.That(request.Options, Is.Not.Null);
             Assert.That(request.Options!.Filter, Is.Null);
-            Assert.That(request.Options.Limit, Is.EqualTo(GetApplicationAddressesOptions.kMaxLimit));
+            Assert.That(request.Options.Limit, Is.Null);
             Assert.That(request.Options.Offset, Is.Null);
             Assert.That(request.Options.ShowOnlyActiveState, Is.Null);
         });
@@ -374,9 +374,9 @@ internal class ApplicationAddressesControllerTest
             {
                 Filter = new()
                 {
-                    ApplicationId = new() { 0 },
-                    ApplicationName = new() { "bad\u0001application" },
-                    AppIdExternal = new() { new string('a', GetMaxFilterTextLength() + 1) }
+                    ApplicationId = [0],
+                    ApplicationName = ["bad\u0001application"],
+                    AppIdExternal = [new string('a', GetMaxFilterTextLength() + 1)]
                 },
                 Limit = 0,
                 Offset = -1
@@ -409,6 +409,26 @@ internal class ApplicationAddressesControllerTest
 
         ValidationProblemDetails validationProblem = (ValidationProblemDetails)((ObjectResult)result.Result!).Value!;
         Assert.That(validationProblem.Errors.Keys, Does.Contain("options.limit"));
+    }
+
+    [Test]
+    public async Task GetTakesTheDefaultPageSizeAndTheMaximumFromTheConfiguration()
+    {
+        ApplicationAddressesApiConnection apiConnection = new();
+        SimulatedGlobalConfig globalConfig = new() { MaxRestResponseObjectLimit = 150 };
+        ApplicationAddressesController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin), globalConfig);
+        ApplicationAddressesController tooLargeController = CreateController(new ApplicationAddressesApiConnection(), PrincipalWithRoles(Roles.Admin), globalConfig);
+
+        await controller.Get(new GetApplicationAddressesRequest());
+        ActionResult<List<ApplicationAddressResponse>> tooLarge = await tooLargeController.Get(
+            new GetApplicationAddressesRequest { Options = new() { Limit = 151 } });
+
+        ValidationProblemDetails validationProblem = (ValidationProblemDetails)((ObjectResult)tooLarge.Result!).Value!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(SerializeVariables(apiConnection.LastApplicationVariables), Does.Contain("\"limit\":151"));
+            Assert.That(validationProblem.Errors["options.limit"][0], Does.Contain("between 1 and 150"));
+        });
     }
 
     [Test]
@@ -499,8 +519,8 @@ internal class ApplicationAddressesControllerTest
             {
                 Filter = new()
                 {
-                    ApplicationName = new() { string.Empty },
-                    AppIdExternal = new() { " " }
+                    ApplicationName = [string.Empty],
+                    AppIdExternal = [" "]
                 }
             }
         };
@@ -569,12 +589,13 @@ internal class ApplicationAddressesControllerTest
         await controller.Get(new GetApplicationAddressesRequest { Options = new GetApplicationAddressesOptions { Limit = null } });
 
         Assert.That(SerializeVariables(apiConnection.LastApplicationVariables),
-            Does.Contain($"\"limit\":{GetApplicationAddressesOptions.kMaxLimit + 1}"));
+            Does.Contain($"\"limit\":{GlobalConst.kDefaultMaxRestResponseObjectLimit + 1}"));
     }
 
-    private static ApplicationAddressesController CreateController(ApiConnection apiConnection, ClaimsPrincipal user)
+    private static ApplicationAddressesController CreateController(ApiConnection apiConnection, ClaimsPrincipal user,
+        SimulatedGlobalConfig? globalConfig = null)
     {
-        return new ApplicationAddressesController(apiConnection)
+        return new ApplicationAddressesController(apiConnection, globalConfig ?? new SimulatedGlobalConfig())
         {
             ControllerContext = new ControllerContext
             {
@@ -607,7 +628,7 @@ internal class ApplicationAddressesControllerTest
 
     private static int GetMaxLimit()
     {
-        return GetControllerConstant("kMaxLimit");
+        return GlobalConst.kDefaultMaxRestResponseObjectLimit;
     }
 
     private static int GetMaxFilterValues()

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
 using FWO.Basics;
+using FWO.Encoders;
 
 namespace FWO.Data.Modelling
 {
@@ -54,7 +55,7 @@ namespace FWO.Data.Modelling
             {
                 Id = appServer.Id,
                 Number = appServer.Number,
-                Name = appServer.Name,
+                Name = appServer.Name ?? "",
                 IP = appServer.Ip,
                 IpEnd = appServer.IpEnd
             };

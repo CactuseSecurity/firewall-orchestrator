@@ -6,13 +6,16 @@ using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System.Collections;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace FWO.Test
 {
     [TestFixture]
     [Parallelizable]
-    internal class RuleExpiryCheckTest
+    internal partial class RuleExpiryCheckTest
     {
+        private const int kRegexTimeoutMilliseconds = 1000;
+
         /// <summary>
         /// Ensures the expiry query loads the owner data needed for recipient resolution.
         /// </summary>
@@ -21,6 +24,26 @@ namespace FWO.Test
         {
             Assert.That(RuleQueries.getTimeBasedRulesByOwner, Does.Match(
                 @"owner\s*\{[^{}]*owner_responsibles\s*\{\s*dn\s+responsible_type\s*\}"));
+        }
+
+        /// <summary>
+        /// Ensures the expiry query skips disabled rules by filtering on the rule itself, not on the rule owner.
+        /// </summary>
+        [Test]
+        public void GetTimeBasedRulesByOwner_ExcludesDisabledRules()
+        {
+            string query = RuleQueries.getTimeBasedRulesByOwner;
+            Match ruleFilterStart = RuleFilterStartRegex().Match(query);
+            Assert.That(ruleFilterStart.Success, Is.True, "Could not find the rule filter in the query.");
+
+            string ruleOwnerFilterPart = query[..ruleFilterStart.Index];
+            string ruleFilter = ExtractBracedBlock(query, ruleFilterStart.Index + ruleFilterStart.Length - 1);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ruleFilter, Does.Match(@"rule_disabled\s*:\s*\{\s*_eq\s*:\s*false\s*\}"));
+                Assert.That(ruleOwnerFilterPart, Does.Not.Contain("rule_disabled"));
+            });
         }
 
         /// <summary>
@@ -40,7 +63,7 @@ namespace FWO.Test
             notification.RecipientBcc = recipientOption;
             string recipientConfig = new EmailRecipientSelection
             {
-                OwnerResponsibleTypeIds = new List<int> { GlobalConst.kOwnerResponsibleTypeSupporting }
+                OwnerResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeSupporting]
             }.ToConfigValue();
             notification.EmailAddressTo = recipientConfig;
             notification.EmailAddressCc = recipientConfig;
@@ -58,14 +81,14 @@ namespace FWO.Test
             });
             RuleExpiryCheckTestApiConn apiConnection = new()
             {
-                Notifications = new List<FwoNotification> { notification },
-                ExpiredRuleEntries = new List<ExpiredRuleEntryInput> { ruleEntry },
+                Notifications = [notification],
+                ExpiredRuleEntries = [ruleEntry],
                 LdapAvailable = false,
-                Users = new List<UiUser>
-                {
+                Users =
+                [
                     new() { Dn = "cn=main,dc=test", Email = "main@example.test" },
                     new() { Dn = "cn=supporting,dc=test", Email = "supporting@example.test" }
-                }
+                ]
             };
             SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
             globalConfig.UseDummyEmailAddress = false;
@@ -74,7 +97,7 @@ namespace FWO.Test
 
             Assert.That(apiConnection.LogEntries, Has.Count.EqualTo(1));
             NotificationLogInsertEntry logEntry = apiConnection.LogEntries.Single();
-            List<string> expectedRecipients = new();
+            List<string> expectedRecipients = [];
             if (includesMain)
             {
                 expectedRecipients.Add("main@example.test");
@@ -567,6 +590,35 @@ namespace FWO.Test
             };
         }
 
+        [GeneratedRegex(@"\brule\s*:\s*\{", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex RuleFilterStartRegex();
+
+        /// <summary>
+        /// Returns the brace-balanced block starting at the given opening brace.
+        /// </summary>
+        private static string ExtractBracedBlock(string text, int openingBraceIndex)
+        {
+            int depth = 0;
+            for (int index = openingBraceIndex; index < text.Length; ++index)
+            {
+                if (text[index] == '{')
+                {
+                    ++depth;
+                }
+                else if (text[index] == '}')
+                {
+                    --depth;
+                    if (depth == 0)
+                    {
+                        return text.Substring(openingBraceIndex, index - openingBraceIndex + 1);
+                    }
+                }
+            }
+
+            Assert.Fail("Could not find the closing '}' of the block.");
+            return string.Empty;
+        }
+
         private sealed class RuleExpiryCheckTestApiConn : SimulatedApiConnection
         {
             public List<FwoNotification> Notifications { get; set; } = [];
@@ -576,8 +628,8 @@ namespace FWO.Test
             public int InsertNotificationLogCalls { get; private set; }
             public Action? OnInsertNotificationLog { get; set; }
             public bool LdapAvailable { get; set; } = true;
-            public List<UiUser> Users { get; set; } = new();
-            public List<NotificationLogInsertEntry> LogEntries { get; } = new();
+            public List<UiUser> Users { get; set; } = [];
+            public List<NotificationLogInsertEntry> LogEntries { get; } = [];
             public NotificationLogStatus? LastLogStatus { get; private set; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
@@ -643,11 +695,11 @@ namespace FWO.Test
 
                 if (query == OwnerQueries.getOwnerResponsibleTypes)
                 {
-                    List<OwnerResponsibleType> types = new()
-                    {
+                    List<OwnerResponsibleType> types =
+                    [
                         new() { Id = GlobalConst.kOwnerResponsibleTypeMain, Active = true },
                         new() { Id = GlobalConst.kOwnerResponsibleTypeSupporting, Active = true }
-                    };
+                    ];
                     return Task.FromResult((QueryResponseType)(object)types);
                 }
 
@@ -726,7 +778,7 @@ namespace FWO.Test
 
         private sealed class ExpiredRuleEntryInput
         {
-            public List<OwnerResponsible> OwnerResponsibles { get; set; } = new();
+            public List<OwnerResponsible> OwnerResponsibles { get; set; } = [];
             public int OwnerId { get; set; }
             public string OwnerName { get; set; } = "";
             public string OwnerExtAppId { get; set; } = "";

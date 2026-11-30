@@ -1,5 +1,6 @@
 ﻿
 @using NetTools
+@using FWO.Services.PathAnalysis
 @using System.Net
 @using FWO.Services
 
@@ -53,18 +54,6 @@
     private string serviceString = "";
     private string gwsInPath = "";
     private bool workInProgress = false;
-
-    protected override void OnInitialized()
-    {
-        try
-        {
-            // archivedReports = (await apiConnection.SendQueryAsync<ReportFile[]>(ReportQueries.getGeneratedReports)).ToList();
-        }
-        catch (Exception exception)
-        {
-            DisplayMessageInUi(exception, userConfig.GetText("init_environment"), "", true);
-        }
-    }
 
     private async Task<string> AnalyzePath(string source, string destination)
     {

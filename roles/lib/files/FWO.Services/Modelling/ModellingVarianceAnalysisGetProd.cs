@@ -131,9 +131,23 @@ namespace FWO.Services.Modelling
             return null;
         }
 
+        /// <summary>
+        /// Reads the modelled marker from the imported custom fields of a rule. The custom fields come from the firewall,
+        /// so a value that is no flat JSON object of strings only leaves this rule without marker instead of aborting
+        /// the whole variance analysis.
+        /// </summary>
         private string? GetFromCustomField(Rule rule)
         {
-            Dictionary<string, string>? customFields = JsonSerializer.Deserialize<Dictionary<string, string>>(rule.CustomFields);
+            Dictionary<string, string>? customFields;
+            try
+            {
+                customFields = JsonSerializer.Deserialize<Dictionary<string, string>>(rule.CustomFields);
+            }
+            catch (JsonException)
+            {
+                Log.WriteWarning("Variance Analysis", $"Custom fields of rule {rule.Id} could not be read; the rule is treated as not modelled.");
+                return null;
+            }
             return customFields != null && customFields.TryGetValue(userConfig.ModModelledMarker, out string? value) ? value : null;
         }
 
@@ -515,7 +529,7 @@ namespace FWO.Services.Modelling
                 return NameFieldRuleOwnerConnectionIds;
             }
 
-            List<int> ownerIds = new() { owner.Id };
+            List<int> ownerIds = [owner.Id];
             List<ModellingConnection> ownerConnections =
                 await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getOwnersForRuleOwnerNameFieldFilteredByOwner, new { ownerIds }) ?? [];
 
@@ -652,7 +666,7 @@ namespace FWO.Services.Modelling
             List<NetworkObject>? objByMgt = await GetObjects(mgtId, [1, 3, 12]);
             if (objByMgt != null)
             {
-                if (!allExistingAppServers.TryGetValue(mgtId, out Dictionary<ModellingAppServer, long>? appServers))
+                if (!allExistingAppServers.TryGetValue(mgtId, out Dictionary<ModellingAppServer, ModellingAppServer>? appServers))
                 {
                     appServers = new(appServerComparer);
                     allExistingAppServers.Add(mgtId, appServers);
@@ -660,7 +674,7 @@ namespace FWO.Services.Modelling
                 foreach (NetworkObject obj in objByMgt)
                 {
                     ModellingAppServer appServer = new(obj);
-                    appServers.TryAdd(appServer, appServer.Id);
+                    appServers.TryAdd(appServer, appServer);
                     aSCount++;
                 }
             }
@@ -677,7 +691,7 @@ namespace FWO.Services.Modelling
                     var ObjGroupVariables = new
                     {
                         mgmId = mgtId,
-                        objTypeIds = objTypeIds,
+                        objTypeIds,
                         import_id_start = relImpId,
                         import_id_end = relImpId
                     };
@@ -710,7 +724,7 @@ namespace FWO.Services.Modelling
                 if (managements.Count == 0)
                 {
                     Log.WriteError("GetRelevantImportId", $"No management data found for management ID {mgtId}.");
-                    return new(null, new HashSet<int> { mgtId });
+                    return new(null, [mgtId]);
                 }
 
                 HashSet<int> managementIds = managements.Select(management => management.Id).ToHashSet();
@@ -730,7 +744,7 @@ namespace FWO.Services.Modelling
             catch (Exception exception)
             {
                 Log.WriteError(userConfig.GetText("import_id"), "Get ImportIds leads to error: ", exception);
-                return new(null, new HashSet<int> { mgtId });
+                return new(null, [mgtId]);
             }
         }
     }

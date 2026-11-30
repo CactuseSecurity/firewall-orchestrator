@@ -1,0 +1,130 @@
+@using FWO.Data.Workflow
+@using FWO.Services.Workflow
+@using FWO.Ui.Services
+
+@inject UserConfig userConfig
+
+<TaskListGrid TItem="ApprovalTaskListRow" Table="Table" CssClass="approval-task-list" Items="rows" Columns="columns"
+    ColumnSignature="@columnSignature" HeaderButtons="HeaderButtons" />
+
+@code {
+    /// <summary>Task groups to display; bundled tasks displayed as one form one group and one row.</summary>
+    [Parameter] public IEnumerable<List<WfReqTask>> TaskGroups { get; set; } = [];
+    /// <summary>The table to display; only the task groups belonging to it are shown.</summary>
+    [Parameter] public TaskListTable Table { get; set; }
+    /// <summary>The workflow states, for the state names.</summary>
+    [Parameter] public WfStateDict States { get; set; } = new();
+    /// <summary>Shows the actions column; only set when the promotion mode allows task-by-task promotion.</summary>
+    [Parameter] public bool ShowActions { get; set; }
+    /// <summary>Returns whether a task may be promoted from its row.</summary>
+    [Parameter] public Func<WfReqTask, bool> CanPromoteTask { get; set; } = _ => false;
+    /// <summary>Opens the promotion of a task.</summary>
+    [Parameter] public Func<WfReqTask, Task> PromoteTask { get; set; } = _ => Task.CompletedTask;
+    /// <summary>The configured task actions offered for the tasks of a row; the actions column is also shown if any row has one.</summary>
+    [Parameter] public Func<IReadOnlyList<WfReqTask>, IReadOnlyList<WfStateAction>> TaskActions { get; set; } = _ => [];
+    /// <summary>Performs a configured task action on all tasks of a row.</summary>
+    [Parameter] public Func<IReadOnlyList<WfReqTask>, WfStateAction, Task> PerformTaskAction { get; set; } = (_, _) => Task.CompletedTask;
+    /// <summary>Compliance status of the ticket's access tasks; the column is only shown if a policy check is configured.</summary>
+    [Parameter] public ApprovalTaskComplianceService? Compliance { get; set; }
+    /// <summary>Shows the violation reasons of a not compliant row.</summary>
+    [Parameter] public EventCallback<ApprovalTaskCompliance> ShowComplianceReasons { get; set; }
+    /// <summary>Buttons shown in the top bar, right-aligned just before the search field.</summary>
+    [Parameter] public RenderFragment? HeaderButtons { get; set; }
+    [CascadingParameter] public ApprovalTaskViewContext Context { get; set; } = null!;
+
+    private IReadOnlyList<ApprovalTaskListRow> rows = [];
+    private IReadOnlyList<FancyColumn<ApprovalTaskListRow>> columns = [];
+    private string columnSignature = "";
+
+    /// <summary>Rebuilds the rows and, if the visible fields changed, the columns.</summary>
+    protected override void OnParametersSet()
+    {
+        rows = new ApprovalTaskListRowBuilder(Context, userConfig, States) { ComplianceResults = Compliance?.Results }.Build(TaskGroups, Table);
+        List<TaskListColumn> visibleColumns = ApprovalTaskListRowBuilder.VisibleColumns(Table, Context.Visibility, Compliance?.IsConfigured == true,
+            ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility));
+        string signature = $"{string.Join("|", visibleColumns.Select(column => column.Key))}|{ShowActionsColumn}";
+        if (signature != columnSignature)
+        {
+            columnSignature = signature;
+            columns = BuildColumns(visibleColumns);
+        }
+    }
+
+    /// <summary>Builds the table columns from the visible columns, with the actions column after the id if it is shown.</summary>
+    /// <param name="visibleColumns">The visible columns in display order.</param>
+    private List<FancyColumn<ApprovalTaskListRow>> BuildColumns(List<TaskListColumn> visibleColumns)
+    {
+        List<FancyColumn<ApprovalTaskListRow>> fancyColumns = [.. visibleColumns.Select(BuildColumn)];
+        if (ShowActionsColumn)
+        {
+            TaskListHelper.InsertActionsColumn(fancyColumns, ApprovalTaskListRowBuilder.kId, userConfig.GetText("actions"), ActionsCell);
+        }
+        return fancyColumns;
+    }
+
+    /// <summary>
+    /// Builds a sortable, searchable table column: the compliance column with its colored status button, any other
+    /// showing the cells of its key; the id column is sorted numerically and, like the title, never hidden.
+    /// </summary>
+    /// <param name="column">The visible column.</param>
+    private FancyColumn<ApprovalTaskListRow> BuildColumn(TaskListColumn column)
+    {
+        if (column.Key == ApprovalTaskListRowBuilder.kCompliance)
+        {
+            return new FancyColumn<ApprovalTaskListRow>
+            {
+                Key = column.Key,
+                Title = userConfig.GetText(column.TextKey),
+                Sortable = true,
+                Searchable = true,
+                Filterable = true,
+                MinWidth = TaskListHelper.kColumnMinWidth,
+                CellClass = "task-list-cell approval-task-list-compliance-cell",
+                SearchTextSelector = ComplianceText,
+                SortValueSelector = ComplianceText,
+                CellTemplate = ComplianceCell
+            };
+        }
+        bool isId = column.Key == ApprovalTaskListRowBuilder.kId;
+        return new FancyColumn<ApprovalTaskListRow>
+        {
+            Key = column.Key,
+            Title = userConfig.GetText(column.TextKey),
+            Sortable = true,
+            Searchable = true,
+            Filterable = true,
+            Hideable = !isId && column.Key != ApprovalTaskListRowBuilder.kTitle,
+            MinWidth = isId ? null : TaskListHelper.kColumnMinWidth,
+            CellClass = "task-list-cell",
+            SearchTextSelector = row => row.Cell(column.Key).Text,
+            SortValueSelector = isId ? row => row.Task.Id : row => row.Cell(column.Key).Text,
+            CellTemplate = row => TaskListHelper.CellContent(row.Cell(column.Key))
+        };
+    }
+
+    /// <summary>Returns the compliance status text of a row for search and sorting; empty without a compliance result.</summary>
+    /// <param name="row">The row.</param>
+    private string ComplianceText(ApprovalTaskListRow row) => row.Compliance?.StatusText(userConfig) ?? "";
+
+    /// <summary>Colors the whole cell green (compliant) or red (not compliant, showing the reasons on hover and click).</summary>
+    private RenderFragment ComplianceCell(ApprovalTaskListRow row) =>
+        @<ApprovalComplianceButton Compliance="row.Compliance" Loading="@(Compliance?.IsLoading == true)" ShowNotChecked="true"
+                                   Class="approval-task-list-compliance" ShowReasons="ShowComplianceReasons" />;
+
+    /// <summary>The actions column is shown for task-by-task promotion or if a row offers a configured task action.</summary>
+    private bool ShowActionsColumn => ShowActions || rows.Any(row => TaskActions(row.TaskGroup).Count > 0);
+
+    /// <summary>Renders the actions of a row: the promotion with task-by-task promotion, and the configured task actions of its tasks.</summary>
+    /// <param name="row">The row.</param>
+    private RenderFragment ActionsCell(ApprovalTaskListRow row) =>
+        @<div class="d-flex flex-nowrap gap-1">
+            @if (ShowActions && CanPromoteTask(row.Task))
+            {
+                <button type="button" class="btn btn-sm btn-warning" @onclick="() => PromoteTask(row.Task)">
+                    @(DisplayService.DisplayButton(userConfig, "promote", Icons.ChangeState))
+                </button>
+            }
+            <ConfiguredTaskActions OfferedActions="TaskActions(row.TaskGroup)" ActionVisibility="_ => true"
+                ActionRequested="action => PerformTaskAction(row.TaskGroup, action)" />
+        </div>;
+}

@@ -21,7 +21,7 @@
                         <th></th>
                         @foreach (var destinationZone in GetSortedNetworkzones())
                         {
-                            <th @onclick="() => ExecuteZoneAction(destinationZone)" class="zone-header-rotated">
+                            <th class="zone-header-rotated">
                                 <div class="zone-name text-rotated">@(destinationZone.Name)</div>
                             </th>
                         }
@@ -31,7 +31,7 @@
                     @foreach (var sourceZone in GetSortedNetworkzones())
                     {
                         <tr>
-                            <th @onclick="() => ExecuteZoneAction(sourceZone)" class="zone-header">
+                            <th class="zone-header">
                                 <div class="zone-name">@(sourceZone.Name)</div>
                             </th>
                             @foreach (var destinationZone in GetSortedNetworkzones())
@@ -61,100 +61,85 @@
     public bool EditMode { get; set; } = false;
 
 	[Parameter]
-	public List<(ComplianceNetworkZone, ComplianceNetworkZone)> AddCommunication { get; set; } = [];
+	public List<(NetworkZone, NetworkZone)> AddCommunication { get; set; } = [];
 
 	[Parameter]
-    public EventCallback<List<(ComplianceNetworkZone, ComplianceNetworkZone)>> AddCommunicationChanged { get; set; }
+    public EventCallback<List<(NetworkZone, NetworkZone)>> AddCommunicationChanged { get; set; }
 
 	[Parameter]
-	public List<(ComplianceNetworkZone, ComplianceNetworkZone)> DeleteCommunication { get; set; } = [];
+	public List<(NetworkZone, NetworkZone)> DeleteCommunication { get; set; } = [];
 
 	[Parameter]
-    public EventCallback<List<(ComplianceNetworkZone, ComplianceNetworkZone)>> DeleteCommunicationChanged { get; set; }
+    public EventCallback<List<(NetworkZone, NetworkZone)>> DeleteCommunicationChanged { get; set; }
 	
-    private void ExecuteZoneAction(ComplianceNetworkZone zone)
+    private void ExecuteCommunicationAction(NetworkZone sourceZone, NetworkZone destinationZone)
     {
-        if (EditMode)
+        if (EditMode && !sourceZone.IsAutoCalculatedUndefinedInternalZone && !destinationZone.IsAutoCalculatedUndefinedInternalZone)
         {
-
-        }
-        else
-        {
-            // Jump to zone
-        }
-    }
-
-    private void ExecuteCommunicationAction(ComplianceNetworkZone sourceZone, ComplianceNetworkZone destinationZone)
-    {
-        if(!sourceZone.IsAutoCalculatedUndefinedInternalZone && !destinationZone.IsAutoCalculatedUndefinedInternalZone)
-        {
-            if (EditMode)
+            if (AddCommunication.Contains((sourceZone, destinationZone)))
             {
-                if (AddCommunication.Contains((sourceZone, destinationZone)))
-                {
-                    AddCommunication.Remove((sourceZone, destinationZone));
-                }
-                else if (DeleteCommunication.Contains((sourceZone, destinationZone)))
-                {
-                    DeleteCommunication.Remove((sourceZone, destinationZone));
-                }
-                else if (sourceZone.CommunicationAllowedTo(destinationZone))
-                {
-                    DeleteCommunication.Add((sourceZone, destinationZone));
-                }
-                else
-                {
-                    AddCommunication.Add((sourceZone, destinationZone));
-                }
+                AddCommunication.Remove((sourceZone, destinationZone));
             }
-        }
-    }
-
-    private List<ComplianceNetworkZone> GetSortedNetworkzones()
-    {
-        List<ComplianceNetworkZone> complianceNetworkZones = networkZoneService.NetworkZones.ToList();
-
-        if(userConfig.GlobalConfig!.SortMatrixByID)
-        {
-            complianceNetworkZones = complianceNetworkZones.OrderBy(zone => zone.Id).ToList();
-        }
-
-        ComplianceNetworkZone? internetZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedInternetZone);
-
-        if(internetZone != null)
-        {
-            complianceNetworkZones.Remove(internetZone);
-
-            if(!userConfig.GlobalConfig!.AutoCalculatedZonesAtTheEnd)
+            else if (DeleteCommunication.Contains((sourceZone, destinationZone)))
             {
-                complianceNetworkZones.Insert(0, internetZone);
+                DeleteCommunication.Remove((sourceZone, destinationZone));
+            }
+            else if (sourceZone.CommunicationAllowedTo(destinationZone))
+            {
+                DeleteCommunication.Add((sourceZone, destinationZone));
             }
             else
             {
-                complianceNetworkZones.Add(internetZone);
+                AddCommunication.Add((sourceZone, destinationZone));
+            }
+        }
+    }
+
+    private List<NetworkZone> GetSortedNetworkzones()
+    {
+        List<NetworkZone> networkZones = networkZoneService.NetworkZones.ToList();
+
+        if(userConfig.GlobalConfig!.SortMatrixByID)
+        {
+            networkZones = networkZones.OrderBy(zone => zone.Id).ToList();
+        }
+
+        NetworkZone? internetZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedInternetZone);
+
+        if(internetZone != null)
+        {
+            networkZones.Remove(internetZone);
+
+            if(!userConfig.GlobalConfig!.AutoCalculatedZonesAtTheEnd)
+            {
+                networkZones.Insert(0, internetZone);
+            }
+            else
+            {
+                networkZones.Add(internetZone);
             }
 
-            ComplianceNetworkZone? undefinedInternalZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedUndefinedInternalZone);
+            NetworkZone? undefinedInternalZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedUndefinedInternalZone);
 
             if(undefinedInternalZone != null)
             {
-                complianceNetworkZones.Remove(undefinedInternalZone);
+                networkZones.Remove(undefinedInternalZone);
 
                 if(!userConfig.GlobalConfig!.AutoCalculatedZonesAtTheEnd)
                 {
-                    complianceNetworkZones.Insert(1, undefinedInternalZone);
+                    networkZones.Insert(1, undefinedInternalZone);
                 }
                 else
                 {
-                    complianceNetworkZones.Add(undefinedInternalZone);
+                    networkZones.Add(undefinedInternalZone);
                 }
             }
         }
 
-        return complianceNetworkZones;
+        return networkZones;
     }
 
-    private string GetMatrixElementId(ComplianceNetworkZone sourceZone, ComplianceNetworkZone destinationZone)
+    private string GetMatrixElementId(NetworkZone sourceZone, NetworkZone destinationZone)
     {
         return $"matrix-element-{sourceZone.IdString.Replace(" ", "")}-to-{destinationZone.IdString.Replace(" ", "")}";
     }

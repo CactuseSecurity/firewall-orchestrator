@@ -51,8 +51,6 @@ namespace FWO.Test
         static Rule Rule2 = new();
         static Rule Rule2Changed = new();
         static Rule NatRule = new();
-        static Rule RecertRule1 = new();
-        static Rule RecertRule2 = new();
 
         private const string ToCAnkerIdGroupName = "ToCAnkerId";
         private readonly string ToCRegexPattern = $"<a href=\"#(?'{ToCAnkerIdGroupName}'.*?)\">(.*?)<\\/a>";
@@ -388,6 +386,25 @@ namespace FWO.Test
             StringAssert.Contains("# Owners with inactive recertification", csv);
             StringAssert.Contains("\"Id\",\"Name\",\"Main responsible person (DN)\",", csv);
             StringAssert.Contains("\"EXT-INACTIVE\",\"Inactive Owner\",\"inactive.main\",", csv);
+        }
+
+        [Test]
+        public void OwnerRecertificationExportEncodesOwnerIdAndName()
+        {
+            const string kPayload = "<b>x</b>\" onmouseover=\"x'";
+            ReportOwnerRecerts report = new(query, userConfig, ReportType.OwnerRecertification)
+            {
+                ReportData = ConstructOwnerRecertReport()
+            };
+            FwoOwner owner = report.ReportData.OwnerData.Single(ownerReport => ownerReport.Owner.ExtAppId == "EXT-OVERDUE").Owner;
+            owner.ExtAppId = kPayload;
+            owner.Name = kPayload;
+
+            string html = RemoveLinebreaks(report.ExportToHtml());
+
+            string encodedPayload = System.Net.WebUtility.HtmlEncode(kPayload);
+            Assert.That(html, Does.Not.Contain("<b>x</b>"));
+            Assert.That(html, Does.Contain($"<td>{encodedPayload}</td><td>{encodedPayload}</td>"));
         }
 
         [Test]
@@ -1016,7 +1033,7 @@ namespace FWO.Test
                                        "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
                                        "# data protection level: For internal use only#" +
                                        "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
                                        "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -1042,7 +1059,7 @@ namespace FWO.Test
             "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
             "# data protection level: For internal use only#" +
             "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-            "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+            "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
             "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -1070,10 +1087,10 @@ namespace FWO.Test
             "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
             "# data protection level: For internal use only#\"Rules\"" +
             "\"management-name\",\"change-time\",\"change-type\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"enforcing_device\",\"rule-uid\",\"rule-comment\"" +
-            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\"," +
-            "\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"" +
-            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"TestIp2 (127.0.0.1/32) deleted: TestIp1 (1.2.3.4/32) added: TestIp1Changed (2.3.4.5)\"," +
-            "\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"TestIpRange (1.2.3.4-1.2.3.5) added: TestIpNew (10.0.6.0/24)\"," +
+            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\"," +
+            "\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"" +
+            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp2 (127.0.0.1/32) deleted: TestIp1 (1.2.3.4/32) added: TestIp1Changed (2.3.4.5)\"," +
+            "\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5) added: TestIpNew (10.0.6.0/24)\"," +
             "\" deleted: TestService1 (443/TCP) added: not(TestService1 (443/TCP))\",\"accept\",\"none\",\"enabled\",\"\",\" deleted: uid1\",\" deleted: comment1 added: new comment\"" +
             "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\"," +
             "\"\",\" deleted: not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5)) added: TestUser2@TestIpRange (1.2.3.4-1.2.3.5)\"," +
@@ -1099,7 +1116,7 @@ namespace FWO.Test
                 ReportData = ConstructChangeReport(true)
             };
 
-            string expectedCsvResult = "# report type: Changes Report (resolved)# report generation date: 2026-05-20T10:00:36Z (UTC)# device filter: TestMgt [TestDev]# other filters: TestFilter# report generator: Firewall Orchestrator - https://fwo.cactus.de/en# data protection level: For internal use only#\"Rules\"\"management-name\",\"change-time\",\"change-type\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"enforcing_device\",\"rule-uid\",\"rule-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"TestIp2 (127.0.0.1/32) deleted: TestIp1 (1.2.3.4/32) added: TestIp1Changed (2.3.4.5)\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"TestIpRange (1.2.3.4-1.2.3.5) added: TestIpNew (10.0.6.0/24)\",\" deleted: TestService1 (443/TCP) added: not(TestService1 (443/TCP))\",\"accept\",\"none\",\"enabled\",\"\",\" deleted: uid1\",\" deleted: comment1 added: new comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\" deleted: not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5)) added: TestUser2@TestIpRange (1.2.3.4-1.2.3.5)\",\" deleted: not(TestService2 (6666-7777/UDP)) added: TestService2 (6666-7777/UDP)\",\"deny\",\"none\",\" deleted: enabled added: disabled\",\"\",\"uid2:123\",\"comment2\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule deleted\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"\",\"uid2:123\",\"comment2\"#\"Network objects\"\"management-name\",\"change-time\",\"change-type\",\"object-name\",\"type\",\"ip_address\",\"members\",\"object-uid\",\"object-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_added\",\"TestIp1\",\"network\",\" (1.2.3.4)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_modified\",\" deleted: TestIp1 added: TestIp1Changed\",\" deleted: network added: host\",\" deleted:  (1.2.3.4) added:  (2.3.4.5)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_deleted\",\"TestIp2\",\"network\",\" (127.0.0.1)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"#\"Service objects\"\"management-name\",\"change-time\",\"change-type\",\"service-name\",\"type\",\"protocol\",\"port\",\"members\",\"service-uid\",\"service-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_added\",\"TestService1\",\"\",\"TCP\",\" (443)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_modified\",\" deleted: TestService1 added: TestService2\",\"\",\" deleted: TCP added: UDP\",\" deleted:  (443) added:  (6666-7777)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_deleted\",\"TestService1\",\"\",\"TCP\",\" (443)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"";
+            string expectedCsvResult = "# report type: Changes Report (resolved)# report generation date: 2026-05-20T10:00:36Z (UTC)# device filter: TestMgt [TestDev]# other filters: TestFilter# report generator: Firewall Orchestrator - https://fwo.cactus.de/en# data protection level: For internal use only#\"Rules\"\"management-name\",\"change-time\",\"change-type\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"enforcing_device\",\"rule-uid\",\"rule-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp2 (127.0.0.1/32) deleted: TestIp1 (1.2.3.4/32) added: TestIp1Changed (2.3.4.5)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5) added: TestIpNew (10.0.6.0/24)\",\" deleted: TestService1 (443/TCP) added: not(TestService1 (443/TCP))\",\"accept\",\"none\",\"enabled\",\"\",\" deleted: uid1\",\" deleted: comment1 added: new comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\" deleted: not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5)) added: TestUser2@TestIpRange (1.2.3.4-1.2.3.5)\",\" deleted: not(TestService2 (6666-7777/UDP)) added: TestService2 (6666-7777/UDP)\",\"deny\",\"none\",\" deleted: enabled added: disabled\",\"\",\"uid2:123\",\"comment2\"\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule deleted\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"\",\"uid2:123\",\"comment2\"#\"Network objects\"\"management-name\",\"change-time\",\"change-type\",\"object-name\",\"type\",\"ip_address\",\"members\",\"object-uid\",\"object-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_added\",\"TestIp1\",\"network\",\" (1.2.3.4)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_modified\",\" deleted: TestIp1 added: TestIp1Changed\",\" deleted: network added: host\",\" deleted:  (1.2.3.4) added:  (2.3.4.5)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"network_object_deleted\",\"TestIp2\",\"network\",\" (127.0.0.1)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"#\"Service objects\"\"management-name\",\"change-time\",\"change-type\",\"service-name\",\"type\",\"protocol\",\"port\",\"members\",\"service-uid\",\"service-comment\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_added\",\"TestService1\",\"\",\"TCP\",\" (443)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_modified\",\" deleted: TestService1 added: TestService2\",\"\",\" deleted: TCP added: UDP\",\" deleted:  (443) added:  (6666-7777)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"\"TestMgt\",\"05.04.2023 12:00:00\",\"service_deleted\",\"TestService1\",\"\",\"TCP\",\" (443)\",\"Member-019df824-38a9-787b-b510-503680399092\",\"019df824-38a9-787b-b510-503680399092\",\"Comment-019df824-38a9-787b-b510-503680399092\"";
             expectedCsvResult = GuidRegexPattern().Replace(expectedCsvResult, StaticUid);
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -1127,8 +1144,8 @@ namespace FWO.Test
             "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
             "# data protection level: For internal use only#\"Rules\"" +
             "\"management-name\",\"change-time\",\"change-type\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"enforcing_device\",\"rule-uid\",\"rule-comment\"" +
-            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"" +
-            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"srczn1\",\"srczn2\",\"srczn3\"\",\"127.0.0.1/32 deleted: 1.2.3.4/32 added: 2.3.4.5\",\"\"dstzn1\",\"dstzn2\",\"dstzn3\"\",\"1.2.3.4-1.2.3.5 added: 10.0.6.0/24\",\" deleted: 443/TCP added: not(443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\" deleted: uid1\",\" deleted: comment1 added: new comment\"" +
+            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule added\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"\",\"uid1\",\"comment1\"" +
+            "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"127.0.0.1/32 deleted: 1.2.3.4/32 added: 2.3.4.5\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5 added: 10.0.6.0/24\",\" deleted: 443/TCP added: not(443/TCP)\",\"accept\",\"none\",\"enabled\",\"\",\" deleted: uid1\",\" deleted: comment1 added: new comment\"" +
             "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule modified\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\" deleted: not(TestUser2@1.2.3.4-1.2.3.5) added: TestUser2@1.2.3.4-1.2.3.5\",\" deleted: not(6666-7777/UDP) added: 6666-7777/UDP\",\"deny\",\"none\",\" deleted: enabled added: disabled\",\"\",\"uid2:123\",\"comment2\"" +
             "\"TestMgt\",\"05.04.2023 12:00:00\",\"Rule deleted\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"\",\"uid2:123\",\"comment2\"";
 
@@ -1167,7 +1184,7 @@ namespace FWO.Test
                                         "\"rule_tos\": [" +
                                         "{\"object\": {\"obj_id\": 3,\"obj_name\": \"TestIpRange\",\"obj_ip\": \"1.2.3.4/32\",\"obj_ip_end\": \"1.2.3.5/32\",\"obj_uid\": \"019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"zone\": null,\"active\": false,\"obj_create\": 0,\"obj_create_time\": {\"time\": \"0001-01-01T00:00:00\"},\"type\": {\"id\": 0,\"name\": \"ip_range\"},\"obj_color\": null,\"obj_comment\": \"Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"obj_member_names\": \"Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"obj_member_refs\": \"\",\"objgrps\": [],\"objgrp_flats\": [],\"flow_nwobj_id\": null,\"flow_nwobject\": null,\"flow_nwgrp_id\": null,\"flow_nwgroup\": null,\"flow_active\": false,\"removed\": null},\"usr\": {\"user_id\": 0,\"user_uid\": \"\",\"user_name\": \"\",\"user_comment\": \"\",\"user_lastname\": \"\",\"user_firstname\": \"\",\"usr_typ_id\": 0,\"type\": {\"usr_typ_name\": \"\"},\"user_create\": 0,\"user_create_time\": {\"time\": \"0001-01-01T00:00:00\"},\"user_member_names\": \"\",\"user_member_refs\": \"\",\"usergrps\": [],\"usergrp_flats\": []}}]," +
                                         "\"rule_action\": \"accept\",\"rule_track\": \"none\",\"section_header\": \"\"," +
-                                        "\"rule_metadatum\": {\"rule_metadata_id\": 0,\"rule_created\": null,\"created_import\": null,\"removed\": null,\"removed_import\": null,\"rule_first_hit\": null,\"rule_last_hit\": \"2022-04-19T00:00:00Z\",\"recertification\": [],\"recert_history\": [],\"rule_uid\": \"\",\"rules\": [],\"Recert\": false}," +
+                                        "\"rule_metadatum\": {\"rule_metadata_id\": 0,\"rule_created\": null,\"created_import\": null,\"removed\": null,\"removed_import\": null,\"rule_first_hit\": null,\"rule_last_hit\": \"2022-04-19T00:00:00Z\",\"rule_hits\": [],\"recertification\": [],\"recert_history\": [],\"rule_uid\": \"\",\"rules\": [],\"Recert\": false}," +
                                         "\"translate\": {\"rule_svc_neg\": false,\"rule_svc\": \"\",\"rule_services\": [],\"rule_src_neg\": false,\"rule_src\": \"\",\"rule_froms\": [],\"rule_dst_neg\": false,\"rule_dst\": \"\",\"rule_tos\": []}," +
                                         "\"owner_name\": \"\",\"owner_id\": null,\"matches\": \"\",\"rule_custom_fields\": \"\",\"rule_implied\": false,\"nat_rule\": false,\"access_rule\": true,\"rulebase_id\": 0,\"rule_enforced_on_gateways\": [],\"rule_installon\": null,\"rule_time\": null,\"rule_times\": [],\"violations\": [],\"rulebase\": {\"id\": 0,\"name\": \"\",\"uid\": \"\",\"mgm_id\": 0,\"is_global\": false,\"created\": 0,\"removed\": 0,\"rules\": []},\"uiuser\": null,\"rule\": null,\"ruleByXlateRule\": null,\"rule_owners\": [],\"xlate_rule\": null,\"flow_access_id\": null,\"flow_access\": null,\"removed\": null,\"ChangeID\": \"\",\"AdoITID\": \"\",\"Compliance\": 0,\"ViolationDetails\": \"\",\"DisplayOrderNumberString\": \"1.1\",\"DisplayOrderNumber\": 2,\"OrderNumber\": 1,\"Certified\": false,\"DeviceName\": \"\",\"RulebaseName\": \"\",\"DisregardedFroms\": [],\"DisregardedTos\": [],\"DisregardedServices\": [],\"ShowDisregarded\": false}," +
                                         "{\"rule_id\": 2,\"rule_uid\": \"uid2:123\",\"mgm_id\": 0,\"rule_num_numeric\": 2,\"rule_name\": \"TestRule2\",\"rule_comment\": \"comment2\",\"rule_disabled\": false," +
@@ -1180,7 +1197,7 @@ namespace FWO.Test
                                         "\"rule_tos\": [" +
                                         "{\"object\": {\"obj_id\": 3,\"obj_name\": \"TestIpRange\",\"obj_ip\": \"1.2.3.4/32\",\"obj_ip_end\": \"1.2.3.5/32\",\"obj_uid\": \"019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"zone\": null,\"active\": false,\"obj_create\": 0,\"obj_create_time\": {\"time\": \"0001-01-01T00:00:00\"},\"type\": {\"id\": 0,\"name\": \"ip_range\"},\"obj_color\": null,\"obj_comment\": \"Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"obj_member_names\": \"Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f\",\"obj_member_refs\": \"\",\"objgrps\": [],\"objgrp_flats\": [],\"flow_nwobj_id\": null,\"flow_nwobject\": null,\"flow_nwgrp_id\": null,\"flow_nwgroup\": null,\"flow_active\": false,\"removed\": null},\"usr\": {\"user_id\": 2,\"user_uid\": \"\",\"user_name\": \"TestUser2\",\"user_comment\": \"\",\"user_lastname\": \"\",\"user_firstname\": \"\",\"usr_typ_id\": 0,\"type\": {\"usr_typ_name\": \"group\"},\"user_create\": 0,\"user_create_time\": {\"time\": \"0001-01-01T00:00:00\"},\"user_member_names\": \"\",\"user_member_refs\": \"\",\"usergrps\": [],\"usergrp_flats\": []}}]," +
                                         "\"rule_action\": \"deny\",\"rule_track\": \"none\",\"section_header\": \"\"," +
-                                        "\"rule_metadatum\": {\"rule_metadata_id\": 0,\"rule_created\": null,\"created_import\": null,\"removed\": null,\"removed_import\": null,\"rule_first_hit\": null,\"rule_last_hit\": null,\"recertification\": [],\"recert_history\": [],\"rule_uid\": \"\",\"rules\": [],\"Recert\": false}," +
+                                        "\"rule_metadatum\": {\"rule_metadata_id\": 0,\"rule_created\": null,\"created_import\": null,\"removed\": null,\"removed_import\": null,\"rule_first_hit\": null,\"rule_last_hit\": null,\"rule_hits\": [],\"recertification\": [],\"recert_history\": [],\"rule_uid\": \"\",\"rules\": [],\"Recert\": false}," +
                                         "\"translate\": {\"rule_svc_neg\": false,\"rule_svc\": \"\",\"rule_services\": [],\"rule_src_neg\": false,\"rule_src\": \"\",\"rule_froms\": [],\"rule_dst_neg\": false,\"rule_dst\": \"\",\"rule_tos\": []}," +
                                         "\"owner_name\": \"\",\"owner_id\": null,\"matches\": \"\",\"rule_custom_fields\": \"\",\"rule_implied\": false,\"nat_rule\": false,\"access_rule\": true,\"rulebase_id\": 0,\"rule_enforced_on_gateways\": [],\"rule_installon\": null,\"rule_time\": null,\"rule_times\": [],\"violations\": [],\"rulebase\": {\"id\": 0,\"name\": \"\",\"uid\": \"\",\"mgm_id\": 0,\"is_global\": false,\"created\": 0,\"removed\": 0,\"rules\": []},\"uiuser\": null,\"rule\": null,\"ruleByXlateRule\": null,\"rule_owners\": [],\"xlate_rule\": null,\"flow_access_id\": null,\"flow_access\": null,\"removed\": null,\"ChangeID\": \"\",\"AdoITID\": \"\",\"Compliance\": 0,\"ViolationDetails\": \"\",\"DisplayOrderNumberString\": \"1.2\",\"DisplayOrderNumber\": 3,\"OrderNumber\": 2,\"Certified\": false,\"DeviceName\": \"\",\"RulebaseName\": \"\",\"DisregardedFroms\": [],\"DisregardedTos\": [],\"DisregardedServices\": [],\"ShowDisregarded\": false}]}]," +
                                         "\"changelog_rules\": null,\"changelog_objects\": null,\"changelog_services\": null,\"changelog_users\": null,\"import\": {\"aggregate\": {\"max\": {\"id\": null}}},\"import_controls\": [],\"RelevantImportId\": null,\"is_super_manager\": false,\"multi_device_manager_id\": null,\"management\": null,\"managementByMultiDeviceManagerId\": [],\"networkObjects\": [],\"serviceObjects\": [],\"userObjects\": [],\"zoneObjects\": []," +
@@ -1246,7 +1263,7 @@ namespace FWO.Test
         public void ResolvedRulesGenerateJsonWithoutRules()
         {
             Log.WriteInfo("Test Log", "starting resolved rules report json generation");
-            ReportRules reportRules = ConstructReportRulesWithoutRules(true, query, userConfig, ReportType.ResolvedRules);
+            ReportRules reportRules = ConstructReportRulesWithoutRules(query, userConfig, ReportType.ResolvedRules);
 
             string expectedJsonResult =
             "{\"report type\": \"Rules Report (resolved)\",\"report generation date\": \"2026-05-20T10:00:36Z (UTC)\"," +
@@ -1540,10 +1557,10 @@ namespace FWO.Test
                 DisplayOrderNumber = 1,
                 Track = "none",
                 Uid = "uid1",
-                RuleFromZones = srcZoneNames.Select(name => new ZoneWrapper { Content = new NetworkZone { Name = name } }).ToArray(),
+                RuleFromZones = srcZoneNames.Select(name => new ZoneWrapper { Content = new FirewallZone { Name = name } }).ToArray(),
                 SourceNegated = false,
                 Froms = InitFroms(resolved),
-                RuleToZones = dstZoneNames.Select(name => new ZoneWrapper { Content = new NetworkZone { Name = name } }).ToArray(),
+                RuleToZones = dstZoneNames.Select(name => new ZoneWrapper { Content = new FirewallZone { Name = name } }).ToArray(),
                 DestinationNegated = false,
                 Tos = InitTos(resolved),
                 ServiceNegated = false,
@@ -1574,33 +1591,6 @@ namespace FWO.Test
                 ServiceNegated = true,
                 Services = InitServices(TestService2, resolved),
                 RemovedImport = new ImportControl { StartTime = new DateTime(2023, 04, 05) }
-            };
-        }
-
-        //If possible use ConstructReportRules below so that this can be deprecated
-        private static ReportData ConstructRuleReportData(bool resolved)
-        {
-            Rule1 = InitRule1(resolved);
-            Rule2 = InitRule2(resolved);
-            return new ReportData()
-            {
-                ManagementData =
-                [
-                    new ()
-                    {
-                        Name = "TestMgt",
-                        ReportObjects = [TestIp1, TestIp2, TestIpRange],
-                        ReportServices = [TestService1, TestService2],
-                        ReportUsers = [TestUser1, TestUser2],
-                        Devices =
-                        [
-                            new ()
-                            {
-                                Name = "TestDev"
-                            }
-                        ]
-                    }
-                ]
             };
         }
 
@@ -1677,7 +1667,7 @@ namespace FWO.Test
             Dictionary<int, int> references = new() { [rulebase.Id] = -1 };
             managementData.Devices =
             [
-                CreateRuleTree(-1, "Start A", rulebase.Id, new Dictionary<int, int>()),
+                CreateRuleTree(-1, "Start A", rulebase.Id, []),
                 CreateRuleTree(-2, "Start B", rulebase.Id, references)
             ];
             reportRules.TryBuildMockRuleTree();
@@ -1743,7 +1733,7 @@ namespace FWO.Test
             return report;
         }
 
-        private Rule[] ConstructRuleReportRules(bool resolved)
+        private static Rule[] ConstructRuleReportRules(bool resolved)
         {
             return [
                 InitRule1(resolved),
@@ -1751,7 +1741,7 @@ namespace FWO.Test
             ];
         }
 
-        private Rule[] ConstructRecertReportRules(bool resolved, DateTime referenceDate)
+        private static Rule[] ConstructRecertReportRules(bool resolved, DateTime referenceDate)
         {
             Rule rule1 = InitRule1(resolved);
             rule1.Metadata.RuleRecertification =
@@ -1784,7 +1774,7 @@ namespace FWO.Test
             return [rule1, rule2];
         }
 
-        private static ReportRules ConstructReportRulesWithoutRules(bool resolved, DynGraphqlQuery query, UserConfig userConfig, ReportType reportType)
+        private static MockReportRules ConstructReportRulesWithoutRules(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType)
         {
             RulebaseReport[] rulebases = [
                 MockReportRules.CreateRulebaseReport(numberOfRules: 0)
@@ -1988,14 +1978,6 @@ namespace FWO.Test
                     }
                 ]
             };
-        }
-
-        private static async Task<ReportData> ConstructAppRulesReport()
-        {
-            ReportData reportData = ConstructRuleReportData(false);
-            ModellingVarianceAnalysisTestApiConn apiConnection = new();
-            reportData.ManagementData = await ReportAppRules.PrepareAppRulesReport(reportData.ManagementData, new ModellingFilter(), apiConnection, 1);
-            return reportData;
         }
 
         private static ReportData ConstructConnectionReport()

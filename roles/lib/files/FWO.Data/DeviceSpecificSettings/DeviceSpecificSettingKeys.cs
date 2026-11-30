@@ -19,6 +19,9 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningPositioningAlgorithm> PositioningAlgorithm =
         new("positioningAlgorithm", AllScopeTypes);
 
+    public static readonly DeviceSpecificSettingKey<string> CheckPointLayerGuardSectionNameTemplate =
+        new("checkPointLayerGuardSectionNameTemplate", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
 
@@ -49,12 +52,36 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningImplementationMode> ImplementationMode =
         new("implementationMode", AllScopeTypes);
 
-    public static readonly DeviceSpecificSettingKey<ProvisioningRuleImplementationMode> ImplementationModeOverrideForRules =
-        new("implementationModeOverrideForRules", AllScopeTypes);
+    public static readonly DeviceSpecificSettingKey<ProvisioningRuleImplementationMode> ImplementationModeForRules =
+        new("implementationModeForRules", AllScopeTypes);
 
-    /// <summary>ID of the configured external ticket system; undefined (null) unless overridden.</summary>
-    public static readonly DeviceSpecificSettingKey<int?> RerouteToExternalTicketSystem =
+    /// <summary>External ticket system tasks are handed to in the external ticket system mode; undefined unless overridden.</summary>
+    public static readonly DeviceSpecificSettingKey<ExternalTicketSystemKind> RerouteToExternalTicketSystem =
         new("rerouteToExternalTicketSystem", AllScopeTypes);
+
+    /// <summary>Base URL of the Tufin SecureChange API.</summary>
+    public static readonly DeviceSpecificSettingKey<string> ScUrl =
+        new("scUrl", ManagerScopeTypes);
+
+    /// <summary>ID of the credential used to log into Tufin SecureChange; undefined (null) unless overridden.</summary>
+    public static readonly DeviceSpecificSettingKey<int?> ScCredential =
+        new("scCredential", ManagerScopeTypes);
+
+    /// <summary>Whether the Tufin SecureChange user ID of the requester is looked up and set as requester of the ticket.</summary>
+    public static readonly DeviceSpecificSettingKey<bool> ScLookupRequesterId =
+        new("scLookupRequesterId", ManagerScopeTypes);
+
+    /// <summary>Seconds a call to the external ticket system or the firewall may take before it fails.</summary>
+    public static readonly DeviceSpecificSettingKey<int> RequestResponseTimeout =
+        new("requestResponseTimeout", ManagerScopeTypes);
+
+    /// <summary>How often an external request is sent before it is rejected, if its errors may pass.</summary>
+    public static readonly DeviceSpecificSettingKey<int> RequestMaxAttempts =
+        new("requestMaxAttempts", ManagerScopeTypes);
+
+    /// <summary>Job cycles to wait before the next attempt, multiplied by the number of attempts so far.</summary>
+    public static readonly DeviceSpecificSettingKey<int> RequestCyclesBetweenAttempts =
+        new("requestCyclesBetweenAttempts", ManagerScopeTypes);
 
     public static readonly DeviceSpecificSettingKey<List<string>> SecurityProfiles =
         new("securityProfiles", DeviceScopeTypes);
@@ -68,11 +95,17 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> ImporterHostName =
         new("importerHostName", ManagerScopeTypes);
 
-    public static readonly DeviceSpecificSettingKey<bool> PlanImplementation =
-        new("planImplementation", AllScopeTypes);
+    /// <summary>Whether the importer offers the SHA-1 SSH key exchange diffie-hellman-group14-sha1 (Cisco ASA).</summary>
+    public static readonly DeviceSpecificSettingKey<bool> SshLegacyKeyExchange =
+        new("sshLegacyKeyExchange", ManagerScopeTypes);
 
-    public static readonly DeviceSpecificSettingKey<bool> PlanImplementationOverrideForRules =
-        new("planImplementationOverrideForRules", AllScopeTypes);
+    /// <summary>Automatic creation of implementation tasks for every task type.</summary>
+    public static readonly DeviceSpecificSettingKey<bool> AutoPlanImplementation =
+        new("autoPlanImplementation", AllScopeTypes);
+
+    /// <summary>Automatic creation of implementation tasks for rule tasks, only together with AutoPlanImplementation.</summary>
+    public static readonly DeviceSpecificSettingKey<bool> AutoPlanImplementationForRules =
+        new("autoPlanImplementationForRules", AllScopeTypes);
 
     public static readonly DeviceSpecificSettingKey<bool> ModellingCreateAppZones =
         new("modellingCreateAppZones", ManagerScopeTypes);
@@ -92,10 +125,15 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> Templates =
         new("templates", DeviceTypeScopeTypes);
 
+    /// <summary>
+    /// All canonical keys, including the firewall write keys of <see cref="FirewallWriteSettingKeys"/> and the SecureChange
+    /// template keys of <see cref="SecureChangeTemplateSettingKeys"/>.
+    /// </summary>
     public static IReadOnlyList<DeviceSpecificSettingKey> All { get; } = new List<DeviceSpecificSettingKey>
     {
         InstallOn,
         PositioningAlgorithm,
+        CheckPointLayerGuardSectionNameTemplate,
         RuleLoggingOverride,
         ServiceObjectCreation,
         AddressObjectCreation,
@@ -106,21 +144,28 @@ public static class DeviceSpecificSettingKeys
         RuleZoneFromOverride,
         RuleZoneToOverride,
         ImplementationMode,
-        ImplementationModeOverrideForRules,
+        ImplementationModeForRules,
         RerouteToExternalTicketSystem,
+        ScUrl,
+        ScCredential,
+        ScLookupRequesterId,
+        RequestResponseTimeout,
+        RequestMaxAttempts,
+        RequestCyclesBetweenAttempts,
         SecurityProfiles,
         OwnerIdCustomFieldName,
         ChangeIdCustomFieldName,
         ImporterHostName,
-        PlanImplementation,
-        PlanImplementationOverrideForRules,
+        SshLegacyKeyExchange,
+        AutoPlanImplementation,
+        AutoPlanImplementationForRules,
         ModellingCreateAppZones,
         ModellingImplementNetworkAreaObjects,
         ModellingDynIpLabelsVisibleAsGroups,
         ModellingConnectionIdField,
         ModellingConnectionIdTemplate,
         Templates,
-    }.AsReadOnly();
+    }.Concat(FirewallWriteSettingKeys.All).Concat(SecureChangeTemplateSettingKeys.All).ToList().AsReadOnly();
 
     public static IReadOnlyDictionary<string, DeviceSpecificSettingKey> ByDatabaseKey { get; } =
         new ReadOnlyDictionary<string, DeviceSpecificSettingKey>(

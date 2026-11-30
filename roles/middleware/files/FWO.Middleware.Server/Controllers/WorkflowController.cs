@@ -13,6 +13,7 @@ using FWO.Services;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 
 namespace FWO.Middleware.Server.Controllers
@@ -29,7 +30,7 @@ namespace FWO.Middleware.Server.Controllers
         private readonly List<Ldap> ldaps;
         private readonly JwtWriter jwtWriter;
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
-        private static readonly KeyedAsyncLock<long> TicketActionLocks = new();
+        private readonly WorkflowTicketLocks ticketActionLocks;
         private static readonly WorkflowEmailBundleStore EmailBundleStore = new();
         private static readonly List<string> kNoGroups = [];
         private const string kStateChangeRefusalTitleKey = "actions";
@@ -38,12 +39,19 @@ namespace FWO.Middleware.Server.Controllers
         /// <summary>
         /// Constructor.
         /// </summary>
-        public WorkflowController(GlobalConfig globalConfig, List<Ldap> ldaps, JwtWriter jwtWriter, TokenLifetimeProvider tokenLifetimeProvider)
+        /// <param name="globalConfig">Global configuration.</param>
+        /// <param name="ldaps">Connected LDAPs.</param>
+        /// <param name="jwtWriter">Writer of the middleware server JWT.</param>
+        /// <param name="tokenLifetimeProvider">Lifetime of internal service tokens.</param>
+        /// <param name="ticketActionLocks">Per-ticket locks shared with the job performing the "While set" actions.</param>
+        public WorkflowController(GlobalConfig globalConfig, List<Ldap> ldaps, JwtWriter jwtWriter, TokenLifetimeProvider tokenLifetimeProvider,
+            WorkflowTicketLocks ticketActionLocks)
         {
             this.globalConfig = globalConfig;
             this.ldaps = ldaps;
             this.jwtWriter = jwtWriter;
             this.tokenLifetimeProvider = tokenLifetimeProvider;
+            this.ticketActionLocks = ticketActionLocks;
         }
 
         /// <summary>
@@ -53,6 +61,8 @@ namespace FWO.Middleware.Server.Controllers
         /// <returns>true if the workflow action execution was handled</returns>
         [HttpPost("Actions")]
         [Authorize(Roles = $"{Roles.Admin}, {Roles.WorkflowRolesList}")]
+        [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+        [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
         public async Task<WorkflowActionResult> ExecuteActions([FromBody] WorkflowActionParameters parameters)
         {
             WorkflowActionResult result = new();
@@ -72,6 +82,11 @@ namespace FWO.Middleware.Server.Controllers
                 if (!CallerCanExecutePhase(User, parameters.ExecutionMode, phase))
                 {
                     SetWarning(result, $"User is not authorized to execute workflow actions in phase '{phase}'.");
+                    return result;
+                }
+
+                if (!TryRestrictNotificationPlaceholders(parameters, result))
+                {
                     return result;
                 }
 
@@ -101,6 +116,25 @@ namespace FWO.Middleware.Server.Controllers
         private static void LogActionRequest(WorkflowActionParameters parameters)
         {
             Log.WriteDebug("Workflow Actions", $"Received action execution request. Scope: {parameters.Scope}, ActionId: {parameters.ActionId}, ObjectId: {parameters.ObjectId}, TicketId: {parameters.TicketId}, State: {parameters.OldStateId}->{parameters.NewStateId}, Phase: {parameters.Phase}.");
+        }
+
+        /// <summary>
+        /// Replaces the caller's notification placeholder values by what the caller may decide: the user name comes from
+        /// the token, links have to lead into the FWO UI, reason and requester come from the workflow object.
+        /// </summary>
+        /// <returns>False when the values were rejected; the warning is set in the result.</returns>
+        private bool TryRestrictNotificationPlaceholders(WorkflowActionParameters parameters, WorkflowActionResult result)
+        {
+            string callerName = User.FindFirstValue("unique_name") ?? "";
+            parameters.NotificationPlaceholders = NotificationPlaceholderResolver.RestrictCallerPlaceholderData(
+                parameters.NotificationPlaceholders, callerName, globalConfig.UiHostName, out string? error);
+            if (error == null)
+            {
+                return true;
+            }
+
+            SetWarning(result, error);
+            return false;
         }
 
         private static bool TryParseScope(WorkflowActionParameters parameters, WorkflowActionResult result, out WfObjectScopes scope)
@@ -147,7 +181,7 @@ namespace FWO.Middleware.Server.Controllers
             WorkflowPhases phase, long lockTicketId, WorkflowActionResult result)
         {
             string caller = User.FindFirstValue("x-hasura-uuid") ?? "";
-            using IDisposable? ticketActionLock = await TicketActionLocks.TryAcquireAsync(lockTicketId, caller,
+            using IDisposable? ticketActionLock = await ticketActionLocks.TryAcquireAsync(lockTicketId, caller,
                 HttpContext?.RequestAborted ?? CancellationToken.None);
             if (ticketActionLock == null)
             {
@@ -169,7 +203,9 @@ namespace FWO.Middleware.Server.Controllers
         private async Task<WorkflowActionResult> ExecuteActionsInMiddlewareContext(ApiConnection actionApiConnection, WorkflowActionParameters parameters,
             WfObjectScopes scope, WorkflowPhases phase, long lockTicketId, WorkflowActionResult result)
         {
-            using UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, actionApiConnection, globalConfig.DefaultLanguage);
+            // the injected config is loaded once at startup, the actions have to follow later customizing changes
+            using GlobalConfig currentGlobalConfig = await globalConfig.WithCurrentConfigItemsAsync(actionApiConnection);
+            using UserConfig userConfig = UserConfig.ForGlobalSettings(currentGlobalConfig, actionApiConnection, currentGlobalConfig.DefaultLanguage);
             WfHandler wfHandler = CreateWorkflowHandler(actionApiConnection, userConfig, phase, result);
             ApplyCallerIdentity(User, userConfig, wfHandler);
             wfHandler.userConfig.User.WorkflowVisibilityGroupIds = GetClaimIds(User, "x-hasura-workflow-visibility-groups").ToList();
@@ -177,7 +213,6 @@ namespace FWO.Middleware.Server.Controllers
             {
                 return result;
             }
-
             WfTicket? ticket = await ResolveWorkflowTicket(wfHandler, lockTicketId, result);
             if (ticket == null)
             {
@@ -225,10 +260,6 @@ namespace FWO.Middleware.Server.Controllers
             // would discard captured emails whenever the action fails.
             wfHandler.ActionHandler!.EmailBundleCollector = GetEmailBundleCollector(parameters, lockTicketId);
             result.Success = await ExecuteResolvedAction(wfHandler, parameters, scope, statefulObject, owner, actionTicketId, userGrpDn);
-            if (result.Success)
-            {
-                await ContinueAfterInternalWorkIfNeeded(actionApiConnection, userConfig, ticket, parameters, scope, statefulObject, result);
-            }
             return result;
         }
 
@@ -291,64 +322,21 @@ namespace FWO.Middleware.Server.Controllers
                 GlobalConst.kWorkflow, AlertCode.WorkflowAlert, new AlertHelper.AdditionalAlertData());
         }
 
-        private static async Task ContinueAfterInternalWorkIfNeeded(ApiConnection actionApiConnection, UserConfig userConfig,
-            WfTicket ticket, WorkflowActionParameters parameters, WfObjectScopes scope, WfStatefulObject statefulObject, WorkflowActionResult result)
-        {
-            long reqTaskId = scope switch
-            {
-                WfObjectScopes.RequestTask => parameters.ObjectId,
-                WfObjectScopes.ImplementationTask when statefulObject is WfImplTask implTask => implTask.ReqTaskId,
-                _ => 0
-            };
-
-            if (reqTaskId <= 0)
-            {
-                return;
-            }
-
-            WfReqTask? affectedReqTask = ResolveAffectedReqTask(ticket, scope, statefulObject, reqTaskId);
-            if (!IsInternalWorkTask(affectedReqTask))
-            {
-                return;
-            }
-
-            try
-            {
-                using ExternalRequestHandler extRequestHandler = new(userConfig, actionApiConnection);
-                await extRequestHandler.ContinueAfterInternalWorkCompletion(parameters.TicketId, reqTaskId);
-            }
-            catch (Exception exception)
-            {
-                result.Success = false;
-                result.ErrorMessage = $"Could not continue external request chain after internal work. {exception.Message}";
-                AddWorkflowMessage(result, exception, "Internal Work", "Could not continue external request chain after internal work.", true);
-            }
-        }
-
-        private static WfReqTask? ResolveAffectedReqTask(WfTicket ticket, WfObjectScopes scope, WfStatefulObject statefulObject, long reqTaskId)
-        {
-            return scope switch
-            {
-                WfObjectScopes.RequestTask => statefulObject as WfReqTask
-                    ?? ticket.Tasks.FirstOrDefault(task => task.Id == reqTaskId),
-
-                WfObjectScopes.ImplementationTask when statefulObject is WfImplTask implTask
-                    => ticket.Tasks.FirstOrDefault(task => task.Id == implTask.ReqTaskId),
-
-                _ => null
-            };
-        }
-
-        private static bool IsInternalWorkTask(WfReqTask? task)
-        {
-            return task?.GetAddInfoValue(AdditionalInfoKeys.FwConfigChangeTarget) == ManagementFwConfigChangeTargets.InternalWork;
-        }
-
+        /// <summary>
+        /// Creates the workflow handler of an action request. It loads the whole ticket regardless of the
+        /// caller's visibility groups: the caller is authorized separately on the object that triggered the
+        /// request (phase role, ticket owner, visibility, offered action or persisted transition), and the
+        /// configured actions then act on behalf of the workflow engine. Loading the ticket as the caller
+        /// would hide request tasks from actions such as "Create implementation tasks".
+        /// </summary>
         private WfHandler CreateWorkflowHandler(ApiConnection actionApiConnection, UserConfig userConfig, WorkflowPhases phase, WorkflowActionResult result)
         {
             return new WfHandler(userConfig, actionApiConnection, phase, null, new ComplianceRequestedRulePolicyChecker(userConfig, actionApiConnection),
                 (exception, title, message, errorFlag) => AddWorkflowMessage(result, exception, title, message, errorFlag),
-                new WorkflowRecipientResolver(actionApiConnection, ldaps));
+                new WorkflowRecipientResolver(actionApiConnection, ldaps))
+            {
+                SystemContext = true
+            };
         }
 
         private static void AddWorkflowMessage(WorkflowActionResult result, Exception? exception, string title, string message, bool errorFlag)
@@ -448,7 +436,7 @@ namespace FWO.Middleware.Server.Controllers
             var claimVariables = new
             {
                 objectScope = scope.ToString(),
-                objectId = objectId,
+                objectId,
                 fromStateId = parameters.OldStateId,
                 toStateId = parameters.NewStateId,
                 executedBy = User.FindFirstValue("x-hasura-uuid") ?? "",
@@ -479,6 +467,12 @@ namespace FWO.Middleware.Server.Controllers
 
         private static bool ValidatePersistedStateTransition(WorkflowActionParameters parameters, WfStatefulObject statefulObject, WorkflowActionResult result)
         {
+            if (parameters.StateChangedByCreation && parameters.OldStateId != 0)
+            {
+                SetWarning(result, "State-change action execution rejected because a creation transition named a nonzero old state.");
+                return false;
+            }
+
             if (parameters.OldStateId == parameters.NewStateId)
             {
                 SetWarning(result, $"State-change action execution rejected because no state change was requested.");
@@ -525,13 +519,15 @@ namespace FWO.Middleware.Server.Controllers
         private static async Task<bool> ExecuteResolvedAction(WfHandler wfHandler, WorkflowActionParameters parameters, WfObjectScopes scope,
             WfStatefulObject statefulObject, FwoOwner? owner, long? actionTicketId, string? userGrpDn)
         {
+            // state changes triggered by these actions, e.g. automatic promotions, belong to the caller's state change
+            using IDisposable stateChangeCommentScope = wfHandler.BeginStateChangeComment(parameters.NotificationPlaceholders?.StateChangeComment);
             if (parameters.ActionId > 0)
             {
                 return await wfHandler.ActionHandler!.PerformActionById(parameters.ActionId, statefulObject, scope, owner, actionTicketId, userGrpDn,
                     parameters.NotificationPlaceholders);
             }
 
-            MarkStateChanged(statefulObject, parameters.OldStateId, parameters.NewStateId);
+            MarkStateChanged(statefulObject, parameters.OldStateId, parameters.NewStateId, parameters.StateChangedByCreation);
             await wfHandler.ActionHandler!.DoStateChangeActions(statefulObject, scope, owner, actionTicketId, userGrpDn, parameters.NotificationPlaceholders);
             return true;
         }
@@ -570,28 +566,61 @@ namespace FWO.Middleware.Server.Controllers
                 return true;
             }
 
-            StateMatrix stateMatrix = scope == WfObjectScopes.Ticket ? wfHandler.MasterStateMatrix : wfHandler.ActStateMatrix;
             HashSet<int> visibilityGroupIds = GetClaimIds(user, "x-hasura-workflow-visibility-groups");
+            if (statefulObject is WfTicket ticket && ticket.Tasks.Count > 0)
+            {
+                return await CallerCanAccessAnyTaskOfTicket(user, actionApiConnection, wfHandler, ticket, visibilityGroupIds);
+            }
+
+            StateMatrix stateMatrix = scope == WfObjectScopes.Ticket ? wfHandler.MasterStateMatrix : wfHandler.ActStateMatrix;
             if (WorkflowVisibilityHelper.CanAccessStatefulObject(statefulObject, stateMatrix, visibilityGroupIds, wfHandler.GetWorkflowExclusiveVisibilityGroupIds()))
             {
                 return true;
             }
-            return await IsExplicitlyAssigned(user, actionApiConnection, statefulObject);
+            return await IsExplicitlyAssignedToAny(user, actionApiConnection, [statefulObject]);
         }
 
         /// <summary>
-        /// Decides whether the caller is explicitly assigned, resolving the ldap group memberships only if a
-        /// group assignment exists that could match at all. The group dns are no longer part of the jwt, so
-        /// every lookup costs an ldap round trip. The groups are resolved in the directory of the caller's local user,
-        /// not in the first directory that knows the dn (GHSA-695m-f6mv-9g72).
+        /// Applies the rule of the ticket list to a ticket with request tasks: the ticket is visible as soon as one
+        /// of its request tasks, implementation tasks or approvals is, or the caller is assigned to one of them,
+        /// directly or through a group, whatever state the ticket itself stands in. A caller working on such a task
+        /// moves the ticket state and triggers its actions, so the ticket scope has to accept the same callers.
         /// </summary>
-        private async Task<bool> IsExplicitlyAssigned(ClaimsPrincipal user, ApiConnection actionApiConnection, WfStatefulObject statefulObject)
+        private async Task<bool> CallerCanAccessAnyTaskOfTicket(ClaimsPrincipal user, ApiConnection actionApiConnection, WfHandler wfHandler,
+            WfTicket ticket, HashSet<int> visibilityGroupIds)
         {
-            if (IsExplicitlyAssignedToUserOrGroups(user, statefulObject, kNoGroups))
+            return wfHandler.IsAnyTaskOfTicketVisible(ticket, visibilityGroupIds)
+                || await IsExplicitlyAssignedToAny(user, actionApiConnection, CollectTaskObjectsOfTicket(ticket));
+        }
+
+        /// <summary>
+        /// Collects the request tasks of a ticket together with their implementation tasks and approvals.
+        /// </summary>
+        private static List<WfStatefulObject> CollectTaskObjectsOfTicket(WfTicket ticket)
+        {
+            List<WfStatefulObject> taskObjects = [];
+            foreach (WfReqTask reqTask in ticket.Tasks)
+            {
+                taskObjects.Add(reqTask);
+                taskObjects.AddRange(reqTask.ImplementationTasks);
+                taskObjects.AddRange(reqTask.Approvals);
+            }
+            return taskObjects;
+        }
+
+        /// <summary>
+        /// Decides whether the caller is explicitly assigned to at least one of the objects, resolving the ldap group
+        /// memberships only once and only if a group assignment exists that could match at all. The group dns are no
+        /// longer part of the jwt, so every lookup costs an ldap round trip. The groups are resolved in the directory
+        /// of the caller's local user, not in the first directory that knows the dn (GHSA-695m-f6mv-9g72).
+        /// </summary>
+        private async Task<bool> IsExplicitlyAssignedToAny(ClaimsPrincipal user, ApiConnection actionApiConnection, List<WfStatefulObject> statefulObjects)
+        {
+            if (statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, kNoGroups)))
             {
                 return true;
             }
-            if (CollectAssignedGroupDns(statefulObject).Count == 0)
+            if (!statefulObjects.Any(statefulObject => CollectAssignedGroupDns(statefulObject).Count > 0))
             {
                 return false;
             }
@@ -602,7 +631,7 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
             List<string> userGroups = await new UserGroupResolver(ldaps).GetGroupsForUser(caller.Dn, caller.LdapConnection?.Id ?? 0);
-            return IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups);
+            return statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups));
         }
 
         /// <summary>
@@ -802,8 +831,14 @@ namespace FWO.Middleware.Server.Controllers
             return (null, null, null, null);
         }
 
-        private static void MarkStateChanged(WfStatefulObject statefulObject, int oldStateId, int newStateId)
+        private static void MarkStateChanged(WfStatefulObject statefulObject, int oldStateId, int newStateId, bool stateChangedByCreation)
         {
+            if (stateChangedByCreation)
+            {
+                statefulObject.MarkCreatedStateChanged(newStateId);
+                return;
+            }
+
             statefulObject.StateId = oldStateId;
             statefulObject.ResetStateChanged();
             statefulObject.StateId = newStateId;

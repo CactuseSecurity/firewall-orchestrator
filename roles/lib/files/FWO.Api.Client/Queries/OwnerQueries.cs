@@ -30,7 +30,6 @@ namespace FWO.Api.Client.Queries
         public static readonly string deleteOwner;
         public static readonly string deleteOwnerLifeCycle;
         public static readonly string getOwnerLifeCycleStates;
-        // public static readonly string setDefaultOwner;
         public static readonly string setOwnerLastCheck;
         public static readonly string setOwnerLastRecert;
         public static readonly string getOwnersFromGroups;
@@ -50,6 +49,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string deleteSpecificOwnerResponsibles;
         public static readonly string getActiveRuleOwners;
         public static readonly string setAllActiveRuleOwnersRemoved;
+        public static readonly string rollbackRuleOwnerReinitialize;
         public static readonly string getAnyActiveRuleOwnerMapping;
         public static readonly string setAffectedRuleOwnersRemoved;
         public static readonly string insertRuleOwners;
@@ -113,6 +113,7 @@ namespace FWO.Api.Client.Queries
                 deleteSpecificOwnerResponsibles = GetQueryText("owner/deleteSpecificOwnerResponsibles.graphql");
                 getActiveRuleOwners = GetQueryText("owner/getActiveRuleOwners.graphql");
                 setAllActiveRuleOwnersRemoved = GetQueryText("owner/setAllActiveRuleOwnersRemoved.graphql");
+                rollbackRuleOwnerReinitialize = GetQueryText("owner/rollbackRuleOwnerReinitialize.graphql");
                 getAnyActiveRuleOwnerMapping = GetQueryText("owner/getAnyActiveRuleOwnerMapping.graphql");
                 setAffectedRuleOwnersRemoved = GetQueryText("owner/setAffectedRuleOwnersRemoved.graphql");
                 insertRuleOwners = GetQueryText("owner/insertRuleOwners.graphql");

@@ -7,7 +7,10 @@ using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using NUnit.Framework;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
@@ -17,7 +20,13 @@ namespace FWO.Test
     [TestFixture]
     internal class TicketCreatorTest
     {
-        private sealed class TicketCreatorTestApiConn : SimulatedApiConnection
+        private static readonly string[] kExpectedRuleUids = ["rule-1", "rule-2"];
+
+        /// <summary>
+        /// Answers the queries of a ticket creation. Internal and inheritable, so tests of components that create tickets
+        /// can add the answers to their own queries.
+        /// </summary>
+        internal class TicketCreatorTestApiConn : SimulatedApiConnection
         {
             private long nextId = 100;
             private WfTicket lastCreatedTicket = new();
@@ -41,6 +50,7 @@ namespace FWO.Test
             public List<WfExtState> ExtStates { get; set; } = [];
             public WfTicketWriter? LastTicketWriter { get; private set; }
             public int FailingTicketReads { get; set; }
+            public int NewImplTaskCount { get; private set; }
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -101,8 +111,11 @@ namespace FWO.Test
                     WfTicket ticket = TicketById.Id > 0 ? TicketById : lastCreatedTicket;
                     return Task.FromResult((T)(object)ticket);
                 }
-                if (query == RequestQueries.updateTicketState
-                    || query == RequestQueries.updateRequestTaskState
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateRequestTaskState
                     || query == RequestQueries.updateImplementationTask
                     || query == RequestQueries.updateImplementationTaskState
                     || query == RequestQueries.updateRequestTaskAdditionalInfo
@@ -115,6 +128,11 @@ namespace FWO.Test
                     || query == RequestQueries.addCommentToImplTask
                     || query == RequestQueries.addCommentToTicket)
                 {
+                    return Task.FromResult((T)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = ++nextId }] });
+                }
+                if (query == RequestQueries.newImplementationTask)
+                {
+                    NewImplTaskCount++;
                     return Task.FromResult((T)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = ++nextId }] });
                 }
                 if (query == RequestQueries.newComment)
@@ -272,6 +290,37 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CreateTicket_KeepsRequestActionRuleSettingsAndDevices()
+        {
+            TicketCreatorTestApiConn apiConn = new();
+            TicketCreator ticketCreator = CreateTicketCreator(apiConn);
+            WfReqTask reqTask = new()
+            {
+                Title = "Change Rule: FWOC9",
+                TaskType = WfTaskType.rule_modify.ToString(),
+                RequestAction = RequestAction.modify.ToString(),
+                RuleAction = 2,
+                Tracking = 3,
+                ManagementId = 5
+            };
+            reqTask.SetDeviceList(ModifiedRuleDeviceIds);
+            List<WfReqTask> reqTasks = [reqTask];
+
+            await ticketCreator.CreateTicket(new FwoOwner { Id = 7, Name = "App" }, reqTasks, "Request title", 7);
+
+            WfReqTaskWriter writtenTask = apiConn.LastTicketWriter!.Tasks.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(writtenTask.RequestAction, Is.EqualTo(RequestAction.modify.ToString()), "a modify task must not be stored as create");
+                Assert.That(writtenTask.RuleAction, Is.EqualTo(2));
+                Assert.That(writtenTask.Tracking, Is.EqualTo(3));
+                Assert.That(writtenTask.GetDeviceList(), Is.EqualTo(ModifiedRuleDeviceIds));
+            });
+        }
+
+        private static readonly List<int> ModifiedRuleDeviceIds = [4, 6];
+
+        [Test]
         public async Task CreateTicket_CopiesRequestTasksOwnersApprovalsAndComments()
         {
             TicketCreatorTestApiConn apiConn = new();
@@ -326,6 +375,42 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CreateRequestNewInterfaceTicket_CreatesOneImplTaskWithRequesterComment()
+        {
+            TicketCreatorTestApiConn apiConn = new();
+            TicketCreator ticketCreator = CreateTicketCreator(apiConn);
+            FwoOwner owner = new() { Id = 7, Name = "Target" };
+            FwoOwner requestingOwner = new() { Id = 9, Name = "Requester app" };
+
+            await ticketCreator.CreateRequestNewInterfaceTicket(owner, requestingOwner, "if-test", "reason");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.NewImplTaskCount, Is.EqualTo(1));
+                Assert.That(apiConn.Queries, Does.Contain(RequestQueries.addCommentToImplTask));
+            });
+        }
+
+        [Test]
+        public async Task CreateNewInterfaceImplTask_CreatesOnlyOneTaskForNewInterfaces()
+        {
+            WfHandler handler = new();
+            WfReqTask interfaceTask = new() { Id = 1, TaskType = WfTaskType.new_interface.ToString(), StateId = 49 };
+            WfReqTask accessTask = new() { Id = 2, TaskType = WfTaskType.access.ToString(), StateId = 49 };
+
+            await handler.CreateNewInterfaceImplTask(interfaceTask);
+            await handler.CreateNewInterfaceImplTask(interfaceTask);
+            await handler.CreateNewInterfaceImplTask(accessTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(interfaceTask.ImplementationTasks, Has.Count.EqualTo(1));
+                Assert.That(interfaceTask.ImplementationTasks.Single().DeviceId, Is.Null);
+                Assert.That(accessTask.ImplementationTasks, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task SetInterfaceId_UpdatesNewInterfaceRequestTaskAdditionalInfo()
         {
             TicketCreatorTestApiConn apiConn = new()
@@ -365,7 +450,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.False);
-                Assert.That(apiConn.Queries, Does.Not.Contain(RequestQueries.updateTicketState));
+                Assert.That(apiConn.Queries, Does.Not.Contain(RequestQueries.updateTicketStateIfUnchanged));
             });
         }
 
@@ -386,11 +471,12 @@ namespace FWO.Test
 
             bool promoted = await ticketCreator.PromoteTicket(42, ExtStates.ExtReqRejected.ToString());
 
-            object? variables = apiConn.Variables[apiConn.Queries.IndexOf(RequestQueries.updateTicketState)];
+            object? variables = apiConn.Variables[apiConn.Queries.IndexOf(RequestQueries.updateTicketStateIfUnchanged)];
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.True);
                 Assert.That(GetVariable<long>(variables, "id"), Is.EqualTo(42));
+                Assert.That(GetVariable<int>(variables, "expectedState"), Is.EqualTo(1));
                 Assert.That(GetVariable<int>(variables, "state"), Is.EqualTo(49));
             });
         }
@@ -441,6 +527,30 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task PromoteNewInterfaceImplTasks_OffersTheCommentAsStateChangeCommentToStateActions()
+        {
+            WfImplTask implTask = CreateImplementationTask(21, 11);
+            TicketCreatorTestApiConn apiConn = new()
+            {
+                TicketById = new WfTicket { Id = 42, StateId = 210, Tasks = [CreateNewInterfaceTask(11, implTask)] },
+                ExtStates = [new WfExtState { Name = ExtStates.Rejected.ToString(), StateId = 249 }]
+            };
+            using TestMiddlewareClient middlewareClient = new();
+            BodyRecordingHandler middlewareHandler = new();
+            middlewareClient.UseHandler(middlewareHandler);
+            TicketCreator ticketCreator = CreateTicketCreator(apiConn, middlewareClient);
+
+            int promotedCount = await ticketCreator.PromoteNewInterfaceImplTasks(42, ExtStates.Rejected, [11], "interface is obsolete");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promotedCount, Is.EqualTo(1));
+                Assert.That(middlewareHandler.Bodies, Is.Not.Empty);
+                Assert.That(middlewareHandler.Bodies, Has.All.Contains("\"statechange_comment\":\"interface is obsolete\""));
+            });
+        }
+
+        [Test]
         public async Task CreateUnusedRuleDeleteTicket_CreatesRuleDeleteTasksAndTicketComment()
         {
             TicketCreatorTestApiConn apiConn = new();
@@ -454,7 +564,7 @@ namespace FWO.Test
                 Assert.That(tasks, Has.Count.EqualTo(2));
                 Assert.That(tasks.Select(task => task.TaskType), Is.All.EqualTo(WfTaskType.rule_delete.ToString()));
                 Assert.That(tasks.Select(task => task.Locked), Is.All.True);
-                Assert.That(tasks.Select(task => task.Elements.WfElementList.Single().RuleUid), Is.EqualTo(new[] { "rule-1", "rule-2" }));
+                Assert.That(tasks.Select(task => task.Elements.WfElementList.Single().RuleUid), Is.EqualTo(kExpectedRuleUids));
                 Assert.That(apiConn.Queries, Does.Contain(RequestQueries.newComment));
                 Assert.That(apiConn.Queries, Does.Contain(RequestQueries.addCommentToTicket));
             });
@@ -501,7 +611,21 @@ namespace FWO.Test
             };
         }
 
-        private static TicketCreator CreateTicketCreator(TicketCreatorTestApiConn apiConn)
+        private sealed class BodyRecordingHandler : HttpMessageHandler
+        {
+            public List<string> Bodies { get; } = [];
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Bodies.Add(request.Content != null ? await request.Content.ReadAsStringAsync(cancellationToken) : "");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"success\":true,\"messages\":[],\"errorMessage\":\"\"}", System.Text.Encoding.UTF8, "application/json")
+                };
+            }
+        }
+
+        private static TicketCreator CreateTicketCreator(TicketCreatorTestApiConn apiConn, MiddlewareClient? middlewareClient = null)
         {
             UserConfig userConfig = new(new SimulatedGlobalConfig(), apiConn, new UiUser { DbId = 3, Name = "Requester", Language = "English" }, false)
             {
@@ -514,7 +638,7 @@ namespace FWO.Test
                 RecDeleteRuleReqTaskReason = "Delete task reason",
                 RecDeleteRuleTicketPriority = 5
             };
-            return new TicketCreator(apiConn, userConfig, new ClaimsPrincipal(), null!,
+            return new TicketCreator(apiConn, userConfig, new ClaimsPrincipal(), middlewareClient!,
                 WorkflowPhases.request, null, DefaultInit.DoNothing);
         }
 

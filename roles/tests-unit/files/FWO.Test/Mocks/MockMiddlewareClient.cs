@@ -28,6 +28,40 @@ namespace FWO.Test.Mocks
         public int RefreshTokenCallCount { get; private set; }
         public int RevokeRefreshTokenCallCount { get; private set; }
         public int ChangePasswordCallCount { get; private set; }
+        public RestResponse<TokenPair> AuthenticateUserResponse { get; set; } = new(new RestRequest())
+        {
+            StatusCode = HttpStatusCode.BadRequest,
+            ResponseStatus = ResponseStatus.Completed,
+            IsSuccessStatusCode = false
+        };
+        public Exception? AuthenticateUserException { get; set; }
+        public int AuthenticateUserCallCount { get; private set; }
+        public RestResponse<ComplianceCheckStartResult> StartComplianceCheckResponse { get; set; } =
+            new(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.OK,
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = true
+            };
+        public RestResponse<ComplianceCheckJobStatus> ComplianceCheckStatusResponse { get; set; } =
+            new(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.OK,
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = true
+            };
+        public Exception? StartComplianceCheckException { get; set; }
+        public Exception? ComplianceCheckStatusException { get; set; }
+        public int StartComplianceCheckCallCount { get; private set; }
+        public int ComplianceCheckStatusCallCount { get; private set; }
+        public RestResponse<List<RoleGetReturnParameters>> GetAllRolesResponse { get; set; } =
+            new(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.OK,
+                Data = [],
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = true
+            };
         public RefreshTokenRequest? LastRefreshRequest { get; private set; }
         public RefreshTokenRequest? LastRevokeRequest { get; private set; }
         public UserChangePasswordParameters? LastChangePasswordRequest { get; private set; }
@@ -39,6 +73,29 @@ namespace FWO.Test.Mocks
             ResponseStatus = ResponseStatus.Completed,
             IsSuccessStatusCode = true
         };
+
+        /// <summary>
+        /// Answer of the session check; by default the session is live.
+        /// </summary>
+        public RestResponse<bool> SessionCheckResponse { get; set; } = CreateSessionCheckResponse(HttpStatusCode.OK, "true");
+        public Exception? SessionCheckException { get; set; }
+        public int CheckSessionCallCount { get; private set; }
+        public SessionCheckParameters? LastSessionCheckRequest { get; private set; }
+
+        /// <summary>
+        /// Builds an answer of the session check that arrived with the given status and content.
+        /// </summary>
+        public static RestResponse<bool> CreateSessionCheckResponse(HttpStatusCode statusCode, string? content)
+        {
+            return new RestResponse<bool>(new RestRequest())
+            {
+                StatusCode = statusCode,
+                Content = content,
+                Data = content == "true",
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = statusCode == HttpStatusCode.OK
+            };
+        }
 
         public MockMiddlewareClient() : base("http://localhost/")
         {
@@ -104,6 +161,47 @@ namespace FWO.Test.Mocks
             return ChangePasswordResponse;
         }
 
+        public override async Task<RestResponse<TokenPair>> AuthenticateUser(AuthenticationTokenGetParameters parameters)
+        {
+            AuthenticateUserCallCount++;
+            await Task.CompletedTask;
+
+            if (AuthenticateUserException != null)
+            {
+                throw AuthenticateUserException;
+            }
+
+            return AuthenticateUserResponse;
+        }
+
+        public override async Task<RestResponse<ComplianceCheckStartResult>> StartComplianceCheck()
+        {
+            StartComplianceCheckCallCount++;
+            await Task.CompletedTask;
+            if (StartComplianceCheckException != null)
+            {
+                throw StartComplianceCheckException;
+            }
+            return StartComplianceCheckResponse;
+        }
+
+        public override async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
+        {
+            ComplianceCheckStatusCallCount++;
+            await Task.CompletedTask;
+            if (ComplianceCheckStatusException != null)
+            {
+                throw ComplianceCheckStatusException;
+            }
+            return ComplianceCheckStatusResponse;
+        }
+
+        public override async Task<RestResponse<List<RoleGetReturnParameters>>> GetAllRoles()
+        {
+            await Task.CompletedTask;
+            return GetAllRolesResponse;
+        }
+
         public override async Task<RestResponse> RevokeRefreshToken(RefreshTokenRequest parameters)
         {
             RevokeRefreshTokenCallCount++;
@@ -132,15 +230,36 @@ namespace FWO.Test.Mocks
             };
         }
 
+        public override async Task<RestResponse<bool>> CheckSession(SessionCheckParameters parameters)
+        {
+            CheckSessionCallCount++;
+            LastSessionCheckRequest = parameters;
+
+            await Task.CompletedTask;
+
+            if (SessionCheckException != null)
+            {
+                throw SessionCheckException;
+            }
+
+            return SessionCheckResponse;
+        }
+
         public void Reset()
         {
             RefreshTokenCallCount = 0;
             RevokeRefreshTokenCallCount = 0;
             ChangePasswordCallCount = 0;
+            AuthenticateUserCallCount = 0;
+            StartComplianceCheckCallCount = 0;
+            ComplianceCheckStatusCallCount = 0;
             LastRefreshRequest = null;
             LastRevokeRequest = null;
             LastChangePasswordRequest = null;
             ChangePasswordException = null;
+            AuthenticateUserException = null;
+            StartComplianceCheckException = null;
+            ComplianceCheckStatusException = null;
             NextRefreshTokenResponse = null;
             ShouldRefreshSucceed = true;
             RefreshFailureStatusCode = HttpStatusCode.Unauthorized;

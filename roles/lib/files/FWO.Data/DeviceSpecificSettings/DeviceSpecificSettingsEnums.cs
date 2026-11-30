@@ -74,18 +74,20 @@ public enum ProvisioningRuleType
 /// </summary>
 public enum ProvisioningPositioningAlgorithm
 {
-    Undefined,
+    Undefined = 0,
     [EnumMember(Value = "cpInlineLayerPerZonePair")]
-    CheckPointInlineLayerPerZonePair,
+    CheckPointInlineLayerPerZonePair = 1,
     [EnumMember(Value = "endOfZone")]
-    FortinetEndOfZone,
+    FortinetEndOfZone = 2,
     [EnumMember(Value = "endOfAppSection")]
-    CheckPointEndOfAppSection,
+    CheckPointEndOfAppSection = 3,
     [EnumMember(Value = "endOfAppSectionDistinguishCommonServices")]
-    CheckPointEndOfAppSectionDistinguishCommonServices,
-    DefaultEndOfRulebase,
+    CheckPointEndOfAppSectionDistinguishCommonServices = 4,
+    DefaultEndOfRulebase = 5,
     [EnumMember(Value = "allowCategoryEndOfAppSectionDistinguishCommonServices")]
-    AllowCategoryEndOfAppSectionDistinguishCommonServices
+    AllowCategoryEndOfAppSectionDistinguishCommonServices = 6,
+    [EnumMember(Value = "cpLayerGuardEndOfZonePairSection")]
+    CheckPointLayerGuardEndOfZonePairSection = 7
 }
 
 /// <summary>Gateways on which generated rules are installed.</summary>
@@ -106,6 +108,17 @@ public enum ProvisioningRuleImplementationMode
     Manual,
     [EnumMember(Value = "rerouteToExternalTicketSystem")]
     RerouteToExternalTicketSystem
+}
+
+/// <summary>
+/// External ticket system a level hands its tasks to while its implementation mode is external ticket system. Its
+/// connection and ticket templates are device specific settings as well.
+/// </summary>
+public enum ExternalTicketSystemKind
+{
+    Undefined,
+    [EnumMember(Value = "tufinSecureChange")]
+    TufinSecureChange
 }
 
 /// <summary>Where a provisioned object stores the ID of the modelling connection it implements.</summary>

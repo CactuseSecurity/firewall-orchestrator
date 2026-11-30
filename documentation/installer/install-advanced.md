@@ -178,6 +178,30 @@ between the trust-anchor replacement and the reissue of the leaves, so plan the 
 a maintenance window. See `documentation/certificates.md` for the trust-store
 follow-up, the recovery from an interrupted reset, and the detailed ownership rules.
 
+### Parameter "internalca_ca_rotation" to rotate the internal CA without downtime
+
+Replaces the internal CA in two upgrade runs, keeping TLS between all FWO components
+working throughout. Pass 1 creates the next CA and makes every host trust both CAs;
+repeat it until it has reached every host. Its first run must include the CA host (the
+first middleware server), because only that host can create the next CA:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade internalca_ca_rotation=prepare"
+```
+
+Pass 2 runs against the complete inventory, refuses to start until pass 1 has completed
+on every host, re-signs every FWO-managed identity with the new CA and then withdraws
+trust in the previous one:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade internalca_ca_rotation=activate"
+```
+
+Both passes may be limited with `--tags certificates`, and an interrupted pass is
+resumed by running it again. Pass the switch with `-e` only - the installer refuses it in
+`/etc/fworch/fwo-install-settings.yml`. See `documentation/certificates.md` for browser
+trust stores and exported client certificates.
+
 ### Parameter "allowRepoChangesForRedhat" to allow RedHat repository changes
 
 By default, the installer does not add or enable RedHat repositories. If required packages are not available from the already enabled repositories, prepare the OS repositories outside the installer.
@@ -186,14 +210,6 @@ Set this parameter only if the installer is allowed to install EPEL and enable C
 
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "allowRepoChangesForRedhat=true"
-```
-
-### Parameter "docker_network" after the Podman migration
-
-This legacy parameter is ignored by the current installer because Hasura now runs with Podman host networking instead of a Docker bridge.
-
-```console
-./scripts/run-playbook-with-sudo.sh site.yml -e "docker_network=172.26.0.1/16"
 ```
 
 ### Parameter "install_syslog" allows disabling of separate syslog installation
@@ -205,7 +221,9 @@ run installation without syslog installation:
 ./scripts/run-playbook-with-sudo.sh site.yml -e "install_syslog=no"
 ```
 
-Here is a sample config you can use for configuring your already running syslog:
+Here is a sample config you can use for configuring your already running syslog.
+All Firewall Orchestrator components log locally, so the installer opens no network syslog receiver (versions up to 9.8.2 opened one on TCP port 514; the installation now removes it).
+The routing rules select messages by program name and message text, which the sender chooses. If your syslog service receives messages from the network, keep the rules restricted to local inputs as below, otherwise anyone who can reach the receiver can forge entries in the audit log.
 
 variables (already set in inventory):
 ```console
@@ -228,13 +246,16 @@ rsyslog config
         local6.=info                   /var/log/{{ product_name }}/login_info.log
         local6.debug                   /var/log/{{ product_name }}/debug.log
 
-        if $programname == '{{ product_name }}-database' then /var/log/{{ product_name }}/database.log
-        if $programname == '{{ middleware_server_syslog_id }}' then /var/log/{{ product_name }}/middleware.log
-        if $programname == '{{ ui_syslog_id }}' then /var/log/{{ product_name }}/ui.log
-        if $programname == '{{ ldap_syslog_id }}' then /var/log/{{ product_name }}/ldap.log
-        if $programname == '{{ product_name }}-api' then /var/log/{{ product_name }}/api.log
-        if $programname startswith '{{ product_name }}-import' then /var/log/{{ product_name }}/importer.log
-        if $programname startswith '{{ product_name }}-' and $msg contains "Audit" then /var/log/{{ product_name }}/audit.log
+        # only route messages of local inputs, see the note below
+        if ($inputname == 'imuxsock' or $inputname == 'imjournal') then {
+          if $programname == '{{ product_name }}-database' then /var/log/{{ product_name }}/database.log
+          if $programname == '{{ middleware_server_syslog_id }}' then /var/log/{{ product_name }}/middleware.log
+          if $programname == '{{ ui_syslog_id }}' then /var/log/{{ product_name }}/ui.log
+          if $programname == '{{ ldap_syslog_id }}' then /var/log/{{ product_name }}/ldap.log
+          if $programname == '{{ product_name }}-api' then /var/log/{{ product_name }}/api.log
+          if $programname startswith '{{ product_name }}-import' then /var/log/{{ product_name }}/importer.log
+          if $programname startswith '{{ product_name }}-' and $msg contains "Audit" then /var/log/{{ product_name }}/audit.log
+        }
   - name: edit logrotate
     blockinfile:
       path: "/etc/logrotate.d/{{ product_name }}"
@@ -472,6 +493,21 @@ After you defined additional distributed servers you have to add them to the hos
         install-srv:
 ```
 
+## .NET SDK version
+
+The installer builds and tests the middleware and the UI with the .NET SDK of `dotnet_version` in
+`inventory/group_vars/all.yml`. It writes a `global.json` to `/usr/local/fworch/global.json` (`dotnet_sdk_global_json_file`)
+that pins all `dotnet` commands below `/usr/local/fworch` to that version. Any newer feature band and patch of
+the same version is accepted, a newer major version is not. Without the pin, `dotnet` takes the newest SDK on the host,
+so a newer major SDK that is installed alongside would build the FWO projects and can break the installation.
+
+If no SDK of `dotnet_version` is installed, the build stops with `A compatible .NET SDK was not found`. Other .NET
+versions on the host can stay installed. The pin only affects `dotnet` commands run below `/usr/local/fworch`.
+
+The repository has its own `global.json` with the same version for local and CI builds. When `dotnet_version` is
+raised, update that file and the `dotnet-version` in `.github/workflows/sonarcloud-pr.yml` as well. The test-install
+workflow fails if they differ.
+
 ## Verified downloads
 
 The following downloaded artifacts are checked against a value pinned in the inventory, so an artifact that was
@@ -520,8 +556,6 @@ The following downloads are outside the pinned checksum/signature checks describ
 - Chrome for Testing, which is downloaded for PDF generation when no system chromium package is available. It is
   deliberately not pinned: it follows the current stable release, so that browser security fixes arrive without an
   installer change.
-- the Docker apt signing key in the developer helper `scripts/preinstall-packages.yml` and in the `docker` role, which
-  the installation no longer uses
 
 ## old
 

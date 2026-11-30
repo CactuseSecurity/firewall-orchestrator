@@ -132,6 +132,11 @@ public sealed class CreateTicketRequest
     /// </summary>
     public sealed class CreateTicketRuleRequest
     {
+        /// <summary>Default rule logging (tracking) applied when <c>logging</c> is omitted or null.</summary>
+        public const string kDefaultLogging = "log";
+
+        private string logging = kDefaultLogging;
+
         /// <summary>
         /// Gets the requested rule predicate. Defaults to <c>create</c>.
         /// </summary>
@@ -143,6 +148,17 @@ public sealed class CreateTicketRequest
         /// </summary>
         [JsonPropertyName("action")]
         public string Action { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets the rule logging (tracking) by name, for example <c>log</c> or <c>none</c>. The name must match an
+        /// existing tracking type (case-insensitive). Omitted or null means <c>log</c>.
+        /// </summary>
+        [JsonPropertyName("logging")]
+        public string Logging
+        {
+            get => logging;
+            set => logging = value ?? kDefaultLogging;
+        }
 
         /// <summary>
         /// Gets the Name value.
@@ -227,7 +243,7 @@ public sealed class CreateTicketRequest
     /// <summary>
     /// Represents the CreateAddressObjectRequest type.
     /// </summary>
-    public sealed class CreateAddressObjectRequest
+    public sealed class CreateAddressObjectRequest : IAddressInput
     {
         /// <summary>
         /// Gets the requested leaf-object predicate. Defaults to <c>create</c>.
@@ -248,16 +264,26 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the IpStart value.
+        /// Gets one maskless IPv4 or IPv6 address.
         /// </summary>
-        [JsonPropertyName("ipStart")]
-        public string IpStart { get; set; } = string.Empty;
+        [JsonPropertyName("ipHost")]
+        public string IpHost { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the IpEnd value.
+        /// Gets one IPv4 or IPv6 CIDR network. Host bits are normalized.
         /// </summary>
-        [JsonPropertyName("ipEnd")]
-        public string IpEnd { get; set; } = string.Empty;
+        [JsonPropertyName("ipNetwork")]
+        public string IpNetwork { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets an inclusive range containing exactly two maskless addresses.
+        /// </summary>
+        [JsonPropertyName("ipRange")]
+        public List<string>? IpRange { get; set; }
+
+        internal string NormalizedIpStart { get; set; } = string.Empty;
+
+        internal string NormalizedIpEnd { get; set; } = string.Empty;
     }
 
     /// <summary>

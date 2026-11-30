@@ -5,6 +5,7 @@ using FWO.Basics.Exceptions;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Compliance;
+using FWO.Compliance.RulePositioning;
 using FWO.Logging;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.OpenApi;
@@ -12,6 +13,7 @@ using FWO.Middleware.Server.Services;
 using FWO.Services;
 using FWO.Services.RuleTreeBuilder;
 using FWO.Services.Workflow;
+using FWO.Services.PathAnalysis;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
@@ -80,14 +82,20 @@ builder.Services.AddSingleton<ComplianceCheckStatusTracker>();
 builder.Services.AddSingleton(tokenLifetimeProvider);
 builder.Services.AddSingleton(internalApiTokenService);
 builder.Services.AddSingleton<INotificationEmailSender, NotificationEmailSender>();
+builder.Services.AddRulePositioning();
+builder.Services.AddSingleton<IExternalRequestProvisioning, ExternalRequestProvisioning>();
+builder.Services.AddSingleton<DeviceSpecificSettingsManager>();
 builder.Services.AddHostedService<InternalApiTokenRefreshService>();
 
 // Register config listeners as singletons (activated at startup)
 builder.Services.AddSingleton<ExternalRequestSchedulerService>();
+builder.Services.AddSingleton<WorkflowTicketLocks>();
+builder.Services.AddSingleton<WhileSetActionSchedulerService>();
 builder.Services.AddSingleton<AutoDiscoverSchedulerService>();
 builder.Services.AddSingleton<DailyCheckSchedulerService>();
 builder.Services.AddSingleton<ImportAppDataSchedulerService>();
 builder.Services.AddSingleton<ImportLogDataSchedulerService>();
+builder.Services.AddSingleton<ImportRuleHitsSchedulerService>();
 builder.Services.AddSingleton<ImportIpDataSchedulerService>();
 builder.Services.AddSingleton<ImportChangeNotifySchedulerService>();
 builder.Services.AddSingleton<VarianceAnalysisSchedulerService>();
@@ -95,6 +103,7 @@ builder.Services.AddSingleton<ReportSchedulerService>();
 builder.Services.AddSingleton<ComplianceSchedulerService>();
 builder.Services.AddSingleton<UpdateRuleOwnerMappingSchedulerService>();
 builder.Services.AddSingleton<UpdateFlowsSchedulerService>();
+builder.Services.AddSingleton<RestApiConfigService>();
 
 // Add services to the container.
 builder.Services.AddControllers()
@@ -115,10 +124,13 @@ builder.Services.AddSingleton<JwtWriter>(jwtWriter);
 builder.Services.AddSingleton<List<Ldap>>(connectedLdaps);
 builder.Services.AddSingleton<FlowCatalogService>();
 builder.Services.AddSingleton<IFlowGroupResolver>(serviceProvider => serviceProvider.GetRequiredService<FlowCatalogService>());
-builder.Services.AddSingleton<ComplianceZoneService>();
+builder.Services.AddSingleton<DesignatedZoneMatrixService>();
+builder.Services.AddSingleton<ICreationRuleZoneResolver, CreationRuleZoneResolver>();
 builder.Services.AddSingleton<FlowComplianceService>();
 builder.Services.AddSingleton<WorkflowTicketService>();
 builder.Services.AddSingleton<WorkflowChangeHistoryService>();
+builder.Services.AddSingleton<PathAnalyzerFactory>();
+builder.Services.AddSingleton<PathAnalysisService>();
 builder.Services.AddSingleton<ImplTaskTargetService>();
 builder.Services.AddTransient<IRuleTreeBuilder, RuleTreeBuilder>();
 builder.Services.AddSingleton<IRequestedRulePolicyCheckerFactory, ComplianceRequestedRulePolicyCheckerFactory>();
@@ -151,6 +163,7 @@ builder.Services.AddOpenApi("v1", options =>
     options.AddOperationTransformer<OpenApiAuthorizationOperationTransformer>();
     options.AddOperationTransformer<OpenApiApiExampleOperationTransformer>();
     options.AddSchemaTransformer<OpenApiRequiredSchemaTransformer>();
+    options.AddSchemaTransformer<OpenApiAddressInputSchemaTransformer>();
     options.AddDocumentTransformer((document, context, cancellationToken) =>
     {
         document.Info = new OpenApiInfo
@@ -204,7 +217,7 @@ if (app.Environment.IsDevelopment())
     app.UseDeveloperExceptionPage();
 }
 
-app.UseForwardedHeaders(ReverseProxyForwardingOptions.Create());
+app.UseForwardedHeaders(FWO.Basics.ReverseProxyForwardingOptions.Create());
 
 app.MapOpenApi(kApiDocsRoute);
 app.MapScalarApiReference(kApiDocsPageRoute, options =>
@@ -220,8 +233,6 @@ app.MapScalarApiReference(kApiDocsPageRoute, options =>
 });
 app.UseSwaggerRedirect(kApiDocsPageRoute);
 
-//app.UseHttpsRedirection();
-
 app.UseRouting();
 
 app.UseAuthentication();
@@ -232,10 +243,12 @@ app.MapControllers();
 
 // Activate config listeners so they attach subscriptions after startup
 app.Services.GetRequiredService<ExternalRequestSchedulerService>();
+app.Services.GetRequiredService<WhileSetActionSchedulerService>();
 app.Services.GetRequiredService<AutoDiscoverSchedulerService>();
 app.Services.GetRequiredService<DailyCheckSchedulerService>();
 app.Services.GetRequiredService<ImportAppDataSchedulerService>();
 app.Services.GetRequiredService<ImportLogDataSchedulerService>();
+app.Services.GetRequiredService<ImportRuleHitsSchedulerService>();
 app.Services.GetRequiredService<ImportIpDataSchedulerService>();
 app.Services.GetRequiredService<ImportChangeNotifySchedulerService>();
 app.Services.GetRequiredService<VarianceAnalysisSchedulerService>();
@@ -243,6 +256,7 @@ app.Services.GetRequiredService<ReportSchedulerService>();
 app.Services.GetRequiredService<ComplianceSchedulerService>();
 app.Services.GetRequiredService<UpdateRuleOwnerMappingSchedulerService>();
 app.Services.GetRequiredService<UpdateFlowsSchedulerService>();
+app.Services.GetRequiredService<RestApiConfigService>();
 
 await app.RunAsync();
 

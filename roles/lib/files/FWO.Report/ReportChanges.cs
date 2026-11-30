@@ -1,7 +1,9 @@
 using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Data;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report.Filter;
 using FWO.Ui.Display;
@@ -14,6 +16,7 @@ namespace FWO.Report
     public class ReportChanges : ReportDevicesBase
     {
         private const int ColumnCount = 14;
+        private const int NatColumnCount = 17;
 
         private readonly TimeFilter timeFilter;
         private readonly bool IncludeObjects;
@@ -102,10 +105,10 @@ namespace FWO.Report
 
             foreach (var management in ReportData.ManagementData)
             {
-                if (managementImportIds.ContainsKey(management.Id) && managementImportIds[management.Id].Count > i) // Null check
+                if (managementImportIds.TryGetValue(management.Id, out List<long>? importIds) && importIds.Count > i) // Null check
                 {
-                    long importIdOld = managementImportIds[management.Id][i - 1];
-                    long importIdNew = managementImportIds[management.Id][i];
+                    long importIdOld = importIds[i - 1];
+                    long importIdNew = importIds[i];
                     SetMgtQueryVars(management.Id, importIdOld, importIdNew, IncludeObjects);
 
                     ManagementReport newData = (await apiConnection.SendQueryAsync<List<ManagementReport>>(Query.FullQuery, Query.QueryVariables)).First(); // Error
@@ -129,9 +132,51 @@ namespace FWO.Report
             Query.QueryVariables[QueryVar.IncludeObjectsInChangesReport] = includeObjectsInChangesReport;
         }
 
-        public override Task<bool> GetObjectsForManagementInReport(Dictionary<string, object> objQueryVariables, ObjCategory objects, int maxFetchCycles, ApiConnection apiConnection, Func<ReportData, Task> callback)
+        /// <summary>
+        /// Fetches the details of the objects shown in the change report of one management (right sidebar report tab):
+        /// the object versions referenced by the reported changes and the members of the fetched groups.
+        /// Group members are limited to the period the report was generated for. Given import ids are only used
+        /// if the report was not generated for the management.
+        /// </summary>
+        /// <param name="objQueryVariables">Query variables, must contain management id, limit and offset.</param>
+        /// <param name="objects">Object category to fetch.</param>
+        /// <param name="maxFetchCycles">Maximum number of fetches.</param>
+        /// <param name="apiConnection">Api connection.</param>
+        /// <param name="callback">Called after every fetch.</param>
+        /// <returns>True if all objects could be fetched within maxFetchCycles.</returns>
+        public override async Task<bool> GetObjectsForManagementInReport(Dictionary<string, object> objQueryVariables, ObjCategory objects, int maxFetchCycles, ApiConnection apiConnection, Func<ReportData, Task> callback)
         {
-            throw new NotImplementedException();
+            if (!objQueryVariables.TryGetValue(QueryVar.MgmIds, out object? mgmIdValue) || !objQueryVariables.TryGetValue(QueryVar.Limit, out object? limitValue) || !objQueryVariables.ContainsKey(QueryVar.Offset))
+            {
+                throw new ArgumentException("Given objQueryVariables dictionary does not contain variable for management id, limit or offset");
+            }
+            int mgmId = (int)mgmIdValue;
+            ManagementReport managementReport = ReportData.ManagementData.FirstOrDefault(m => m.Id == mgmId) ?? throw new ArgumentException("Given management id does not exist for this report");
+
+            int elementsPerFetch = (int)limitValue;
+            Dictionary<string, object> importRangeVariables = GetImportRangeVariables(mgmId, objQueryVariables);
+            ChangeReportObjectFetcher fetcher = new(apiConnection, importRangeVariables, objects, elementsPerFetch, maxFetchCycles);
+            return await fetcher.Fetch(managementReport, () => callback(ReportData));
+        }
+
+        private Dictionary<string, object> GetImportRangeVariables(int mgmId, Dictionary<string, object> objQueryVariables)
+        {
+            Dictionary<string, object> importRangeVariables = [];
+            if (GetImportRange(mgmId) is ImportRange importRange)
+            {
+                importRangeVariables[QueryVar.ImportIdStart] = importRange.Start;
+                importRangeVariables[QueryVar.ImportIdEnd] = importRange.End;
+                return importRangeVariables;
+            }
+            if (objQueryVariables.TryGetValue(QueryVar.ImportIdStart, out object? importIdStart))
+            {
+                importRangeVariables[QueryVar.ImportIdStart] = importIdStart;
+            }
+            if (objQueryVariables.TryGetValue(QueryVar.ImportIdEnd, out object? importIdEnd))
+            {
+                importRangeVariables[QueryVar.ImportIdEnd] = importIdEnd;
+            }
+            return importRangeVariables;
         }
 
         public override string SetDescription()
@@ -194,7 +239,7 @@ namespace FWO.Report
 
         private void AppendRuleChangeRowsCSV(StringBuilder report, ManagementReport management, RuleChangeDisplayCsv ruleChangeDisplayCsv)
         {
-            if (management.RuleChanges != null && management.RuleChanges?.Any() == true)
+            if (management.RuleChanges != null && management.RuleChanges.Length > 0)
             {
                 foreach (var ruleChange in management.RuleChanges)
                 {
@@ -221,7 +266,7 @@ namespace FWO.Report
 
         private static void AppendObjectChangeRowsCSV(StringBuilder report, ManagementReport management, RuleChangeDisplayCsv ruleChangeDisplayCsv)
         {
-            if (management.ObjectChanges != null && management.ObjectChanges?.Any() == true)
+            if (management.ObjectChanges != null && management.ObjectChanges.Length > 0)
             {
                 foreach (var objectChange in management.ObjectChanges)
                 {
@@ -242,7 +287,7 @@ namespace FWO.Report
 
         private static void AppendServiceChangeRowsCSV(StringBuilder report, ManagementReport management, RuleChangeDisplayCsv ruleChangeDisplayCsv)
         {
-            if (management.ServiceChanges != null && management.ServiceChanges?.Any() == true)
+            if (management.ServiceChanges != null && management.ServiceChanges.Length > 0)
             {
                 foreach (var serviceChange in management.ServiceChanges)
                 {
@@ -264,7 +309,7 @@ namespace FWO.Report
 
         private static void AppendUserChangeRowsCSV(StringBuilder report, ManagementReport management, RuleChangeDisplayCsv ruleChangeDisplayCsv)
         {
-            if (management.UserChanges != null && management.UserChanges?.Any() == true)
+            if (management.UserChanges != null && management.UserChanges.Length > 0)
             {
                 report.AppendLine($"#");
                 report.AppendLine("\"User objects\"");
@@ -304,6 +349,12 @@ namespace FWO.Report
                 report.AppendLine($"<th>{userConfig.GetText("destination_zone")}</th>");
                 report.AppendLine($"<th>{userConfig.GetText("destination")}</th>");
                 report.AppendLine($"<th>{userConfig.GetText("services")}</th>");
+                if (ReportType == ReportType.NatChanges)
+                {
+                    report.AppendLine($"<th>{userConfig.GetText("trans_source")}</th>");
+                    report.AppendLine($"<th>{userConfig.GetText("trans_destination")}</th>");
+                    report.AppendLine($"<th>{userConfig.GetText("trans_services")}</th>");
+                }
                 report.AppendLine($"<th>{userConfig.GetText("action")}</th>");
                 report.AppendLine($"<th>{userConfig.GetText("track")}</th>");
                 report.AppendLine($"<th>{userConfig.GetText("enabled")}</th>");
@@ -366,7 +417,7 @@ namespace FWO.Report
 
         private void AppendRuleChangeRowsHTML(StringBuilder report, ManagementReport management, RuleChangeDisplayHtml ruleChangeDisplayHtml)
         {
-            if (management.RuleChanges != null && management.RuleChanges?.Any() == true)
+            if (management.RuleChanges != null && management.RuleChanges.Length > 0)
             {
                 foreach (var ruleChange in management.RuleChanges)
                 {
@@ -379,6 +430,7 @@ namespace FWO.Report
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayDestinationZone(ruleChange)}</td>");
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayDestination(ruleChange, OutputLocation.export, ReportType)}</td>");
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayServices(ruleChange, OutputLocation.export, ReportType)}</td>");
+                    AppendTranslatedRuleChangeCellsHTML(report, ruleChange, ruleChangeDisplayHtml);
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayAction(ruleChange)}</td>");
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayTrack(ruleChange)}</td>");
                     report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayEnabled(ruleChange, OutputLocation.export)}</td>");
@@ -391,13 +443,31 @@ namespace FWO.Report
             else
             {
                 report.AppendLine("<tr>");
-                report.AppendLine($"<td colspan=\"{ColumnCount}\">{userConfig.GetText("no_changes_found")}</td>");
+                report.AppendLine($"<td colspan=\"{(ReportType == ReportType.NatChanges ? NatColumnCount : ColumnCount)}\">{userConfig.GetText("no_changes_found")}</td>");
                 report.AppendLine("</tr>");
             }
         }
+
+        /// <summary>
+        /// Appends the translated source, destination and services of a NAT rule change; other change reports have no such columns.
+        /// </summary>
+        /// <param name="report">Report the cells are appended to.</param>
+        /// <param name="ruleChange">Displayed rule change.</param>
+        /// <param name="ruleChangeDisplayHtml">Html display helper.</param>
+        private void AppendTranslatedRuleChangeCellsHTML(StringBuilder report, RuleChange ruleChange, RuleChangeDisplayHtml ruleChangeDisplayHtml)
+        {
+            if (ReportType != ReportType.NatChanges)
+            {
+                return;
+            }
+            report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayTranslatedSource(ruleChange, OutputLocation.export, ReportType)}</td>");
+            report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayTranslatedDestination(ruleChange, OutputLocation.export, ReportType)}</td>");
+            report.AppendLine($"<td>{ruleChangeDisplayHtml.DisplayTranslatedServices(ruleChange, OutputLocation.export, ReportType)}</td>");
+        }
+
         private void AppendObjectChangeRowsHTML(StringBuilder report, ManagementReport management, RuleChangeDisplayHtml ruleChangeDisplayHtml)
         {
-            if (management.ObjectChanges != null && management.ObjectChanges?.Any() == true)
+            if (management.ObjectChanges != null && management.ObjectChanges.Length > 0)
             {
                 foreach (var objectChange in management.ObjectChanges)
                 {
@@ -422,7 +492,7 @@ namespace FWO.Report
         }
         private void AppendServiceChangeRowsHTML(StringBuilder report, ManagementReport management, RuleChangeDisplayHtml ruleChangeDisplayHtml)
         {
-            if (management.ServiceChanges != null && management.ServiceChanges?.Any() == true)
+            if (management.ServiceChanges != null && management.ServiceChanges.Length > 0)
             {
                 foreach (var serviceChange in management.ServiceChanges)
                 {
@@ -448,7 +518,7 @@ namespace FWO.Report
         }
         private void AppendUserChangeRowsHTML(StringBuilder report, ManagementReport management, RuleChangeDisplayHtml ruleChangeDisplayHtml)
         {
-            if (management.UserChanges != null && management.UserChanges?.Any() == true)
+            if (management.UserChanges != null && management.UserChanges.Length > 0)
             {
                 report.AppendLine($"<h4 id=\"{Guid.NewGuid()}\">User objects</h4>");
                 report.AppendLine("<table>");
@@ -459,7 +529,7 @@ namespace FWO.Report
                 report.AppendLine($"<th>{userConfig.GetText("comment")}</th>");
                 report.AppendLine("</tr>");
 
-                if (management.UserChanges != null && management.UserChanges?.Any() == true)
+                if (management.UserChanges != null && management.UserChanges.Length > 0)
                 {
                     foreach (var userChange in management.UserChanges)
                     {
@@ -498,7 +568,7 @@ namespace FWO.Report
         {
             RuleChangeDisplayJson ruleChangeDisplayJson = new(userConfig);
             JObject report = ParseJsonObjectFragment(DisplayReportHeaderJson());
-            JArray managements = new();
+            JArray managements = [];
             foreach (var management in ReportData.ManagementData.Where(mgt => !mgt.Ignore))
             {
                 JObject managementReport = new()
@@ -530,7 +600,7 @@ namespace FWO.Report
             }
         }
 
-        private JObject BuildJsonObject(Action<StringBuilder> appendProperties)
+        private static JObject BuildJsonObject(Action<StringBuilder> appendProperties)
         {
             StringBuilder properties = new();
             appendProperties(properties);
@@ -540,13 +610,13 @@ namespace FWO.Report
         private static JObject ParseJsonObjectFragment(string jsonFragment)
         {
             string trimmedFragment = jsonFragment.Trim().TrimEnd(',');
-            return string.IsNullOrEmpty(trimmedFragment) ? new JObject() : JObject.Parse($"{{{trimmedFragment}}}");
+            return string.IsNullOrEmpty(trimmedFragment) ? [] : JObject.Parse($"{{{trimmedFragment}}}");
         }
 
         private JArray BuildRuleChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
         {
-            JArray changes = new();
-            if (management.RuleChanges != null && management.RuleChanges.Any())
+            JArray changes = [];
+            if (management.RuleChanges != null && management.RuleChanges.Length > 0)
             {
                 foreach (var ruleChange in management.RuleChanges)
                 {
@@ -563,6 +633,7 @@ namespace FWO.Report
                         sb.Append(ruleChangeDisplayJson.DisplayDestination(ruleChange, ReportType));
                         sb.Append(ruleChangeDisplayJson.DisplayServiceNegated(ruleChange));
                         sb.Append(ruleChangeDisplayJson.DisplayServices(ruleChange, ReportType));
+                        AppendTranslatedRuleChangeJson(sb, ruleChange, ruleChangeDisplayJson);
                         sb.Append(ruleChangeDisplayJson.DisplayAction(ruleChange));
                         sb.Append(ruleChangeDisplayJson.DisplayTrack(ruleChange));
                         sb.Append(ruleChangeDisplayJson.DisplayEnabled(ruleChange));
@@ -575,10 +646,27 @@ namespace FWO.Report
             return changes;
         }
 
-        private JArray BuildObjectChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
+        /// <summary>
+        /// Appends the translated source, destination and services of a NAT rule change; other change reports have no such properties.
+        /// </summary>
+        /// <param name="properties">JSON properties of the rule change the translated part is appended to.</param>
+        /// <param name="ruleChange">Displayed rule change.</param>
+        /// <param name="ruleChangeDisplayJson">Json display helper.</param>
+        private void AppendTranslatedRuleChangeJson(StringBuilder properties, RuleChange ruleChange, RuleChangeDisplayJson ruleChangeDisplayJson)
         {
-            JArray changes = new();
-            if (management.ObjectChanges != null && management.ObjectChanges.Any())
+            if (ReportType != ReportType.NatChanges)
+            {
+                return;
+            }
+            properties.Append(ruleChangeDisplayJson.DisplayTranslatedSource(ruleChange, ReportType));
+            properties.Append(ruleChangeDisplayJson.DisplayTranslatedDestination(ruleChange, ReportType));
+            properties.Append(ruleChangeDisplayJson.DisplayTranslatedServices(ruleChange, ReportType));
+        }
+
+        private static JArray BuildObjectChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
+        {
+            JArray changes = [];
+            if (management.ObjectChanges != null && management.ObjectChanges.Length > 0)
             {
                 foreach (var objectChange in management.ObjectChanges)
                 {
@@ -598,10 +686,10 @@ namespace FWO.Report
             return changes;
         }
 
-        private JArray BuildServiceChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
+        private static JArray BuildServiceChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
         {
-            JArray changes = new();
-            if (management.ServiceChanges != null && management.ServiceChanges.Any())
+            JArray changes = [];
+            if (management.ServiceChanges != null && management.ServiceChanges.Length > 0)
             {
                 foreach (var serviceChange in management.ServiceChanges)
                 {
@@ -622,10 +710,10 @@ namespace FWO.Report
             return changes;
         }
 
-        private JArray BuildUserChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
+        private static JArray BuildUserChangeArrayJson(ManagementReport management, RuleChangeDisplayJson ruleChangeDisplayJson)
         {
-            JArray changes = new();
-            if (management.UserChanges != null && management.UserChanges.Any())
+            JArray changes = [];
+            if (management.UserChanges != null && management.UserChanges.Length > 0)
             {
                 foreach (var userChange in management.UserChanges)
                 {

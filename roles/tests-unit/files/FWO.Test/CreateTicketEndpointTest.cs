@@ -2,6 +2,7 @@ using System.Text.Json;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
+using FWO.Middleware.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using NUnit.Framework;
 
@@ -19,6 +20,8 @@ internal class CreateTicketEndpointTest
         "rules[0].sourceObjects"
     ];
 
+    private static readonly List<string> kLoggingErrorPaths = ["rules[0].logging", "rules[1].logging"];
+
     [Test]
     public void ValidationReportsAllErrorsWithPrecisePaths()
     {
@@ -35,6 +38,42 @@ internal class CreateTicketEndpointTest
             Assert.That(result.Errors.Single(error => error.Path == "rules[0].sourceObjects").Message,
                 Does.Contain("non-zero integers"));
         });
+    }
+
+    [TestCase("""{"action":"accept","sourceObjects":[-1]}""")]
+    [TestCase("""{"action":"accept","logging":null,"sourceObjects":[-1]}""")]
+    public void RuleLoggingDefaultsToLogWhenOmittedOrNull(string rule)
+    {
+        CreateTicketRequest request = JsonSerializer.Deserialize<CreateTicketRequest>("""{"rules":[""" + rule + "]}")!;
+
+        Assert.That(request.Rules[0].Logging, Is.EqualTo(CreateTicketRequest.CreateTicketRuleRequest.kDefaultLogging));
+    }
+
+    [Test]
+    public void ValidationRejectsEmptyAndOversizedRuleLogging()
+    {
+        CreateTicketRequest request = new()
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "Logging validation",
+            Rules =
+            [
+                new CreateTicketRequest.CreateTicketRuleRequest { Action = "accept", Logging = " ", SourceObjects = [-1] },
+                new CreateTicketRequest.CreateTicketRuleRequest
+                {
+                    Action = "accept",
+                    Logging = new string('l', CreateTicketRequest.kMaxIdentifierLength + 1),
+                    SourceObjects = [-1]
+                }
+            ]
+        };
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(kLoggingErrorPaths));
     }
 
     [Test]
@@ -97,6 +136,31 @@ internal class CreateTicketEndpointTest
     }
 
     [Test]
+    public void ValidationNormalizesEveryAddressRepresentationForWorkflowConstruction()
+    {
+        CreateTicketRequest request = CreateValidRequest();
+        request.AddressObjects =
+        [
+            new() { Id = -1, Name = "host", IpHost = "192.0.2.10" },
+            new() { Id = -2, Name = "network", IpNetwork = "198.51.100.0/25" },
+            new() { Id = -3, Name = "range", IpRange = ["2001:db8::1", "2001:db8::10"] }
+        ];
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+        List<WorkflowTicketEntity> entities = request.AddressObjects
+            .Select(address => WorkflowTicketEntity.FromAddressObject(address.Id, address))
+            .ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That((entities[0].IpStart, entities[0].IpEnd), Is.EqualTo(("192.0.2.10", "192.0.2.10")));
+            Assert.That((entities[1].IpStart, entities[1].IpEnd), Is.EqualTo(("198.51.100.0", "198.51.100.127")));
+            Assert.That((entities[2].IpStart, entities[2].IpEnd), Is.EqualTo(("2001:db8::1", "2001:db8::10")));
+        });
+    }
+
+    [Test]
     public void ValidationCoversAllNestedCreateTicketCollections()
     {
         CreateTicketRequest request = new()
@@ -132,8 +196,7 @@ internal class CreateTicketEndpointTest
                 {
                     Predicate = "create",
                     Name = "Address",
-                    IpStart = "192.0.2.1",
-                    IpEnd = "192.0.2.2"
+                    IpRange = ["192.0.2.1", "192.0.2.2"]
                 }
             ],
             AddressGroups =
@@ -189,6 +252,62 @@ internal class CreateTicketEndpointTest
             Assert.That(result.Errors.Select(error => error.Path), Does.Contain("serviceGroups"));
             Assert.That(result.Errors.Select(error => error.Path), Does.Contain("timeObjects"));
         });
+    }
+
+    [Test]
+    public void ValidationReportsAddressInputErrorsAtTheAddressObjectPath()
+    {
+        CreateTicketRequest request = CreateValidRequest();
+        request.AddressObjects =
+        [
+            new()
+            {
+                Id = -1,
+                Name = "ambiguous",
+                IpHost = "192.0.2.10",
+                IpNetwork = "192.0.2.0/24"
+            }
+        ];
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.That(result.Errors.Single(error => error.Path == "addressObjects[0]").Message, Does.Contain("exactly one"));
+    }
+
+    [TestCase("ipStart")]
+    [TestCase("ipEnd")]
+    public void ValidationRejectsAddressObjectsWithOnlyRemovedLegacyFields(string legacyField)
+    {
+        string json = $$"""
+        {
+          "requestorName": "Alice",
+          "requestorId": "alice",
+          "ruleContactName": "Bob",
+          "ruleContactId": "bob",
+          "title": "Legacy address input",
+          "addressObjects": [{"id":-1,"name":"legacy","{{legacyField}}":"192.0.2.10"}],
+          "rules": [{"action":"accept"}]
+        }
+        """;
+        CreateTicketRequest request = JsonSerializer.Deserialize<CreateTicketRequest>(json)!;
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.That(result.Errors.Single(error => error.Path == "addressObjects[0]").Message,
+            Does.Contain("exactly one"));
+    }
+
+    private static CreateTicketRequest CreateValidRequest()
+    {
+        return new CreateTicketRequest
+        {
+            RequestorName = "Alice",
+            RequestorId = "alice",
+            RuleContactName = "Bob",
+            RuleContactId = "bob",
+            Title = "Address input test",
+            Rules = [new CreateTicketRequest.CreateTicketRuleRequest { Action = "accept" }]
+        };
     }
 
 }

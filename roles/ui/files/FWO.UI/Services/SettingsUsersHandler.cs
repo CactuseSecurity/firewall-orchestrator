@@ -21,6 +21,7 @@ namespace FWO.Ui.Services
         MiddlewareClient middlewareClient,
         UserConfig userConfig,
         GlobalConfig globalConfig,
+        UiSessionTracker sessionTracker,
         Action<Exception?, string, string, bool> displayMessageInUi)
     {
         public List<UiLdapConnection> ConnectedLdaps { get; set; } = [];
@@ -822,6 +823,7 @@ namespace FWO.Ui.Services
                 {
                     UiUsers.Remove(ActUser);
                     DeleteMode = false;
+                    sessionTracker.RequestSessionCheck();
 
                     Log.WriteAudit(
                         Title: $"Users Settings",
@@ -833,23 +835,6 @@ namespace FWO.Ui.Services
             catch (Exception exception)
             {
                 displayMessageInUi(exception, userConfig.GetText("delete_user"), "", true);
-            }
-        }
-
-        private async Task CleanUpUser(UiUser user)
-        {
-            try
-            {
-                var Variables = new { id = user.DbId };
-                int delId = (await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.deleteUser, Variables)).DeletedId;
-                if (delId == user.DbId)
-                {
-                    UiUsers.Remove(user);
-                }
-            }
-            catch (Exception exception)
-            {
-                displayMessageInUi(exception, userConfig.GetText("delete_user_local"), "", false);
             }
         }
 

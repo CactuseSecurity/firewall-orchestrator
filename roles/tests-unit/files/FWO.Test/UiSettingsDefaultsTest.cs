@@ -39,7 +39,14 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.Find("#cbx_default_iconify"), Is.Not.Null);
+                Assert.That(wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>(), Has.Count.EqualTo(2));
             });
+            foreach (IRenderedComponent<Dropdown<TokenLifetimeUnit>> dropdown in wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>())
+            {
+                dropdown.Find("input").Focus();
+            }
+            Assert.That(wrapper.FindAll("button.dropdown-item").Select(item => item.TextContent.Trim()),
+                Does.Contain("Minuten"));
         }
 
         [Test]
@@ -111,6 +118,32 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(250, 250)]
+        [TestCase(10, GlobalConst.kMinRestResponseObjectLimit)]
+        [TestCase(0, GlobalConst.kDefaultMaxRestResponseObjectLimit)]
+        [TestCase(GlobalConst.kMaxRestResponseObjectLimitCeiling + 1, GlobalConst.kMaxRestResponseObjectLimitCeiling)]
+        public async Task SettingsDefaults_SaveStoresTheUsableRestResponseObjectLimit(int enteredLimit, int storedLimit)
+        {
+            await using BunitContext context = CreateSavingContext(out RecordingSettingsApiConn apiConnection);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#maxRestResponseObjectLimit"), Is.Not.Null));
+
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
+            configData.MaxRestResponseObjectLimit = enteredLimit;
+
+            await InvokePrivateAsync(component, "Save");
+
+            // only changed values are written, the default is not
+            ConfigItem? storedItem = apiConnection.LastUpsertConfigItems.SingleOrDefault(item => item.Key == "maxRestResponseObjectLimit");
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.MaxRestResponseObjectLimit, Is.EqualTo(storedLimit));
+                Assert.That(storedItem?.Value ?? GlobalConst.kDefaultMaxRestResponseObjectLimit.ToString(), Is.EqualTo(storedLimit.ToString()));
+            });
+        }
+
         [Test]
         public async Task SettingsDefaults_SaveRejectsInvalidTokenLifetimes()
         {
@@ -134,6 +167,60 @@ namespace FWO.Test
                 Assert.That(sink.Messages, Has.Count.EqualTo(1));
                 Assert.That(sink.Messages[0].IsError, Is.True);
                 Assert.That(apiConnection.UpsertConfigCallCount, Is.Zero);
+            });
+        }
+
+        [TestCase(TokenLifetimeUnit.Minutes, 5)]
+        [TestCase(TokenLifetimeUnit.Hours, 1)]
+        public void SettingsDefaults_AccessTokenLifetimeUnitUpdatesMinimum(TokenLifetimeUnit unit, int expectedMinimum)
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "accessTokenLifetimeValue", 1);
+            SetPrivateField(component, "accessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicAccessTokenLifetimeMinValue", 1);
+
+            InvokePrivate(component, "SetAccessTokenLifetimeUnit", unit);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<TokenLifetimeUnit>(component, "accessTokenLifetimeUnit"), Is.EqualTo(unit));
+                Assert.That(GetPrivateField<int>(component, "DynamicAccessTokenLifetimeMinValue"), Is.EqualTo(expectedMinimum));
+                Assert.That(GetPrivateField<int>(component, "accessTokenLifetimeValue"), Is.EqualTo(expectedMinimum));
+            });
+        }
+
+        [Test]
+        public void SettingsDefaults_RefreshTokenLifetimeUnitUpdatesUnitAndPreservesValidValue()
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "refreshTokenLifetimeValue", 2);
+            SetPrivateField(component, "refreshTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicRefreshTokenLifetimeMinValue", 1);
+
+            InvokePrivate(component, "SetRefreshTokenLifetimeUnit", TokenLifetimeUnit.Minutes);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<TokenLifetimeUnit>(component, "refreshTokenLifetimeUnit"), Is.EqualTo(TokenLifetimeUnit.Minutes));
+                Assert.That(GetPrivateField<int>(component, "DynamicRefreshTokenLifetimeMinValue"), Is.EqualTo(5));
+                Assert.That(GetPrivateField<int>(component, "refreshTokenLifetimeValue"), Is.EqualTo(5));
+            });
+        }
+
+        [Test]
+        public void SettingsDefaults_TokenLifetimeUnitDoesNothingWhenUnitIsUnchanged()
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "accessTokenLifetimeValue", 7);
+            SetPrivateField(component, "accessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicAccessTokenLifetimeMinValue", 3);
+
+            InvokePrivate(component, "SetAccessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<int>(component, "accessTokenLifetimeValue"), Is.EqualTo(7));
+                Assert.That(GetPrivateField<int>(component, "DynamicAccessTokenLifetimeMinValue"), Is.EqualTo(3));
             });
         }
 
@@ -231,6 +318,13 @@ namespace FWO.Test
             FieldInfo field = component.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingFieldException(component.GetType().FullName, fieldName);
             return (T)field.GetValue(component)!;
+        }
+
+        private static void InvokePrivate(object component, string methodName, params object?[] parameters)
+        {
+            MethodInfo method = component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(component.GetType().FullName, methodName);
+            method.Invoke(component, parameters);
         }
 
         private sealed class RecordingMessageSink

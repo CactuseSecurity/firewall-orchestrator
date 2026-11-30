@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Encoders;
 using FWO.Middleware.Client;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Shared;
@@ -76,10 +77,23 @@ namespace FWO.Test
             await using BunitContext context = CreateContext();
             List<Rule> selectedRules = PayloadRules();
 
+            // the delete tickets are created per gateway, so the rule's rulebase has to be used by a gateway of the report
+            const int gatewayId = 5;
+            List<FWO.Data.Report.ManagementReport> managements =
+            [
+                new()
+                {
+                    Id = kMgmtId,
+                    Rulebases = [new FWO.Data.Report.RulebaseReport { Id = kRulebaseId }],
+                    Devices = [new FWO.Data.Report.DeviceReport { Id = gatewayId, RulebaseLinks = [new RulebaseLink { GatewayId = gatewayId, NextRulebaseId = kRulebaseId, IsInitial = true }] }]
+                }
+            ];
+
             IRenderedComponent<ReportCreateTicket> component = context.Render<CascadingAuthenticationState>(parameters => parameters
                 .AddChildContent<ReportCreateTicket>(ticket => ticket
                     .Add(p => p.Display, true)
-                    .Add(p => p.SelectedRules, selectedRules)))
+                    .Add(p => p.SelectedRules, selectedRules)
+                    .Add(p => p.Managements, managements)))
                 .FindComponent<ReportCreateTicket>();
 
             Assert.Multiple(() =>

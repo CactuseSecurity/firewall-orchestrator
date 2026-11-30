@@ -31,9 +31,19 @@ namespace FWO.Middleware.Server.Controllers
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
         private readonly LoginThrottle loginThrottle;
 
+        // Longer than a healthy refresh ever takes, short enough that a caller stuck behind
+        // a hanging one gets an answer before its own HTTP timeout.
+        private static readonly TimeSpan kRefreshLockTimeout = TimeSpan.FromSeconds(30);
+
         private const string kRefreshLogCategory = "Token Refresh";
         private const string kRevokeLogCategory = "Token Revoke";
+        private const string kSessionCheckLogCategory = "Session Check";
+        private static readonly string[] kRefreshTokenErrors = [SessionCheckParameters.kRefreshTokenDescription];
+        private static readonly string[] kClientAddressErrors = [AuthenticationTokenGetOptions.kClientAddressDescription];
+        private const string kClientAddressPath = "options.clientAddress";
         private const string kLoginLogCategory = "User Authentication";
+        private const string kTokenGenerationLogCategory = "Token Generation";
+        private const string kLoginParametersRequired = "Login parameters are required.";
 
         private enum RefreshTokenConsumptionState
         {
@@ -56,21 +66,69 @@ namespace FWO.Middleware.Server.Controllers
 
         private CancellationToken RequestAborted => HttpContext?.RequestAborted ?? default;
 
-        private IPAddress? ClientAddress => HttpContext?.Connection.RemoteIpAddress;
+        /// <summary>
+        /// Address of the caller: the peer of the connection, or the client of the local Apache reverse proxy.
+        /// </summary>
+        private IPAddress? CallerAddress => HttpContext?.Connection.RemoteIpAddress;
 
         /// <summary>
         /// Admits a login attempt to the directories, unless the client or the user name exceeded its login limit.
         /// </summary>
         /// <param name="userName">Login name of the attempt; null for anonymous requests, which are never limited.</param>
+        /// <param name="reportedClient">Client address the caller reported with the login; null if it reported none.</param>
         /// <returns>The attempt, to be disposed when it ends, or null if it has to be answered with 429 (see ThrottledResult).</returns>
-        private LoginAttempt? BeginAttempt(string? userName)
+        private LoginAttempt? BeginAttempt(string? userName, IPAddress? reportedClient = null)
         {
-            LoginAttempt? attempt = loginThrottle.BeginAttempt(userName, ClientAddress);
+            if (reportedClient != null && !loginThrottle.IsTrustedClient(CallerAddress))
+            {
+                Log.WriteDebug(kLoginLogCategory, $"Ignoring the client address reported by {ClientAddressFormat.Describe(CallerAddress)}: "
+                    + "the caller is neither this host nor listed in login_trusted_client_hosts.");
+            }
+
+            LoginAttempt? attempt = loginThrottle.BeginAttempt(userName, CallerAddress, reportedClient);
             if (attempt == null)
             {
-                Log.WriteWarning(kLoginLogCategory, $"Login attempt for user \"{userName}\" from {ClientAddress} refused: login limit exceeded.");
+                Log.WriteWarning(kLoginLogCategory, $"Login attempt for user \"{userName}\" from {DescribeClient(reportedClient)} refused: login limit exceeded.");
             }
             return attempt;
+        }
+
+        /// <summary>
+        /// Names the client of a login for the log: the client reported by a trusted caller, otherwise the caller.
+        /// </summary>
+        /// <param name="reportedClient">Client address the caller reported with the login; null if it reported none.</param>
+        /// <returns>The address text, or a placeholder if the address is not known.</returns>
+        private string DescribeClient(IPAddress? reportedClient)
+        {
+            return ClientAddressFormat.Describe(loginThrottle.ResolveClient(CallerAddress, reportedClient));
+        }
+
+        /// <summary>
+        /// Validates a login request and returns all errors found, keyed by their request path.
+        /// </summary>
+        /// <param name="parameters">The request.</param>
+        /// <param name="reportedClient">The client address of the request; null if it has none or an invalid one.</param>
+        /// <returns>The errors; empty if the request is valid.</returns>
+        internal static Dictionary<string, string[]> ValidateLogin(AuthenticationTokenGetParameters? parameters, out IPAddress? reportedClient)
+        {
+            Dictionary<string, string[]> errors = [];
+            reportedClient = null;
+            string? clientAddress = parameters?.Options?.ClientAddress;
+            if (clientAddress != null && !ClientAddressFormat.TryParse(clientAddress, out reportedClient))
+            {
+                errors.Add(kClientAddressPath, kClientAddressErrors);
+            }
+            return errors;
+        }
+
+        /// <summary>
+        /// Answers a request that failed its validation with all errors found.
+        /// </summary>
+        /// <param name="errors">The errors, keyed by their request path.</param>
+        /// <returns>A 400 listing the errors.</returns>
+        private BadRequestObjectResult ValidationResult(Dictionary<string, string[]> errors)
+        {
+            return BadRequest(new ValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest });
         }
 
         /// <summary>
@@ -94,6 +152,52 @@ namespace FWO.Middleware.Server.Controllers
         }
 
         /// <summary>
+        /// Answers a login that failed because the API could not be reached. Same reasoning as for refresh:
+        /// an unreachable API is not a malformed request, and the transport error belongs in the log, not in
+        /// the response body, where it would expose the internal API endpoint.
+        /// </summary>
+        /// <param name="exception">Exception that indicates the unreachable API.</param>
+        /// <param name="userName">Login name of the failed attempt.</param>
+        /// <param name="reportedClient">Client address the caller reported with the login; null if it reported none.</param>
+        /// <returns>A retryable 503 without transport details.</returns>
+        private ObjectResult ApiUnreachableLoginResult(Exception exception, string? userName, IPAddress? reportedClient = null)
+        {
+            Log.WriteError(kTokenGenerationLogCategory,
+                $"Could not reach the API while logging in user \"{userName}\" from client {DescribeClient(reportedClient)}", exception);
+
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                "The API could not be reached while logging in. Please retry.");
+        }
+
+        /// <summary>
+        /// Answers a login that the directories refused for lack of capacity, and logs it with its client.
+        /// </summary>
+        /// <param name="exception">The refusal.</param>
+        /// <param name="userName">Login name of the refused attempt.</param>
+        /// <param name="reportedClient">Client address the caller reported with the login; null if it reported none.</param>
+        /// <returns>The refusal with its status code and a retry hint.</returns>
+        private ObjectResult LoginCapacityResult(LoginCapacityException exception, string? userName, IPAddress? reportedClient = null)
+        {
+            Log.WriteWarning(kLoginLogCategory,
+                $"Login attempt for user \"{userName}\" from client {DescribeClient(reportedClient)} refused: {exception.Message}");
+            return CapacityResult(exception);
+        }
+
+        /// <summary>
+        /// Answers a failed login with its error, and logs it with its client.
+        /// </summary>
+        /// <param name="exception">The cause of the failure.</param>
+        /// <param name="userName">Login name of the failed attempt.</param>
+        /// <param name="reportedClient">Client address the caller reported with the login; null if it reported none.</param>
+        /// <returns>A 400 carrying the error message.</returns>
+        private BadRequestObjectResult LoginFailedResult(Exception exception, string? userName, IPAddress? reportedClient)
+        {
+            Log.WriteError(kTokenGenerationLogCategory,
+                $"Error generating token for user \"{userName}\" from client {DescribeClient(reportedClient)}", exception);
+            return BadRequest(exception.Message);
+        }
+
+        /// <summary>
         /// Authenticates a user by password and counts invalid credentials against the user's failure limit.
         /// </summary>
         private async Task<UiUser?> AuthenticateWithPasswordAsync(AuthManager authManager, UiUser? user, LoginAttempt attempt)
@@ -114,7 +218,10 @@ namespace FWO.Middleware.Server.Controllers
         /// </summary>
         /// <remarks>This endpoint is typically used during user login to obtain tokens for subsequent
         /// authenticated requests. The refresh token is stored in the database as a hash for security purposes. Ensure
-        /// that the credentials provided are valid to receive a token pair.</remarks>
+        /// that the credentials provided are valid to receive a token pair. &#xA;
+        /// Options (optional): defaults to an empty object. &#xA;
+        /// Options.ClientAddress (optional): see <see cref="AuthenticationTokenGetOptions.kClientAddressDescription"/>. The login is
+        /// logged and limited per client address for it. An invalid value is refused for every caller.</remarks>
         /// <param name="parameters">The authentication parameters containing the user's credentials. Must include a valid username and password.
         /// Cannot be null.</param>
         /// <returns>An <see cref="ActionResult{TokenPair}"/> containing the generated access and refresh tokens if
@@ -122,6 +229,12 @@ namespace FWO.Middleware.Server.Controllers
         [HttpPost("GetTokenPair")]
         public async Task<ActionResult<TokenPair>> GetTokenPair([FromBody] AuthenticationTokenGetParameters parameters)
         {
+            Dictionary<string, string[]> errors = ValidateLogin(parameters, out IPAddress? reportedClient);
+            if (errors.Count > 0)
+            {
+                return ValidationResult(errors);
+            }
+
             try
             {
                 UiUser? user = null;
@@ -135,7 +248,7 @@ namespace FWO.Middleware.Server.Controllers
                         user = new UiUser { Name = username, Password = password };
                 }
 
-                using LoginAttempt? attempt = BeginAttempt(user?.Name);
+                using LoginAttempt? attempt = BeginAttempt(user?.Name, reportedClient);
                 if (attempt == null)
                 {
                     return ThrottledResult();
@@ -149,18 +262,21 @@ namespace FWO.Middleware.Server.Controllers
                 TokenPair tokenPair = await authManager.CreateTokenPair(authenticatedUser);
                 WriteTokenPairAudit("IssueTokenPair", tokenPair, authenticatedUser, authenticatedUser == null
                     ? "Issued anonymous bootstrap token pair."
-                    : "Issued token pair after successful authentication.");
+                    : $"Issued token pair after successful authentication from client {DescribeClient(reportedClient)}.");
 
                 return Ok(tokenPair);
             }
             catch (LoginCapacityException ex)
             {
-                return CapacityResult(ex);
+                return LoginCapacityResult(ex, parameters?.Username, reportedClient);
+            }
+            catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
+            {
+                return ApiUnreachableLoginResult(exception, parameters?.Username, reportedClient);
             }
             catch (Exception ex)
             {
-                Log.WriteError("Token Generation", "Error generating token pair", ex);
-                return BadRequest(ex.Message);
+                return LoginFailedResult(ex, parameters?.Username, reportedClient);
             }
         }
 
@@ -179,6 +295,11 @@ namespace FWO.Middleware.Server.Controllers
         [HttpPost("GetTokenPairForUser")]
         public async Task<ActionResult<TokenPair>> GetTokenPairForUser([FromBody] AuthenticationTokenGetForUserParameters parameters)
         {
+            if (parameters == null)
+            {
+                return BadRequest(kLoginParametersRequired);
+            }
+
             try
             {
                 using LoginAttempt? attempt = BeginAttempt(parameters.AdminUsername);
@@ -213,11 +334,15 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (LoginCapacityException e)
             {
-                return CapacityResult(e);
+                return LoginCapacityResult(e, parameters.AdminUsername);
+            }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e, parameters.AdminUsername);
             }
             catch (Exception e)
             {
-                return BadRequest(e.Message);
+                return LoginFailedResult(e, parameters.AdminUsername, null);
             }
         }
 
@@ -228,13 +353,20 @@ namespace FWO.Middleware.Server.Controllers
         /// Deprecated: This endpoint will be dropped in the next major release. Use /api/AuthenticationToken/GetTokenPair instead.
         ///
         /// Username (required)&#xA;
-        /// Password (required)
+        /// Password (required)&#xA;
+        /// Options.ClientAddress (optional): see <see cref="AuthenticationTokenGetOptions.kClientAddressDescription"/>.
         /// </remarks>
         /// <param name="parameters">Credentials</param>
         /// <returns>Jwt, if credentials are vaild.</returns>
         [HttpPost("Get")]
         public async Task<ActionResult<string>> GetAsync([FromBody] AuthenticationTokenGetParameters parameters)
         {
+            Dictionary<string, string[]> errors = ValidateLogin(parameters, out IPAddress? reportedClient);
+            if (errors.Count > 0)
+            {
+                return ValidationResult(errors);
+            }
+
             try
             {
                 UiUser? user = null;
@@ -249,7 +381,7 @@ namespace FWO.Middleware.Server.Controllers
                         user = new UiUser { Name = username, Password = password };
                 }
 
-                using LoginAttempt? attempt = BeginAttempt(user?.Name);
+                using LoginAttempt? attempt = BeginAttempt(user?.Name, reportedClient);
                 if (attempt == null)
                 {
                     return ThrottledResult();
@@ -265,22 +397,26 @@ namespace FWO.Middleware.Server.Controllers
 
                 WriteJwtAudit("IssueAccessToken", jwt, authenticatedUser, authenticatedUser == null
                     ? "Issued anonymous bootstrap access token."
-                    : "Issued access token after successful authentication.");
+                    : $"Issued access token after successful authentication from client {DescribeClient(reportedClient)}.");
 
                 return Ok(jwt);
             }
             catch (LoginCapacityException e)
             {
-                return CapacityResult(e);
+                return LoginCapacityResult(e, parameters?.Username, reportedClient);
+            }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e, parameters?.Username, reportedClient);
             }
             catch (Exception e)
             {
-                return BadRequest(e.Message);
+                return LoginFailedResult(e, parameters?.Username, reportedClient);
             }
         }
 
         /// <summary>
-        /// Generates an authentication token (jwt) for the specified user given valid admin credentials.  
+        /// Generates an authentication token (jwt) for the specified user given valid admin credentials.
         /// </summary>
         /// <remarks>
         /// AdminUsername (required) - Example: "admin" &#xA;
@@ -293,6 +429,11 @@ namespace FWO.Middleware.Server.Controllers
         [HttpPost("GetForUser")]
         public async Task<ActionResult<string>> GetAsyncForUser([FromBody] AuthenticationTokenGetForUserParameters parameters)
         {
+            if (parameters == null)
+            {
+                return BadRequest(kLoginParametersRequired);
+            }
+
             try
             {
                 string adminUsername = parameters.AdminUsername;
@@ -315,7 +456,8 @@ namespace FWO.Middleware.Server.Controllers
                     }
                     adminUser = authenticatedAdminUser;
                 }
-                catch (Exception e) when (e is not LoginCapacityException)
+                // An unreachable API is no credential problem, so it must not be re-wrapped as one.
+                catch (Exception e) when (e is not LoginCapacityException && !ApiReachability.IndicatesUnreachableApi(e))
                 {
                     throw new AuthenticationException("Error while validating admin credentials: " + e.Message);
                 }
@@ -334,18 +476,22 @@ namespace FWO.Middleware.Server.Controllers
 
                     return Ok(jwt);
                 }
-                catch (Exception e) when (e is not LoginCapacityException)
+                catch (Exception e) when (e is not LoginCapacityException && !ApiReachability.IndicatesUnreachableApi(e))
                 {
                     throw new AuthenticationException("Error while validating user credentials (user name): " + e.Message);
                 }
             }
             catch (LoginCapacityException e)
             {
-                return CapacityResult(e);
+                return LoginCapacityResult(e, parameters.AdminUsername);
+            }
+            catch (Exception e) when (ApiReachability.IndicatesUnreachableApi(e))
+            {
+                return ApiUnreachableLoginResult(e, parameters.AdminUsername);
             }
             catch (Exception e)
             {
-                return BadRequest(e.Message);
+                return LoginFailedResult(e, parameters.AdminUsername, null);
             }
         }
 
@@ -356,6 +502,55 @@ namespace FWO.Middleware.Server.Controllers
         /// <returns>New token pair if refresh token is valid</returns>
         [HttpPost("Refresh")]
         public async Task<ActionResult<TokenPair>> RefreshToken([FromBody] RefreshTokenRequest request)
+        {
+            CancellationToken requestAborted = RequestAborted;
+            try
+            {
+                if (string.IsNullOrEmpty(request.RefreshToken))
+                {
+                    return BadRequest("Refresh token is required");
+                }
+
+                using IDisposable? refreshTokenLock = await RefreshTokenLockRegistry.TryAcquireAsync(
+                    AuthManager.GenerateTokenHash(request.RefreshToken), kRefreshLockTimeout, requestAborted);
+                if (refreshTokenLock == null)
+                {
+                    // Another request with this token has been running for too long, or too many
+                    // requests use the lock already; this one has not touched the token, so a retry is safe.
+                    Log.WriteWarning(kRefreshLogCategory, $"Could not take the lock of the refresh token within {kRefreshLockTimeout.TotalSeconds} s " +
+                        "or too many concurrent refreshes are pending.");
+                    if (HttpContext != null)
+                    {
+                        HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
+                    }
+                    return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                        "Another refresh with this token is still in progress. Please retry.");
+                }
+
+                return await RefreshTokenCore(request.RefreshToken);
+            }
+            catch (OperationCanceledException) when (requestAborted.IsCancellationRequested)
+            {
+                // The caller disconnected while waiting; nobody is left to read an answer.
+                return StatusCode(StatusCodes.Status499ClientClosedRequest);
+            }
+            catch (Exception ex)
+            {
+                Log.WriteError(kRefreshLogCategory, "Failed to refresh token", ex);
+                return BadRequest("The refresh could not be completed.");
+            }
+        }
+
+        /// <summary>
+        /// Validates the refresh token, rebuilds its user and rotates the token pair.
+        /// Must only run while the caller holds the lock of this token.
+        /// </summary>
+        /// <param name="refreshToken">Raw refresh token supplied by the caller.</param>
+        /// <returns>
+        /// The new token pair, 401 if the token is invalid or already consumed, or 503 if
+        /// the API could not be reached before the token was consumed.
+        /// </returns>
+        private async Task<ActionResult<TokenPair>> RefreshTokenCore(string refreshToken)
         {
             // Track the consuming call separately from confirmed consumption because a
             // connection failure during the mutation cannot reveal whether it committed.
@@ -368,15 +563,10 @@ namespace FWO.Middleware.Server.Controllers
 
             try
             {
-                if (string.IsNullOrEmpty(request.RefreshToken))
-                {
-                    return BadRequest("Refresh token is required");
-                }
-
                 AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);
 
                 // Validate refresh token
-                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(request.RefreshToken);
+                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(refreshToken);
 
                 if (tokenInfo == null)
                 {
@@ -402,7 +592,7 @@ namespace FWO.Middleware.Server.Controllers
 
                 // Consume the old refresh token exactly once before minting a new pair.
                 consumptionState = RefreshTokenConsumptionState.MayBeConsumed;
-                int revokedTokens = await authManager.RevokeRefreshToken(request.RefreshToken);
+                int revokedTokens = await authManager.RevokeRefreshToken(refreshToken);
 
                 if (revokedTokens != 1)
                 {
@@ -553,6 +743,76 @@ namespace FWO.Middleware.Server.Controllers
                 Log.WriteError(kRevokeLogCategory, "Failed to revoke token", ex);
                 return BadRequest("The revocation could not be completed.");
             }
+        }
+
+        /// <summary>
+        /// Checks whether the session of the calling user is still live, i.e. whether the given refresh token belongs
+        /// to the caller and has neither expired nor been revoked. Sessions are revoked when the permissions of their
+        /// user are reduced or the user is deleted, and the UI ends a session as soon as this check reports it ended.
+        /// </summary>
+        /// <remarks>
+        /// RefreshToken (required): refresh token of the session, see <see cref="SessionCheckParameters.kRefreshTokenDescription"/>. &#xA;
+        /// Options (optional): defaults to an empty object. &#xA;
+        /// Only interactive users may call it, so that every call counts against the per-user rate limit.
+        /// </remarks>
+        /// <param name="parameters">Refresh token of the session.</param>
+        /// <returns>True if the session is live, false if it has ended.</returns>
+        /// <response code="400">The refresh token is missing or too long.</response>
+        /// <response code="403">The caller is not an interactive user.</response>
+        /// <response code="503">The API could not be reached; the check may be repeated.</response>
+        [HttpPost("CheckSession")]
+        [Authorize]
+        [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<bool>> CheckSession([FromBody] SessionCheckParameters parameters)
+        {
+            // callers without a user identity are exempt from the per-user rate limit, so they are refused before any work
+            if (ApiRateLimiting.GetPartitionKey(User) == null)
+            {
+                return Forbid();
+            }
+
+            Dictionary<string, string[]> errors = ValidateSessionCheck(parameters);
+            if (errors.Count > 0)
+            {
+                return BadRequest(new ValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest });
+            }
+
+            try
+            {
+                AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);
+                RefreshTokenInfo? tokenInfo = await authManager.ValidateRefreshToken(parameters.RefreshToken);
+
+                // a token of another user does not prove a session of the caller
+                bool sessionLive = tokenInfo != null && int.TryParse(User.FindFirst("x-hasura-user-id")?.Value, out int callerUserId)
+                    && tokenInfo.UserId == callerUserId;
+                return Ok(sessionLive);
+            }
+            catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
+            {
+                Log.WriteError(kSessionCheckLogCategory, "Could not reach the API while checking a session", exception);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "The API could not be reached while checking the session. Please retry.");
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kSessionCheckLogCategory, "Failed to check session", exception);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "The session could not be checked. Please retry.");
+            }
+        }
+
+        /// <summary>
+        /// Validates a session check request and returns all errors found, keyed by their request path.
+        /// </summary>
+        /// <param name="parameters">The request.</param>
+        /// <returns>The errors; empty if the request is valid.</returns>
+        internal static Dictionary<string, string[]> ValidateSessionCheck(SessionCheckParameters? parameters)
+        {
+            Dictionary<string, string[]> errors = [];
+            string refreshToken = parameters?.RefreshToken ?? "";
+            if (string.IsNullOrWhiteSpace(refreshToken) || refreshToken.Length > SessionCheckParameters.kMaxRefreshTokenLength)
+            {
+                errors.Add("refreshToken", kRefreshTokenErrors);
+            }
+            return errors;
         }
 
 #if DEBUG

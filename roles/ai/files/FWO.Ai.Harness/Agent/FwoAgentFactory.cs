@@ -35,10 +35,11 @@ public sealed class FwoAgentFactory : IDisposable
     /// </summary>
     /// <param name="providerSettings">AI provider, model, credentials and context window</param>
     /// <param name="agentSettings">Agent loop and compaction; copied, later changes do not apply</param>
-    /// <param name="loggerFactory">Logger factory of the agents, the agent loop and the MCP clients</param>
+    /// <param name="loggerFactory">Logger factory of the agents, the agent loop, the MCP clients and the error answers of the
+    /// AI provider</param>
     /// <exception cref="ArgumentException">Settings are incomplete or invalid.</exception>
     public FwoAgentFactory(AiProviderSettings providerSettings, AgentSettings agentSettings, ILoggerFactory? loggerFactory = null)
-        : this(CreateProviderClient(providerSettings, agentSettings), providerSettings.ContextWindowTokens, agentSettings, loggerFactory)
+        : this(CreateProviderClient(providerSettings, agentSettings, loggerFactory), providerSettings.ContextWindowTokens, agentSettings, loggerFactory)
     {
     }
 
@@ -110,11 +111,11 @@ public sealed class FwoAgentFactory : IDisposable
     }
 
     /// <summary>
-    /// Checks the settings and creates the provider client. Checks what the client needs before creating it:
-    /// the agent settings, and that the compaction reserve leaves room for a full answer.
+    /// Checks the settings and creates the provider client, which logs the error answers of the provider. Checks what the
+    /// client needs before creating it: the agent settings, and that the compaction reserve leaves room for a full answer.
     /// </summary>
     /// <exception cref="ArgumentException">Settings are incomplete or invalid.</exception>
-    private static IChatClient CreateProviderClient(AiProviderSettings providerSettings, AgentSettings agentSettings)
+    private static IChatClient CreateProviderClient(AiProviderSettings providerSettings, AgentSettings agentSettings, ILoggerFactory? loggerFactory)
     {
         ChatClientFactory.Validate(providerSettings);
         int reserveTokens = ValidateAgentSettings(agentSettings, providerSettings.ContextWindowTokens);
@@ -122,7 +123,7 @@ public sealed class FwoAgentFactory : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(agentSettings), "The compaction reserve must be larger than the maximum number of output tokens.");
         }
-        return ChatClientFactory.Create(providerSettings);
+        return ChatClientFactory.Create(providerSettings, loggerFactory);
     }
 
     /// <summary>

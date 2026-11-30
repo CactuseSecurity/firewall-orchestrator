@@ -4,11 +4,13 @@ using FWO.Basics.OAuth;
 using FWO.Data.Ai;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using OllamaSharp;
 using OpenAI;
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using AnthropicClientOptions = Anthropic.Core.ClientOptions;
+using GoogleClientOptions = Google.GenAI.Types.ClientOptions;
 using OllamaOption = OllamaSharp.Models.OllamaOption;
 
 namespace FWO.Ai.Harness.Providers;
@@ -30,18 +32,33 @@ public static class ChatClientFactory
     /// Creates the chat client of the configured provider. Disposing the returned client frees the SDK client too.
     /// </summary>
     /// <param name="settings">Provider, model, credentials and token limits</param>
+    /// <param name="loggerFactory">Logger factory of the error answers of the provider (see <see cref="ProviderErrorLog"/>);
+    /// they are not logged if null</param>
     /// <exception cref="ArgumentException">The settings are incomplete or invalid; the message never contains the API key.</exception>
-    public static IChatClient Create(AiProviderSettings settings)
+    public static IChatClient Create(AiProviderSettings settings, ILoggerFactory? loggerFactory = null)
     {
         Validate(settings);
+        ProviderErrorLog? errorLog = CreateErrorLog(settings, loggerFactory);
         IChatClient providerClient = settings.Provider switch
         {
-            AiProvider.Ollama => CreateOllamaClient(settings),
-            AiProvider.OpenAi => CreateOpenAiClient(settings),
-            AiProvider.Anthropic => CreateAnthropicClient(settings),
-            _ => CreateGoogleClient(settings)
+            AiProvider.Ollama => CreateOllamaClient(settings, errorLog),
+            AiProvider.OpenAi => CreateOpenAiClient(settings, errorLog),
+            AiProvider.Anthropic => CreateAnthropicClient(settings, errorLog),
+            _ => CreateGoogleClient(settings, errorLog)
         };
         return AddRequestDefaults(providerClient, settings);
+    }
+
+    /// <summary>
+    /// Returns the log of the error answers of the provider; null without logger factory.
+    /// </summary>
+    internal static ProviderErrorLog? CreateErrorLog(AiProviderSettings settings, ILoggerFactory? loggerFactory)
+    {
+        if (loggerFactory == null)
+        {
+            return null;
+        }
+        return new ProviderErrorLog(loggerFactory.CreateLogger<ProviderErrorLog>(), settings.Provider, settings.Model);
     }
 
     /// <summary>
@@ -217,9 +234,9 @@ public static class ChatClientFactory
     /// client itself. OllamaSharp takes the timeout only with an HTTP client of the caller, which it does not dispose,
     /// so the returned client owns that HTTP client and disposes it.
     /// </summary>
-    private static ProviderChatClient CreateOllamaClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateOllamaClient(AiProviderSettings settings, ProviderErrorLog? errorLog)
     {
-        HttpClient httpClient = CreateOllamaHttpClient(settings);
+        HttpClient httpClient = CreateOllamaHttpClient(settings, errorLog);
         OllamaApiClient ollamaClient = new(httpClient, settings.Model);
         foreach (KeyValuePair<string, string> header in settings.CustomHeaders)
         {
@@ -232,23 +249,25 @@ public static class ChatClientFactory
     /// Creates the HTTP client of the Ollama client, for the endpoint (the local Ollama server if none is given) and with
     /// the request timeout instead of the default of 100 seconds. Ollama answers a request that is not streamed, e.g.
     /// the summary of a long history, only once the whole answer is generated, so the timeout bounds the generation.
+    /// With an error log, the HTTP client logs the error answers of the server.
     /// </summary>
-    internal static HttpClient CreateOllamaHttpClient(AiProviderSettings settings)
+    internal static HttpClient CreateOllamaHttpClient(AiProviderSettings settings, ProviderErrorLog? errorLog = null)
     {
-        return new HttpClient
-        {
-            BaseAddress = settings.Endpoint ?? new Uri(kDefaultOllamaEndpoint),
-            Timeout = settings.RequestTimeout
-        };
+        HttpClient httpClient = errorLog == null
+            ? new HttpClient()
+            : new HttpClient(new ProviderErrorLoggingHandler(errorLog, new HttpClientHandler()));
+        httpClient.BaseAddress = settings.Endpoint ?? new Uri(kDefaultOllamaEndpoint);
+        httpClient.Timeout = settings.RequestTimeout;
+        return httpClient;
     }
 
     /// <summary>
     /// Creates an OpenAI client with the request timeout and the additional headers, for a custom OpenAI compatible
     /// endpoint if one is given; with the access token of OAuth 2.0 if configured, else with the API key.
     /// </summary>
-    private static IChatClient CreateOpenAiClient(AiProviderSettings settings)
+    private static IChatClient CreateOpenAiClient(AiProviderSettings settings, ProviderErrorLog? errorLog)
     {
-        OpenAIClientOptions clientOptions = CreateOpenAiClientOptions(settings);
+        OpenAIClientOptions clientOptions = CreateOpenAiClientOptions(settings, errorLog);
         if (settings.OAuthClient != null)
         {
             return CreateOpenAiOAuthClient(settings.Model, settings.OAuthClient, clientOptions);
@@ -259,9 +278,10 @@ public static class ChatClientFactory
 
     /// <summary>
     /// Returns the options of the OpenAI client: the request timeout instead of the default of 100 seconds (per attempt,
-    /// for a streamed answer per read of the stream), the custom endpoint if one is given, and the additional headers.
+    /// for a streamed answer per read of the stream), the custom endpoint if one is given, the additional headers, and
+    /// with an error log the policy logging the error answers of the server.
     /// </summary>
-    internal static OpenAIClientOptions CreateOpenAiClientOptions(AiProviderSettings settings)
+    internal static OpenAIClientOptions CreateOpenAiClientOptions(AiProviderSettings settings, ProviderErrorLog? errorLog = null)
     {
         OpenAIClientOptions clientOptions = new() { NetworkTimeout = settings.RequestTimeout };
         if (settings.Endpoint != null)
@@ -271,6 +291,10 @@ public static class ChatClientFactory
         if (settings.CustomHeaders.Count > 0)
         {
             clientOptions.AddPolicy(new CustomHeadersPolicy(settings.CustomHeaders), PipelinePosition.PerCall);
+        }
+        if (errorLog != null)
+        {
+            clientOptions.AddPolicy(new ProviderErrorLoggingPolicy(errorLog), PipelinePosition.PerTry);
         }
         return clientOptions;
     }
@@ -296,9 +320,9 @@ public static class ChatClientFactory
     /// Creates an Anthropic client with the request timeout and the additional headers, for a custom base URL if one is
     /// given.
     /// </summary>
-    private static ProviderChatClient CreateAnthropicClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateAnthropicClient(AiProviderSettings settings, ProviderErrorLog? errorLog)
     {
-        AnthropicClient anthropicClient = new(CreateAnthropicClientOptions(settings));
+        AnthropicClient anthropicClient = new(CreateAnthropicClientOptions(settings, errorLog));
         IChatClient chatClient = anthropicClient.AsIChatClient(settings.Model, settings.MaxOutputTokens);
         return new ProviderChatClient(chatClient, anthropicClient);
     }
@@ -309,9 +333,10 @@ public static class ChatClientFactory
     /// URL if one is given. Without a timeout of its own, the SDK derives the timeout of a request that is not streamed,
     /// e.g. the summary of a long history, from its maximum number of output tokens: 30 seconds per 1000 tokens, so only
     /// 30 seconds for the default of 1024 tokens, and for Claude Opus 4 and 4.1 it refuses such a request with more than
-    /// 8192 tokens.
+    /// 8192 tokens. With an error log, the handler logging the error answers of the server is attached to the HTTP client
+    /// of the SDK, inside its retries and its timeout.
     /// </summary>
-    internal static AnthropicClientOptions CreateAnthropicClientOptions(AiProviderSettings settings)
+    internal static AnthropicClientOptions CreateAnthropicClientOptions(AiProviderSettings settings, ProviderErrorLog? errorLog = null)
     {
         AnthropicClientOptions clientOptions = new()
         {
@@ -324,18 +349,44 @@ public static class ChatClientFactory
         {
             clientOptions.BaseUrl = settings.Endpoint.ToString();
         }
+        if (errorLog != null)
+        {
+            clientOptions.Handlers = [new ProviderErrorLoggingHandler(errorLog)];
+        }
         return clientOptions;
     }
 
     /// <summary>
-    /// Creates a Google client for the Gemini Developer API (not Vertex AI), with the request timeout, and for a custom
-    /// base URL and with the additional headers if given.
+    /// Creates a Google client for the Gemini Developer API (not Vertex AI), with the request timeout, for a custom base
+    /// URL and with the additional headers if given, and with the error log if given.
     /// </summary>
-    private static ProviderChatClient CreateGoogleClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateGoogleClient(AiProviderSettings settings, ProviderErrorLog? errorLog)
     {
-        Google.GenAI.Client googleClient = new(vertexAI: false, apiKey: GetApiKey(settings), httpOptions: CreateGoogleHttpOptions(settings));
+        Google.GenAI.Client googleClient = new(vertexAI: false, apiKey: GetApiKey(settings), httpOptions: CreateGoogleHttpOptions(settings),
+            clientOptions: CreateGoogleClientOptions(errorLog));
         IChatClient chatClient = googleClient.AsIChatClient(settings.Model);
         return new ProviderChatClient(chatClient, googleClient);
+    }
+
+    /// <summary>
+    /// Returns the client options of the Google client with an error log: the SDK then gets its HTTP client, which it
+    /// disposes with itself, from a factory that adds the handler logging the error answers of the server. Like the HTTP
+    /// client the SDK creates, it has no timeout of its own, as the SDK bounds each attempt by
+    /// <see cref="HttpOptions.Timeout"/>. Null without error log, so that the SDK creates its HTTP client.
+    /// </summary>
+    internal static GoogleClientOptions? CreateGoogleClientOptions(ProviderErrorLog? errorLog)
+    {
+        if (errorLog == null)
+        {
+            return null;
+        }
+        return new GoogleClientOptions
+        {
+            HttpClientFactory = () => new HttpClient(new ProviderErrorLoggingHandler(errorLog, new HttpClientHandler()))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            }
+        };
     }
 
     /// <summary>

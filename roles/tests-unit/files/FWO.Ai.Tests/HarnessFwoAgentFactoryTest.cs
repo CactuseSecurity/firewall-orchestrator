@@ -6,8 +6,11 @@ using FWO.Data.Ai;
 using FWO.Basics;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using NUnit.Framework;
 using System.Text.Json;
@@ -38,6 +41,10 @@ internal class HarnessFwoAgentFactoryTest
     private const int kConfiguredErrors = 2;
     private const int kChangedIterations = 1;
     private const int kNoErrorsAllowed = 0;
+    private const string kLoopbackUrlWithFreePort = "http://127.0.0.1:0";
+    private const string kOllamaChatPath = "/api/chat";
+    private const string kJsonContentType = "application/json";
+    private const string kOllamaError = """{"error":"model 'test-model' not found"}""";
 
     private static readonly List<string> kReporterTools = [HarnessTestSetup.kCurrentUserTool];
     private static readonly List<string> kAdminTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kRoleRestrictedTool];
@@ -167,6 +174,36 @@ internal class HarnessFwoAgentFactoryTest
         await factory.CreateUserAgent(mcpSettings, kReporterRoles).RunAsync(kQuestion);
 
         Assert.That(HarnessTestSetup.GetToolNames(chatClient.ReceivedOptions.Single()), Is.EquivalentTo(kReporterTools));
+    }
+
+    /// <summary>
+    /// Verifies that a factory created from provider settings passes its logger factory on to the provider client: an
+    /// error answer of the provider is logged with the URL of the request, next to the failed run.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_WithErrorAnswerOfProvider_LogsRequestUrlAndFailedRun()
+    {
+        await using WebApplication mcpApp = await McpTestServer.StartOnLoopback();
+        await using WebApplication ollamaStub = await StartOllamaErrorStub();
+        McpConnectionSettings mcpSettings = new()
+        {
+            Endpoint = new Uri(McpTestServer.GetBaseAddress(mcpApp), McpServerSetup.kMcpPath),
+            AccessTokenProvider = _ => ValueTask.FromResult(McpTestServer.CreateMiddlewareToken(Roles.Reporter))
+        };
+        AiProviderSettings providerSettings = CreateOllamaSettings();
+        providerSettings.Endpoint = McpTestServer.GetBaseAddress(ollamaStub);
+        RecordingLoggerFactory loggerFactory = new();
+        using FwoAgentFactory factory = new(providerSettings, new AgentSettings { ChatEnabled = true }, loggerFactory);
+
+        Assert.CatchAsync<Exception>(async () => await factory.CreateUserAgent(mcpSettings, kReporterRoles).RunAsync(kQuestion));
+
+        string expectedUrl = new Uri(providerSettings.Endpoint, kOllamaChatPath).ToString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(loggerFactory.GetLogger<ProviderErrorLog>().Entries.Single().Message,
+                Does.Contain($"answered POST {expectedUrl} for the model {kModel} with HTTP 404 Not Found: {kOllamaError}"));
+            Assert.That(loggerFactory.GetLogger<FwoUserAgent>().Count(LogLevel.Error), Is.EqualTo(1));
+        });
     }
 
     /// <summary>
@@ -450,6 +487,20 @@ internal class HarnessFwoAgentFactoryTest
             ContextWindowTokens = kContextWindowTokens,
             MaxOutputTokens = maxOutputTokens
         };
+    }
+
+    /// <summary>
+    /// Starts a stub of the Ollama chat API on a free loopback port that answers every chat request with 404, as Ollama
+    /// does for a model it does not know.
+    /// </summary>
+    private static async Task<WebApplication> StartOllamaErrorStub()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls(kLoopbackUrlWithFreePort);
+        WebApplication app = builder.Build();
+        app.MapPost(kOllamaChatPath, () => Results.Text(kOllamaError, kJsonContentType, statusCode: StatusCodes.Status404NotFound));
+        await app.StartAsync();
+        return app;
     }
 
     /// <summary>

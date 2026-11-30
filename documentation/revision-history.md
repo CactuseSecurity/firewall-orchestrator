@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 9.9.6 - 29.11.2026
+## 9.9.6 - 30.11.2026
 
 - CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
 - dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
@@ -20,6 +20,13 @@
   - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
   - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
   - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+- request workflow: start of the provisioning, so Tufin SecureChange no longer overtakes earlier tasks written to the firewall (#5750)
+  - behaviour change: the provisioning only starts by the state action "Create external requests", the rollout of the modelling no longer starts it directly; after the upgrade an administrator has to attach the action, recommended at the end state of the last active phase before the implementation ("Approved" by default, "Planned" with planning phase; "To Implement" only works once transitions to it are added to the state matrices), otherwise nothing is handed to Tufin SecureChange or written to firewalls
+  - the state action "Create implementation tasks" also promotes approved request tasks handed to an external ticket system to a configurable state (default: the lowest input state of the implementation, recommended: the state "Create external requests" is attached to; parameter `external_ticket_system_target_state_id`), as that system plans them itself, so they no longer hold the ticket in the planning; the editor refuses a state below the lowest input state of the implementation or the end state of an active planning or verification phase, and points out a missing state whose default would stay inside such a phase
+  - responses of Tufin SecureChange only move the state of a request task forward, except for a rejection
+  - the state "in progress" reported by Tufin SecureChange is taken over into the request tasks again (mapping of the external state `ExtReqInProgress`, optional); only a change of the state updates the ticket, a request staying in progress does not
+  - middleware REST API: `POST ExternalRequest` (reinit of the external requests of a ticket) is restricted to admins; modellers no longer start the provisioning directly
+  - with "Consider visibility" switched on, the state actions of a ticket (e.g. "Create implementation tasks", "Create external requests") act on the whole ticket, including request tasks hidden from the user who triggers them; before, such tasks (e.g. object tasks hidden from a member of an exclusive visibility group) got no implementation tasks and were not provisioned, and the actions were refused when the ticket state itself was hidden from the user. The user still has to see at least one task of the ticket or be assigned to one of its tasks or approvals, also through a group
 - workflow UI: access task view, list view and planning view offer the configured task actions per task (card header, actions column; in the planning view also for implementation tasks), applied to all tasks of a bundle displayed as one; the action "Bundle tasks" is only offered on ticket level
 - workflow UI: new planning edit mode "List view" showing request and implementation tasks as table rows in the tables of the approval list view (without compliance); a header button switches between all tasks and only implementation tasks, adapting the columns; bundles displayed as one form one row (list view) or card (planning view) together with the implementation tasks of all their tasks
 - UI fix: the All tab of the right sidebar no longer lists several versions of the same object, service or user in rule reports (#4730)

@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 9.9.6 - 25.11.2026
+## 9.9.6 - 30.11.2026
 
 - CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
 - dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
@@ -20,11 +20,30 @@
   - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
   - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
   - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+- request workflow: start of the provisioning, so Tufin SecureChange no longer overtakes earlier tasks written to the firewall (#5750)
+  - behaviour change: the provisioning only starts by the state action "Create external requests", the rollout of the modelling no longer starts it directly; after the upgrade an administrator has to attach the action, recommended at the end state of the last active phase before the implementation ("Approved" by default, "Planned" with planning phase; "To Implement" only works once transitions to it are added to the state matrices), otherwise nothing is handed to Tufin SecureChange or written to firewalls
+  - the state action "Create implementation tasks" also promotes approved request tasks handed to an external ticket system to a configurable state (default: the lowest input state of the implementation, recommended: the state "Create external requests" is attached to; parameter `external_ticket_system_target_state_id`), as that system plans them itself, so they no longer hold the ticket in the planning; the editor refuses a state below the lowest input state of the implementation or the end state of an active planning or verification phase, and points out a missing state whose default would stay inside such a phase
+  - responses of Tufin SecureChange only move the state of a request task forward, except for a rejection
+  - the state "in progress" reported by Tufin SecureChange is taken over into the request tasks again (mapping of the external state `ExtReqInProgress`, optional); only a change of the state updates the ticket, a request staying in progress does not
+  - middleware REST API: `POST ExternalRequest` (reinit of the external requests of a ticket) is restricted to admins; modellers no longer start the provisioning directly
+  - with "Consider visibility" switched on, the state actions of a ticket (e.g. "Create implementation tasks", "Create external requests") act on the whole ticket, including request tasks hidden from the user who triggers them; before, such tasks (e.g. object tasks hidden from a member of an exclusive visibility group) got no implementation tasks and were not provisioned, and the actions were refused when the ticket state itself was hidden from the user. The user still has to see at least one task of the ticket or be assigned to one of its tasks or approvals, also through a group
+- workflow UI: access task view, list view and planning view offer the configured task actions per task (card header, actions column; in the planning view also for implementation tasks), applied to all tasks of a bundle displayed as one; the action "Bundle tasks" is only offered on ticket level
+- workflow UI: new planning edit mode "List view" showing request and implementation tasks as table rows in the tables of the approval list view (without compliance); a header button switches between all tasks and only implementation tasks, adapting the columns; bundles displayed as one form one row (list view) or card (planning view) together with the implementation tasks of all their tasks
 - UI fix: the All tab of the right sidebar no longer lists several versions of the same object, service or user in rule reports (#4730)
   - the version removed by the latest import was returned in addition to the new one; change reports still list all versions of their time range
   - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
 - UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
   - the header above the modelled objects of the variance report shows the owner name instead of being empty
+- device specific settings: export, import and snapshots (#5797)
+  - admins export the stored settings as JSON file (format `fwo-device-specific-settings`, version 1) with one entry per level, addressed by natural keys (device type name and version, management name, management and gateway name) instead of database ids; `scCredential` is exported as credential name, secrets are never exported; levels of deleted objects are left out and reported
+  - the import validates the whole file before anything is written (known keys, allowed levels, values like the settings page, unknown levels and credentials reported, never created), shows the added, changed and removed overrides per level and writes them in one transaction; mode merge (only the values of the file) or replace (the file is the complete state of the levels it names); at most 1 MiB and 10000 levels
+  - snapshots: named versions of the settings in the new table `device_specific_config_snapshot`, stored from the current settings and applied through the import preview, downloadable as file
+  - exports and snapshots are held to the import limits (1 MiB as file, 10000 levels), so every export and snapshot can be imported again; larger settings answer 409
+  - middleware REST API (admin): `GET /api/DeviceSpecificSettings` (export), `POST /api/DeviceSpecificSettings/Import` (`options.mode`, `options.dryRun`), `POST /api/DeviceSpecificSettings/Snapshots/List`, `GET /api/DeviceSpecificSettings/Snapshots/{id}`, `POST /api/DeviceSpecificSettings/Snapshots`; all with the expensive rate-limit policy
+- workflow configurations: middleware REST API for the export and import of the workflow settings page, same package format (`fwo-workflow-configuration`, version 2)
+  - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
+  - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
+  - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
 
 
 ## 9.9.5 - 23.11.2026

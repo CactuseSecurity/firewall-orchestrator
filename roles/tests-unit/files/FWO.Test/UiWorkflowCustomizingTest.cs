@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -24,12 +25,12 @@ namespace FWO.Test
     {
         private const string kNoneAlgorithmName = "None";
         private const string kNetworkZoneTreeAlgorithmName = "Network Zone Tree";
-        private static readonly List<string> kAlgorithmIdsInOrder =
+        private static readonly List<long> kAlgorithmIdsInOrder =
         [
-            GlobalConst.kPathAnalysisAlgorithmNone.ToString(),
-            GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString(),
-            GlobalConst.kPathAnalysisAlgorithmForEachDevice.ToString(),
-            GlobalConst.kPathAnalysisAlgorithmFirstDevice.ToString()
+            GlobalConst.kPathAnalysisAlgorithmNone,
+            GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree,
+            GlobalConst.kPathAnalysisAlgorithmForEachDevice,
+            GlobalConst.kPathAnalysisAlgorithmFirstDevice
         ];
         private static readonly List<string> kAlgorithmTextKeysInOrder =
         [
@@ -66,6 +67,25 @@ namespace FWO.Test
             }
 
             throw new MissingFieldException(type.FullName, memberName);
+        }
+
+        /// <summary>
+        /// The tooltip of a setting sits on its settings row or, for a single check box, on its form-check wrapper.
+        /// </summary>
+        private static string? GetTooltip(AngleSharp.Dom.IElement label)
+        {
+            return label.Closest("[title]")?.GetAttribute("title");
+        }
+
+        /// <summary>
+        /// Finds the action button in the same settings row as the given label.
+        /// </summary>
+        private static AngleSharp.Dom.IElement FindRowButton(AngleSharp.Dom.IElement label)
+        {
+            AngleSharp.Dom.IElement row = label.Closest(".settings-row")
+                ?? throw new InvalidOperationException("The label is not part of a settings row.");
+            return row.QuerySelector("button")
+                ?? throw new InvalidOperationException("The settings row has no button.");
         }
 
         private static AngleSharp.Dom.IElement FindElementByText(List<AngleSharp.Dom.IElement> elements, string text)
@@ -189,6 +209,8 @@ namespace FWO.Test
                 Assert.That(stored.ShowComments, Is.False);
                 Assert.That(stored.AccessTask.ShowManagement, Is.True);
                 Assert.That(stored.AccessTask.ShowOwner, Is.True);
+                Assert.That(stored.AccessTask.ShowRuleAction, Is.True);
+                Assert.That(stored.AccessTask.ShowTracking, Is.True);
                 Assert.That(stored.AccessTask.ShowValidFrom, Is.True);
                 Assert.That(stored.AccessTask.ShowValidTo, Is.True);
                 Assert.That(stored.AccessTask.ShowReason, Is.True);
@@ -203,11 +225,11 @@ namespace FWO.Test
             SettingsCustomizing component = new();
             WorkflowCustomizingApiConn apiConnection = new()
             {
-                States = new List<WfState>
-                {
+                States =
+                [
                     new() { Id = 0, Name = "draft" },
                     new() { Id = 17, Name = "requested" }
-                }
+                ]
             };
             SimulatedGlobalConfig globalConfig = new()
             {
@@ -252,14 +274,20 @@ namespace FWO.Test
 
             wrapper.WaitForAssertion(() =>
             {
-                List<AngleSharp.Dom.IElement> options = [.. wrapper.FindAll("#pathAnalysisAlgorithm option")];
-                Assert.That(options.Select(option => option.GetAttribute("value")), Is.EqualTo(kAlgorithmIdsInOrder));
+                IRenderedComponent<Dropdown<long>> algorithmDropdown = wrapper.FindComponent<Dropdown<long>>();
+                List<long> algorithmIds = [.. algorithmDropdown.Instance.Elements];
+                Assert.That(algorithmIds, Is.EqualTo(kAlgorithmIdsInOrder));
                 // the simulated user config returns the text key: the name is localized, not taken from the database
-                Assert.That(options.Select(option => option.TextContent), Is.EqualTo(kAlgorithmTextKeysInOrder));
-                Assert.That(wrapper.Find("#pathAnalysisAlgorithm").GetAttribute("value"),
-                    Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString()));
+                Assert.That(algorithmIds.Select(algorithmDropdown.Instance.ElementToString), Is.EqualTo(kAlgorithmTextKeysInOrder));
+                Assert.That(wrapper.Find("#dropdown-input-pathAnalysisAlgorithm").GetAttribute("value"),
+                    Is.EqualTo(kAlgorithmTextKeysInOrder[1]));
+                Assert.That(wrapper.Find("label[for='dropdown-input-pathAnalysisAlgorithm']"), Is.Not.Null);
                 Assert.That(wrapper.FindAll(".text-warning"), Is.Empty);
             });
+            IRenderedComponent<Dropdown<long>> algorithmDropdown = wrapper.FindComponent<Dropdown<long>>();
+            algorithmDropdown.Find("input").Focus();
+            Assert.That(wrapper.FindAll("button.dropdown-item"), Is.Not.Empty);
+            Assert.That(algorithmDropdown.Instance.ElementToString(99), Is.Empty);
         }
 
         [Test]
@@ -293,6 +321,32 @@ namespace FWO.Test
             Assert.That(algorithmConfig.Value, Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString()));
         }
 
+        [Test]
+        public async Task Save_PersistsExternalRequestSettings()
+        {
+            WorkflowCustomizingApiConn apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new() { ReqAvailableTaskTypes = "[]", ReqPriorities = "[]" };
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            editableConfig.ExternalRequestSleepTime = 120;
+            editableConfig.ExternalRequestWaitCycles = 4;
+            editableConfig.ExtTicketSystemsCheckCertificates = false;
+            SettingsCustomizing component = CreateSavableComponent(apiConnection, globalConfig, editableConfig);
+            // the start is edited as time of day and date
+            SetMember(component, "extReqStartDate", new DateTime(2026, 11, 5, 18, 0, 0));
+            SetMember(component, "extReqStartTime", new DateTime(2000, 1, 1, 6, 30, 0));
+
+            await (Task)GetPrivateMethod(typeof(SettingsCustomizing), "Save").Invoke(component, kNoArguments)!;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(editableConfig.ExternalRequestStartAt, Is.EqualTo(new DateTime(2026, 11, 5, 6, 30, 0)));
+                Assert.That(FindConfigItem(apiConnection.LastConfigItems, "externalRequestSleepTime").Value, Is.EqualTo("120"));
+                Assert.That(FindConfigItem(apiConnection.LastConfigItems, "externalRequestWaitCycles").Value, Is.EqualTo("4"));
+                Assert.That(FindConfigItem(apiConnection.LastConfigItems, ConfigData.kExtTicketSystemsCheckCertificatesKey).Value, Is.EqualTo("False"));
+                Assert.That(apiConnection.LastConfigItems.Any(item => item.Key == "externalRequestStartAt"), Is.True);
+            }
+        }
+
         private static SettingsCustomizing CreateSavableComponent(WorkflowCustomizingApiConn apiConnection, SimulatedGlobalConfig globalConfig, ConfigData editableConfig)
         {
             SettingsCustomizing component = new();
@@ -316,9 +370,9 @@ namespace FWO.Test
 
             wrapper.WaitForAssertion(() =>
             {
-                AngleSharp.Dom.IElement option = wrapper.Find($"#pathAnalysisAlgorithm option[value='{kUnknownAlgorithmId}']");
-                Assert.That(option.TextContent, Is.EqualTo(kUnknownAlgorithmName));
-                Assert.That(option.Children, Is.Empty, "the stored name is rendered as text");
+                IRenderedComponent<Dropdown<long>> algorithmDropdown = wrapper.FindComponent<Dropdown<long>>();
+                Assert.That(algorithmDropdown.Instance.Elements, Does.Contain(kUnknownAlgorithmId));
+                Assert.That(algorithmDropdown.Instance.ElementToString(kUnknownAlgorithmId), Is.EqualTo(kUnknownAlgorithmName));
             });
         }
 
@@ -341,23 +395,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SettingsCustomizing_RendersPlannerOwnerAndEditModeSettings()
+        {
+            await using BunitContext context = new();
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                ReqAvailableTaskTypes = "[]",
+                ReqPriorities = "[]",
+                ReqAllowOwnerChangesByPlanner = true,
+                ReqPlannerEditMode = PlannerEditMode.PlanningView
+            };
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderCustomizing(context, globalConfig);
+
+            wrapper.WaitForAssertion(() =>
+            {
+                IElement ownerCheckbox = wrapper.Find("#cbx_allow_owner_changes_by_planner");
+                IElement plannerMode = wrapper.Find("#dropdown-sel_planning_edit_mode");
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(ownerCheckbox.HasAttribute("checked"), Is.True);
+                    Assert.That(plannerMode, Is.Not.Null);
+                    Assert.That(wrapper.Markup, Does.Contain("sel_approval_edit_mode"));
+                });
+            });
+        }
+
+        [Test]
         public async Task SettingsCustomizing_FiltersApiTicketInitialStatesToActivePhaseStates()
         {
             await using BunitContext context = new();
             WorkflowCustomizingApiConn apiConnection = new()
             {
-                States = new List<WfState>
-                {
+                States =
+                [
                     new() { Id = 0, Name = "draft" },
                     new() { Id = 17, Name = "requested" },
                     new() { Id = 50, Name = "approval" }
-                },
-                WorkflowConfigurations = new List<WorkflowConfiguration>
-                {
+                ],
+                WorkflowConfigurations =
+                [
                     CreateWorkflowConfiguration("request-active",
                         CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 101),
                         CreateWorkflowConfigurationPhase(WorkflowPhases.approval, false, 50, 60, 102))
-                }
+                ]
             };
             SimulatedGlobalConfig globalConfig = new()
             {
@@ -479,6 +561,34 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task HandleTimeObjectOriginSuffixesChanged_PersistsConfigImmediately()
+        {
+            SettingsCustomizing component = new();
+            WorkflowCustomizingApiConn apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new() { ReqAvailableTaskTypes = "[]" };
+            SimulatedUserConfig userConfig = new();
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            string newValue = "{\"requester\":\"_user\",\"approver\":\"_approver\"}";
+
+            SetMember(component, "apiConnection", apiConnection);
+            SetMember(component, "globalConfig", globalConfig);
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, "configData", editableConfig);
+
+            Task handlerTask = (Task)GetPrivateMethod(typeof(SettingsCustomizing), "HandleTimeObjectOriginSuffixesChanged")
+                .Invoke(component, [newValue])!;
+            await handlerTask;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.LastConfigItems.Single().Key, Is.EqualTo("reqTimeObjectOriginSuffixes"));
+                Assert.That(apiConnection.LastConfigItems.Single().Value, Is.EqualTo(newValue));
+                Assert.That(editableConfig.ReqTimeObjectOriginSuffixes, Is.EqualTo(newValue));
+            });
+        }
+
+        [Test]
         public async Task HandleCreateRequestTaskSortConfigChanged_UpdatesLocalStateOnly()
         {
             SettingsCustomizing component = new();
@@ -557,10 +667,10 @@ namespace FWO.Test
                 string sortLabelText = userConfig.GetText("reqCreateRequestTaskSortConfig");
                 List<AngleSharp.Dom.IElement> sortLabels = [.. settings.FindAll("label")];
                 AngleSharp.Dom.IElement sortLabel = FindElementByText(sortLabels, sortLabelText);
-                Assert.That(sortLabel.GetAttribute("title"), Is.EqualTo(userConfig.PureLine("C9034")));
+                Assert.That(GetTooltip(sortLabel), Is.EqualTo(userConfig.PureLine("C9034")));
                 string bundledTasksLabelText = userConfig.GetText("reqDisplayBundledTasksAsOne");
                 AngleSharp.Dom.IElement bundledTasksLabel = FindElementByText(sortLabels, bundledTasksLabelText);
-                Assert.That(bundledTasksLabel.GetAttribute("title"), Is.EqualTo(userConfig.PureLine("H5579c")));
+                Assert.That(GetTooltip(bundledTasksLabel), Is.EqualTo(userConfig.PureLine("H5579c")));
                 IRenderedComponent<CreateRequestTaskSortConfigPopup> popup = settings.FindComponent<CreateRequestTaskSortConfigPopup>();
                 Assert.That(popup.Instance.Display, Is.False);
             });
@@ -569,7 +679,7 @@ namespace FWO.Test
             string expectedLabelText = userConfig.GetText("reqCreateRequestTaskSortConfig");
             List<AngleSharp.Dom.IElement> labels = [.. settingsComponent.FindAll("label")];
             AngleSharp.Dom.IElement label = FindElementByText(labels, expectedLabelText);
-            label.ParentElement!.ParentElement!.QuerySelector("button")!.Click();
+            FindRowButton(label).Click();
 
             wrapper.WaitForAssertion(() =>
             {
@@ -612,7 +722,7 @@ namespace FWO.Test
                 string sortLabelText = userConfig.GetText("reqCreateRequestTaskSortConfig");
                 List<AngleSharp.Dom.IElement> sortLabels = [.. settings.FindAll("label")];
                 AngleSharp.Dom.IElement sortLabel = FindElementByText(sortLabels, sortLabelText);
-                sortLabel.ParentElement!.ParentElement!.QuerySelector("button")!.Click();
+                FindRowButton(sortLabel).Click();
             });
 
             IRenderedComponent<CreateRequestTaskSortConfigPopup> popup = wrapper.FindComponent<CreateRequestTaskSortConfigPopup>();
@@ -1087,22 +1197,22 @@ namespace FWO.Test
             public List<ConfigItem> LastConfigItems { get; private set; } = [];
             public List<WfState> States { get; set; } = [new WfState { Id = 0, Name = "draft" }];
             public bool ThrowOnUpsertConfig { get; set; } = false;
-            public List<PathAnalysisAlgorithm> PathAnalysisAlgorithms { get; set; } = new List<PathAnalysisAlgorithm>
-            {
+            public List<PathAnalysisAlgorithm> PathAnalysisAlgorithms { get; set; } =
+            [
                 // ordered by name like the query
                 new() { Id = GlobalConst.kPathAnalysisAlgorithmForEachDevice, Name = "For each device" },
                 new() { Id = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree, Name = kNetworkZoneTreeAlgorithmName },
                 new() { Id = GlobalConst.kPathAnalysisAlgorithmNone, Name = kNoneAlgorithmName },
                 new() { Id = GlobalConst.kPathAnalysisAlgorithmFirstDevice, Name = "First device (if available)" }
-            };
-            public List<WorkflowConfiguration> WorkflowConfigurations { get; set; } = new List<WorkflowConfiguration>
-            {
+            ];
+            public List<WorkflowConfiguration> WorkflowConfigurations { get; set; } =
+            [
                 new()
                 {
                     Id = 1,
                     Name = "default",
-                    Phases = new List<WorkflowConfigurationPhase>
-                    {
+                    Phases =
+                    [
                         new()
                         {
                             TaskType = WfTaskType.master.ToString(),
@@ -1118,9 +1228,9 @@ namespace FWO.Test
                                 LowestEndState = 0
                             }
                         }
-                    }
+                    ]
                 }
-            };
+            ];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {

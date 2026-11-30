@@ -6,7 +6,7 @@ using FWO.Logging;
 namespace FWO.Services.Workflow
 {
     /// <summary>
-    /// Applies the device specific settings implementationMode (objects) and implementationModeOverrideForRules
+    /// Applies the device specific settings implementationMode (objects) and implementationModeForRules
     /// (rules) to the creation of implementation tasks: only targets with implementation mode Automatic get one.
     /// Manual gets none. External ticket system gets none either, the request task is handed to that system instead.
     /// </summary>
@@ -26,20 +26,12 @@ namespace FWO.Services.Workflow
         /// <param name="reqTask">Request task to check.</param>
         private async Task<bool> IsHandedToExternalTicketSystem(WfReqTask reqTask)
         {
-            bool isRuleTask = IsRuleTaskType(reqTask.TaskType);
-            if ((!isRuleTask && !WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
-                || reqTask.ManagementId is not int managementId || managementId <= 0)
+            (GlobalDeviceSpecificSettings Settings, int ManagementId)? resolved = await ResolveExternalTicketSystemSettings(reqTask);
+            if (resolved is not (GlobalDeviceSpecificSettings settings, int managementId))
             {
                 return false;
             }
-            List<int> managementIds = [managementId];
-            await EnsureAutoPlanSettings(kNoIds, managementIds);
-            GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
-            if (!settings.UsesExternalTicketSystem(isRuleTask))
-            {
-                return false;
-            }
-            if (settings.RerouteToExternalTicketSystem == null)
+            if (settings.RerouteToExternalTicketSystem == ExternalTicketSystemKind.Undefined)
             {
                 await ReportUnimplementedTarget(reqTask, managementId, null, NoExternalTicketSystemSelectedReason(managementId));
             }
@@ -48,6 +40,35 @@ namespace FWO.Services.Workflow
                 Log.WriteInfo(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id}: it is handed to an external ticket system.");
             }
             return true;
+        }
+
+        /// <summary>
+        /// Returns whether a request task is handed to an external ticket system that is selected for its management,
+        /// see <see cref="IsHandedToExternalTicketSystem"/>; nothing is reported.
+        /// </summary>
+        /// <param name="reqTask">Request task to check.</param>
+        private async Task<bool> IsHandedToSelectedExternalTicketSystem(WfReqTask reqTask)
+        {
+            (GlobalDeviceSpecificSettings Settings, int ManagementId)? resolved = await ResolveExternalTicketSystemSettings(reqTask);
+            return resolved?.Settings.RerouteToExternalTicketSystem is ExternalTicketSystemKind kind && kind != ExternalTicketSystemKind.Undefined;
+        }
+
+        /// <summary>
+        /// The settings of the management of a rule or object request task whose implementation mode for its kind of
+        /// task is external ticket system; null for any other request task.
+        /// </summary>
+        private async Task<(GlobalDeviceSpecificSettings Settings, int ManagementId)?> ResolveExternalTicketSystemSettings(WfReqTask reqTask)
+        {
+            bool isRuleTask = IsRuleTaskType(reqTask.TaskType);
+            if ((!isRuleTask && !WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
+                || reqTask.ManagementId is not int managementId || managementId <= 0)
+            {
+                return null;
+            }
+            List<int> managementIds = [managementId];
+            await EnsureAutoPlanSettings(kNoIds, managementIds);
+            GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
+            return settings.UsesExternalTicketSystem(isRuleTask) ? (settings, managementId) : null;
         }
 
         /// <summary>
@@ -71,7 +92,7 @@ namespace FWO.Services.Workflow
             foreach (int? deviceId in targets)
             {
                 ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetImplementationMode(true);
-                if (mode == ProvisioningImplementationMode.Automatic)
+                if (IsImplementedByFwo(mode))
                 {
                     automaticTargets.Add(deviceId);
                 }
@@ -102,7 +123,7 @@ namespace FWO.Services.Workflow
             foreach (Management target in targets)
             {
                 ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Management, target.Id).GetImplementationMode(false);
-                if (mode == ProvisioningImplementationMode.Automatic)
+                if (IsImplementedByFwo(mode))
                 {
                     automaticTargets.Add(target);
                 }
@@ -118,6 +139,16 @@ namespace FWO.Services.Workflow
                 }
             }
             return automaticTargets;
+        }
+
+        /// <summary>
+        /// Whether a target with the given implementation mode gets an implementation task: Automatic, and Manual as well
+        /// while a person creates the implementation tasks by a button.
+        /// </summary>
+        private bool IsImplementedByFwo(ProvisioningImplementationMode mode)
+        {
+            return mode == ProvisioningImplementationMode.Automatic
+                || (implTaskCreationByButton && mode == ProvisioningImplementationMode.Manual);
         }
 
         private async Task HandleExternalTicketSystemGateway(WfReqTask reqTask, int? deviceId)
@@ -142,7 +173,7 @@ namespace FWO.Services.Workflow
         private bool IsHandedToExternalTicketSystemByTicket(int managementId, bool isRuleTask)
         {
             GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
-            return settings.UsesExternalTicketSystem(isRuleTask) && settings.RerouteToExternalTicketSystem != null
+            return settings.UsesExternalTicketSystem(isRuleTask) && settings.RerouteToExternalTicketSystem != ExternalTicketSystemKind.Undefined
                 && ActTicket.Tasks.Any(task => task.ManagementId == managementId
                     && (isRuleTask ? IsRuleTaskType(task.TaskType) : WfObjectTaskHelper.IsManagementObjectTask(task.TaskType)));
         }
@@ -173,7 +204,7 @@ namespace FWO.Services.Workflow
         /// <param name="managementId">Management of the gateway or object target.</param>
         private string? GetMissingExternalTicketSystemReason(int managementId)
         {
-            return GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).RerouteToExternalTicketSystem == null
+            return GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).RerouteToExternalTicketSystem == ExternalTicketSystemKind.Undefined
                 ? NoExternalTicketSystemSelectedReason(managementId)
                 : null;
         }

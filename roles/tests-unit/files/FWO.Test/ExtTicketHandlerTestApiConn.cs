@@ -22,6 +22,15 @@ namespace FWO.Test
         public List<string> CredentialQueryVars { get; } = [];
         public UiUser? TicketRequester { get; set; }
         public bool OmitExtReqRequestedStateMapping { get; set; }
+
+        /// <summary>Internal state ExtReqRejected maps to; no mapping if null.</summary>
+        public int? ExtReqRejectedStateId { get; set; }
+
+        /// <summary>Internal state ExtReqInProgress maps to; no mapping if null.</summary>
+        public int? ExtReqInProgressStateId { get; set; }
+
+        /// <summary>Variables of the requests finished (acknowledged) by the handler.</summary>
+        public List<string> FinishedRequests { get; } = [];
         public bool ApprovalPhaseActive { get; set; }
         public bool ApprovalPhaseActiveForMasterOnly { get; set; }
         public bool ApprovalPhaseActiveForTaskTypesOnly { get; set; }
@@ -183,6 +192,8 @@ namespace FWO.Test
 
         public static void ResetTicketTasks()
         {
+            // the handler replaces tasks of the shared ticket by updated copies
+            ticket123.Tasks = [reqTask1, reqTask2, reqTask3, reqTask4, reqTask5, reqTask6, reqTask7, reqTask8, reqTask9];
             reqTask1.StateId = 0;
             reqTask1.AdditionalInfo = "{\"ConnId\":\"1\"}";
             reqTask2.StateId = 0;
@@ -253,15 +264,6 @@ namespace FWO.Test
             }
         }
 
-        public static void MarkReqTaskAsInternalWork(long id)
-        {
-            WfReqTask? task = FindReqTaskById(id);
-            if (task != null)
-            {
-                task.SetAddInfo(AdditionalInfoKeys.FwConfigChangeTarget, ManagementFwConfigChangeTargets.InternalWork);
-            }
-        }
-
         /// <summary>
         /// Records a history entry, keeping workflow change log entries apart from modelling history entries.
         /// </summary>
@@ -300,6 +302,14 @@ namespace FWO.Test
                 }
 
                 extStates.Add(new() { Id = 3, Name = "ExtReqDone", StateId = 631 });
+                if (ExtReqRejectedStateId != null)
+                {
+                    extStates.Add(new() { Id = 4, Name = "ExtReqRejected", StateId = ExtReqRejectedStateId });
+                }
+                if (ExtReqInProgressStateId != null)
+                {
+                    extStates.Add(new() { Id = 5, Name = "ExtReqInProgress", StateId = ExtReqInProgressStateId });
+                }
                 GraphQLResponse<dynamic> response = new() { Data = extStates };
                 return response.Data;
             }
@@ -400,6 +410,12 @@ namespace FWO.Test
             }
             else if (responseType == typeof(ReturnId))
             {
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    GraphQLResponse<dynamic> ticketStateResponse = new() { Data = new ReturnId { AffectedRows = 1 } };
+                    return ticketStateResponse.Data;
+                }
+
                 if (query == RequestQueries.updateRequestTaskAdditionalInfo && variables != null)
                 {
                     long reqTaskId = Convert.ToInt64(
@@ -437,8 +453,19 @@ namespace FWO.Test
                     return stateResponse.Data;
                 }
 
+                if (query == ExtRequestQueries.updateExtRequestFinal)
+                {
+                    FinishedRequests.Add(variables?.ToString() ?? "");
+                }
+
                 ReturnId returnId = new() { UpdatedIdLong = 1 };
                 GraphQLResponse<dynamic> response = new() { Data = returnId };
+                return response.Data;
+            }
+            else if (responseType == typeof(List<ExternalRequest>) && query == ExtRequestQueries.getUnfinishedRequestsOfTicket)
+            {
+                // the requests of the tests are acknowledged at once, so none is still being processed
+                GraphQLResponse<dynamic> response = new() { Data = new List<ExternalRequest>() };
                 return response.Data;
             }
             else if (responseType == typeof(Credential) && query == DeviceQueries.getCredentialById)

@@ -3116,6 +3116,8 @@ INSERT INTO txt VALUES ('external_state_name_required', 'German', 'Externer Stat
 INSERT INTO txt VALUES ('external_state_name_required', 'English', 'External state name is required.');
 INSERT INTO txt VALUES ('duplicate_external_state_name', 'German', 'Ein externer Status mit diesem Namen existiert bereits.');
 INSERT INTO txt VALUES ('duplicate_external_state_name', 'English', 'An external state with this name already exists.');
+INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'German', 'Ein statischer externer Status kann h&ouml;chstens einem internen Status zugeordnet werden.');
+INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'English', 'A static external state can be assigned to at most one internal state.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'German', 'Ein Workflow-Status mit dieser ID existiert bereits.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'English', 'A workflow state with this id already exists.');
 INSERT INTO txt VALUES ('save_ext_states',      'German',   'Externe Status speichern');
@@ -7806,6 +7808,8 @@ INSERT INTO txt VALUES ('H5532', 'German',  'Externe Status: Um interne Status &
 INSERT INTO txt VALUES ('H5532', 'English', 'External States: To be used by actions, internal states have to be assigned to predefined externally visible states.');
 INSERT INTO txt VALUES ('H5533', 'German',  'Die Statusverwaltung trennt jetzt statische externe Status von manuell angelegten externen Status. Beide werden weiterhin in derselben Zuordnungstabelle gespeichert.');
 INSERT INTO txt VALUES ('H5533', 'English', 'The state editor now separates static external states from manually created external states. Both are still stored in the same mapping table.');
+INSERT INTO txt VALUES ('H5533a', 'German', 'Ein statischer externer Status kann h&ouml;chstens einem internen Status zugeordnet werden, da die Middleware ihn in genau diesen Status &uuml;bersetzt. Ein manueller externer Status kann mehreren internen Status zugeordnet werden; er benennt diese Status nur nach aussen, z.B. im Status eines Tickets &uuml;ber die REST-API.');
+INSERT INTO txt VALUES ('H5533a', 'English', 'A static external state can be assigned to at most one internal state, as the middleware translates it into exactly this state. A manual external state can be assigned to several internal states; it only names these states externally, e.g. in the state of a ticket through the REST API.');
 INSERT INTO txt VALUES ('H5534', 'German',  'Aktualisierung per UI-Meldung best&auml;tigen: Nach erfolgreicher Aktualisierung zeigt die Aktion eine UI-Meldung mit der Anzahl aktualisierter Modellierungsobjekte an.');
 INSERT INTO txt VALUES ('H5534', 'English', 'Confirm modelling update via UI message: After a successful update, the action shows a UI message with the number of updated modelling objects.');
 INSERT INTO txt VALUES ('H5535', 'German',  'Aufgaben b&uuml;ndeln: Der Typ "2 von 3" vergleicht die drei Teile eines Zugriffs-Auftrags: Quellen, Ziele und Dienste. Stimmen zwei dieser drei Teile bei mehreren fachlichen Auftr&auml;gen &uuml;berein, erhalten diese Auftr&auml;ge dieselbe B&uuml;ndel-ID in den AdditionalInfo und k&ouml;nnen anschliessend gemeinsam verarbeitet werden.');

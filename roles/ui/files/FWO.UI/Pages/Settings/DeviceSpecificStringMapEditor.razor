@@ -1,0 +1,92 @@
+@inject UserConfig userConfig
+
+@{
+    List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+}
+
+<div class="dss-string-map">
+    @if (rows.Count > 0)
+    {
+        <div class="row g-2 mb-1 small text-muted">
+            <div class="col">@(userConfig.GetText("dss_zone_name_substring"))</div>
+            <div class="col">@(userConfig.GetText("dss_zone_name_replacement"))</div>
+            <div class="col-auto invisible"><span class="@Icons.Delete"></span></div>
+        </div>
+    }
+    @for (int index = 0; index < rows.Count; index++)
+    {
+        int rowIndex = index;
+        DeviceSpecificStringMapRow row = rows[rowIndex];
+        <div class="row g-2 mb-2">
+            <div class="col">
+                <input type="text" class="dss-string-map-key form-control form-control-sm" value="@row.Key"
+                       aria-label="@(userConfig.PureLine("dss_zone_name_substring"))"
+                       disabled="@Disabled" @onchange="e => ChangeKey(rowIndex, e)" />
+            </div>
+            <div class="col">
+                <input type="text" class="dss-string-map-value form-control form-control-sm" value="@row.Value"
+                       aria-label="@(userConfig.PureLine("dss_zone_name_replacement"))"
+                       disabled="@Disabled" @onchange="e => ChangeValue(rowIndex, e)" />
+            </div>
+            <div class="col-auto">
+                <button type="button" class="dss-string-map-delete btn btn-sm btn-danger" disabled="@Disabled"
+                        @onclick="() => Delete(rowIndex)">
+                    @(DisplayService.DisplayButton(userConfig, "delete", Icons.Delete))
+                </button>
+            </div>
+        </div>
+    }
+    <button type="button" class="dss-string-map-add btn btn-sm btn-success" disabled="@Disabled" @onclick="Add">
+        @(DisplayService.DisplayButton(userConfig, "add", Icons.Add))
+    </button>
+</div>
+
+@code {
+    /// <summary>Serialized editor rows.</summary>
+    [Parameter]
+    public string Value { get; set; } = "[]";
+
+    /// <summary>Prevents all edits while inherited, read-only or saving.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Reports the serialized rows after an edit.</summary>
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>Adds one empty row.</summary>
+    private Task Add()
+    {
+        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        rows.Add(new DeviceSpecificStringMapRow("", ""));
+        return Publish(rows);
+    }
+
+    /// <summary>Changes a row's search substring.</summary>
+    private Task ChangeKey(int index, ChangeEventArgs change)
+    {
+        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        rows[index] = rows[index] with { Key = change.Value?.ToString() ?? "" };
+        return Publish(rows);
+    }
+
+    /// <summary>Changes a row's replacement value.</summary>
+    private Task ChangeValue(int index, ChangeEventArgs change)
+    {
+        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        rows[index] = rows[index] with { Value = change.Value?.ToString() ?? "" };
+        return Publish(rows);
+    }
+
+    /// <summary>Deletes one row.</summary>
+    private Task Delete(int index)
+    {
+        List<DeviceSpecificStringMapRow> rows = DeviceSpecificStringMap.ParseRows(Value);
+        rows.RemoveAt(index);
+        return Publish(rows);
+    }
+
+    /// <summary>Reports rows to the owning settings form.</summary>
+    private Task Publish(IEnumerable<DeviceSpecificStringMapRow> rows) =>
+        ValueChanged.InvokeAsync(DeviceSpecificStringMap.SerializeRows(rows));
+}

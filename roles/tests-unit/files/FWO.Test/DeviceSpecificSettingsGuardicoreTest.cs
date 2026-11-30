@@ -24,7 +24,8 @@ internal class DeviceSpecificSettingsGuardicoreTest
     ];
     private static readonly List<string> kExpectedKeys =
     [
-        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "ruleLoggingOverride",
+        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate",
+        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
         "implementationMode", "implementationModeForRules", "rerouteToExternalTicketSystem",
@@ -184,6 +185,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
             DeviceSpecificFieldKind.SingleSelect => field.Options.Last().Value,
             DeviceSpecificFieldKind.Credential => "7",
             DeviceSpecificFieldKind.StringList => "profile1,profile2",
+            DeviceSpecificFieldKind.StringMap => "[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"}]",
             DeviceSpecificFieldKind.FirewallEndpoint => "POST custom-endpoint",
             DeviceSpecificFieldKind.Number => "42",
             _ => "custom value"

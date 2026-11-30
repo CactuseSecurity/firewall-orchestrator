@@ -22,6 +22,7 @@ remains effective and is shown as a dormant override that can be cleared there.
 | installOn | enum | ANY | All | All |
 | positioningAlgorithm | enum | DefaultEndOfRulebase | All | All |
 | checkPointLayerGuardSectionNameTemplate | string | `[@@SOURCE_ZONE@@] -> [@@DESTINATION_ZONE@@]` | All | All |
+| checkPointLayerGuardZoneNameReplacements | JSON object of strings | `{}` | All | All |
 | ruleLoggingOverride | enum | log | All | All |
 | serviceObjectCreation | enum | Supermanager | All | Global to manager |
 | addressObjectCreation | enum | Supermanager | All | Global to manager |
@@ -79,6 +80,14 @@ coverage and exactly one persisted zone. A fixed template therefore needs no zon
 matrix lookup. The rendered name is trimmed and uppercased once, while interior
 whitespace remains significant. The value inherits through Global > device type >
 manager > gateway like the other settings.
+
+`checkPointLayerGuardZoneNameReplacements` optionally abbreviates substrings in the
+resolved source and destination zone names before the section template is rendered.
+Matching is literal and case-insensitive. The original zone name is scanned once from
+left to right; when several keys match at one position, the longest wins. Replacement
+text is appended without being scanned again, so replacements cannot cascade. Blank
+keys or values and keys that differ only by case are rejected. The default is an empty
+object and the value uses the same Global > device type > manager > gateway inheritance.
 
 `modellingConnectionIdField` offers `Name`, `Comment`, and `CustomField`: the field of
 a provisioned object that carries the ID of the modelling connection, formatted by

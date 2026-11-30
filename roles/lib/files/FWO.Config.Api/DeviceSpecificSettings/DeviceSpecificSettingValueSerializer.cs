@@ -67,6 +67,11 @@ public static class DeviceSpecificSettingValueSerializer
             return new JArray(values);
         }
 
+        if (key.ValueType == typeof(Dictionary<string, string>))
+        {
+            return SerializeStringMap(key, (Dictionary<string, string>)value);
+        }
+
         if (key.ValueType == typeof(bool))
         {
             return new JValue((bool)value);
@@ -133,6 +138,11 @@ public static class DeviceSpecificSettingValueSerializer
             return DeserializeStringList(key, value);
         }
 
+        if (key.ValueType == typeof(Dictionary<string, string>))
+        {
+            return DeserializeStringMap(key, value);
+        }
+
         if (key.ValueType == typeof(bool))
         {
             return DeserializeBool(key, value);
@@ -172,6 +182,49 @@ public static class DeviceSpecificSettingValueSerializer
         }
 
         return array.Select(item => item.Value<string>()!).ToList();
+    }
+
+    /// <summary>Writes a JSON object with nonblank keys and values that are unique ignoring case.</summary>
+    private static JObject SerializeStringMap(
+        DeviceSpecificSettingKey key,
+        Dictionary<string, string> values)
+    {
+        HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
+        JObject serialized = [];
+        foreach ((string mapKey, string mapValue) in values)
+        {
+            if (string.IsNullOrWhiteSpace(mapKey) || string.IsNullOrWhiteSpace(mapValue) || !keys.Add(mapKey))
+            {
+                throw new ArgumentException(
+                    $"Setting '{key.DatabaseKey}' requires nonblank keys and values with unique keys ignoring case.",
+                    nameof(values));
+            }
+            serialized.Add(mapKey, mapValue);
+        }
+        return serialized;
+    }
+
+    /// <summary>Reads a JSON object with nonblank keys and values that are unique ignoring case.</summary>
+    private static Dictionary<string, string> DeserializeStringMap(DeviceSpecificSettingKey key, JToken value)
+    {
+        if (value is not JObject stored)
+        {
+            throw InvalidValue(key, value, "a JSON object containing only string values is required");
+        }
+
+        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        foreach (JProperty property in stored.Properties())
+        {
+            string? mapValue = property.Value.Type == JTokenType.String
+                ? property.Value.Value<string>()
+                : null;
+            if (string.IsNullOrWhiteSpace(property.Name) || string.IsNullOrWhiteSpace(mapValue)
+                || !result.TryAdd(property.Name, mapValue))
+            {
+                throw InvalidValue(key, value, "nonblank string values with unique keys ignoring case are required");
+            }
+        }
+        return result;
     }
 
     /// <summary>Reads a JSON boolean value.</summary>

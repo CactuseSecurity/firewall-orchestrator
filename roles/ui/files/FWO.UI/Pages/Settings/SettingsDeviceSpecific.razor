@@ -375,6 +375,11 @@ else
         {
             DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5302"), true);
         }
+        catch (ArgumentException exception) when (exception.ParamName ==
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5303"), true);
+        }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), "", true);
@@ -628,6 +633,15 @@ else
 
             case DeviceSpecificFieldKind.StringList:
                 builder.AddContent(0, RenderStringList(value, disabled, onChange));
+                break;
+
+            case DeviceSpecificFieldKind.StringMap:
+                builder.OpenComponent<DeviceSpecificStringMapEditor>(0);
+                builder.AddAttribute(1, nameof(DeviceSpecificStringMapEditor.Value), value);
+                builder.AddAttribute(2, nameof(DeviceSpecificStringMapEditor.Disabled), disabled);
+                builder.AddAttribute(3, nameof(DeviceSpecificStringMapEditor.ValueChanged),
+                    Microsoft.AspNetCore.Components.EventCallback.Factory.Create<string>(this, onChange));
+                builder.CloseComponent();
                 break;
 
             case DeviceSpecificFieldKind.Number:

@@ -176,13 +176,15 @@ namespace FWO.Middleware.Server
         /// finished, usually because the external state of the request is mapped to an internal state below the end state of
         /// the implementation phase: the work list would write the same task again. The stop is reported with a workflow
         /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again.
+        /// Only a request finished as done counts: a discarded request leaves its task unfinished on purpose, and the
+        /// provisioning continues with the next entry, which no longer contains that task.
         /// </summary>
         /// <param name="ticket">Ticket just resolved for the provisioning.</param>
         /// <param name="previousRequest">Request just finished, if the provisioning continues after it.</param>
         /// <returns>true if the provisioning stops.</returns>
         private async Task<bool> StopsAfterUnfinishedWrite(WfTicket ticket, ExternalRequest? previousRequest)
         {
-            if (previousRequest?.ImplTaskId == null)
+            if (previousRequest?.ImplTaskId == null || previousRequest.ExtRequestState != ExtStates.ExtReqDone.ToString())
             {
                 return false;
             }

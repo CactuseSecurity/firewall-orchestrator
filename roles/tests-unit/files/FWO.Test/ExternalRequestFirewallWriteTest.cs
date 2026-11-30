@@ -309,6 +309,16 @@ namespace FWO.Test
             return ModifyFirewallResult.Failed("write failed", new FirewallWriteError(kind, "native message"));
         }
 
+        private static List<object?> CreatedRequestImplTaskIds(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Select(variables => Variable(variables, "implTaskId"))];
+        }
+
+        private static List<string?> Alerts(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(MonitorQueries.addAlert).Select(variables => Variable(variables, "description")?.ToString())];
+        }
+
         private static object? Variable(object? variables, string name)
         {
             return variables?.GetType().GetProperty(name)?.GetValue(variables);
@@ -480,6 +490,8 @@ namespace FWO.Test
                 Assert.That(writer.WrittenImplTaskIds, Is.Empty);
                 Assert.That(ImplTask(ticket, kNextImplTaskId).StateId, Is.EqualTo(kOpenStateId));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.updateExtRequestCreation), Is.Empty);
+                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kImplTaskId }), "the provisioning continues with the writer of the shared rule");
+                Assert.That(Alerts(apiConnection), Has.None.Contain("external state mapping"));
             }
         }
 
@@ -861,6 +873,8 @@ namespace FWO.Test
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
                 Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kOpenStateId));
                 Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: not written").And.Contain("'NAT'"));
+                Assert.That(alerts, Has.None.Contain("external state mapping"));
+                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kSecondReqTaskImplTaskId }), "the provisioning continues with the next task");
             }
         }
     }

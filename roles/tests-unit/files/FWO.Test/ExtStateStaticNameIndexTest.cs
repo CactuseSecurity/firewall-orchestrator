@@ -35,9 +35,17 @@ namespace FWO.Test
         {
             string sql = File.ReadAllText(LocateRepositoryFile("roles", "database", "files", "upgrade", "9.9.7.sql"));
 
-            string indexedNames = IndexPattern().Match(sql).Groups[1].Value;
+            string indexedNames = CollapseWhitespace(IndexPattern().Match(sql).Groups[1].Value);
 
-            Assert.That(sql, Does.Contain($"WHERE name IN ({indexedNames})\n    ORDER BY name, state_id IS NULL, id"));
+            Assert.That(CollapseWhitespace(sql), Does.Contain($"WHERE name IN ({indexedNames}) ORDER BY name, state_id IS NULL, id"));
+        }
+
+        [GeneratedRegex(@"\s+")]
+        private static partial Regex WhitespacePattern();
+
+        private static string CollapseWhitespace(string text)
+        {
+            return WhitespacePattern().Replace(text, " ");
         }
 
         private static string LocateRepositoryFile(params string[] parts)

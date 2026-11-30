@@ -313,13 +313,16 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Rejects the request tasks following a rejected one, as the ticket is not processed further, and names the
-        /// rejected request task in the history of each task whose state changes.
+        /// rejected request task in the history of each task whose state changes. Their open implementation tasks are
+        /// rejected as well, so that nothing writes them later, e.g. a reinit of the ticket or the button of an
+        /// implementation task.
         /// </summary>
         /// <param name="ticket">Ticket of the tasks.</param>
         /// <param name="lastTaskNumber">Number of the rejected request task.</param>
         /// <param name="requester">Requester written to the history entries.</param>
         private async Task RejectFollowingTasks(WfTicket ticket, int lastTaskNumber, string? requester)
         {
+            string reason = $"not processed, request task {lastTaskNumber} was rejected";
             int actTaskNumber = lastTaskNumber + 1;
             bool taskFound = true;
             while (taskFound)
@@ -330,15 +333,25 @@ namespace FWO.Middleware.Server
                     if (await UpdateTaskState(ticket, furtherTask, ExtStates.ExtReqRejected.ToString()))
                     {
                         List<WfReqTask> rejectedTasks = [furtherTask];
-                        await LogRequestTasks(rejectedTasks, requester, ModellingTypes.ChangeType.Reject,
-                            $"not processed, request task {lastTaskNumber} was rejected");
+                        await LogRequestTasks(rejectedTasks, requester, ModellingTypes.ChangeType.Reject, reason);
                     }
+                    await RejectOpenImplTasks(ticket, furtherTask, reason, requester ?? kWaitForPersonRequester);
                     actTaskNumber++;
                 }
                 else
                 {
                     taskFound = false;
                 }
+            }
+        }
+
+        /// <summary>Rejects the implementation tasks of a request task that are not finished yet, each with the reason in its history.</summary>
+        private async Task RejectOpenImplTasks(WfTicket ticket, WfReqTask reqTask, string reason, string requester)
+        {
+            List<WfImplTask> openImplTasks = [.. reqTask.ImplementationTasks.Where(implTask => !IsImplTaskFinished(implTask))];
+            foreach (WfImplTask openImplTask in openImplTasks)
+            {
+                await CompleteImplTask(ticket, reqTask, openImplTask, ExtStates.ExtReqRejected.ToString(), reason, requester);
             }
         }
 

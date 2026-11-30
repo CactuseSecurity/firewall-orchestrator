@@ -419,6 +419,26 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// With an active planning phase the implementation tasks of a rejected request task do not follow its state by
+        /// themselves; they are rejected explicitly, so that nothing writes them later.
+        /// </summary>
+        [Test]
+        public async Task Run_TaskRejectedWithPlanning_RejectsTheOpenImplementationTasksOfTheFollowingTasks()
+        {
+            WfTicket ticket = Ticket(kRejectedStateId);
+            WaitApiConn apiConnection = new(ticket) { PlanningPhaseActive = true };
+
+            await RunSender(apiConnection, WaitRequest());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ticket.Tasks[1].StateId, Is.EqualTo(kRejectedStateId));
+                Assert.That(ticket.Tasks[1].ImplementationTasks[0].StateId, Is.EqualTo(kRejectedStateId));
+                Assert.That(apiConnection.History, Has.Some.Contains($"Implementation {kSecondReqTaskImplTaskId} on").And.Contains("not processed, request task 1 was rejected"));
+            }
+        }
+
         [Test]
         public async Task Run_TaskDeleted_DiscardsTheRequestAndContinues()
         {

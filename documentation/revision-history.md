@@ -35,6 +35,7 @@
 - workflow fix: new rules shared by implementation tasks in the same layer (#5721)
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
+- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
 
 
 ## 9.9.5 - 23.11.2026

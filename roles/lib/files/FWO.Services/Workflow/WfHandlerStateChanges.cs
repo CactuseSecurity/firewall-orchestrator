@@ -76,6 +76,7 @@ namespace FWO.Services.Workflow
                 emailBundleStarted = true;
 
                 await UpdateRequestTasksFromTicket(approvalComment: promotionComment);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 // In the request phase, task actions execute in middleware and
                 // may promote the task and ticket further. The UI still holds
                 // the pre-action task state here, so deriving the ticket from
@@ -113,6 +114,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Promotes lower request tasks and approvals before persisting the requested ticket state.
+        /// In the planning phase, the implementation tasks are raised to their request task state as well.
         /// </summary>
         public async Task<bool> PromoteTasksAndTicket(WfStatefulObject ticket)
         {
@@ -128,6 +130,7 @@ namespace FWO.Services.Workflow
 
                 await UpdateRequestTasksFromTicket(targetTicketStateId: targetTicketStateId,
                     approvalComment: promotionComment);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 ActTicket.StateId = targetTicketStateId;
                 await UpdateActTicketState();
 
@@ -388,6 +391,7 @@ namespace FWO.Services.Workflow
             StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             await UpdateReqTaskAndApprovalStatesFromTicket(ActReqTask, reqTaskMatrix, ActReqTask.StateId);
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler);
+            await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
         }
 
@@ -909,6 +913,22 @@ namespace FWO.Services.Workflow
                     AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
                     await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
                 }
+            }
+        }
+
+        /// <summary>
+        /// In the planning phase, raises the implementation tasks of the given request tasks to their
+        /// request task state. Outside planning the implementation tasks are left untouched.
+        /// </summary>
+        private async Task UpgradeImplTaskStatesToReqTasksInPlanning(List<WfReqTask> reqTasks)
+        {
+            if (Phase != WorkflowPhases.planning)
+            {
+                return;
+            }
+            foreach (WfReqTask reqTask in reqTasks)
+            {
+                await UpgradeImplTaskStatesToReqTask(reqTask);
             }
         }
 

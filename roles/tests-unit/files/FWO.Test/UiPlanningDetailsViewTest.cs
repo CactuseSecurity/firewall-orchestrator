@@ -166,6 +166,74 @@ internal sealed class UiPlanningDetailsViewTest
     }
 
     [Test]
+    public static async Task PlanningDetailsView_CardViewTogglesElementDisplayOfImplementationTasks()
+    {
+        string taskType = WfTaskType.access.ToString();
+        WfReqTask requestTask = new()
+        {
+            Id = 11,
+            TaskType = taskType,
+            StateId = 1,
+            ImplementationTasks = [new WfImplTask { Id = 21, ReqTaskId = 11, TaskType = taskType, StateId = 1 }]
+        };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningDetailsView> cut = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.FindAll("button.planning-task-display-toggle"), Has.Count.EqualTo(1));
+            Assert.That(cut.Find("button.planning-task-display-toggle").InnerHtml, Does.Contain("technical_view"));
+            Assert.That(cut.FindComponent<PlanningImplementationTaskDetails>().Instance.ElementDisplayMode,
+                Is.EqualTo(ApprovalTaskElementDisplayMode.Resolved));
+        });
+
+        cut.Find("button.planning-task-display-toggle").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Find("button.planning-task-display-toggle").InnerHtml, Does.Contain("unresolved_groups_view"));
+            Assert.That(cut.FindComponent<PlanningImplementationTaskDetails>().Instance.ElementDisplayMode,
+                Is.EqualTo(ApprovalTaskElementDisplayMode.Technical));
+        });
+    }
+
+    [Test]
+    public static async Task PlanningDetailsView_CardViewOffersElementDisplayToggleForRuleTasks()
+    {
+        string taskType = WfTaskType.rule_modify.ToString();
+        WfReqTask requestTask = new() { Id = 11, TaskType = taskType, StateId = 1 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        await using BunitContext context = CreateContext();
+
+        IRenderedComponent<PlanningDetailsView> cut = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        Assert.That(cut.FindAll("button.planning-task-display-toggle"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public static async Task PlanningDetailsView_CardViewOffersNoElementDisplayToggleWithoutAccessTasks()
+    {
+        string taskType = WfTaskType.generic.ToString();
+        WfReqTask requestTask = new() { Id = 11, TaskType = taskType, StateId = 1 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        await using BunitContext context = CreateContext();
+
+        IRenderedComponent<PlanningDetailsView> cut = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        Assert.That(cut.FindAll("button.planning-task-display-toggle"), Is.Empty);
+    }
+
+    [Test]
     public static void PlanningDetailsView_HeaderUsesTicketMetadata()
     {
         WfReqTask task = new() { Id = 11, Title = "Allow web", StateId = 2, TaskType = WfTaskType.access.ToString() };

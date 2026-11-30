@@ -14,12 +14,20 @@
                 <PlanningTaskListView WfHandler="WfHandler" States="States" ResetParent="Reset"
                     AddImplementationTask="OpenImplementationTaskCreation"
                     DeleteImplementationTask="OpenDeleteConfirmation"
-                    PerformRequestTaskAction="PerformRequestTaskGroupAction" />
+                    PerformRequestTaskAction="PerformRequestTaskGroupAction"
+                    AccessTaskButtons="ElementDisplayToggle" />
             </CascadingValue>
         }
         else if (Display)
         {
-            @foreach (List<WfReqTask> taskGroup in TaskGroups())
+            List<List<WfReqTask>> taskGroups = TaskGroups();
+            @if (taskGroups.Any(group => IsAccessTask(group[0]) || ApprovalTaskListRowBuilder.IsRuleChangeTask(group[0])))
+            {
+                <div class="d-flex justify-content-end mb-3">
+                    @ElementDisplayToggle
+                </div>
+            }
+            @foreach (List<WfReqTask> taskGroup in taskGroups)
             {
                 WfReqTask requestTask = taskGroup[0];
                 <div class="mb-1">
@@ -30,7 +38,7 @@
                             {
                                 <div class="ms-2 mb-1">
                                     <CascadingValue Value="@CreateTaskViewContext()">
-                                        @if (IsAccessTask(requestTask))
+                                        @if (IsAccessTask(requestTask) || ApprovalTaskListRowBuilder.IsRuleChangeTask(requestTask))
                                         {
                                             <ApprovalTaskAccessBody Task="requestTask" TaskGroup="taskGroup" />
                                         }
@@ -59,7 +67,8 @@
                                 <div class="ms-2" @key="implementedTask.Id">
                                     <PlanningImplementationTaskDetails ImplementationTasks="implementedTask.ImplementationTasks"
                                         RequestTask="implementedTask" WfHandler="WfHandler" States="States" Phase="@Phase" ResetParent="Reset"
-                                        DeleteImplementationTask="@OpenDeleteConfirmation" />
+                                        DeleteImplementationTask="@OpenDeleteConfirmation"
+                                        ElementDisplayMode="editorService.accessElementDisplayMode" />
                                 </div>
                             }
                         </div>
@@ -165,6 +174,15 @@
     /// <summary>Saves the owner chosen in the owner editor.</summary>
     /// <param name="owner">The owner.</param>
     private Task SaveOwner(FwoOwner owner) => editorService.SaveOwner(owner);
+
+    /// <summary>
+    /// Switches the display of sources, destinations and services of access request and implementation tasks to the next
+    /// mode: resolved, technical, unresolved groups. The button shows the mode it switches to, as in the approval view.
+    /// </summary>
+    private RenderFragment ElementDisplayToggle =>
+        @<button type="button" class="btn btn-sm btn-primary mr-2 planning-task-display-toggle" @onclick="editorService.ToggleAccessElementDisplay">
+            @(DisplayService.DisplayButton(userConfig, editorService.NextDisplayModeTextKey(), Icons.Swap))
+        </button>;
 
     /// <summary>Returns whether a ticket action is offered: if allowed on the ticket and, in read-only mode, only if it changes nothing.</summary>
     /// <param name="action">The action.</param>

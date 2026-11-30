@@ -136,6 +136,73 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ExistingRequestInProgress_ShowsTicketIdAndTaskIds()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new()
+            {
+                LatestTicket = new WfTicket
+                {
+                    Id = 77,
+                    StateId = RequestFwChangePopupTestApiConn.kInProgressStateId,
+                    Tasks =
+                    [
+                        new WfReqTask { Id = 901, TaskNumber = 1, TaskType = WfTaskType.access.ToString(), StateId = RequestFwChangePopupTestApiConn.kInProgressStateId, Title = "First" },
+                        new WfReqTask { Id = 902, TaskNumber = 2, TaskType = WfTaskType.access.ToString(), StateId = RequestFwChangePopupTestApiConn.kInProgressStateId, Title = "Second" }
+                    ]
+                }
+            };
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, CreateUserConfig(), new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("Ticket Id"));
+                Assert.That(component.FindAll("div.col-sm-10").Select(cell => cell.TextContent.Trim()), Does.Contain("77"));
+                Assert.That(component.FindAll("td").Select(cell => cell.TextContent.Trim()), Does.Contain("901").And.Contain("902"));
+            });
+        }
+
+        [Test]
+        public void ProposedTasksWithoutTicket_ShowNoTicketIdAndNoTaskIds()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, CreateUserConfig(), new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+
+            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-primary").Any(button => !button.HasAttribute("disabled")), Is.True));
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Not.Contain("Ticket Id"));
+                Assert.That(component.FindAll("td").Select(cell => cell.TextContent.Trim()), Does.Not.Contain("0"));
+            });
+        }
+
+        [Test]
+        public async Task StartRequests_ShowsTheIdOfTheCreatedTicket()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, CreateUserConfig(), new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-primary").Any(button => !button.HasAttribute("disabled")), Is.True));
+            List<string> messages = [];
+            SetPrivateProperty(component.Instance, "DisplayMessageInUi",
+                new Action<Exception?, string, string, bool>((exception, title, message, _) => messages.Add($"{title}: {message} {exception?.Message}")));
+            SetPrivateProperty(component.Instance, "middlewareClient", null);
+
+            await (Task)InvokePrivate(component.Instance, "StartRequests")!;
+            component.Render();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConn.CreatedTicket, Is.Not.Null, string.Join(" | ", messages));
+                Assert.That(component.FindAll("div.col-sm-10").Select(cell => cell.TextContent.Trim()), Does.Contain(apiConn.CreatedTicket!.Id.ToString()));
+            });
+        }
+
+        [Test]
         public void DisplayedWhenStateLoadingFails_HandlesErrorAndStopsProgress()
         {
             RequestFwChangePopupTestApiConn apiConn = new() { ThrowOnGetStates = true };
@@ -700,10 +767,10 @@ namespace FWO.Test
                 Id = ticketId,
                 Title = GetVariable<string>(variables, "title"),
                 StateId = GetVariable<int>(variables, "state"),
-                Reason = GetVariable<string>(variables, "reason") ?? "",
-                Priority = GetVariable<int>(variables, "priority"),
+                Reason = GetOptionalVariable<string>(variables, "reason") ?? "",
+                Priority = GetOptionalVariable<int>(variables, "priority"),
                 Locked = GetVariable<bool>(variables, "locked"),
-                Requester = new UiUser { DbId = GetVariable<int>(variables, "requesterId"), Name = "Requester" }
+                Requester = new UiUser { DbId = GetOptionalVariable<int>(variables, "requesterId"), Name = "Requester" }
             };
 
             long taskId = ticketId * 10;
@@ -764,8 +831,25 @@ namespace FWO.Test
 
         private static TValue GetVariable<TValue>(object? variables, string propertyName)
         {
-            object? value = variables?.GetType().GetProperties().First(p => p.Name == propertyName).GetValue(variables, null);
+            object? value = ReadVariable(variables, propertyName);
             return value is TValue typedValue ? typedValue : throw new AssertionException($"Variable {propertyName} missing");
+        }
+
+        /// <summary>A variable the mutation may send as null, e.g. the priority of a modelling ticket; default if null.</summary>
+        private static TValue? GetOptionalVariable<TValue>(object? variables, string propertyName)
+        {
+            object? value = ReadVariable(variables, propertyName);
+            return value is TValue typedValue ? typedValue : default;
+        }
+
+        /// <summary>Reads a variable from an anonymous object or from a dictionary, as WfDbAccess sends the ticket variables.</summary>
+        private static object? ReadVariable(object? variables, string propertyName)
+        {
+            if (variables is IDictionary<string, object?> dictionary)
+            {
+                return dictionary.TryGetValue(propertyName, out object? entry) ? entry : null;
+            }
+            return variables?.GetType().GetProperties().First(p => p.Name == propertyName).GetValue(variables, null);
         }
 
     }

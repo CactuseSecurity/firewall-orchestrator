@@ -15,6 +15,12 @@
     </div>
     @(userConfig.GetText("U5313"))
     <hr />
+    @if (StatesWithExtRequestsBeforeImplTasks.Count > 0)
+    {
+        <div class="alert alert-warning-override small">
+            <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5332")) @(string.Join(", ", StatesWithExtRequestsBeforeImplTasks.Select(state => $"{state.Id} {state.Name}")))
+        </div>
+    }
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" @onclick="AddState">
             @(DisplayService.DisplayButton(userConfig, "add_state", Icons.Add))</button>
@@ -81,6 +87,10 @@
                 <button type="button" class="btn btn-sm btn-success" disabled="@(!HasSelectableActions())" @onclick="SelectAction">
                     @(DisplayService.DisplayButton(userConfig, "add_action", Icons.Add, "action"))</button>
                 <br><br>
+                @if (actState.CreatesExtRequestsBeforeImplTasks())
+                {
+                    <div class="alert alert-warning-override small"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5333"))</div>
+                }
                 <div class="m-2 vheight75">
                     <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfStateActionDataHelper" Items="actState.Actions" PageSize="0" ColumnReorder="true">
                         <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("actions"))" Field="(x => x.Action.Id)" Sortable="false" Filterable="false">
@@ -188,6 +198,9 @@ else
     private bool addActionInProgress = false;
     private bool saveInProgress = false;
     private readonly HashSet<int> persistedNewStateActionIds = [];
+
+    /// <summary>States whose actions create the external requests before the implementation tasks, see <see cref="WfState.CreatesExtRequestsBeforeImplTasks"/>.</summary>
+    private List<WfState> StatesWithExtRequestsBeforeImplTasks => [.. states.Where(state => state.CreatesExtRequestsBeforeImplTasks())];
 
     protected override async Task OnInitializedAsync()
     {

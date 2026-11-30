@@ -1047,6 +1047,70 @@ namespace FWO.Test
             });
         }
 
+        private static WfState StateWithProvisioningActions(int extRequestsSortOrder, int implTasksSortOrder)
+        {
+            return new WfState
+            {
+                Id = 99,
+                Name = "Approved",
+                Actions =
+                [
+                    new WfStateActionDataHelper
+                    {
+                        SortOrder = extRequestsSortOrder,
+                        Action = new WfStateAction { Id = 2, Name = "Create external requests", ActionType = nameof(StateActionTypes.CreateExtRequests),
+                            Scope = nameof(WfObjectScopes.Ticket), Event = nameof(StateActionEvents.OnSet) }
+                    },
+                    new WfStateActionDataHelper
+                    {
+                        SortOrder = implTasksSortOrder,
+                        Action = new WfStateAction { Id = 1, Name = "Create implementation tasks", ActionType = nameof(StateActionTypes.CreateImplTasks),
+                            Scope = nameof(WfObjectScopes.Ticket), Event = nameof(StateActionEvents.OnSet) }
+                    }
+                ]
+            };
+        }
+
+        [Test]
+        public async Task SettingsStates_ExtRequestsBeforeImplTasks_WarnsAndNamesTheState()
+        {
+            List<WfState> states = [StateWithProvisioningActions(1, 2), new() { Id = 210, Name = "In Implementation" }];
+
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, states));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("U5332"));
+                Assert.That(component.Find("div.alert-warning-override").TextContent, Does.Contain("99 Approved").And.Not.Contain("In Implementation"));
+            });
+        }
+
+        [Test]
+        public async Task SettingsStates_ImplTasksBeforeExtRequests_ShowsNoWarning()
+        {
+            List<WfState> states = [StateWithProvisioningActions(2, 1)];
+
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, states));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
+            Assert.That(component.Markup, Does.Not.Contain("U5332"));
+        }
+
+        [Test]
+        public async Task EditState_ExtRequestsBeforeImplTasks_WarnsInTheDialog()
+        {
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, [StateWithProvisioningActions(2, 1)]));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
+
+            await component.InvokeAsync(() => GetPrivateMethod("EditState").Invoke(component.Instance, [StateWithProvisioningActions(1, 2)]));
+            component.Render();
+
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("U5333")));
+        }
+
         [Test]
         public async Task SettingsStates_IgnoresInvalidActionExternalParams()
         {

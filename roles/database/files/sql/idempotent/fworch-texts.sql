@@ -4878,6 +4878,10 @@ INSERT INTO txt VALUES ('U5330', 'German',  'Flow-Datenbank zur&uuml;ckgesetzt.'
 INSERT INTO txt VALUES ('U5330', 'English', 'Flow database reset.');
 INSERT INTO txt VALUES ('U5331', 'German',  'Verwaltung der Internet Einstellungen f&uuml;r alle Nutzer');
 INSERT INTO txt VALUES ('U5331', 'English', 'Administration of internet settings for all users');
+INSERT INTO txt VALUES ('U5332', 'German',  'In diesen Status l&auml;uft die Aktion &quot;Externe Anfragen erzeugen&quot; vor &quot;Implementierungs-Auftr&auml;ge erzeugen&quot;: sie findet noch keine Implementierungs-Auftr&auml;ge, schreibt nichts auf die Firewall, und das Ticket bleibt in diesem Status stehen. Bitte &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; nach oben verschieben. Betroffene Status:');
+INSERT INTO txt VALUES ('U5332', 'English', 'In these states the action &quot;Create external requests&quot; runs before &quot;Create implementation tasks&quot;: it finds no implementation tasks yet, writes nothing to the firewall, and the ticket stays in the state. Move &quot;Create implementation tasks&quot; up. Affected states:');
+INSERT INTO txt VALUES ('U5333', 'German',  'Die Aktion &quot;Externe Anfragen erzeugen&quot; l&auml;uft vor &quot;Implementierungs-Auftr&auml;ge erzeugen&quot;: sie findet noch keine Implementierungs-Auftr&auml;ge, schreibt nichts auf die Firewall, und das Ticket bleibt in diesem Status stehen. Bitte &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; nach oben verschieben.');
+INSERT INTO txt VALUES ('U5333', 'English', 'The action &quot;Create external requests&quot; runs before &quot;Create implementation tasks&quot;: it finds no implementation tasks yet, writes nothing to the firewall, and the ticket stays in this state. Move &quot;Create implementation tasks&quot; up.');
 
 INSERT INTO txt VALUES ('U5401', 'German',  'Passwort ge&auml;ndert.');
 INSERT INTO txt VALUES ('U5401', 'English', 'Password changed.');
@@ -7889,6 +7893,8 @@ INSERT INTO txt VALUES ('H5532', 'German',  'Externe Status: Um interne Status &
 INSERT INTO txt VALUES ('H5532', 'English', 'External States: To be used by actions, internal states have to be assigned to predefined externally visible states.');
 INSERT INTO txt VALUES ('H5533', 'German',  'Die Statusverwaltung trennt jetzt statische externe Status von manuell angelegten externen Status. Beide werden weiterhin in derselben Zuordnungstabelle gespeichert.');
 INSERT INTO txt VALUES ('H5533', 'English', 'The state editor now separates static external states from manually created external states. Both are still stored in the same mapping table.');
+INSERT INTO txt VALUES ('H5533a', 'German',  'Reihenfolge der Aktionen: Die Aktionen eines Status laufen in der angezeigten Reihenfolge (Sortierung). &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; muss vor &quot;Externe Anfragen erzeugen&quot; stehen, sonst findet diese noch keine Implementierungs-Auftr&auml;ge und schreibt nichts auf die Firewall. Ein Status mit falscher Reihenfolge wird oben auf der Seite und im Bearbeitungsdialog mit einer Warnung angezeigt.');
+INSERT INTO txt VALUES ('H5533a', 'English', 'Order of actions: the actions of a state run in the order shown (sort order). &quot;Create implementation tasks&quot; has to come before &quot;Create external requests&quot;, otherwise the latter finds no implementation tasks yet and writes nothing to the firewall. A state with the wrong order is shown with a warning at the top of the page and in the edit dialog.');
 INSERT INTO txt VALUES ('H5534', 'German',  'Aktualisierung per UI-Meldung best&auml;tigen: Nach erfolgreicher Aktualisierung zeigt die Aktion eine UI-Meldung mit der Anzahl aktualisierter Modellierungsobjekte an.');
 INSERT INTO txt VALUES ('H5534', 'English', 'Confirm modelling update via UI message: After a successful update, the action shows a UI message with the number of updated modelling objects.');
 INSERT INTO txt VALUES ('H5535', 'German',  'Aufgaben b&uuml;ndeln: Der Typ "2 von 3" vergleicht die drei Teile eines Zugriffs-Auftrags: Quellen, Ziele und Dienste. Stimmen zwei dieser drei Teile bei mehreren fachlichen Auftr&auml;gen &uuml;berein, erhalten diese Auftr&auml;ge dieselbe B&uuml;ndel-ID in den AdditionalInfo und k&ouml;nnen anschliessend gemeinsam verarbeitet werden.');
@@ -10507,6 +10513,7 @@ INSERT INTO txt VALUES ('H9080', 'German',  'F&uuml;r das Kommunikationsprofil k
     Bei Best&auml;tigung wird ein interner Auftrag angelegt und hieraus die einzelnen Aufgaben automatisch nacheinander beauftragt.
     Dabei k&ouml;nnen bei entsprechender Konfiguration mehrere Aufgaben (zur Zeit nur Access Requests) in einem externen Ticket geb&uuml;ndelt werden.
     Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
+    Die Liste zeigt dann auch die Ticket-Id des internen Auftrags und die Id jedes Antrags-Auftrags, um sie im Workflow wiederzufinden.
     Je nach Konfiguration wird nach Beendigung des Auftrags eine Email an den Antragsteller verschickt.
     Solange die Verarbeitung nicht abgeschlossen ist, kann keine weitere Ausrollung f&uuml;r diese Applikation beantragt werden.
 ');
@@ -10527,6 +10534,7 @@ INSERT INTO txt VALUES ('H9080', 'English', 'For the Communication Profile the r
     If submitted, an internal ticket is created, from where the tasks are processed automatically step by step.
     Several tasks can be bundled in one single external ticket, if configured (currently only Access Requests).
     The actual state of the processing can be determined by redisplaying the request list. In case of an error a respective message is displayed in the Ui.
+    The list then also shows the ticket id of the internal ticket and the id of each request task, to find them in the workflow.
     After finishing all tasks an email is sent to the requester, if configured.
     As long as the processing is not finished, no further rollout can be requested for this application.
 ');

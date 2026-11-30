@@ -221,6 +221,12 @@
   and while the rules are handed to an external ticket system it takes over new rules as well. "Create implementation
   tasks" and the provisioning apply it to access tasks, rule_modify and rule_delete keep implementationModeForRules,
   e.g. Check Point writes rule changes and deletions automatically while new rules are implemented manually
+- workflow settings: the state definitions page warns about states whose action "Create external requests" runs before
+  "Create implementation tasks" (OnSet, same scope, in execution order), at the top of the page with the affected
+  states and in the edit dialog: the external requests then find no implementation tasks, write nothing and the
+  ticket stays in the state
+- modelling: the "request firewall changes" dialog shows the ticket id of the request in progress and the id of each
+  of its request tasks, to find them in the workflow
 - maintenance: fworch-cleanup.sql keeps the import controls referenced by rule owner mappings and label change
   events, which would otherwise be deleted with them (on delete cascade) or reopen the assignments they closed
 - upgrade: db upgrade file adds the labelling schema, the rule label columns and the Guardicore

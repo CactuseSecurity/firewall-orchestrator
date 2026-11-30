@@ -160,11 +160,12 @@ namespace FWO.Test
 
         /// <summary>
         /// With the app ruleset algorithm a rule has to lie in the ruleset of its app, named by the App label value format
-        /// (common services in the one with the prefix); a rule in another ruleset differs, so that the connection is
+        /// (common services in the one of the prefix and the app id); a rule in another ruleset differs, so that the connection is
         /// requested again and its rules are moved.
         /// </summary>
         [TestCase(false, "Exchange (COM-1611)", true)]
-        [TestCase(true, "ComSvc Exchange (COM-1611)", true)]
+        [TestCase(true, "ComSvc COM-1611", true)]
+        [TestCase(true, "ComSvc Exchange (COM-1611)", false)]
         [TestCase(false, "COM-1611", false)]
         [TestCase(true, "Exchange (COM-1611)", false)]
         [TestCase(false, "", false)]

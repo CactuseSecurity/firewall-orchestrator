@@ -110,8 +110,8 @@ namespace FWO.Test
             [.. Calls(simulation, Method.Post, kRulesPath).Select(request => JsonNode.Parse(request.Body!)!["ruleset_name"]!.GetValue<string>()).Distinct()];
 
         [TestCase(false, null, kNameAndIdFormat, "Exchange (COM-1611)")]
-        [TestCase(true, null, kNameAndIdFormat, "ComSvc Exchange (COM-1611)")]
-        [TestCase(true, " CS ", kNameAndIdFormat, "CS Exchange (COM-1611)")]
+        [TestCase(true, null, kNameAndIdFormat, "ComSvc COM-1611")]
+        [TestCase(true, " CS ", kNameAndIdFormat, "CS COM-1611")]
         [TestCase(false, null, null, "COM-1611")]
         [TestCase(true, null, "{id}", "ComSvc COM-1611")]
         [TestCase(false, null, "{id} - {name}", "COM-1611 - Exchange")]

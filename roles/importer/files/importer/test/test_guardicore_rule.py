@@ -84,9 +84,9 @@ class TestNormalizeRules:
     ) -> None:
         rulesets = [
             "Speiseplan (COM-1613)",
-            "ComSvc Speiseplan (COM-1613)",
+            "ComSvc COM-1613",
             "Adressbuch (COM-1600)",
-            "ComSvc Exchange (COM-1611)",
+            "ComSvc COM-1611",
         ]
         rules = [
             {"id": f"r{index}", "action": "ALLOW", "section_position": "ALLOW", "ruleset_name": ruleset}
@@ -105,16 +105,16 @@ class TestNormalizeRules:
         )
 
         assert [rulebase.name for rulebase in rulebases] == [
-            "04 Allow ComSvc Exchange (COM-1611)",
-            "04 Allow ComSvc Speiseplan (COM-1613)",
+            "04 Allow ComSvc COM-1611",
+            "04 Allow ComSvc COM-1613",
             "04 Allow Adressbuch (COM-1600)",
             "04 Allow Speiseplan (COM-1613)",
             "06 Block ComSvc Late",
         ]
         assert renamed_prefix[0].name == "04 Allow Adressbuch (COM-1600)", "the configured prefix decides"
         assert [link.to_rulebase_uid for link in build_rulebase_links(rulebases)][:2] == [
-            "04 Allow ComSvc Exchange (COM-1611)",
-            "04 Allow ComSvc Speiseplan (COM-1613)",
+            "04 Allow ComSvc COM-1611",
+            "04 Allow ComSvc COM-1613",
         ]
 
     def test_rules_are_split_into_sorted_rulebases(self, management_controller: ManagementController) -> None:

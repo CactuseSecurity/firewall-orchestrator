@@ -6,7 +6,7 @@ namespace FWO.Test
 {
     /// <summary>
     /// Rulesets of the Guardicore rules of a connection: the app id by default, the App label value of the app (e.g.
-    /// "app name (app id)") with the app ruleset algorithm, with the configured prefix for common services.
+    /// "app name (app id)") with the app ruleset algorithm, the configured prefix and the app id for common services.
     /// </summary>
     [TestFixture]
     internal class GuardicoreRulesetsTest
@@ -17,7 +17,7 @@ namespace FWO.Test
         [TestCase(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, "Exchange", false, "COM-1611")]
         [TestCase(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, "Exchange", true, "COM-1611")]
         [TestCase(kAppRulesets, " Exchange ", false, "Exchange (COM-1611)")]
-        [TestCase(kAppRulesets, "Exchange", true, "ComSvc Exchange (COM-1611)")]
+        [TestCase(kAppRulesets, "Exchange", true, "ComSvc COM-1611")]
         [TestCase(kAppRulesets, " ", false, "COM-1611")]
         [TestCase(kAppRulesets, null, true, "ComSvc COM-1611")]
         public void Name_FollowsThePositioningAlgorithm(ProvisioningPositioningAlgorithm algorithm, string? appName, bool isCommonService, string expected)
@@ -28,7 +28,7 @@ namespace FWO.Test
         [TestCase(null, false, "COM-1611")]
         [TestCase("{id}", true, "ComSvc COM-1611")]
         [TestCase("{id} {name}", false, "COM-1611 Exchange")]
-        [TestCase("{name} [{id}]", true, "ComSvc Exchange [COM-1611]")]
+        [TestCase("{name} [{id}]", true, "ComSvc COM-1611")]
         [TestCase("{name", false, "COM-1611")]
         public void Name_FollowsTheAppLabelValueFormat(string? appValueFormat, bool isCommonService, string expected)
         {
@@ -44,7 +44,7 @@ namespace FWO.Test
         [Test]
         public void Name_TakesTheConfiguredPrefix()
         {
-            Assert.That(GuardicoreRulesets.Name(kAppRulesets, new("Exchange", "COM-1611", true), new(kNameAndId, " CS ")), Is.EqualTo("CS Exchange (COM-1611)"));
+            Assert.That(GuardicoreRulesets.Name(kAppRulesets, new("Exchange", "COM-1611", true), new(kNameAndId, " CS ")), Is.EqualTo("CS COM-1611"));
         }
 
         [TestCase(null)]
@@ -63,7 +63,7 @@ namespace FWO.Test
         }
 
         [TestCase("04 Allow Exchange (COM-1611)", "Exchange (COM-1611)")]
-        [TestCase("04 Allow ComSvc Exchange (COM-1611)", "ComSvc Exchange (COM-1611)")]
+        [TestCase("04 Allow ComSvc COM-1611", "ComSvc COM-1611")]
         [TestCase("04 Allow", "")]
         [TestCase("06 Block Exchange (COM-1611)", null)]
         [TestCase("04 Allowed", null)]

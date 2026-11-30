@@ -188,7 +188,7 @@
 - Guardicore rule positioning by app ruleset (issue #5829): new device specific positioning algorithm
   gcEndOfAppRulesetCommonSvc. The writer puts the rules of a connection into the ruleset named like the App label of its
   owner by the App label value format of #5821 (e.g. "Exchange (COM-1611)" for "{name} ({id})", the bare app id for the
-  default "{id}"), those of common services into "<prefix> <that name>" with the new modelling setting
+  default "{id}"), those of common services into "<prefix> <app id>" (e.g. "ComSvc COM-1611") with the new modelling setting
   modComSvcSectionPrefix (default ComSvc); Guardicore creates a missing ruleset with its first rule and appends new rules
   at its end. The default algorithm keeps the ruleset named by the app id. The variance analysis requests a connection
   again if one of its rules lies in another ruleset (e.g. after switching the algorithm, changing the App label value format, renaming the app or turning the

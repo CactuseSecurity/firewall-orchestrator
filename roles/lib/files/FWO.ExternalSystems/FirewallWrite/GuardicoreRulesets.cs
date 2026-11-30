@@ -8,7 +8,7 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// ruleset is the external app id of the owner of the connection (e.g. "APP-1234"); with
     /// <see cref="ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices"/> it is the value of
     /// the App label of the owner by the configured App label value format (e.g. "Exchange (COM-1611)" for "{name} ({id})"),
-    /// for common services with the configured prefix (e.g. "ComSvc Exchange (COM-1611)"). A ruleset that does not exist
+    /// for common services the configured prefix, a blank and the external app id (e.g. "ComSvc COM-1611"). A ruleset that does not exist
     /// yet is created with its first rule, and a new rule is appended at its end. The importer shows each ruleset as rulebase
     /// "04 Allow &lt;ruleset&gt;", common service rulesets first.
     /// </summary>
@@ -37,8 +37,11 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return appId;
             }
-            string name = new LabelValueFormat(format?.AppValueFormat).Value(app.Name, appId);
-            return app.IsCommonService ? $"{EffectivePrefix(format?.CommonServicePrefix)} {name}" : name;
+            if (app.IsCommonService)
+            {
+                return $"{EffectivePrefix(format?.CommonServicePrefix)} {appId}";
+            }
+            return new LabelValueFormat(format?.AppValueFormat).Value(app.Name, appId);
         }
 
         /// <summary>

@@ -72,7 +72,7 @@ def get_rulebase_name(rule: GcRule) -> str:
 def get_rulebase_sort_key(rule: GcRule, common_service_prefix: str) -> tuple[int, bool, str]:
     """
     Order the rulebases by section, within a section the rulesets of common services (named with the prefix) first,
-    then alphabetically by ruleset, e.g. "04 Allow ComSvc Speiseplan (COM-1613)" before "04 Allow Exchange (COM-1611)".
+    then alphabetically by ruleset, e.g. "04 Allow ComSvc COM-1613" before "04 Allow Exchange (COM-1611)".
     """
     ruleset_name = get_ruleset_name(rule)
     is_common_service = ruleset_name.startswith(f"{common_service_prefix} ")

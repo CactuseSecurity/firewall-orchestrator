@@ -146,8 +146,8 @@ namespace FWO.Test
             return new GlobalDeviceSpecificSettings { ImplementationMode = ProvisioningImplementationMode.Manual };
         }
 
-        /// <summary>A finished firewall write of the first request task carrying a former release of it by a button.</summary>
-        private static ExternalRequest FinishedRequestWithAFormerButtonRelease()
+        /// <summary>A finished firewall write of the first request task released by a button writing manual targets.</summary>
+        private static ExternalRequest FinishedRequestReleasingTheFirstRequestTask()
         {
             return new ExternalRequest
             {
@@ -358,26 +358,65 @@ namespace FWO.Test
             });
         }
 
-        /// <summary>
-        /// A request created before the release by a button of a ticket or request task was removed still carries it; the
-        /// provisioning after it ignores it, so the next manual task is waited for.
-        /// </summary>
         [Test]
-        public async Task StartProvisioning_AfterARequestWithAFormerButtonRelease_WaitsForTheNextManualTask()
+        public async Task StartProvisioning_ButtonWritingManualTargets_WritesTheManualTargetAndRemembersTheRelease()
+        {
+            ProvisioningApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
+
+            bool result = await handler.StartProvisioning(kTicketId, null, null, true);
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"ManagementId\":[1],\"ButtonRelease\":[0]}"));
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_RequestTaskButtonWritingManualTargets_RemembersItsNumber()
+        {
+            ProvisioningApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
+
+            await handler.StartProvisioning(kTicketId, 1, null, true);
+
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"ManagementId\":[1],\"ButtonRelease\":[1]}"));
+        }
+
+        [Test]
+        public async Task StartProvisioning_AfterAReleasedRequest_WritesTheNextManualTargetOfTheReleasedRequestTask()
         {
             ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks());
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
 
-            bool result = await handler.StartProvisioning(kTicketId, null, FinishedRequestWithAFormerButtonRelease());
+            await handler.StartProvisioning(kTicketId, null, FinishedRequestReleasingTheFirstRequestTask());
 
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
             Assert.Multiple(() =>
             {
-                Assert.That(result, Is.True);
-                Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
-                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables")?.ToString(), Does.Contain("\"WaitForPerson\":[1]"));
                 Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kSecondImplTaskId));
-                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"WaitForPerson\":[1],\"ManagementId\":[1]}"),
-                    "the former release is not carried over");
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"ManagementId\":[1],\"ButtonRelease\":[1]}"));
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_AfterAReleasedRequest_WaitsForManualTargetsOfOtherRequestTasksKeepingTheRelease()
+        {
+            ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks(kDoneStateId));
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
+
+            await handler.StartProvisioning(kTicketId, null, FinishedRequestReleasingTheFirstRequestTask());
+
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kOtherReqTaskImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"WaitForPerson\":[1],\"ManagementId\":[1],\"ButtonRelease\":[1]}"),
+                    "the release is kept for the provisioning after the wait");
             });
         }
 

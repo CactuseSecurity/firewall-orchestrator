@@ -39,9 +39,10 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Creates the request the provisioning of the ticket waits with at the given entry. It references the awaited
         /// implementation task, without one the request task by its number, and carries the task type of the awaited task
-        /// like any other request; the wait is marked in its query variables.
+        /// like any other request; the wait is marked in its query variables. A release by a button is kept for the
+        /// provisioning after the wait.
         /// </summary>
-        private async Task CreateWaitForPersonRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem entry)
+        private async Task CreateWaitForPersonRequest(WfTicket ticket, ProvisioningWorkList workList, ProvisioningWorkItem entry, ProvisioningRelease? release)
         {
             Dictionary<string, List<int>> extQueryVariables = new() { [ExternalVarKeys.WaitForPerson] = [1] };
             int? managementId = entry.ImplTask == null ? entry.ReqTask.ManagementId : await wfHandler.ResolveImplTaskManagementId(entry.ReqTask, entry.ImplTask);
@@ -49,6 +50,7 @@ namespace FWO.Middleware.Server
             {
                 extQueryVariables[ExternalVarKeys.ManagementId] = [id];
             }
+            AddRelease(extQueryVariables, release);
             string description = DescribeWait(workList, entry);
             var variables = new
             {
@@ -88,7 +90,7 @@ namespace FWO.Middleware.Server
             {
                 return new(ExtStates.ExtReqDiscarded, $"The awaited {AwaitedTaskText(request)} no longer exists; the provisioning continues.");
             }
-            ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, null, false);
+            ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, null, ReleaseOf(request), false);
             ProvisioningWorkItem? next = workList.Next;
             if (next != null && IsWaitingEntry(next) && next.ReqTask.TaskNumber == request.TaskNumber && next.ImplTask?.Id == request.ImplTaskId)
             {

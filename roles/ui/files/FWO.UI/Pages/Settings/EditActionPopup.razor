@@ -9,7 +9,7 @@
         @if (EditActionMode)
         {
             <h5 class="mt-1">@(userConfig.GetText("general"))</h5>
-            <EditActionGeneral ActAction="actAction" AvailableTaskTypes="AvailableTaskTypes" ActionTypeChanged="ActionTypeChanged" ScopeChanged="ScopeChanged" />
+            <EditActionGeneral ActAction="actAction" AvailableTaskTypes="AvailableTaskTypes" ActionTypeChanged="ActionTypeChanged" ScopeChanged="ScopeChanged" EventChanged="EventChanged" />
             <hr />
             <h5 class="mt-1">@(userConfig.GetText("action_specific"))</h5>
             <div class="form-group row col-sm-12 mt-2">
@@ -20,6 +20,9 @@
                         break;
                     case nameof(StateActionTypes.AddApproval):
                         <EditActionAddApproval ActAction="actAction" States="States" UserAndGroupList="UserAndGroupList" />
+                        break;
+                    case nameof(StateActionTypes.CreateExtRequests):
+                        <EditActionCreateExtRequests ActAction="actAction" />
                         break;
                     case nameof(StateActionTypes.SetAlert):
                         <div class="col-sm-12">
@@ -171,6 +174,11 @@
     }
 
     private void ScopeChanged(string? _)
+    {
+        StateHasChanged();
+    }
+
+    private void EventChanged(string? _)
     {
         StateHasChanged();
     }

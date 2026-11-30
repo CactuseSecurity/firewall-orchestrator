@@ -19,8 +19,11 @@ namespace FWO.Test
         private const long kReqTaskId = 7;
         private const long kImplTaskId = 9;
 
-        private static readonly List<(long TicketId, long? ScopeReqTaskId)> kTicketScopeCall = [(kTicketId, null)];
-        private static readonly List<(long TicketId, long? ScopeReqTaskId)> kReqTaskScopeCall = [(kTicketId, kReqTaskId)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool WriteManualTargets)> kTicketScopeCall = [(kTicketId, null, false)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool WriteManualTargets)> kReqTaskScopeCall = [(kTicketId, kReqTaskId, false)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool WriteManualTargets)> kTicketScopeWritingManualCall = [(kTicketId, null, true)];
+        private static readonly List<(long TicketId, long? ScopeReqTaskId, bool WriteManualTargets)> kReqTaskScopeWritingManualCall = [(kTicketId, kReqTaskId, true)];
+        private static readonly string kWriteManualTargets = new CreateExtRequestsActionParams { WriteManualTargets = true }.ToExternalParams();
         private static readonly List<(long TicketId, long ImplTaskId, bool ByButton)> kImplTaskButtonCall = [(kTicketId, kImplTaskId, true)];
 
         /// <summary>
@@ -28,11 +31,11 @@ namespace FWO.Test
         /// </summary>
         private sealed class RecordingProvisioning(bool result = true) : IExternalRequestProvisioning
         {
-            public List<(long TicketId, long? ScopeReqTaskId)> Calls { get; } = [];
+            public List<(long TicketId, long? ScopeReqTaskId, bool WriteManualTargets)> Calls { get; } = [];
 
-            public Task<bool> StartProvisioning(ApiConnection apiConnection, UserConfig userConfig, long ticketId, long? scopeReqTaskId)
+            public Task<bool> StartProvisioning(ApiConnection apiConnection, UserConfig userConfig, long ticketId, long? scopeReqTaskId, bool writeManualTargets = false)
             {
-                Calls.Add((ticketId, scopeReqTaskId));
+                Calls.Add((ticketId, scopeReqTaskId, writeManualTargets));
                 return Task.FromResult(result);
             }
 
@@ -45,14 +48,15 @@ namespace FWO.Test
             }
         }
 
-        private static WfStateAction Action(WfObjectScopes scope, StateActionEvents actionEvent = StateActionEvents.OnSet)
+        private static WfStateAction Action(WfObjectScopes scope, StateActionEvents actionEvent = StateActionEvents.OnSet, string externalParams = "")
         {
             return new WfStateAction
             {
                 Name = "Create external requests",
                 ActionType = nameof(StateActionTypes.CreateExtRequests),
                 Scope = scope.ToString(),
-                Event = actionEvent.ToString()
+                Event = actionEvent.ToString(),
+                ExternalParams = externalParams
             };
         }
 
@@ -97,6 +101,39 @@ namespace FWO.Test
             (ActionHandler actionHandler, WfTicket ticket, _) = Create(true, provisioning);
 
             await actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket, StateActionEvents.OfferButton), ticket, WfObjectScopes.Ticket);
+
+            Assert.That(provisioning.Calls, Is.EqualTo(kTicketScopeCall));
+        }
+
+        [Test]
+        public async Task OfferedAsButtonWritingManualTargets_ReleasesTheTicket()
+        {
+            RecordingProvisioning provisioning = new();
+            (ActionHandler actionHandler, WfTicket ticket, _) = Create(true, provisioning);
+
+            await actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket, StateActionEvents.OfferButton, kWriteManualTargets), ticket, WfObjectScopes.Ticket);
+
+            Assert.That(provisioning.Calls, Is.EqualTo(kTicketScopeWritingManualCall));
+        }
+
+        [Test]
+        public async Task OfferedAsButtonWritingManualTargets_ReleasesTheRequestTask()
+        {
+            RecordingProvisioning provisioning = new();
+            (ActionHandler actionHandler, _, WfReqTask reqTask) = Create(true, provisioning);
+
+            await actionHandler.CreateExtRequests(Action(WfObjectScopes.RequestTask, StateActionEvents.OfferButton, kWriteManualTargets), reqTask, WfObjectScopes.RequestTask);
+
+            Assert.That(provisioning.Calls, Is.EqualTo(kReqTaskScopeWritingManualCall));
+        }
+
+        [Test]
+        public async Task OnAStateWithTheSetting_NeverWritesManualTargets()
+        {
+            RecordingProvisioning provisioning = new();
+            (ActionHandler actionHandler, WfTicket ticket, _) = Create(true, provisioning);
+
+            await actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket, StateActionEvents.OnSet, kWriteManualTargets), ticket, WfObjectScopes.Ticket);
 
             Assert.That(provisioning.Calls, Is.EqualTo(kTicketScopeCall));
         }

@@ -511,6 +511,63 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task StartProvisioning_ButtonWritingManualTargetsWhileWaiting_EndsTheWaitAndWritesTheManualTask()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(UnlockedWait());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, null, true);
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.EqualTo(new List<string?> { ExtStates.ExtReqDiscarded.ToString() }));
+                Assert.That(created, Has.Count.EqualTo(1));
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Not.Contain(kWaitMarker).And.Contain("\"ButtonRelease\":[0]"));
+            }
+        }
+
+        [Test]
+        public async Task StartProvisioning_ButtonWritingManualTargetsWhileTheSenderChecksTheWait_CreatesNothing()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            apiConnection.UnfinishedRequests.Add(WaitRequest(state: ExtStates.ExtReqInProgress.ToString()));
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.StartProvisioning(kTicketId, null, null, true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(FinalStatesOfTheWait(apiConnection), Is.Empty);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        /// <summary>
+        /// A wait created while a scope was released keeps the release: once its task can be written under the release, the
+        /// wait is over.
+        /// </summary>
+        [Test]
+        public async Task CheckWaitForPersonRequest_WaitCarryingARelease_EndsWhenTheReleasedTaskIsWritten()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            ExternalRequest request = WaitRequest();
+            request.ExtQueryVariables = "{\"WaitForPerson\":[1],\"ManagementId\":[1],\"ButtonRelease\":[1]}";
+
+            WaitForPersonCheck check = await handler.CheckWaitForPersonRequest(request);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(check.State, Is.EqualTo(ExtStates.ExtReqDone));
+                Assert.That(check.Message, Does.Contain("no longer waited for"));
+            }
+        }
+
+        [Test]
         public async Task ProvisionImplTask_ByButtonWhileTheSenderChecksTheWait_IsNotWritten()
         {
             WaitApiConn apiConnection = new(Ticket());

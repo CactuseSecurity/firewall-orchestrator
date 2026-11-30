@@ -35,8 +35,9 @@ namespace FWO.Services.Workflow
     /// set to done by hand or rejected; a finished entry is not provisioned again.</param>
     /// <param name="WaitsForPlanning">Whether the request task of a firewall write is still being planned. Such an entry is
     /// not written yet and holds back the entries behind it, until the request task reaches the end of the planning phase.</param>
-    /// <param name="ReleasedByButton">Whether a firewall write on a Manual target is only written because a person pressed
-    /// the button of this implementation task.</param>
+    /// <param name="ReleasedByButton">Whether a firewall write on a Manual target is only written because a person released
+    /// it by a button: the button of this implementation task, or one of its ticket or request task that writes manual
+    /// targets.</param>
     /// <param name="Rule">For a new rule shared by several implementation tasks: whether this task writes it for all of
     /// them or is covered by the task writing it; null if the task writes its rule alone.</param>
     public sealed record ProvisioningWorkItem(ProvisioningWay Way, WfReqTask ReqTask, WfImplTask? ImplTask, ExternalTicketSystemKind? ExternalTicketSystem, bool IsFinished,
@@ -51,6 +52,16 @@ namespace FWO.Services.Workflow
     /// <param name="InstallOnGatewayIds">Gateways of all tasks sharing the rule.</param>
     /// <param name="CoveredTaskNumbers">Numbers of the implementation tasks covered by the rule.</param>
     public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers);
+
+    /// <summary>
+    /// Release of a scope by a person pressing a button of the action "Create external requests" whose setting writes
+    /// manual targets as well: the implementation tasks on targets set to Manual in the scope are written like those on
+    /// Automatic targets, as the person decides instead of the settings. The release is remembered with the external
+    /// requests it creates, so the provisioning keeps it when it continues after a finished request or a wait.
+    /// </summary>
+    /// <param name="ScopeTaskNumber">Number of the request task the button was pressed on, which includes its bundle;
+    /// null for the whole ticket.</param>
+    public sealed record ProvisioningRelease(int? ScopeTaskNumber);
 
     /// <summary>
     /// A request or implementation task nobody implements, as its implementation mode hands it to an external ticket

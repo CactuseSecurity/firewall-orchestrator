@@ -37,15 +37,18 @@ namespace FWO.Services.Workflow
         /// <param name="scopeTask">Request task in the request task scope: only this task, a bundled task together with
         /// its bundle once every member has reached the state of this task. Null in the ticket scope, where every
         /// request task of the ticket is provisioned.</param>
+        /// <param name="release">Scope released by a button that writes manual targets as well, whose implementation tasks
+        /// on Manual targets are written; null without release.</param>
         /// <param name="reportGaps">False to build the work list only, e.g. to check in every cycle whether a ticket still
         /// waits for a person: the gaps were reported when the provisioning reached them.</param>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved.</exception>
-        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, bool reportGaps = true)
+        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, ProvisioningRelease? release = null,
+            bool reportGaps = true)
         {
             SetTicketEnv(ticket);
             List<WfReqTask> ticketTasks = [.. ActTicket.Tasks];
             List<WfReqTask> reqTasks = scopeTask == null ? ticketTasks : TasksOfRequestTaskScope(ticketTasks, scopeTask);
-            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, kNoReleasedImplTasks);
+            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, ReleasedImplTaskIds(ticketTasks, release));
             if (reportGaps)
             {
                 foreach (ProvisioningGap gap in workList.Gaps)
@@ -110,6 +113,25 @@ namespace FWO.Services.Workflow
             List<int> managementIds = managementId is int id && id > 0 ? [id] : kNoIds;
             await EnsureAutoPlanSettings(kNoIds, managementIds);
             return GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
+        }
+
+        /// <summary>
+        /// The implementation tasks a release by a button covers: those of the whole ticket, or of the request task it was
+        /// pressed on with its bundle. Empty without release or if the request task no longer exists.
+        /// </summary>
+        private IReadOnlySet<long> ReleasedImplTaskIds(List<WfReqTask> ticketTasks, ProvisioningRelease? release)
+        {
+            if (release == null)
+            {
+                return kNoReleasedImplTasks;
+            }
+            List<WfReqTask> releasedReqTasks = ticketTasks;
+            if (release.ScopeTaskNumber != null)
+            {
+                WfReqTask? scopeTask = ticketTasks.FirstOrDefault(task => task.TaskNumber == release.ScopeTaskNumber);
+                releasedReqTasks = scopeTask == null ? [] : TasksOfRequestTaskScope(ticketTasks, scopeTask);
+            }
+            return releasedReqTasks.SelectMany(task => task.ImplementationTasks).Select(implTask => implTask.Id).ToHashSet();
         }
 
         /// <summary>The gateways of the rule implementation tasks, whose implementation mode for rules applies.</summary>

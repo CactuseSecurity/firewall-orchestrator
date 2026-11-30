@@ -39,7 +39,7 @@
         <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5513"))">
             <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("event")):</label>
             <div class="col-sm-8">
-                <Dropdown ElementType="string" @bind-SelectedElement="ActAction.Event" ElementToString="@(e => userConfig.GetText(e))" Elements="SelectableEvents">
+                <Dropdown ElementType="string" SelectedElement="ActAction.Event" SelectedElementChanged="OnEventChanged" ElementToString="@(e => userConfig.GetText(e))" Elements="SelectableEvents">
                     <ElementTemplate Context="eventt">
                         @(userConfig.GetText(eventt))
                     </ElementTemplate>
@@ -124,6 +124,10 @@
     [Parameter]
     public EventCallback<string?> ScopeChanged { get; set; }
 
+    /// <summary>Notifies that the event changed, e.g. as action specific settings depend on it.</summary>
+    [Parameter]
+    public EventCallback<string?> EventChanged { get; set; }
+
     private string? selectedPhase;
     private WfTaskType? selectedTaskType;
 
@@ -153,6 +157,12 @@
         selectedPhase = phase;
         ActAction.Phase = phase ?? "";
         return Task.CompletedTask;
+    }
+
+    private async Task OnEventChanged(string? actionEvent)
+    {
+        ActAction.Event = actionEvent;
+        await EventChanged.InvokeAsync(actionEvent);
     }
 
     private async Task OnScopeChanged(string? scope)

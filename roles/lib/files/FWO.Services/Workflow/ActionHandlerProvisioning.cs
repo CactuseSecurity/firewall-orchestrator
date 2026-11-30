@@ -19,7 +19,8 @@ public partial class ActionHandler
     /// firewall. In the request task scope only this task, a bundled task together with its bundle, is provisioned.
     /// In the implementation task scope only this implementation task is written, and nothing follows it; offered as a
     /// button there, it is written on a Manual target as well. In the ticket and request task scope a button starts
-    /// the provisioning like the state does: implementation tasks on Manual targets are left to a person.
+    /// the provisioning like the state does: implementation tasks on Manual targets are left to a person, unless the
+    /// action is set to write them as well (<see cref="CreateExtRequestsActionParams.WriteManualTargets"/>).
     /// Runs in the middleware server only, which processes the external requests.
     /// </summary>
     /// <param name="action">The executed action.</param>
@@ -44,7 +45,8 @@ public partial class ActionHandler
             return;
         }
         long? scopeReqTaskId = scope == WfObjectScopes.RequestTask && statefulObject is WfReqTask reqTask ? reqTask.Id : null;
-        if (!await provisioning.StartProvisioning(apiConnection, wfHandler.userConfig, ticket.Id, scopeReqTaskId))
+        bool writeManualTargets = IsOfferedAsButton(action) && CreateExtRequestsActionParams.FromExternalParams(action.ExternalParams).WriteManualTargets;
+        if (!await provisioning.StartProvisioning(apiConnection, wfHandler.userConfig, ticket.Id, scopeReqTaskId, writeManualTargets))
         {
             Log.WriteWarning(kCreateExtRequestsLogTitle, $"Action '{action.Name}' could not start the provisioning of ticket {ticket.Id}.");
         }

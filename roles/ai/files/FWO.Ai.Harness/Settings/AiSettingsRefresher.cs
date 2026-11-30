@@ -91,10 +91,13 @@ public sealed class AiSettingsRefresher
         try
         {
             agentFactories.SetFactory(createAgentFactory(settings));
-            logger.LogInformation("Applied the AI settings: provider {Provider}, model {Model}, chat {ChatEnabled} (roles {ChatRoles}), "
-                + "reason check {ReasonCheckEnabled} (roles {ReasonCheckRoles}).", settings.Values.Provider, settings.Values.Model,
-                settings.Values.ChatEnabled, AiFunctionRoles.Serialize(settings.Values.ChatRoles),
-                settings.Values.ReasonCheckEnabled, AiFunctionRoles.Serialize(settings.Values.ReasonCheckRoles));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Applied the AI settings: provider {Provider}, model {Model}, chat {ChatEnabled} (roles {ChatRoles}), "
+                    + "reason check {ReasonCheckEnabled} (roles {ReasonCheckRoles}).", settings.Values.Provider, settings.Values.Model,
+                    settings.Values.ChatEnabled, AiFunctionRoles.Serialize(settings.Values.ChatRoles),
+                    settings.Values.ReasonCheckEnabled, AiFunctionRoles.Serialize(settings.Values.ReasonCheckRoles));
+            }
         }
         catch (Exception exception)
         {
@@ -114,7 +117,10 @@ public sealed class AiSettingsRefresher
         string failure = $"{exception.GetType().Name}: {exception.Message}";
         if (failure == lastReadFailure)
         {
-            logger.LogDebug("The AI settings still cannot be read: {Failure}", failure);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug("The AI settings still cannot be read: {Failure}", failure);
+            }
             return;
         }
         lastReadFailure = failure;

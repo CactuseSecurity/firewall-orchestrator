@@ -32,5 +32,5 @@ WebApplication app = builder.Build();
 // no https redirection: Kestrel listens on loopback http only, behind the Apache reverse proxy that terminates TLS
 app.MapFwoMcp();
 
-app.Run();
+await app.RunAsync();
 return 0;

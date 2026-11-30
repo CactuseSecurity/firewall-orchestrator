@@ -37,7 +37,7 @@ internal static class McpServerSetup
             options.TokenValidationParameters = JwtValidation.CreateParameters(jwtPublicKey);
         });
         // the default policy applies to the MCP endpoint and to every plain [Authorize] on a tool
-        services.AddAuthorization(options => options.DefaultPolicy = FwoUserPolicy.CreateBuilder().Build());
+        services.AddAuthorizationBuilder().SetDefaultPolicy(FwoUserPolicy.CreateBuilder().Build());
         return services;
     }
 

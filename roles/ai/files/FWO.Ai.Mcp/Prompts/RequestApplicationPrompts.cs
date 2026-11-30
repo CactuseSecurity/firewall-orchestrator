@@ -143,6 +143,14 @@ internal partial class RequestApplicationPrompts
     };
 
     /// <summary>
+    /// Not instantiated: the prompts are static methods. The class is not static only because the MCP server registers
+    /// it as type argument (WithPrompts), which a static class cannot be.
+    /// </summary>
+    private RequestApplicationPrompts()
+    {
+    }
+
+    /// <summary>
     /// Creates the prompt checking the reason of an access request in the FWO workflow.
     /// </summary>
     /// <exception cref="McpException">An argument exceeds its maximum length or the language is no language name.</exception>

@@ -2,7 +2,7 @@
   template:
     src: fworch-ai-mcp.service.j2
     dest: "{{ fworch_systemd_unit_dir }}/{{ ai_mcp_service_name }}.service"
-    mode: "0644"
+    mode: "0644"  # NOSONAR - systemd unit without secrets, world-readable like every unit
     owner: "root"
   register: ai_mcp_service_template
   become: true

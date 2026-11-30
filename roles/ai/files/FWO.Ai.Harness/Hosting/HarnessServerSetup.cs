@@ -45,7 +45,7 @@ internal static class HarnessServerSetup
             options.MapInboundClaims = false;
             options.TokenValidationParameters = JwtValidation.CreateParameters(jwtPublicKey);
         });
-        services.AddAuthorization(options => options.DefaultPolicy = CreateFwoUserPolicy());
+        services.AddAuthorizationBuilder().SetDefaultPolicy(CreateFwoUserPolicy());
         return services;
     }
 
@@ -136,9 +136,12 @@ internal static class HarnessServerSetup
     /// </summary>
     private static string? GetBearerToken(HttpRequest request)
     {
-        bool hasAuthorization = AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out AuthenticationHeaderValue? authorization);
-        bool isBearer = hasAuthorization && string.Equals(authorization?.Scheme, kBearerScheme, StringComparison.OrdinalIgnoreCase);
-        return isBearer && !string.IsNullOrWhiteSpace(authorization?.Parameter) ? authorization.Parameter : null;
+        if (!AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out AuthenticationHeaderValue? authorization)
+            || !string.Equals(authorization.Scheme, kBearerScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return string.IsNullOrWhiteSpace(authorization.Parameter) ? null : authorization.Parameter;
     }
 
     /// <summary>

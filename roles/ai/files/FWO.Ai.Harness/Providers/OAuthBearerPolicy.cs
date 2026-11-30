@@ -60,7 +60,7 @@ internal sealed class OAuthBearerPolicy : AuthenticationPolicy
         }
         tokenProvider.Invalidate(token);
         // frees the connection of the refused answer before the request is sent again, like the retry policy of the SDK
-        refusedResponse.ContentStream?.Dispose();
+        await DisposeContentAsync(refusedResponse, isAsync);
         string renewedToken = await GetTokenAsync(message, isAsync);
         await SendWithTokenAsync(message, pipeline, currentIndex, renewedToken, isAsync);
     }
@@ -75,20 +75,37 @@ internal sealed class OAuthBearerPolicy : AuthenticationPolicy
     }
 
     /// <summary>
-    /// Sets the token as bearer token and passes the request on to the next policy.
+    /// Sets the token as bearer token and passes the request on to the next policy, on the synchronous path
+    /// synchronously.
     /// </summary>
-    private static async ValueTask SendWithTokenAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex,
+    private static ValueTask SendWithTokenAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex,
         string token, bool isAsync)
     {
         message.Request.Headers.Set(kAuthorizationHeader, kBearerPrefix + token);
         if (isAsync)
         {
-            await ProcessNextAsync(message, pipeline, currentIndex);
+            return ProcessNextAsync(message, pipeline, currentIndex);
         }
-        else
+        ProcessNext(message, pipeline, currentIndex);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Disposes the content of a response, if it has one, on the synchronous path synchronously.
+    /// </summary>
+    private static ValueTask DisposeContentAsync(PipelineResponse response, bool isAsync)
+    {
+        Stream? content = response.ContentStream;
+        if (content == null)
         {
-            ProcessNext(message, pipeline, currentIndex);
+            return ValueTask.CompletedTask;
         }
+        if (isAsync)
+        {
+            return content.DisposeAsync();
+        }
+        content.Dispose();
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>

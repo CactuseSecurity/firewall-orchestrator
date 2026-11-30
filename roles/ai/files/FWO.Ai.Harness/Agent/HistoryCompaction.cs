@@ -91,7 +91,7 @@ internal static class HistoryCompaction
         /// </summary>
         /// <param name="messages">Conversation of the run</param>
         /// <param name="cancellationToken">Cancels the summary request</param>
-        public async Task<IEnumerable<ChatMessage>> ReduceAsync(IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
+        public async Task<IEnumerable<ChatMessage>> ReduceAsync(IEnumerable<ChatMessage> messages, CancellationToken cancellationToken)
         {
             IEnumerable<ChatMessage> reducedMessages = await summarizingReducer.ReduceAsync(messages, cancellationToken);
             return reducedMessages.Select(ToUserMessageIfSummary).ToList();

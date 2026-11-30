@@ -397,8 +397,7 @@ namespace FWO.Data.Ai
         /// </summary>
         private static bool IsSecretSafeUrl(string url)
         {
-            bool isAbsolute = Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri);
-            if (!isAbsolute || uri == null)
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri))
             {
                 return false;
             }
@@ -415,8 +414,8 @@ namespace FWO.Data.Ai
             {
                 return;
             }
-            bool isAbsolute = Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out Uri? endpoint);
-            if (!isAbsolute || endpoint == null || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+            if (!Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out Uri? endpoint)
+                || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
             {
                 problems.Add(AiSettingsProblem.EndpointInvalid);
             }

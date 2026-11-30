@@ -109,7 +109,7 @@ public sealed class AiRuntimeSettings
     private OAuthClientCredentials CreateOAuthClient()
     {
         Uri tokenUrl = ParseAbsoluteUri(Values.TokenUrl, kTokenUrlPurpose)
-            ?? throw new ArgumentException("A token URL is required for OAuth 2.0.", nameof(Values));
+            ?? throw new ArgumentException("A token URL is required for OAuth 2.0.");
         return new OAuthClientCredentials(tokenUrl, ClientId ?? "", Secret ?? "");
     }
 

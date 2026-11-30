@@ -169,7 +169,7 @@ namespace FWO.Basics.OAuth
                 {
                     throw TooLargeAnswer(host);
                 }
-                answer.Write(chunk, 0, read);
+                await answer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
             }
             return Encoding.UTF8.GetString(answer.GetBuffer(), 0, (int)answer.Length);
         }

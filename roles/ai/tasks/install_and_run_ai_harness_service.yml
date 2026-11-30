@@ -2,7 +2,7 @@
   template:
     src: fworch-ai-harness.service.j2
     dest: "{{ fworch_systemd_unit_dir }}/{{ ai_harness_service_name }}.service"
-    mode: "0644"
+    mode: "0644"  # NOSONAR - systemd unit without secrets (only the password file path), world-readable like every unit
     owner: "root"
   register: ai_harness_service_template
   become: true

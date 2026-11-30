@@ -37,5 +37,5 @@ builder.Services.AddFwoAiSettingsRefresh(settings);
 WebApplication app = builder.Build();
 app.MapFwoAgent();
 
-app.Run();
+await app.RunAsync();
 return 0;

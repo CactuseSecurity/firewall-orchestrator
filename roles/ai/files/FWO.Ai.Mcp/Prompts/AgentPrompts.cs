@@ -27,6 +27,14 @@ internal class AgentPrompts
         """;
 
     /// <summary>
+    /// Not instantiated: the prompt is a static method. The class is not static only because the MCP server registers
+    /// it as type argument (WithPrompts), which a static class cannot be.
+    /// </summary>
+    private AgentPrompts()
+    {
+    }
+
+    /// <summary>
     /// Returns the instructions of an agent supporting FWO users.
     /// </summary>
     [McpServerPrompt(Name = kAgentInstructionsPromptName, Title = "FWO agent instructions")]

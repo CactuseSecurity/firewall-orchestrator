@@ -12,7 +12,7 @@ public sealed class AgentFactoryHolder : IDisposable
     /// <summary>Why runs fail while no AI provider is configured.</summary>
     public const string kNotConfiguredReason = "No AI provider is configured.";
 
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     private HeldFactory? current;
     private string unavailableReason = kNotConfiguredReason;
     private bool disposed;

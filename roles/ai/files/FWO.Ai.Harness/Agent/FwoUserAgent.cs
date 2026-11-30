@@ -3,6 +3,7 @@ using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
@@ -220,21 +221,40 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             AgentResponseUpdate update = enumerator.Current;
             responseUpdates.Add(update);
             yield return update;
-            AgentResponseUpdate? snapshotAfterApprovedCall = ConversationSnapshot.HoldsResultOf(update, approvedCallIds)
-                ? ConversationSnapshot.CreateUpToLastToolResult(runMessages, responseUpdates)
-                : null;
+            AgentResponseUpdate? snapshotAfterApprovedCall = CreateSnapshotAfterApprovedCall(update, approvedCallIds, runMessages, responseUpdates);
             if (snapshotAfterApprovedCall != null)
             {
                 yield return snapshotAfterApprovedCall;
             }
         }
-        if (failedAtStop || (IsStopped(cancellationToken) && !EndsWithModelMessage(responseUpdates)))
+        if (EndsByStop(failedAtStop, responseUpdates, cancellationToken))
         {
             runStop.MarkEndedByStop();
             yield return ConversationSnapshot.CreateStopped(runMessages, responseUpdates);
             yield break;
         }
         yield return ConversationSnapshot.Create(runMessages, responseUpdates);
+    }
+
+    /// <summary>
+    /// Returns the snapshot up to the last tool result if the update holds the result of a tool call the user approved;
+    /// null otherwise.
+    /// </summary>
+    private static AgentResponseUpdate? CreateSnapshotAfterApprovedCall(AgentResponseUpdate update, HashSet<string> approvedCallIds,
+        List<ChatMessage> runMessages, List<AgentResponseUpdate> responseUpdates)
+    {
+        return ConversationSnapshot.HoldsResultOf(update, approvedCallIds)
+            ? ConversationSnapshot.CreateUpToLastToolResult(runMessages, responseUpdates)
+            : null;
+    }
+
+    /// <summary>
+    /// Tells whether the run ends as stopped by the user: it failed after the stop, or the user stopped it before the
+    /// answer of the model was complete.
+    /// </summary>
+    private bool EndsByStop(bool failedAtStop, List<AgentResponseUpdate> responseUpdates, CancellationToken cancellationToken)
+    {
+        return failedAtStop || (IsStopped(cancellationToken) && !EndsWithModelMessage(responseUpdates));
     }
 
     /// <summary>
@@ -271,6 +291,9 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// timeout towards the AI provider or the MCP server also ends in an <see cref="OperationCanceledException"/> and
     /// is logged as failure.
     /// </summary>
+    [SuppressMessage("Major Code Smell", "S2139:Exceptions should be either logged or rethrown but not both",
+        Justification = "The AG-UI hosting reports a failed run to the client without logging it, so this is the only log of the failure; "
+            + "the exception is rethrown unchanged for the hosting.")]
     private async Task<bool> MoveNextLoggingFailureAsync(IAsyncEnumerator<AgentResponseUpdate> enumerator, CancellationToken cancellationToken)
     {
         try

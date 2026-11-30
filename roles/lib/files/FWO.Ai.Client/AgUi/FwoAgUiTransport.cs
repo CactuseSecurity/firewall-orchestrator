@@ -52,9 +52,18 @@ internal sealed class FwoAgUiTransport : IAGUITransport
     /// <exception cref="AgentClientException">The token is missing or unusable, the harness refused the run or could not
     /// be reached, sent nothing for the idle timeout, or the response is no valid AG-UI event stream, exceeds the limit
     /// or ends before the run finished.</exception>
-    public async IAsyncEnumerable<BaseEvent> SendAsync(RunAgentInput input, [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <exception cref="ArgumentNullException">The input is null; thrown right away, not when the events are read.</exception>
+    public IAsyncEnumerable<BaseEvent> SendAsync(RunAgentInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
+        return SendCheckedAsync(input, cancellationToken);
+    }
+
+    /// <summary>
+    /// Posts the run, whose input has been checked, and returns its events, see <see cref="SendAsync"/>.
+    /// </summary>
+    private async IAsyncEnumerable<BaseEvent> SendCheckedAsync(RunAgentInput input, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         string accessToken = await GetAccessTokenAsync(accessTokenProvider, cancellationToken);
         using HttpRequestMessage request = CreateRequest(input, accessToken);
         using RunIdleTimeout runIdleTimeout = new(idleTimeout, cancellationToken);

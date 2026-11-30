@@ -140,6 +140,8 @@ public sealed class ConnectionReasonCheck
     /// </summary>
     /// <exception cref="ArgumentException">The reason is blank or too long.</exception>
     [SuppressMessage("Usage", "CA2208", Justification = "The exception identifies the public Reason property.")]
+    [SuppressMessage("Major Code Smell", "S3928:Parameter names used into ArgumentException constructors should match an existing one",
+        Justification = "The exception identifies the public Reason property.")]
     private static string ValidateReason(string? reason)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -204,6 +206,8 @@ public sealed class ConnectionReasonCheck
     /// </summary>
     /// <exception cref="ArgumentException">The language is not a plain language name or too long.</exception>
     [SuppressMessage("Usage", "CA2208", Justification = "The exception identifies the public Language property.")]
+    [SuppressMessage("Major Code Smell", "S3928:Parameter names used into ArgumentException constructors should match an existing one",
+        Justification = "The exception identifies the public Language property.")]
     internal static string? ValidateLanguage(string? language)
     {
         if (string.IsNullOrWhiteSpace(language))

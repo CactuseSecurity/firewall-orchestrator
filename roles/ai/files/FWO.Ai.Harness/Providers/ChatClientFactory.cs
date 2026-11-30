@@ -217,7 +217,7 @@ public static class ChatClientFactory
     /// client itself. OllamaSharp takes the timeout only with an HTTP client of the caller, which it does not dispose,
     /// so the returned client owns that HTTP client and disposes it.
     /// </summary>
-    private static IChatClient CreateOllamaClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateOllamaClient(AiProviderSettings settings)
     {
         HttpClient httpClient = CreateOllamaHttpClient(settings);
         OllamaApiClient ollamaClient = new(httpClient, settings.Model);
@@ -280,7 +280,7 @@ public static class ChatClientFactory
     /// shortly before it expires; its provider, with the connections to the token endpoint, is disposed with the client.
     /// The certificate of the token endpoint is always checked.
     /// </summary>
-    private static IChatClient CreateOpenAiOAuthClient(string model, OAuthClientCredentials oauthClient, OpenAIClientOptions clientOptions)
+    private static ProviderChatClient CreateOpenAiOAuthClient(string model, OAuthClientCredentials oauthClient, OpenAIClientOptions clientOptions)
     {
         CachedOAuthTokenProvider tokenProvider = new(new OAuthTokenClient(), oauthClient);
         // the constructor taking an authentication policy is experimental in the OpenAI SDK 2.14 (OPENAI001); it is the
@@ -296,7 +296,7 @@ public static class ChatClientFactory
     /// Creates an Anthropic client with the request timeout and the additional headers, for a custom base URL if one is
     /// given.
     /// </summary>
-    private static IChatClient CreateAnthropicClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateAnthropicClient(AiProviderSettings settings)
     {
         AnthropicClient anthropicClient = new(CreateAnthropicClientOptions(settings));
         IChatClient chatClient = anthropicClient.AsIChatClient(settings.Model, settings.MaxOutputTokens);
@@ -331,7 +331,7 @@ public static class ChatClientFactory
     /// Creates a Google client for the Gemini Developer API (not Vertex AI), with the request timeout, and for a custom
     /// base URL and with the additional headers if given.
     /// </summary>
-    private static IChatClient CreateGoogleClient(AiProviderSettings settings)
+    private static ProviderChatClient CreateGoogleClient(AiProviderSettings settings)
     {
         Google.GenAI.Client googleClient = new(vertexAI: false, apiKey: GetApiKey(settings), httpOptions: CreateGoogleHttpOptions(settings));
         IChatClient chatClient = googleClient.AsIChatClient(settings.Model);

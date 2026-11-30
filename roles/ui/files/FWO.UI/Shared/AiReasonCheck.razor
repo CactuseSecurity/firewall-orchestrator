@@ -64,7 +64,7 @@
     /// <summary>Shortest time between two renders of the streamed answer.</summary>
     private const long kRenderIntervalMilliseconds = 150;
 
-    private readonly object answerLock = new();
+    private readonly Lock answerLock = new();
     private readonly StringBuilder answer = new();
     private long lastRenderMilliseconds;
     private CancellationTokenSource? runCancellation;

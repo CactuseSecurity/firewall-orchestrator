@@ -1,6 +1,7 @@
 using FWO.Ai.Client;
 using FWO.Ai.Client.AgUi;
 using NUnit.Framework;
+using System.Diagnostics.CodeAnalysis;
 
 namespace FWO.Test;
 
@@ -16,21 +17,27 @@ internal class AgUiBoundedReadStreamTest
     private const int kBufferSize = 16;
 
     /// <summary>
-    /// Verifies that the bytes up to the limit are read, synchronously and asynchronously.
+    /// Verifies that the bytes up to the limit are read through each read method the stream overrides: synchronously,
+    /// and asynchronously into memory and into an array.
     /// </summary>
     [Test]
+    [SuppressMessage("Performance", "CA1835:Prefer the 'Memory'-based overloads for 'ReadAsync' and 'WriteAsync'",
+        Justification = "Calls the array overload of ReadAsync on purpose, as the stream overrides it.")]
     public async Task Read_UpToLimit_ReturnsBytes()
     {
         byte[] content = new byte[kLimit];
         using BoundedReadStream syncStream = new(new MemoryStream(content), kLimit);
-        using BoundedReadStream asyncStream = new(new MemoryStream(content), kLimit);
+        using BoundedReadStream memoryAsyncStream = new(new MemoryStream(content), kLimit);
+        using BoundedReadStream arrayAsyncStream = new(new MemoryStream(content), kLimit);
         byte[] buffer = new byte[kBufferSize];
 
         int syncBytes = syncStream.Read(buffer, 0, buffer.Length);
-        int asyncBytes = await asyncStream.ReadAsync(buffer, 0, buffer.Length);
+        int memoryAsyncBytes = await memoryAsyncStream.ReadAsync(buffer.AsMemory());
+        int arrayAsyncBytes = await arrayAsyncStream.ReadAsync(buffer, 0, buffer.Length);
 
         Assert.That(syncBytes, Is.EqualTo(kLimit));
-        Assert.That(asyncBytes, Is.EqualTo(kLimit));
+        Assert.That(memoryAsyncBytes, Is.EqualTo(kLimit));
+        Assert.That(arrayAsyncBytes, Is.EqualTo(kLimit));
         Assert.That(syncStream.Read(buffer, 0, buffer.Length), Is.Zero);
     }
 
@@ -47,8 +54,8 @@ internal class AgUiBoundedReadStreamTest
         byte[] buffer = new byte[kLimit / 2];
 
         int syncBytes = stream.Read(buffer, 0, buffer.Length);
-        int asyncBytes = await stream.ReadAsync(buffer, 0, buffer.Length);
-        int endBytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+        int asyncBytes = await stream.ReadAsync(buffer.AsMemory());
+        int endBytes = await stream.ReadAsync(buffer.AsMemory());
 
         Assert.That(syncBytes + asyncBytes, Is.EqualTo(kLimit));
         Assert.That(endBytes, Is.Zero);

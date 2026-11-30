@@ -345,7 +345,9 @@ create table notification
 	recipient_bcc Varchar,
 	email_address_bcc Varchar,
 	logging Varchar NOT NULL DEFAULT 'send_only',
-	active Boolean NOT NULL DEFAULT TRUE
+	active Boolean NOT NULL DEFAULT TRUE,
+	email_priority Varchar NOT NULL DEFAULT 'Normal'
+		CONSTRAINT notification_email_priority_valid CHECK (email_priority IN ('Normal', 'Low', 'High'))
   );
 
 create table notification_log
@@ -437,6 +439,18 @@ Create table "device_specific_config_value"
 	"config_key" Varchar NOT NULL,
 	"config_value" Jsonb NOT NULL,
 	primary key ("node_id","config_key")
+);
+
+-- named versions of the device specific settings, each a portable export package (applied through the import)
+Create table "device_specific_config_snapshot"
+(
+	"id" BIGSERIAL PRIMARY KEY,
+	"name" Varchar NOT NULL,
+	"description" Varchar,
+	"fwo_version" Varchar NOT NULL Default '',
+	"created" Timestamp with time zone NOT NULL Default now(),
+	"content" Jsonb NOT NULL,
+	CONSTRAINT device_specific_config_snapshot_name_key UNIQUE ("name")
 );
 
 create table time_object

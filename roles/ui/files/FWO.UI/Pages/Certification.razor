@@ -187,7 +187,9 @@
     private int recertLookAheadDays = 0;
 
     private List<Rule> Certifications = [];
+    // rule uids to delete per gateway id; a rule whose rulebase is linked to several gateways is listed for each of them
     private Dictionary<int, List<string>> deleteList = [];
+    private List<string> rulesToDeleteWithoutGateway = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -374,10 +376,14 @@
             {
                 TicketCreator ticketCreator = new(apiConnection, userConfig, authenticationStateTask!.Result.User, middlewareClient, WorkflowPhases.request,
                     new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient), DisplayMessageInUi);
-                foreach (var device in deleteList)
+                foreach ((int gatewayId, List<string> ruleUids) in deleteList)
                 {
-                    await ticketCreator.CreateDecertRuleDeleteTicket(device.Key, device.Value, actComment,
+                    await ticketCreator.CreateDecertRuleDeleteTicket(gatewayId, ruleUids, actComment,
                     DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
+                }
+                if (rulesToDeleteWithoutGateway.Count > 0)
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("execute_selected"), userConfig.GetText("E4005") + string.Join(", ", rulesToDeleteWithoutGateway), true);
                 }
             }
 
@@ -415,6 +421,7 @@
         int recerts = 0;
         int decerts = 0;
         deleteList = [];
+        rulesToDeleteWithoutGateway = [];
 
         if (Certifications.Count > 0)
         {
@@ -453,13 +460,26 @@
         return true;
     }
 
+    /// <summary>
+    /// Adds the rule to the delete list of every gateway its rulebase is linked to. The delete ticket is created per
+    /// gateway, so that its request elements point to that gateway, not to the rulebase.
+    /// </summary>
     private void AddRuleToDeleteList(Rule rule)
     {
-        if (!deleteList.ContainsKey(rule.RulebaseId))
+        RuleGatewayGroups groups = RuleGatewayGrouping.GroupByGateway([rule], managementsReport);
+        foreach (int gatewayId in groups.RulesPerGateway.Keys)
         {
-            deleteList.Add(rule.RulebaseId, new List<string>());
+            if (!deleteList.TryGetValue(gatewayId, out List<string>? ruleUids))
+            {
+                ruleUids = [];
+                deleteList.Add(gatewayId, ruleUids);
+            }
+            ruleUids.Add(rule.Uid ?? "");
         }
-        deleteList[rule.RulebaseId].Add(rule.Uid ?? "");
+        if (groups.RulesWithoutGateway.Count > 0)
+        {
+            rulesToDeleteWithoutGateway.Add(rule.Uid ?? rule.Name ?? rule.Id.ToString());
+        }
     }
 
     private async Task<bool> checkAllDecertified(Rule rule)

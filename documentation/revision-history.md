@@ -10,9 +10,69 @@
   - the daily recertification check includes due generic items in the rule recertification notification
   - generic items can only be recertified for the device types assigned to the owner responsible type (settings, #5788); new JWT claim `x-hasura-generic-recert-dev-types`; without assignment no generic items can be recertified
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
+## 9.9.6 - 29.11.2026
+
+- CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
+- dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
+- dependencies: update NuGet packages (AngleSharp to 1.11.0)
+- notifications: new placeholder `@@STATECHANGE_COMMENT@@` for workflow emails (subject and body) with the comment or reason entered together with the triggering state change
+  - filled with the reason for rejecting an interface (reject popup in modelling, rejecting removed or orphaned requested interfaces), the comment of an approval and the comment of a ticket promotion
+  - also available for actions executed in the middleware and for automatic promotions triggered by the state change
+  - also available in bundled request task emails (requested connections with bundling of the same task type): a captured email keeps its placeholder values until the bundle is sent, except free text content of the caller, so the email still lists the requested connections; emails with different values are sent separately instead of being merged
+  - `@@REASON@@` remains the reason of the request; `@@CONTENT@@` is unchanged
+  - an interface rejection reason is no longer appended to the end of the email body when the body already shows it via `@@STATECHANGE_COMMENT@@`
+- REST API: `owners/get` accepts the optional `exactMatch` flag (#5833); when `true`, plain text in the `name` and `appIdExternal` filters must match the whole value (case-insensitive) instead of being matched as contains; a blank text filter combined with `exactMatch` is rejected with 400
+- UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
+  - change reports get a "Report" tab in the right sidebar listing the object versions of the reported changes (old and new rule versions, NAT translations, changed objects) and the members of their groups, fetched by id (new queries `getNetworkObjectDetailsByIds`, `getNetworkServiceDetailsByIds`, `getUserDetailsByIds`), including objects of a super manager; the links target this tab
+  - the Report and Rule tabs of rule and change reports show the objects and group members as of the generated report, independent of the current time filter; before, the imports of the All tab were used, so users without this tab (e.g. reporters, or after selecting a tenant) got no rule details in the Rule tab
+  - right sidebar tab order is All - Report - Rule; Report and Rule tab are only shown once a rule or change report has been generated
+  - clicking a change report row shows the rule versions in the Rule tab (added: new version, deleted: old version, modified: before and after); this also works for NAT rules, whose detail query `getNatRuleDetails` was rejected by the API
+  - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
+  - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
+  - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+- workflow UI: access task view, list view and planning view offer the configured task actions per task (card header, actions column; in the planning view also for implementation tasks), applied to all tasks of a bundle displayed as one; the action "Bundle tasks" is only offered on ticket level
+- workflow UI: new planning edit mode "List view" showing request and implementation tasks as table rows in the tables of the approval list view (without compliance); a header button switches between all tasks and only implementation tasks, adapting the columns; bundles displayed as one form one row (list view) or card (planning view) together with the implementation tasks of all their tasks
+- UI fix: the All tab of the right sidebar no longer lists several versions of the same object, service or user in rule reports (#4730)
+  - the version removed by the latest import was returned in addition to the new one; change reports still list all versions of their time range
+  - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
+- UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
+  - the header above the modelled objects of the variance report shows the owner name instead of being empty
+- device specific settings: export, import and snapshots (#5797)
+  - admins export the stored settings as JSON file (format `fwo-device-specific-settings`, version 1) with one entry per level, addressed by natural keys (device type name and version, management name, management and gateway name) instead of database ids; `scCredential` is exported as credential name, secrets are never exported; levels of deleted objects are left out and reported
+  - the import validates the whole file before anything is written (known keys, allowed levels, values like the settings page, unknown levels and credentials reported, never created), shows the added, changed and removed overrides per level and writes them in one transaction; mode merge (only the values of the file) or replace (the file is the complete state of the levels it names); at most 1 MiB and 10000 levels
+  - snapshots: named versions of the settings in the new table `device_specific_config_snapshot`, stored from the current settings and applied through the import preview, downloadable as file
+  - exports and snapshots are held to the import limits (1 MiB as file, 10000 levels), so every export and snapshot can be imported again; larger settings answer 409
+  - middleware REST API (admin): `GET /api/DeviceSpecificSettings` (export), `POST /api/DeviceSpecificSettings/Import` (`options.mode`, `options.dryRun`), `POST /api/DeviceSpecificSettings/Snapshots/List`, `GET /api/DeviceSpecificSettings/Snapshots/{id}`, `POST /api/DeviceSpecificSettings/Snapshots`; all with the expensive rate-limit policy
+- workflow configurations: middleware REST API for the export and import of the workflow settings page, same package format (`fwo-workflow-configuration`, version 2)
+  - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
+  - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
+  - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
+
+
+## 9.9.5 - 23.11.2026
+- security fix: a report schedule repeated with an offset below 1 (e.g. "every 0 days") made the scheduled report job loop endlessly, so no scheduled report ran any more (GHSA-6mh5-c5hj-qjwp)
+  - the report job skips such a schedule and logs an error; the other schedules of the run are processed
+  - the report job skips whole elapsed intervals of daily and weekly schedules instead of stepping through them one by one, so a start time far in the past no longer costs noticeable time on every check
+  - the schedule page refuses to save a repeated schedule with an offset below 1
+  - database: new constraint `report_schedule_repeat_positive` on `report_schedule`, default offset 1; the upgrade sets the offset of existing repeated schedules below 1 to 1 and deactivates them, so their owners review them before they run again
+- importer: the total time limit of a config file download (30 minutes) is also enforced while a read is blocked (#5415)
+  - covers the proxy and TLS handshakes, the response headers and the body, including compressed data that never decodes to any content
+  - a download cut off at the limit is reported as a failed import, never processed truncated
+  - a redirect is rejected without reading its body (GHSA-8xmf-c89r-584p)
+- notifications: new setting email priority (Low, Normal, High) per notification (`notification.email_priority`, default Normal); Low and High set the email headers Importance, Priority and X-Priority, Normal sets none; applies to all notifications edited in the notification editor, including workflow action emails; report schedule emails stay at Normal
+- UI: consistent settings layout, movable and resizable popups, login position
+  - settings pages share a two-column row layout (new `SettingsRow` component): all inputs of a page are aligned, small Bootstrap controls with width presets, switches for yes/no settings, check box groups in a wrapping grid; migrated: defaults, personal, user, password, password policy, email, importer, logging, notifications, report, recertification, compliance, modelling notifications, modelling, workflow customizing, change trigger, app data import, internet, network matrix and the external request settings in workflow customizing; the edit dialogs behind list pages keep their layout for now
+  - popups can be moved by their top strip and resized by a handle in the lower right corner (not for full screen popups, extra small popups only movable); a moved or resized popup is kept inside the window when the window shrinks; title and round close button stay visible while the popup body scrolls
+  - the login form is placed in the upper third of the page; switches, check boxes and radio buttons show the pointer cursor
+  - compliance settings: the labels "Elements per fetch" and "Available processors" are localized (new text keys)
+
 
 ## 9.9.4 - 17.11.2026
 - middleware REST API: `Rule/GetRulesByFilter` accepts `RuleUid` as an exact third selector alongside `OwnerId` and `IpAddress`; all current non-removed matches are ordered by rule ID and use the existing paging and SIEM logging behavior
+- middleware REST API: `Rule/GetRulesByFilter` gets the rule type filter `options.filter.ruleTypes` (`access` and/or `nat`) for all selectors (`OwnerId`, `IpAddress`, `RuleUid`), applied before paging
+  - contract change: without the filter only access rules are returned. Before, `IpAddress` and `RuleUid` also returned NAT rules, including the separate translated row of a NAT rule. `OwnerId` is mostly unaffected: the full owner mapping rebuild only maps access rules, but the incremental custom field mapping does not filter by rule type, so a NAT rule mapped that way was returned before and now needs `nat`
+  - every rule carries `ruleType`; NAT rules carry their translated source, destination and service in `translation`. The IP filter of a NAT rule checks its original source and destination
+  - an empty list, more than two values or any other value is rejected with 400; selector, paging and filter errors are returned together, and the SIEM entry logs the requested rule types
 - request workflow: new state action "Create external requests" (`CreateExtRequests`) implements a ticket step by step through external requests, ordered by request task and implementation task, at most one active request per ticket
   - a request task of a management with the implementation mode external ticket system is handed to Tufin SecureChange as a whole; implementation tasks with mode automatic are written directly to the firewall with the firewall write library (`ext_request.impltask_id`)
   - offered as a button, implementation tasks on targets set to manual are written as well within the scope of the action (ticket or request task); on an implementation task it writes only this one task
@@ -39,6 +99,9 @@
   - reports the middleware generates for a user (scheduled reports, `POST /api/Report/Get`, `POST /api/Compliance/Report`) now also use the user's values of these settings, as they already did for the other personal settings; so far the global values replaced them. Of these settings, only `resolveNetworkAreas` is read while generating a report (network objects of connection and variance analysis reports), so compliance reports are unchanged
   - the personal settings page saves only the settings changed on the page; a global value that changed while the page was open is no longer saved as the user's value
   - readers of global settings only read the global rows, as the API calls already do: the settings of a UI session and of the reports the middleware generates for a user apply rows of the user only for personal settings, and the rule ownership mode of the rule owner views (`v_rule_ownership_mode`, also replaced by the upgrade) and the encryption of the stored email password read only the global row
+- workflow UI: the pre-workflow ticket reference is shown in ticket dialog, ticket list and task view headlines if a label (e.g. "ChangeId") is set in the new setting `reqPreWorkflowTicketReferenceLabel` (default empty = hidden)
+- workflow UI: access task view opens full screen with access tasks first (other tasks start collapsed only next to access tasks); owner and management (access tasks) and reason (object and group tasks) use the space of fields hidden by the visibility settings, labels of all task types take less space
+- workflow UI: new Workflow Customizing setting "Object and Group Task Field Visibility" (handler, assigned, management, reason) for object and group tasks in the approval views; so far they followed the access task field visibility (management, reason) or were always shown (handler, assigned)
 
 
 ## 9.9.3 - 14.11.2026

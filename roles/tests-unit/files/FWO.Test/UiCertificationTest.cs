@@ -5,6 +5,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
+using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Recert;
 using FWO.Services.RuleTreeBuilder;
@@ -612,16 +613,9 @@ namespace FWO.Test
             Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
             userConfig.CommentRequired = false;
             SetMember(component, "actComment", "needs\"sanitizing\"");
-            SetMember(component, "managementsReport", new List<ManagementReport>
-            {
-                new()
-                {
-                    Id = 11,
-                    Rulebases = CreateRulebases(
-                        CreateRule(1, recert: true),
-                        CreateRule(2, recert: false, toBeRemoved: true))
-                }
-            });
+            SetMember(component, "managementsReport", ManagementWithLinkedRulebase(
+                CreateRule(1, recert: true),
+                CreateRule(2, recert: false, toBeRemoved: true)));
 
             await InvokePrivateTask(component, "ExecuteSelected");
 
@@ -634,9 +628,120 @@ namespace FWO.Test
                 Assert.That(apiConnection.CountQuery(RecertQueries.recertify), Is.EqualTo(2));
                 Assert.That(apiConnection.CountQuery(RecertQueries.prepareNextRecertification), Is.EqualTo(1));
                 Assert.That(apiConnection.CountQuery(RecertQueries.getOpenRecertsForRule), Is.EqualTo(1));
-                Assert.That(deleteList, Has.Count.EqualTo(1));
+                // the deletion is collected for the gateway using the rulebase, not for the rulebase
+                Assert.That(deleteList.Keys, Is.EqualTo(new List<int> { kGatewayId }));
                 Assert.That(deleteList.Values.Single(), Is.EqualTo(new List<string> { "rule-2" }));
             });
+        }
+
+        [Test]
+        public async Task ExecuteSelected_CreatesTheDecertificationDeleteTicketForTheGatewayOfTheRule()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            DecertTicketApiConnection apiConnection = new();
+            Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
+            userConfig.RecAutoCreateDeleteTicket = true;
+            userConfig.RecDeleteRuleTicketTitle = "Delete ticket";
+            SetMember(component, "managementsReport", ManagementWithLinkedRulebase(CreateRule(2, recert: false, toBeRemoved: true)));
+
+            await InvokePrivateTask(component, "ExecuteSelected");
+
+            object ticketVariables = apiConnection.Variables[apiConnection.Queries.IndexOf(RequestQueries.newTicket)]!;
+            WfTicketWriter ticket = (WfTicketWriter)ReadVariable(ticketVariables, "requestTasks")!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries.Count(query => query == RequestQueries.newTicket), Is.EqualTo(1));
+                Assert.That((string)ReadVariable(ticketVariables, "title")!, Is.EqualTo("Delete ticket FW1"));
+                Assert.That(ticket.Tasks.SelectMany(task => task.Elements.WfElementList).Select(element => (element.DeviceId, element.RuleUid)),
+                    Is.EqualTo(new List<(int?, string?)> { (kGatewayId, "rule-2") }));
+            });
+        }
+
+        [Test]
+        public async Task ExecuteSelected_CreatesNoDeleteTicketForARuleActiveOnNoGateway()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            DecertTicketApiConnection apiConnection = new();
+            Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
+            userConfig.RecAutoCreateDeleteTicket = true;
+            List<ManagementReport> managements = ManagementWithLinkedRulebase(CreateRule(2, recert: false, toBeRemoved: true));
+            managements[0].Devices = [];
+            SetMember(component, "managementsReport", managements);
+
+            await InvokePrivateTask(component, "ExecuteSelected");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.newTicket));
+                Assert.That(messages.Select(entry => entry.Message), Does.Contain(userConfig.GetText("E4005") + "rule-2"));
+            });
+        }
+
+        /// <summary>
+        /// Reads a query variable, whether the variables were passed as dictionary or as anonymous object.
+        /// </summary>
+        private static object? ReadVariable(object variables, string name)
+        {
+            return variables is IDictionary<string, object?> dictionary
+                ? dictionary[name]
+                : variables.GetType().GetProperty(name)?.GetValue(variables);
+        }
+
+        private const int kGatewayId = 5;
+        private const int kDecertRulebaseId = 101;
+
+        /// <summary>
+        /// A management whose gateway 5 ("FW1" in the ticket test harness) uses the rulebase holding the given rules.
+        /// Gateway and rulebase ids differ on purpose, as they come from separate id sequences.
+        /// </summary>
+        private static List<ManagementReport> ManagementWithLinkedRulebase(params Rule[] rules)
+        {
+            return
+            [
+                new ManagementReport
+                {
+                    Id = 11,
+                    Rulebases = [new RulebaseReport { Id = kDecertRulebaseId, Rules = rules }],
+                    Devices =
+                    [
+                        new DeviceReport
+                        {
+                            Id = kGatewayId,
+                            Name = "FW1",
+                            RulebaseLinks = [new RulebaseLink { GatewayId = kGatewayId, NextRulebaseId = kDecertRulebaseId, IsInitial = true }]
+                        }
+                    ]
+                }
+            ];
+        }
+
+        /// <summary>
+        /// Ticket test harness that also answers the recertification queries of the certification page.
+        /// </summary>
+        private sealed class DecertTicketApiConnection : TicketCreatorTest.TicketCreatorTestApiConn
+        {
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RecertQueries.recertify)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RecertQueries.prepareNextRecertification)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult(default(T)!);
+                }
+                if (query == RecertQueries.getOpenRecertsForRule)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult((T)(object)new List<Recertification>());
+                }
+                return base.SendQueryAsync<T>(query, variables, operationName, chunkingOptions);
+            }
         }
 
         private static Task<AuthenticationState> CreateAuthenticationTask(params string[] roles)

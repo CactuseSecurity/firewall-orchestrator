@@ -82,6 +82,11 @@ namespace FWO.Services.Workflow
             List<WfStateAction> stateActions = GetRelevantActions(statefulObject, scope);
             foreach (var action in stateActions.Where(x => x.Event == StateActionEvents.OfferButton.ToString()))
             {
+                // bundling regroups the tasks of the whole ticket, so it is only offered on ticket level
+                if (scope != WfObjectScopes.Ticket && action.ActionType == nameof(StateActionTypes.BundleTasks))
+                {
+                    continue;
+                }
                 if (action.Phase == "" || action.Phase == phase.ToString())
                 {
                     offeredActions.Add(action);
@@ -187,7 +192,8 @@ namespace FWO.Services.Workflow
             RequestTaskEmailBundle = BuildRequestTaskEmailBundle(group);
             try
             {
-                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn);
+                // all items of the group share their placeholder values, as these are part of the bundle key
+                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn, item.PlaceholderData);
             }
             finally
             {
@@ -372,7 +378,7 @@ namespace FWO.Services.Workflow
                 StateChangedByCreation = statefulObject.StateChangedByCreation(),
                 Phase = wfHandler.Phase.ToString(),
                 ExecutionMode = wfHandler.userConfig.ExecutionMode,
-                NotificationPlaceholders = placeholderData,
+                NotificationPlaceholders = WithStateChangeComment(placeholderData),
                 EmailBundleId = wfHandler.WorkflowEmailBundleId ?? ""
             };
         }

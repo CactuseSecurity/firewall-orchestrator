@@ -106,6 +106,21 @@ the model had not finished is not part of it.
 A caller that stopped a run waits for it to end at most `FwoAgentChatClientFactory.kStopWaitTime` (30 seconds, more
 than the longest time the harness lets a tool call finish) and then drops the connection.
 
+## Settings refresh
+
+`FwoAgentChatClientFactory` also implements `IAiSettingsRefreshClient`. Its `RefreshSettingsAsync(accessTokenProvider)`
+asks the harness to read the AI settings at once (`POST <middleware server uri>agui/settings/refresh` without body and
+with the user's JWT, see [Settings refresh](ai-harness.md#settings-refresh)) and returns how the harness applied them
+(`FWO.Data.Ai.AiSettingsApplyResult`). Only admins may ask for it. It throws an `AgentClientException` for a refused
+request (see [Failures](#failures)), a harness that cannot be reached or did not read the settings in time (504,
+`Unavailable`), no answer within 40 seconds (`kSettingsRefreshTimeout`, `Timeout`), or an answer that is larger than
+64 KiB or no valid result (`ProtocolError`).
+
+The UI calls it through `AiSettingsApplyService` after saving the AI settings (`SettingsAi.razor`) or the credential
+they reference (`SettingsCredentials.razor`), and shows the result: applied or no provider as success, the reason of
+unusable settings, a failed reading, or a harness that did not answer as warning. The settings stay saved in each case;
+a harness that did not answer applies them at its next periodic reading.
+
 ## Tool approval
 
 A tool that is not read-only runs only after the user approved it. The run then ends with one

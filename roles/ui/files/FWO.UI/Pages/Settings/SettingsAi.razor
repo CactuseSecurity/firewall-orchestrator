@@ -9,6 +9,7 @@
 @inject GlobalConfig globalConfig
 @inject UserConfig userConfig
 @inject MiddlewareClient middlewareClient
+@inject AiSettingsApplyService aiSettingsApplyService
 
 <div class="input-group">
     <h3>@(userConfig.GetText("ai_settings"))</h3>
@@ -187,13 +188,14 @@
 <div class="btn-group">
     <ExecutionModeAuthorizeView Roles="@Roles.Admin">
         <Authorized>
-            <button type="button" class="btn btn-sm btn-primary" @onclick="Save">@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+            <button type="button" class="btn btn-sm btn-primary" disabled="@workInProgress" @onclick="Save">@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
         </Authorized>
         <NotAuthorized>
             <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
         </NotAuthorized>
     </ExecutionModeAuthorizeView>
 </div>
+<InProgress Display="workInProgress" />
 
 @code
 {
@@ -228,6 +230,7 @@
     private Credential? selectedCredential;
     private List<string> offeredRoles = [];
     private bool rolesLoaded;
+    private bool workInProgress;
 
     /// <summary>
     /// Loads the AI settings, the credentials that can hold an API key or an OAuth client secret (no key pairs),
@@ -323,7 +326,8 @@
     }
 
     /// <summary>
-    /// Checks the AI settings like the AI harness does and stores them; the harness applies them at its next reading.
+    /// Checks the AI settings like the AI harness does, stores them, has the harness read them at once and shows how it
+    /// applied them. A harness that does not answer applies them at its next periodic reading.
     /// </summary>
     private async Task Save()
     {
@@ -333,13 +337,19 @@
             {
                 return;
             }
+            workInProgress = true;
             editableConfig.SetAiSettings(aiSettings);
             await globalConfig.WriteToDatabase(editableConfig, apiConnection);
-            DisplayMessageInUi(null, userConfig.GetText("save_ai_settings"), userConfig.GetText("U5301"), false);
+            AiSettingsApplyMessage applyMessage = await aiSettingsApplyService.ApplyAsync();
+            DisplayMessageInUi(null, userConfig.GetText("save_ai_settings"), applyMessage.GetText(userConfig), applyMessage.IsWarning);
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("save_ai_settings"), "", true);
+        }
+        finally
+        {
+            workInProgress = false;
         }
     }
 

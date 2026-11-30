@@ -36,6 +36,17 @@ internal static class AgUiEndpoint
     }
 
     /// <summary>
+    /// Returns the endpoint of the settings refresh of the harness below the middleware server uri.
+    /// </summary>
+    /// <param name="middlewareServerUri">Uri of the middleware server, e.g. https://host:8888/</param>
+    /// <exception cref="ArgumentNullException">The uri is null.</exception>
+    /// <exception cref="ArgumentException">The uri is relative or uses another scheme than http or https.</exception>
+    internal static Uri CreateSettingsRefresh(Uri middlewareServerUri)
+    {
+        return CreateBelow(middlewareServerUri, FwoAgentChatClientFactory.kSettingsRefreshPath);
+    }
+
+    /// <summary>
     /// Returns the given path below the middleware server uri.
     /// </summary>
     private static Uri CreateBelow(Uri middlewareServerUri, string relativePath)

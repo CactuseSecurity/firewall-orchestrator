@@ -2,6 +2,7 @@ using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Settings;
 using FWO.Api.Client;
 using FWO.Config.File;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace FWO.Ai.Harness.Hosting;
 
@@ -13,14 +14,17 @@ namespace FWO.Ai.Harness.Hosting;
 internal static class HarnessSettingsRefreshSetup
 {
     /// <summary>
-    /// Adds the services reading the AI settings at startup and every <see cref="HarnessSettings.SettingsRefreshSeconds"/>.
-    /// Requires the <see cref="AgentFactoryHolder"/> of <see cref="HarnessServerSetup.AddFwoAgentServer"/>.
+    /// Adds the services reading the AI settings at startup, every <see cref="HarnessSettings.SettingsRefreshSeconds"/>
+    /// and at once when the <see cref="AiSettingsRefreshTrigger"/> (shared with the endpoint of
+    /// <see cref="HarnessServerSetup.MapFwoAgent"/>) requests it. Requires the <see cref="AgentFactoryHolder"/> of
+    /// <see cref="HarnessServerSetup.AddFwoAgentServer"/>.
     /// </summary>
     /// <param name="services">Services of the harness server</param>
     /// <param name="settings">Settings of the harness server, naming the technical user and the refresh interval</param>
     public static IServiceCollection AddFwoAiSettingsRefresh(this IServiceCollection services, HarnessSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        services.TryAddSingleton<AiSettingsRefreshTrigger>();
         services.AddSingleton<ITechnicalUserLogin>(_ => new MiddlewareTechnicalUserLogin(settings, ConfigFile.MiddlewareServerNativeUri));
         services.AddSingleton<IAiConfigReader>(serviceProvider => new FwoAiConfigReader(serviceProvider.GetRequiredService<ITechnicalUserLogin>(),
             accessToken => new GraphQlApiConnection(ConfigFile.ApiServerUri, accessToken)));
@@ -31,7 +35,7 @@ internal static class HarnessSettingsRefreshSetup
             runtimeSettings => CreateAgentFactory(runtimeSettings, serviceProvider.GetService<ILoggerFactory>()),
             serviceProvider.GetService<ILogger<AiSettingsRefresher>>()));
         services.AddHostedService(serviceProvider => new AiSettingsRefreshService(serviceProvider.GetRequiredService<AiSettingsRefresher>(),
-            TimeSpan.FromSeconds(settings.SettingsRefreshSeconds)));
+            serviceProvider.GetRequiredService<AiSettingsRefreshTrigger>(), TimeSpan.FromSeconds(settings.SettingsRefreshSeconds)));
         return services;
     }
 

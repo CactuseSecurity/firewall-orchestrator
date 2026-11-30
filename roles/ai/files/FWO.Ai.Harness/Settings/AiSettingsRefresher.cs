@@ -9,7 +9,7 @@ namespace FWO.Ai.Harness.Settings;
 /// Reads the AI settings and applies them to the agent factory holder when they have changed: a new factory for
 /// usable settings, none for missing or invalid ones, so that runs fail with the reason. If the settings cannot be read
 /// at all, e.g. while the API is not reachable, the current factory is kept. Each change and each new failure is logged
-/// once. Not thread-safe: called by one background service only.
+/// once. Not thread-safe: called by one background service only (see <see cref="AiSettingsRefreshService"/>).
 /// </summary>
 public sealed class AiSettingsRefresher
 {
@@ -18,6 +18,7 @@ public sealed class AiSettingsRefresher
     private readonly Func<AiRuntimeSettings, FwoAgentFactory> createAgentFactory;
     private readonly ILogger logger;
     private AiRuntimeSettings? appliedSettings;
+    private AiSettingsApplyResult appliedResult = AiSettingsApplyResult.NotConfigured;
     private string? lastReadFailure;
 
     /// <summary>
@@ -44,9 +45,12 @@ public sealed class AiSettingsRefresher
     /// Reads the AI settings and applies them if they have changed since they were last applied.
     /// </summary>
     /// <param name="cancellationToken">Cancels the reading</param>
-    /// <returns>True if the settings were read, false if reading them failed.</returns>
+    /// <returns>
+    /// The state of the settings in effect: of the settings read, also if they had not changed;
+    /// <see cref="AiSettingsApplyStatus.ReadFailed"/> if reading them failed.
+    /// </returns>
     /// <exception cref="OperationCanceledException">The reading was cancelled.</exception>
-    public async Task<bool> RefreshAsync(CancellationToken cancellationToken)
+    public async Task<AiSettingsApplyResult> RefreshAsync(CancellationToken cancellationToken)
     {
         AiRuntimeSettings settings;
         try
@@ -56,7 +60,7 @@ public sealed class AiSettingsRefresher
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             LogReadFailure(exception);
-            return false;
+            return AiSettingsApplyResult.ReadFailed;
         }
         if (lastReadFailure != null)
         {
@@ -65,28 +69,27 @@ public sealed class AiSettingsRefresher
         }
         if (!settings.HasSameValues(appliedSettings))
         {
-            Apply(settings);
+            appliedResult = Apply(settings);
             appliedSettings = settings;
         }
-        return true;
+        return appliedResult;
     }
 
     /// <summary>
     /// Sets the factory of the settings in the holder, or removes the factory with the reason the settings cannot be used.
     /// </summary>
-    private void Apply(AiRuntimeSettings settings)
+    /// <returns>The state of the settings in effect.</returns>
+    private AiSettingsApplyResult Apply(AiRuntimeSettings settings)
     {
         if (!settings.IsConfigured)
         {
             agentFactories.SetUnavailable(AgentFactoryHolder.kNotConfiguredReason);
             logger.LogInformation("No AI provider is configured, the agent is not available.");
-            return;
+            return AiSettingsApplyResult.NotConfigured;
         }
         if (settings.Problem != null)
         {
-            agentFactories.SetUnavailable(settings.Problem);
-            logger.LogError("The AI settings cannot be used, the agent is not available: {Problem}", settings.Problem);
-            return;
+            return SetUnusable(settings.Problem);
         }
         try
         {
@@ -98,14 +101,25 @@ public sealed class AiSettingsRefresher
                     settings.Values.ChatEnabled, AiFunctionRoles.Serialize(settings.Values.ChatRoles),
                     settings.Values.ReasonCheckEnabled, AiFunctionRoles.Serialize(settings.Values.ReasonCheckRoles));
             }
+            return AiSettingsApplyResult.Applied;
         }
         catch (Exception exception)
         {
             // the factory and the chat client factory never put the API key into their messages
-            string reason = $"The AI settings are invalid: {exception.Message}";
-            agentFactories.SetUnavailable(reason);
-            logger.LogError("The AI settings cannot be used, the agent is not available: {Problem}", reason);
+            return SetUnusable($"The AI settings are invalid: {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// Removes the factory, so that runs fail with the reason the settings cannot be used, and logs the reason.
+    /// </summary>
+    /// <param name="reason">Why the settings cannot be used; never contains a secret</param>
+    /// <returns>The state of unusable settings with the reason.</returns>
+    private AiSettingsApplyResult SetUnusable(string reason)
+    {
+        agentFactories.SetUnavailable(reason);
+        logger.LogError("The AI settings cannot be used, the agent is not available: {Problem}", reason);
+        return AiSettingsApplyResult.Invalid(reason);
     }
 
     /// <summary>

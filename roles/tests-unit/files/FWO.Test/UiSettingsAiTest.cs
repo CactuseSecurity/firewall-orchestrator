@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using FWO.Ai.Client;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -15,20 +16,24 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
 
 namespace FWO.Test;
 
 /// <summary>
 /// Tests the AI settings page: it offers the credentials that can hold an API key and the roles of the internal LDAP for
-/// the role filters of the AI functions, checks the settings like the AI harness does before it stores them, and lets
-/// only an admin save.
+/// the role filters of the AI functions, checks the settings like the AI harness does before it stores them, lets only
+/// an admin save, and shows how the AI harness applied the saved settings.
 /// </summary>
 [TestFixture]
 [NonParallelizable]
 internal class UiSettingsAiTest
 {
     private const string kModel = "gpt-test";
+    private const string kAccessToken = "header.payload.signature";
+    private const string kHarnessReason = "The credential 5 of the AI provider was not found.";
     private const string kMarkupPayload = "<img src=x onerror=\"alert(1)\">'\"";
     private const int kApiKeyCredentialId = 3;
     private const string kApiKeyCredentialName = "openai-key";
@@ -430,7 +435,8 @@ internal class UiSettingsAiTest
     {
         List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
         RecordingSettingsApiConn apiConnection = CreateApiConnection();
-        SettingsAi component = CreateComponent(apiConnection, CreateGlobalConfig(), messages);
+        IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Applied);
+        SettingsAi component = CreateComponent(apiConnection, CreateGlobalConfig(), messages, refreshClient: refreshClient);
         await InvokePrivateTask(component, "OnInitializedAsync");
         SetMember(component, "aiSettings", new AiSettings { Provider = AiProvider.OpenAi, ContextWindowTokens = 1000, RequestTimeoutSeconds = 0 });
 
@@ -439,6 +445,7 @@ internal class UiSettingsAiTest
         Assert.Multiple(() =>
         {
             Assert.That(apiConnection.UpsertConfigCallCount, Is.Zero);
+            Assert.That(refreshClient.ReceivedCalls(), Is.Empty);
             Assert.That(messages.Single().IsError, Is.True);
             Assert.That(messages.Single().Message, Does.Contain(AiSettingsProblemTexts.GetTextKey(AiSettingsProblem.ModelMissing)));
             Assert.That(messages.Single().Message, Does.Contain(AiSettingsProblemTexts.GetTextKey(AiSettingsProblem.CredentialMissing)));
@@ -447,7 +454,61 @@ internal class UiSettingsAiTest
     }
 
     /// <summary>
-    /// Verifies that valid settings are stored as global config items, with trimmed texts.
+    /// Verifies that the harness is asked to read stored settings at once, and that its reason why it cannot use them is
+    /// shown as warning, while the settings stay stored.
+    /// </summary>
+    [Test]
+    public async Task Save_WhenHarnessCannotUseSettings_StoresThemAndShowsReasonAsWarning()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        RecordingSettingsApiConn apiConnection = CreateApiConnection();
+        IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Invalid(kHarnessReason));
+        SettingsAi component = CreateComponent(apiConnection, CreateGlobalConfig(), messages, refreshClient: refreshClient);
+        await InvokePrivateTask(component, "OnInitializedAsync");
+        SetMember(component, "aiSettings", CreateValidAnthropicSettings());
+
+        await InvokePrivateTask(component, "Save");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(1));
+            Assert.That(refreshClient.ReceivedCalls().Count(), Is.EqualTo(1));
+            Assert.That(messages.Single().Exception, Is.Null);
+            Assert.That(messages.Single().IsError, Is.True);
+            Assert.That(messages.Single().Message, Does.StartWith(AiSettingsApplyService.kInvalidTextKey).And.EndWith(kHarnessReason));
+            Assert.That(GetMember<bool>(component, "workInProgress"), Is.False);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a harness that does not answer leaves the settings stored and is shown as warning that the harness
+    /// applies them at its next reading.
+    /// </summary>
+    [Test]
+    public async Task Save_WhenHarnessDoesNotAnswer_StoresSettingsAndShowsNotConfirmedWarning()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        RecordingSettingsApiConn apiConnection = CreateApiConnection();
+        IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
+        refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AgentClientException(AgentClientFailure.Unavailable, "The AI harness could not be reached."));
+        SettingsAi component = CreateComponent(apiConnection, CreateGlobalConfig(), messages, refreshClient: refreshClient);
+        await InvokePrivateTask(component, "OnInitializedAsync");
+        SetMember(component, "aiSettings", CreateValidAnthropicSettings());
+
+        await InvokePrivateTask(component, "Save");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(1));
+            Assert.That(messages.Single().IsError, Is.True);
+            Assert.That(messages.Single().Message, Is.EqualTo(AiSettingsApplyService.kNotConfirmedTextKey));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that valid settings are stored as global config items, with trimmed texts, and that the harness applying
+    /// them is confirmed.
     /// </summary>
     [Test]
     public async Task Save_WithValidSettings_StoresConfigItems()
@@ -472,6 +533,7 @@ internal class UiSettingsAiTest
         Assert.Multiple(() =>
         {
             Assert.That(messages.Single().IsError, Is.False);
+            Assert.That(messages.Single().Message, Is.EqualTo(AiSettingsApplyService.kAppliedTextKey));
             Assert.That(apiConnection.LastUpsertConfigItems.All(item => item.User == 0), Is.True);
             Assert.That(storedValues[AiSettings.kProviderKey], Is.EqualTo("Anthropic"));
             Assert.That(storedValues[AiSettings.kModelKey], Is.EqualTo(kModel));
@@ -940,7 +1002,29 @@ internal class UiSettingsAiTest
         context.Services.AddSingleton<GlobalConfig>(globalConfig);
         context.Services.AddSingleton<UserConfig>(CreateUserConfig(role));
         context.Services.AddSingleton<MiddlewareClient>(CreateMiddlewareClient());
+        context.Services.AddSingleton(CreateApplyService(null));
         return context;
+    }
+
+    /// <summary>
+    /// Creates the service having the harness read the settings, with the given refresh client or one reporting the
+    /// settings as applied.
+    /// </summary>
+    private static AiSettingsApplyService CreateApplyService(IAiSettingsRefreshClient? refreshClient)
+    {
+        IAccessTokenSource accessTokenSource = Substitute.For<IAccessTokenSource>();
+        accessTokenSource.GetAccessToken().Returns(kAccessToken);
+        return new AiSettingsApplyService(refreshClient ?? CreateRefreshClient(AiSettingsApplyResult.Applied), accessTokenSource);
+    }
+
+    /// <summary>
+    /// Creates a refresh client returning the given result.
+    /// </summary>
+    private static IAiSettingsRefreshClient CreateRefreshClient(AiSettingsApplyResult result)
+    {
+        IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
+        refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>()).Returns(result);
+        return refreshClient;
     }
 
     private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context)
@@ -952,13 +1036,15 @@ internal class UiSettingsAiTest
     }
 
     private static SettingsAi CreateComponent(ApiConnection apiConnection, GlobalConfig globalConfig,
-        List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null, MiddlewareClient? middlewareClient = null)
+        List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null, MiddlewareClient? middlewareClient = null,
+        IAiSettingsRefreshClient? refreshClient = null)
     {
         SettingsAi component = new();
         SetMember(component, "apiConnection", apiConnection);
         SetMember(component, "globalConfig", globalConfig);
         SetMember(component, "userConfig", CreateUserConfig(Roles.Admin));
         SetMember(component, "middlewareClient", middlewareClient ?? CreateMiddlewareClient());
+        SetMember(component, "aiSettingsApplyService", CreateApplyService(refreshClient));
         SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
         {
             messages?.Add((exception, title, message, isError));

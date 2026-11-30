@@ -1,5 +1,6 @@
 using AGUI.Client;
 using FWO.Ai.Client.AgUi;
+using FWO.Data.Ai;
 using Microsoft.Extensions.AI;
 
 namespace FWO.Ai.Client;
@@ -7,11 +8,12 @@ namespace FWO.Ai.Client;
 /// <summary>
 /// Creates the chat clients of the FWO agent on the AG-UI endpoint of the FWO AI harness, published by the middleware's
 /// Apache at <c>&lt;middleware server uri&gt;agui</c>, and sends the stop requests of the harness
-/// (<c>&lt;middleware server uri&gt;agui/stop</c>). Each chat client is the AG-UI chat client of the AG-UI .NET SDK
-/// (<see cref="AGUIChatClient"/>) on a transport sending the runs with the user's JWT. The harness is stateless: a
-/// caller sends the whole conversation with every run, see <see cref="AgentConversation"/>.
+/// (<c>&lt;middleware server uri&gt;agui/stop</c>) and its settings refreshes (<c>&lt;middleware server uri&gt;agui/settings/refresh</c>).
+/// Each chat client is the AG-UI chat client of the AG-UI .NET SDK (<see cref="AGUIChatClient"/>) on a transport sending
+/// the runs with the user's JWT. The harness is stateless: a caller sends the whole conversation with every run, see
+/// <see cref="AgentConversation"/>.
 /// </summary>
-public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDisposable
+public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IAiSettingsRefreshClient, IDisposable
 {
     /// <summary>
     /// Path of the AG-UI endpoint relative to the middleware server uri. Keep in step with HarnessServerSetup.kAgUiPath
@@ -24,6 +26,21 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     /// on to the harness as well. Keep in step with HarnessServerSetup.kStopPath of the harness.
     /// </summary>
     public const string kStopPath = kAgUiPath + "/stop";
+
+    /// <summary>
+    /// Path of the settings refresh relative to the middleware server uri, below the AG-UI path, so that the Apache passes
+    /// it on to the harness as well. Keep in step with HarnessServerSetup.kSettingsRefreshPath of the harness.
+    /// </summary>
+    public const string kSettingsRefreshPath = kAgUiPath + "/settings/refresh";
+
+    /// <summary>
+    /// Longest time to wait for the answer to a settings refresh: longer than the harness waits for the reading of the
+    /// settings (HarnessSettings.kDefaultSettingsRefreshWaitTime, 30 seconds).
+    /// </summary>
+    public static readonly TimeSpan kSettingsRefreshTimeout = TimeSpan.FromSeconds(40);
+
+    /// <summary>Maximum size of the answer to a settings refresh (64 KiB): a status and the reason of unusable settings.</summary>
+    internal const long kMaxSettingsRefreshResponseBytes = 64L * 1024;
 
     /// <summary>
     /// Longest time a caller waits for a run it stopped to end before it drops the connection: longer than the longest
@@ -72,6 +89,7 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
     {
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
         StopEndpoint = AgUiEndpoint.CreateStop(middlewareServerUri);
+        SettingsRefreshEndpoint = AgUiEndpoint.CreateSettingsRefresh(middlewareServerUri);
         this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         httpClient = CreateHttpClient();
         ownsHttpClient = true;
@@ -89,6 +107,7 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
         ArgumentNullException.ThrowIfNull(httpClient);
         Endpoint = AgUiEndpoint.Create(middlewareServerUri);
         StopEndpoint = AgUiEndpoint.CreateStop(middlewareServerUri);
+        SettingsRefreshEndpoint = AgUiEndpoint.CreateSettingsRefresh(middlewareServerUri);
         this.idleTimeout = ValidateIdleTimeout(idleTimeout);
         this.httpClient = httpClient;
         ownsHttpClient = false;
@@ -99,6 +118,12 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
 
     /// <summary>The endpoint the stop requests are posted to.</summary>
     internal Uri StopEndpoint { get; }
+
+    /// <summary>The endpoint the settings refreshes are posted to.</summary>
+    internal Uri SettingsRefreshEndpoint { get; }
+
+    /// <summary>Longest time to wait for the answer to a settings refresh, see <see cref="kSettingsRefreshTimeout"/>.</summary>
+    internal TimeSpan SettingsRefreshTimeout { get; init; } = kSettingsRefreshTimeout;
 
     /// <summary>The HTTP client the runs are sent with.</summary>
     internal HttpClient HttpClient => httpClient;
@@ -129,6 +154,17 @@ public sealed class FwoAgentChatClientFactory : IFwoAgentChatClientFactory, IDis
         ArgumentNullException.ThrowIfNull(accessTokenProvider);
         ObjectDisposedException.ThrowIf(disposed, this);
         return AgUiStopRequest.SendAsync(httpClient, StopEndpoint, runId, accessTokenProvider, kStopRequestTimeout, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ObjectDisposedException">The factory has been disposed.</exception>
+    public Task<AiSettingsApplyResult> RefreshSettingsAsync(Func<CancellationToken, Task<string?>> accessTokenProvider,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accessTokenProvider);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return AgUiSettingsRefreshRequest.SendAsync(httpClient, SettingsRefreshEndpoint, accessTokenProvider, SettingsRefreshTimeout,
+            kMaxSettingsRefreshResponseBytes, cancellationToken);
     }
 
     /// <summary>

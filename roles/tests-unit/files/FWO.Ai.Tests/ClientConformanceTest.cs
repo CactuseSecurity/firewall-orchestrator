@@ -111,4 +111,17 @@ internal class ClientConformanceTest
         Assert.That(RunRegistry.IsValidRunId(AgentConversation.CreateRunId()), Is.True);
         Assert.That(FwoAgentChatClientFactory.kStopWaitTime, Is.GreaterThan(TimeSpan.FromSeconds(HarnessSettings.kMaxToolStopGraceSeconds)));
     }
+
+    /// <summary>
+    /// Verifies that the client posts the settings refresh to the path of the harness, and waits longer for its answer
+    /// than the harness waits for the reading of the settings, so that the client gets the 504 of the harness rather
+    /// than a timeout of its own.
+    /// </summary>
+    [Test]
+    public void SettingsRefreshContract_MatchesHarness()
+    {
+        Assert.That(kPathSeparator + FwoAgentChatClientFactory.kSettingsRefreshPath, Is.EqualTo(HarnessServerSetup.kSettingsRefreshPath));
+        Assert.That(FwoAgentChatClientFactory.kSettingsRefreshTimeout, Is.GreaterThan(HarnessSettings.kDefaultSettingsRefreshWaitTime));
+        Assert.That(new HarnessSettings().SettingsRefreshWaitTime, Is.EqualTo(HarnessSettings.kDefaultSettingsRefreshWaitTime));
+    }
 }

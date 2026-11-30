@@ -54,6 +54,13 @@ public class HarnessSettings
     public const int kMaxSettingsRefreshSeconds = 3600;
 
     /// <summary>
+    /// Longest time a settings refresh waits for the reading of the AI settings it requested, see
+    /// <see cref="AiSettingsRefreshEndpoint"/>. The UI waits a little longer for the answer
+    /// (FwoAgentChatClientFactory.kSettingsRefreshTimeout), keep both in step.
+    /// </summary>
+    internal static readonly TimeSpan kDefaultSettingsRefreshWaitTime = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Default time in seconds a tool call going on gets to finish after the user stopped its run, see
     /// <see cref="Agent.RunStop"/>.
     /// </summary>
@@ -126,6 +133,12 @@ public class HarnessSettings
     /// set by tests only.
     /// </summary>
     internal TimeSpan KeepAliveInterval { get; init; } = KeepAliveAgent.kDefaultInterval;
+
+    /// <summary>
+    /// Longest time a settings refresh waits for the reading it requested, see <see cref="AiSettingsRefreshEndpoint"/>.
+    /// Not read from the configuration, as the timeout of the FWO UI depends on it; set by tests only.
+    /// </summary>
+    internal TimeSpan SettingsRefreshWaitTime { get; init; } = kDefaultSettingsRefreshWaitTime;
 
     /// <summary>
     /// Reads and checks the settings of the harness server.

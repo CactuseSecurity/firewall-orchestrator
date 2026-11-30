@@ -47,16 +47,17 @@ internal class HarnessAiSettingsRefresherTest
     }
 
     /// <summary>
-    /// Verifies that usable settings set a factory created from them.
+    /// Verifies that usable settings set a factory created from them, and are reported as applied.
     /// </summary>
     [Test]
     public async Task RefreshAsync_WithUsableSettings_SetsFactory()
     {
         source.Settings = CreateSettings(kModel);
 
-        bool read = await CreateRefresher().RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult result = await CreateRefresher().RefreshAsync(CancellationToken.None);
 
-        Assert.That(read, Is.True);
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.Applied));
+        Assert.That(result.Detail, Is.Null);
         Assert.That(holder.HasFactory, Is.True);
         Assert.That(createdClients, Has.Count.EqualTo(1));
         Assert.That(logger.Count(LogLevel.Information), Is.EqualTo(1));
@@ -86,6 +87,41 @@ internal class HarnessAiSettingsRefresherTest
     }
 
     /// <summary>
+    /// Verifies that the result of unchanged settings is the result of their first reading, also for settings that
+    /// cannot be used, so that a refresh after saving unchanged settings reports their state.
+    /// </summary>
+    [Test]
+    public async Task RefreshAsync_WithUnchangedSettings_ReportsStateOfFirstReading()
+    {
+        AiSettingsRefresher refresher = CreateRefresher();
+        source.Settings = CreateSettings(kModel);
+        await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult unchangedUsable = await refresher.RefreshAsync(CancellationToken.None);
+        source.Settings = new AiRuntimeSettings(CreateSettings(kModel).Values, problem: kProblem);
+        await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult unchangedProblem = await refresher.RefreshAsync(CancellationToken.None);
+
+        Assert.That(unchangedUsable.Status, Is.EqualTo(AiSettingsApplyStatus.Applied));
+        Assert.That(unchangedProblem.Status, Is.EqualTo(AiSettingsApplyStatus.Invalid));
+        Assert.That(unchangedProblem.Detail, Is.EqualTo(kProblem));
+        Assert.That(logger.Count(LogLevel.Error), Is.EqualTo(1));
+    }
+
+    /// <summary>
+    /// Verifies that settings without provider are reported as not configured already at the first reading.
+    /// </summary>
+    [Test]
+    public async Task RefreshAsync_WithoutProviderAtFirstReading_ReportsNotConfigured()
+    {
+        source.Settings = new AiRuntimeSettings(new AiSettings());
+
+        AiSettingsApplyResult result = await CreateRefresher().RefreshAsync(CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
+        Assert.That(holder.HasFactory, Is.False);
+    }
+
+    /// <summary>
     /// Verifies that removing the provider on the settings page removes the factory.
     /// </summary>
     [Test]
@@ -96,8 +132,9 @@ internal class HarnessAiSettingsRefresherTest
         await refresher.RefreshAsync(CancellationToken.None);
 
         source.Settings = new AiRuntimeSettings(new AiSettings());
-        await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult result = await refresher.RefreshAsync(CancellationToken.None);
 
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
         Assert.That(holder.HasFactory, Is.False);
         Assert.That(holder.UnavailableReason, Is.EqualTo(AgentFactoryHolder.kNotConfiguredReason));
         Assert.That(createdClients[0].DisposeCount, Is.EqualTo(1));
@@ -112,8 +149,10 @@ internal class HarnessAiSettingsRefresherTest
     {
         source.Settings = new AiRuntimeSettings(CreateSettings(kModel).Values, problem: kProblem);
 
-        await CreateRefresher().RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult result = await CreateRefresher().RefreshAsync(CancellationToken.None);
 
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.Invalid));
+        Assert.That(result.Detail, Is.EqualTo(kProblem));
         Assert.That(holder.HasFactory, Is.False);
         Assert.That(holder.UnavailableReason, Is.EqualTo(kProblem));
         Assert.That(createdClients, Is.Empty);
@@ -129,8 +168,11 @@ internal class HarnessAiSettingsRefresherTest
         source.Settings = CreateSettings(kModel);
         AiSettingsRefresher refresher = new(source, holder, _ => throw new ArgumentException(kRefusal), logger);
 
-        await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult result = await refresher.RefreshAsync(CancellationToken.None);
 
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.Invalid));
+        Assert.That(result.Detail, Is.EqualTo($"The AI settings are invalid: {kRefusal}"));
+        Assert.That(result.Detail, Does.Not.Contain(kApiKey));
         Assert.That(holder.HasFactory, Is.False);
         Assert.That(holder.UnavailableReason, Is.EqualTo($"The AI settings are invalid: {kRefusal}"));
         Assert.That(logger.Count(LogLevel.Error), Is.EqualTo(1));
@@ -148,15 +190,16 @@ internal class HarnessAiSettingsRefresherTest
         await refresher.RefreshAsync(CancellationToken.None);
 
         source.Failure = new HttpRequestException("API not reachable");
-        bool firstRead = await refresher.RefreshAsync(CancellationToken.None);
-        bool secondRead = await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult firstRead = await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult secondRead = await refresher.RefreshAsync(CancellationToken.None);
         bool hadFactoryWhileFailing = holder.HasFactory;
         source.Failure = null;
-        bool readAgain = await refresher.RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult readAgain = await refresher.RefreshAsync(CancellationToken.None);
 
-        Assert.That(firstRead, Is.False);
-        Assert.That(secondRead, Is.False);
-        Assert.That(readAgain, Is.True);
+        Assert.That(firstRead.Status, Is.EqualTo(AiSettingsApplyStatus.ReadFailed));
+        Assert.That(firstRead.Detail, Is.Null);
+        Assert.That(secondRead.Status, Is.EqualTo(AiSettingsApplyStatus.ReadFailed));
+        Assert.That(readAgain.Status, Is.EqualTo(AiSettingsApplyStatus.Applied));
         Assert.That(hadFactoryWhileFailing, Is.True);
         Assert.That(createdClients, Has.Count.EqualTo(1));
         Assert.That(createdClients[0].DisposeCount, Is.Zero);
@@ -173,9 +216,9 @@ internal class HarnessAiSettingsRefresherTest
     {
         source.Failure = new HttpRequestException("API not reachable");
 
-        bool read = await CreateRefresher().RefreshAsync(CancellationToken.None);
+        AiSettingsApplyResult result = await CreateRefresher().RefreshAsync(CancellationToken.None);
 
-        Assert.That(read, Is.False);
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.ReadFailed));
         Assert.That(holder.HasFactory, Is.False);
         Assert.That(logger.Entries.Single().Message, Does.Contain("the agent stays unavailable"));
     }

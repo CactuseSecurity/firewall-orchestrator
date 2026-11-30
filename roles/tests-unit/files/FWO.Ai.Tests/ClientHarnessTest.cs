@@ -1,7 +1,9 @@
 using FWO.Ai.Client;
 using FWO.Ai.Client.ReasonChecks;
 using FWO.Ai.Harness.Hosting;
+using FWO.Ai.Harness.Settings;
 using FWO.Basics;
+using FWO.Data.Ai;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
@@ -435,6 +437,28 @@ internal class ClientHarnessTest
         Assert.That(stoppedRun.Errors, Is.Empty);
         Assert.That(stoppedRun.Conversation?.Select(message => message.Text), Is.EqualTo(kQuestionAndStopNote));
         Assert.That(stoppingUnknownRun, Is.False);
+    }
+
+    /// <summary>
+    /// Verifies that the settings refresh of the client gets the state of the settings the harness read for an admin,
+    /// and that the harness refuses it for other users.
+    /// </summary>
+    [Test]
+    public async Task RefreshSettings_AsAdmin_GetsStateOfHarnessAndOtherUsersAreRefused()
+    {
+        FakeAiSettingsSource source = new() { Settings = new AiRuntimeSettings(new AiSettings()) };
+        await using WebApplication app = await HarnessTestServer.StartWithSettingsRefresh(new HarnessSettings(), source);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        string adminToken = McpTestServer.CreateMiddlewareToken(Roles.Admin);
+        string reporterToken = McpTestServer.CreateMiddlewareToken(Roles.Reporter);
+
+        AiSettingsApplyResult result = await factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(adminToken)).WaitAsync(kStopWaitTimeout);
+        AgentClientException? refusal = Assert.ThrowsAsync<AgentClientException>(() =>
+            factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(reporterToken)));
+
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
+        Assert.That(refusal?.Failure, Is.EqualTo(AgentClientFailure.Forbidden));
     }
 
     /// <summary>

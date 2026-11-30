@@ -1,11 +1,13 @@
 using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Mcp;
+using FWO.Ai.Harness.Settings;
 using FWO.Basics;
 using FWO.Config.File;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using System.Net.Http.Headers;
 
@@ -15,6 +17,7 @@ namespace FWO.Ai.Harness.Hosting;
 /// Service and pipeline setup of the harness server, used by Program and by the unit tests. The server offers the
 /// agent of the FWO users over AG-UI (Agent-User Interaction Protocol): a client posts a run and receives the answer
 /// as server-sent events (see <see cref="AgUiRunEndpoint"/>), and may stop a run of its user (see <see cref="RunStopEndpoint"/>).
+/// An admin may have the AI settings read at once after saving them (see <see cref="AiSettingsRefreshEndpoint"/>).
 /// </summary>
 internal static class HarnessServerSetup
 {
@@ -27,11 +30,21 @@ internal static class HarnessServerSetup
     /// </summary>
     public const string kStopPath = kAgUiPath + "/stop";
 
+    /// <summary>
+    /// Path of the settings refresh, below the AG-UI path, so that the reverse proxy passing on the AG-UI path passes it
+    /// on as well. Keep in step with FwoAgentChatClientFactory.kSettingsRefreshPath of the client.
+    /// </summary>
+    public const string kSettingsRefreshPath = kAgUiPath + "/settings/refresh";
+
+    /// <summary>Authorization policy of the requests only admins may send, see <see cref="CreateAdminPolicy"/>.</summary>
+    public const string kAdminPolicy = "fwo-admin";
+
     private const string kBearerScheme = "Bearer";
 
     /// <summary>
     /// Accepts the JWTs issued by the middleware server, validated with the given public key. By default only users
-    /// holding an FWO user role and a directory identity are authorized, see <see cref="CreateFwoUserPolicy"/>.
+    /// holding an FWO user role and a directory identity are authorized, see <see cref="CreateFwoUserPolicy"/>; the
+    /// <see cref="kAdminPolicy"/> requires the role admin in addition.
     /// </summary>
     public static IServiceCollection AddFwoJwtAuthentication(this IServiceCollection services, SecurityKey jwtPublicKey)
     {
@@ -45,14 +58,17 @@ internal static class HarnessServerSetup
             options.MapInboundClaims = false;
             options.TokenValidationParameters = JwtValidation.CreateParameters(jwtPublicKey);
         });
-        services.AddAuthorizationBuilder().SetDefaultPolicy(CreateFwoUserPolicy());
+        services.AddAuthorizationBuilder()
+            .SetDefaultPolicy(CreateFwoUserPolicy())
+            .AddPolicy(kAdminPolicy, CreateAdminPolicy());
         return services;
     }
 
     /// <summary>
     /// Adds the services of the AG-UI server: the holder of the agent factory, the registry of the runs going on, the
-    /// JSON options of the AG-UI contracts and the rate limiting. The server is stateless: each request runs on a session
-    /// of its own, and the client sends the whole conversation with every run (see <see cref="TurnInput"/>).
+    /// trigger of the settings refresh, the JSON options of the AG-UI contracts and the rate limiting. The server is
+    /// stateless: each request runs on a session of its own, and the client sends the whole conversation with every run
+    /// (see <see cref="TurnInput"/>).
     /// </summary>
     /// <param name="services">Services of the harness server</param>
     /// <param name="settings">Settings of the harness server</param>
@@ -67,6 +83,8 @@ internal static class HarnessServerSetup
         // registered by a factory, as the service provider only disposes the singletons it created
         services.AddSingleton(_ => agentFactories);
         services.AddSingleton<RunRegistry>();
+        // shared with the reading of the settings, see HarnessSettingsRefreshSetup
+        services.TryAddSingleton<AiSettingsRefreshTrigger>();
         // registers the JSON options of the AG-UI contracts, which the endpoints read and write
         services.AddAGUIServer();
         services.AddFwoHarnessRateLimiting(settings.RunsPerMinute, settings.MaxConcurrentRunsPerUser);
@@ -75,7 +93,8 @@ internal static class HarnessServerSetup
 
     /// <summary>
     /// Maps the AG-UI endpoint at <see cref="kAgUiPath"/> and the stop request at <see cref="kStopPath"/>, reachable only
-    /// with a valid JWT of a user holding an FWO user role and rate limited per user (see <see cref="HarnessRateLimiting"/>).
+    /// with a valid JWT of a user holding an FWO user role and rate limited per user (see <see cref="HarnessRateLimiting"/>),
+    /// and the settings refresh at <see cref="kSettingsRefreshPath"/>, reachable only for admins and one at a time per user.
     /// The AG-UI endpoint runs a limited number of runs per user at a time and limits the request body size
     /// (<see cref="HarnessSettings.MaxRequestBodyBytes"/>). Each request runs the agent of the calling user, which calls
     /// the MCP server with the JWT of the request. The server starts without AI settings; while none are in effect, e.g.
@@ -94,6 +113,10 @@ internal static class HarnessServerSetup
         app.MapPost(kStopPath, RunStopEndpoint.Stop)
             .RequireAuthorization()
             .WithMetadata(new RequestSizeLimitAttribute(RunStopEndpoint.kMaxRequestBodyBytes));
+        app.MapPost(kSettingsRefreshPath, AiSettingsRefreshEndpoint.RefreshAsync)
+            .RequireAuthorization(kAdminPolicy)
+            .RequireRateLimiting(HarnessRateLimiting.kSettingsRefreshPolicy)
+            .WithMetadata(new RequestSizeLimitAttribute(AiSettingsRefreshEndpoint.kMaxRequestBodyBytes));
         return app;
     }
 
@@ -150,8 +173,26 @@ internal static class HarnessServerSetup
     /// </summary>
     private static AuthorizationPolicy CreateFwoUserPolicy()
     {
-        return FwoUserPolicy.CreateBuilder()
-            .RequireAssertion(context => !string.IsNullOrWhiteSpace(context.User.FindFirst(JwtClaimTypes.kUserDn)?.Value))
+        return CreateFwoUserPolicyBuilder().Build();
+    }
+
+    /// <summary>
+    /// Requires what <see cref="CreateFwoUserPolicy"/> requires, and the role <see cref="Roles.Admin"/>
+    /// (<see cref="JwtClaimTypes.kRole"/>), which alone may change the AI settings.
+    /// </summary>
+    private static AuthorizationPolicy CreateAdminPolicy()
+    {
+        return CreateFwoUserPolicyBuilder()
+            .RequireAssertion(context => context.User.FindAll(JwtClaimTypes.kRole).Any(role => role.Value == Roles.Admin))
             .Build();
+    }
+
+    /// <summary>
+    /// Returns the builder of <see cref="CreateFwoUserPolicy"/>, for policies requiring more.
+    /// </summary>
+    private static AuthorizationPolicyBuilder CreateFwoUserPolicyBuilder()
+    {
+        return FwoUserPolicy.CreateBuilder()
+            .RequireAssertion(context => !string.IsNullOrWhiteSpace(context.User.FindFirst(JwtClaimTypes.kUserDn)?.Value));
     }
 }

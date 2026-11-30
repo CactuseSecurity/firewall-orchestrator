@@ -21,6 +21,15 @@ internal static class HarnessRateLimiting
     /// </summary>
     public const string kRunPolicy = "agent-run";
 
+    /// <summary>
+    /// Policy of the settings refresh: one refresh per user at a time, without waiting. Refreshes requested at the same
+    /// time share one reading of the settings anyway, and each refresh also counts against the budget of runs.
+    /// </summary>
+    public const string kSettingsRefreshPolicy = "settings-refresh";
+
+    /// <summary>Settings refreshes a user may request at the same time.</summary>
+    private const int kConcurrentSettingsRefreshesPerUser = 1;
+
     /// <summary>Retry hint for rejected requests.</summary>
     public const int kRetryAfterSeconds = 60;
 
@@ -39,13 +48,14 @@ internal static class HarnessRateLimiting
     }
 
     /// <summary>
-    /// Configures the run budget, the run policy and the rejection response.
+    /// Configures the run budget, the run policy, the settings refresh policy and the rejection response.
     /// </summary>
     internal static void Configure(RateLimiterOptions options, int runsPerMinute, int concurrentRunsPerUser)
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.GlobalLimiter = CreateBudgetLimiter(runsPerMinute);
         options.AddPolicy(kRunPolicy, context => CreateRunPartition(context, concurrentRunsPerUser));
+        options.AddPolicy(kSettingsRefreshPolicy, context => CreateRunPartition(context, kConcurrentSettingsRefreshesPerUser));
         options.OnRejected = (context, _) =>
         {
             context.HttpContext.Response.Headers.RetryAfter = kRetryAfterSeconds.ToString();
@@ -71,7 +81,7 @@ internal static class HarnessRateLimiting
     }
 
     /// <summary>
-    /// Creates the per-user partition of the run policy: the given number of runs at a time, without a queue.
+    /// Creates the per-user partition of a concurrency policy: the given number of requests at a time, without a queue.
     /// </summary>
     internal static RateLimitPartition<string> CreateRunPartition(HttpContext context, int concurrentRunsPerUser)
     {

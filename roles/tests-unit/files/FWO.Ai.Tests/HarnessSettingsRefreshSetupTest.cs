@@ -18,6 +18,7 @@ internal class HarnessSettingsRefreshSetupTest
 {
     private const int kExpectedLoads = 3;
     private static readonly TimeSpan kShortInterval = TimeSpan.FromMilliseconds(10);
+    private static readonly TimeSpan kLongInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan kWaitTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan kPollInterval = TimeSpan.FromMilliseconds(10);
 
@@ -31,7 +32,7 @@ internal class HarnessSettingsRefreshSetupTest
         FakeAiSettingsSource source = new() { Failure = new HttpRequestException("API not reachable") };
         using AgentFactoryHolder holder = new();
         AiSettingsRefresher refresher = new(source, holder, _ => throw new InvalidOperationException("no factory expected"));
-        using AiSettingsRefreshService service = new(refresher, kShortInterval);
+        using AiSettingsRefreshService service = new(refresher, new AiSettingsRefreshTrigger(), kShortInterval);
 
         await service.StartAsync(CancellationToken.None);
         bool readRepeatedly = await WaitUntil(() => source.Loads >= kExpectedLoads);
@@ -45,16 +46,63 @@ internal class HarnessSettingsRefreshSetupTest
     }
 
     /// <summary>
-    /// Verifies that the service needs a refresher and a positive interval.
+    /// Verifies that a requested reading starts at once instead of after the interval, and that the request gets the
+    /// result of that reading.
     /// </summary>
     [Test]
-    public void RefreshService_WithoutRefresherOrInterval_Throws()
+    public async Task RefreshService_WithRequest_ReadsAtOnceAndAnswersWithResult()
+    {
+        FakeAiSettingsSource source = new() { Settings = new AiRuntimeSettings(new AiSettings()) };
+        using AgentFactoryHolder holder = new();
+        AiSettingsRefresher refresher = new(source, holder, _ => throw new InvalidOperationException("no factory expected"));
+        AiSettingsRefreshTrigger trigger = new();
+        using AiSettingsRefreshService service = new(refresher, trigger, kLongInterval);
+
+        await service.StartAsync(CancellationToken.None);
+        bool readAtStart = await WaitUntil(() => source.Loads == 1);
+        AiSettingsApplyResult result = await trigger.RequestRefreshAsync().WaitAsync(kWaitTimeout);
+        int loadsAfterRequest = source.Loads;
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.That(readAtStart, Is.True);
+        Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
+        Assert.That(loadsAfterRequest, Is.EqualTo(2));
+    }
+
+    /// <summary>
+    /// Verifies that a request still open when the service stops is cancelled rather than left waiting.
+    /// </summary>
+    [Test]
+    public async Task RefreshService_WhenStopped_CancelsOpenRequests()
+    {
+        BlockingAiSettingsSource source = new();
+        using AgentFactoryHolder holder = new();
+        AiSettingsRefresher refresher = new(source, holder, _ => throw new InvalidOperationException("no factory expected"));
+        AiSettingsRefreshTrigger trigger = new();
+        using AiSettingsRefreshService service = new(refresher, trigger, kLongInterval);
+
+        await service.StartAsync(CancellationToken.None);
+        await source.Started.WaitAsync(kWaitTimeout);
+        Task<AiSettingsApplyResult> request = trigger.RequestRefreshAsync();
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.CatchAsync<OperationCanceledException>(async () => await request.WaitAsync(kWaitTimeout));
+        Assert.That(service.ExecuteTask?.IsCompletedSuccessfully, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that the service needs a refresher, a trigger and a positive interval.
+    /// </summary>
+    [Test]
+    public void RefreshService_WithoutRefresherTriggerOrInterval_Throws()
     {
         using AgentFactoryHolder holder = new();
         AiSettingsRefresher refresher = new(new FakeAiSettingsSource(), holder, _ => throw new InvalidOperationException());
+        AiSettingsRefreshTrigger trigger = new();
 
-        Assert.Throws<ArgumentNullException>(() => _ = new AiSettingsRefreshService(null!, kShortInterval));
-        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new AiSettingsRefreshService(refresher, TimeSpan.Zero));
+        Assert.Throws<ArgumentNullException>(() => _ = new AiSettingsRefreshService(null!, trigger, kShortInterval));
+        Assert.Throws<ArgumentNullException>(() => _ = new AiSettingsRefreshService(refresher, null!, kShortInterval));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new AiSettingsRefreshService(refresher, trigger, TimeSpan.Zero));
     }
 
     /// <summary>
@@ -78,6 +126,23 @@ internal class HarnessSettingsRefreshSetupTest
         Assert.That(services.Any(service => service.ServiceType == typeof(IAiConfigReader)), Is.True);
         Assert.That(serviceProvider.GetServices<IHostedService>().OfType<AiSettingsRefreshService>().Count(), Is.EqualTo(1));
         Assert.That(holder.HasFactory, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that the agent server and the settings refresh share one trigger, so that the endpoint of the agent
+    /// server wakes up the reading service, whichever of both setups registers it first.
+    /// </summary>
+    [Test]
+    public void AddFwoAiSettingsRefresh_SharesTriggerWithAgentServer()
+    {
+        using AgentFactoryHolder holder = new();
+        ServiceCollection services = new();
+        services.AddFwoAiSettingsRefresh(new HarnessSettings());
+        HarnessServerSetup.AddFwoAgentServer(services, new HarnessSettings(), holder);
+
+        int triggerRegistrations = services.Count(service => service.ServiceType == typeof(AiSettingsRefreshTrigger));
+
+        Assert.That(triggerRegistrations, Is.EqualTo(1));
     }
 
     /// <summary>
@@ -146,6 +211,24 @@ internal class HarnessSettingsRefreshSetupTest
             Endpoint = "http://127.0.0.1:11434",
             ContextWindowTokens = HarnessTestSetup.kContextWindowTokens
         };
+    }
+
+    /// <summary>
+    /// Source of the settings whose reading never ends until it is cancelled.
+    /// </summary>
+    private sealed class BlockingAiSettingsSource : IAiSettingsSource
+    {
+        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes when the first reading has started.</summary>
+        internal Task Started => started.Task;
+
+        public async Task<AiRuntimeSettings> LoadAsync(CancellationToken cancellationToken)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("The reading only ends by cancellation.");
+        }
     }
 
     /// <summary>

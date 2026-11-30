@@ -50,7 +50,7 @@ internal class HarnessServerTest
     private const int kSingleConcurrentRun = 1;
     private const int kTwoConcurrentRuns = 2;
     private const int kTokenLifetimeMinutes = 5;
-    private const int kMappedEndpoints = 2;
+    private const int kMappedEndpoints = 3;
     private const long kSmallBodyLimit = 64L * 1024;
 
     private static readonly List<string> kApprovedValues = [kValue];
@@ -493,10 +493,11 @@ internal class HarnessServerTest
     /// <summary>
     /// Verifies that the AG-UI endpoint carries the run policy and the default body size limit, that the stop request
     /// carries a small body size limit and no run policy, so that a user running the most runs at a time can still stop
-    /// one, and that both require authorization.
+    /// one, that the settings refresh carries its own policy, the admin policy and no body, and that all require
+    /// authorization.
     /// </summary>
     [Test]
-    public async Task AgUiAndStopEndpoints_UseTheirPoliciesAndBodySizeLimits()
+    public async Task AgUiStopAndSettingsRefreshEndpoints_UseTheirPoliciesAndBodySizeLimits()
     {
         await using WebApplication mcpApp = await McpTestServer.Start();
         await using WebApplication app = await HarnessTestServer.Start(mcpApp, new ScriptedChatClient());
@@ -504,12 +505,16 @@ internal class HarnessServerTest
         List<RouteEndpoint> endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(dataSource => dataSource.Endpoints).OfType<RouteEndpoint>().ToList();
         RouteEndpoint runEndpoint = endpoints.Single(endpoint => endpoint.RoutePattern.RawText == HarnessServerSetup.kAgUiPath);
         RouteEndpoint stopEndpoint = endpoints.Single(endpoint => endpoint.RoutePattern.RawText == HarnessServerSetup.kStopPath);
+        RouteEndpoint refreshEndpoint = endpoints.Single(endpoint => endpoint.RoutePattern.RawText == HarnessServerSetup.kSettingsRefreshPath);
 
         Assert.That(endpoints, Has.Count.EqualTo(kMappedEndpoints));
         Assert.That(runEndpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo(HarnessRateLimiting.kRunPolicy));
         Assert.That(runEndpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(HarnessSettings.kDefaultMaxRequestBodyBytes));
         Assert.That(stopEndpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>(), Is.Null);
         Assert.That(stopEndpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(RunStopEndpoint.kMaxRequestBodyBytes));
+        Assert.That(refreshEndpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo(HarnessRateLimiting.kSettingsRefreshPolicy));
+        Assert.That(refreshEndpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize, Is.EqualTo(AiSettingsRefreshEndpoint.kMaxRequestBodyBytes));
+        Assert.That(refreshEndpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy, Is.EqualTo(HarnessServerSetup.kAdminPolicy));
         Assert.That(runEndpoint.Metadata.GetMetadata<IAuthorizeData>(), Is.Not.Null);
         Assert.That(stopEndpoint.Metadata.GetMetadata<IAuthorizeData>(), Is.Not.Null);
     }

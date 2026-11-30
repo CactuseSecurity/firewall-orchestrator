@@ -1,9 +1,11 @@
 using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Hosting;
+using FWO.Ai.Harness.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -68,6 +70,39 @@ internal static class HarnessTestServer
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls(kLoopbackUrlWithFreePort);
         return await BuildAndStart(builder, settings, agentFactories);
+    }
+
+    /// <summary>
+    /// Starts the harness server pipeline on a test server without agent factory, as Program starts it. With a source of
+    /// AI settings, the settings refresh of Program reads them from it (at start, periodically and when a settings refresh
+    /// requests it); without one, nothing reads the settings, so a settings refresh is never answered.
+    /// </summary>
+    /// <param name="settings">Settings of the harness server</param>
+    /// <param name="settingsSource">Source of the AI settings; null for no reading</param>
+    internal static async Task<WebApplication> StartWithSettingsRefresh(HarnessSettings settings, IAiSettingsSource? settingsSource)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        if (settingsSource != null)
+        {
+            builder.Services.AddFwoAiSettingsRefresh(settings);
+            builder.Services.AddSingleton<IAiSettingsSource>(settingsSource);
+        }
+        return await BuildAndStart(builder, settings, new AgentFactoryHolder());
+    }
+
+    /// <summary>
+    /// Sends a settings refresh without body, optionally with a bearer token.
+    /// </summary>
+    internal static async Task<HttpResponseMessage> PostSettingsRefresh(HttpClient httpClient, string? accessToken)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, HarnessServerSetup.kSettingsRefreshPath);
+        request.Content = new ByteArrayContent(Array.Empty<byte>());
+        if (accessToken != null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+        return await httpClient.SendAsync(request);
     }
 
     /// <summary>

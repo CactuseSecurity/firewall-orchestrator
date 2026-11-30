@@ -69,8 +69,11 @@ builder.Services.AddScoped<UiSessionRestorer>();
 builder.Services.AddScoped<IAccessTokenSource>(serviceProvider => new SessionAccessTokenSource(
     serviceProvider.GetRequiredService<TokenService>(), serviceProvider.GetRequiredService<UiSessionRestorer>().RestoreAsync));
 builder.Services.AddScoped<ITokenRefreshCoordinator, TokenRefreshCoordinator>();
-builder.Services.AddSingleton<IFwoAgentChatClientFactory>(_ => new FwoAgentChatClientFactory(new Uri(MiddlewareUri)));
+builder.Services.AddSingleton(_ => new FwoAgentChatClientFactory(new Uri(MiddlewareUri)));
+builder.Services.AddSingleton<IFwoAgentChatClientFactory>(serviceProvider => serviceProvider.GetRequiredService<FwoAgentChatClientFactory>());
+builder.Services.AddSingleton<IAiSettingsRefreshClient>(serviceProvider => serviceProvider.GetRequiredService<FwoAgentChatClientFactory>());
 builder.Services.AddScoped<AiChatSession>();
+builder.Services.AddScoped<AiSettingsApplyService>();
 builder.Services.AddSingleton<IPeriodicTaskRunnerFactory, PeriodicTaskRunnerFactory>();
 builder.Services.AddScoped<ExecutionModeStorage>();
 builder.Services.AddSingleton<IInternalCaCertificateProvider, InternalCaCertificateProvider>();

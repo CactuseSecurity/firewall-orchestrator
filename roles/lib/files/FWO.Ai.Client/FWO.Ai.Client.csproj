@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FWO.Basics\FWO.Basics.csproj" />
+    <ProjectReference Include="..\FWO.Data\FWO.Data.csproj" />
   </ItemGroup>
 
 </Project>

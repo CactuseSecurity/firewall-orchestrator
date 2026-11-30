@@ -13,7 +13,7 @@ See [Deployment](#deployment) for how the installer deploys it.
 
 | Feature | Provided by |
 |---|---|
-| UI protocol | AG-UI endpoint `POST /agui` (`AgUiRunEndpoint`, on the AG-UI event conversion of the Agent Framework), answers as server-sent events; stop request `POST /agui/stop` (`RunStopEndpoint`) |
+| UI protocol | AG-UI endpoint `POST /agui` (`AgUiRunEndpoint`, on the AG-UI event conversion of the Agent Framework), answers as server-sent events; stop request `POST /agui/stop` (`RunStopEndpoint`); settings refresh `POST /agui/settings/refresh` for admins (`AiSettingsRefreshEndpoint`) |
 | AI API abstraction | `IChatClient` of Microsoft.Extensions.AI, created from the provider SDKs: `OllamaSharp`, `Microsoft.Extensions.AI.OpenAI`, `Anthropic`, `Google.GenAI` |
 | Agent | Per request a `ChatClientAgent` on the provider client shared by all users (`FwoAgentFactory`), keeping no history, inside an `FwoUserAgent` with the user's JWT |
 | Conversation | Stateless: every run sends the whole conversation (`TurnInput`, `ConversationFilter`), and the harness returns it at the end of the run as `MESSAGES_SNAPSHOT` (`ConversationSnapshot`) |
@@ -238,6 +238,9 @@ harness gives the MCP server no other way to stop a tool.
 - `MaxConcurrentRunsPerUser` (default 3) runs per user at a time; one more is rejected with 429 right away. Stop
   requests are not counted here.
 - A stop request may have at most 1 KiB (`RunStopEndpoint.kMaxRequestBodyBytes`).
+- A [settings refresh](#settings-refresh) is allowed for the role `admin` only (policy `HarnessServerSetup.kAdminPolicy`,
+  403 otherwise), one per user at a time (policy `HarnessRateLimiting.kSettingsRefreshPolicy`, 429 for a second one
+  while the first waits), counts against the budget of runs, and has no body (`AiSettingsRefreshEndpoint.kMaxRequestBodyBytes`).
 - `MaxRequestBodyBytes` (default 10 MiB, at most 64 MiB) per request (413 otherwise). It bounds the conversation a run
   sends; the compaction keeps the conversation the harness returns below the context window of the model, and also
   compacts a history of more than 10000 messages, so it can be sent again. The default leaves room for a conversation
@@ -296,8 +299,9 @@ The harness has two kinds of settings:
   `Harness__McpEndpoint`) and the command line. The server refuses to start if they are invalid.
 - **AI settings** (provider and agent loop) are set by an admin on the AI settings page of the UI (`Settings > AI
   settings`, `/settings/ai`) and stored as global config items. The API key is a credential of the credential store
-  (`Settings > Credentials`), which the AI settings reference. The harness reads them at startup and again every
-  `SettingsRefreshSeconds`, so a change applies without a restart.
+  (`Settings > Credentials`), which the AI settings reference. The harness reads them at startup, again every
+  `SettingsRefreshSeconds`, and at once when the UI asks for it after saving (see [Settings refresh](#settings-refresh)),
+  so a change applies without a restart.
 
 Server settings:
 
@@ -403,9 +407,29 @@ The harness reads the AI settings with its own identity, the technical LDAP user
 - With that token it reads the global config items of `AiSettings.kKeys` (`ai/getAiSettings.graphql`) and the
   credential they reference from the view `v_ai_provider_credential` (`ai/getAiProviderCredential.graphql`).
   `FwoAiSettingsSource` decrypts its secret with the main key of the host (`AesEnc.GetMainKey`).
-- `AiSettingsRefresher` creates a new agent factory when the settings, or the API key, have changed.
-  `AgentFactoryHolder` hands the current factory to each run; a replaced factory is disposed when the last run using it
-  has ended. `AiSettingsRefreshService` runs the refresher in the background.
+- `AiSettingsRefresher` creates a new agent factory when the settings, or the API key, have changed, and returns the
+  state of the settings in effect (`FWO.Data.Ai.AiSettingsApplyResult`). `AgentFactoryHolder` hands the current factory
+  to each run; a replaced factory is disposed when the last run using it has ended. `AiSettingsRefreshService` runs the
+  refresher in the background: every `SettingsRefreshSeconds`, or at once when the `AiSettingsRefreshTrigger` wakes it.
+
+### Settings refresh
+
+The UI asks the harness to read the AI settings at once after an admin saved them, or saved the credential they
+reference, and shows how the harness applied them. The request has no body and carries the JWT of the admin:
+
+```text
+POST /agui/settings/refresh
+```
+
+- **Answer**: 200 with `{ "status": "Applied" | "NotConfigured" | "Invalid" | "ReadFailed", "detail": ... }`
+  (`AiSettingsApplyResult`); `detail` is the reason for `Invalid` (never a secret), null otherwise. `ReadFailed` means
+  the settings could not be read, e.g. as the API was not reachable; the settings in effect before stay. 504 if the
+  reading does not finish within 30 seconds (`HarnessSettings.SettingsRefreshWaitTime`); it still applies the settings
+  when it finishes. 503 if the harness stops before. 401 and 403 like a run, 403 also for users without the role admin.
+- **One reading for all**: the request wakes up `AiSettingsRefreshService` and gets the result of the next reading that
+  starts after it (`AiSettingsRefreshTrigger`), so that the reading sees what was saved before. Requests before a
+  reading starts share it. The periodic reading stays, for changes made in other ways and when the UI cannot reach
+  the harness.
 
 The role `ai-harness` may only read the global config items of `AiSettings.kKeys` and the view
 `v_ai_provider_credential` (`roles/database/files/sql/idempotent/fworch-ai.sql`), which returns the one credential the
@@ -480,10 +504,13 @@ during the compaction; `HarnessRunStopEndpointTest` tests the stop request throu
 `cancelled` after the closed text message, runs of other users, refusals, run ids, and that it counts against the budget of runs).
 `ClientHarnessTest` runs the chat client of the UI (`FWO.Ai.Client`, see [AI client](ai-client.md)) against the same
 endpoint, over several runs of a conversation, through an interrupt, and with a model slower than the idle timeout of
-the client, and stops a run going on through the stop request of the client. Because they reference the harness sources,
+the client, stops a run going on through the stop request of the client, and asks for a settings refresh as admin and
+as another user. `HarnessSettingsRefreshEndpointTest` checks the settings refresh (result, roles, 504, rate limits) on a
+harness that reads the settings from a fake source. Because they reference the harness sources,
 the installer copies `FWO.Ai.Harness` to the middleware host next to `FWO.Ai.Mcp` (`roles/ai`).
 
 The integration test `roles/tests-integration/tasks/test-ai-harness.yml` checks the installed service: its loopback
 listener, the hidden JWT signing key, and that the harness and its Apache endpoint refuse runs without a token (401) and
-of a user without an FWO role (403), and stop requests likewise, which also shows that Apache passes `/agui/stop` on. It never sends a run of an FWO user, as that would reach the AI provider once one
+of a user without an FWO role (403), and stop requests and settings refreshes likewise, which also shows that Apache
+passes `/agui/stop` and `/agui/settings/refresh` on. It never sends a run of an FWO user, as that would reach the AI provider once one
 is configured.

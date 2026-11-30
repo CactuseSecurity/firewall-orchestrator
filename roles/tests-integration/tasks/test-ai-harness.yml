@@ -22,6 +22,8 @@
         ai_harness_test_stop_uri: "{{ test_middleware_uri | regex_replace('/+$', '') }}{{ ai_harness_agui_path }}/stop"
         ai_harness_test_stop:
           runId: integration-test-run
+        # the settings refresh of admins (HarnessServerSetup.kSettingsRefreshPath), published below the AG-UI path
+        ai_harness_test_settings_refresh_uri: "{{ test_middleware_uri | regex_replace('/+$', '') }}{{ ai_harness_agui_path }}/settings/refresh"
 
     - name: wait for the ai harness to listen on its loopback url
       wait_for:
@@ -152,6 +154,28 @@
           Authorization: "Bearer {{ ai_harness_test_token_pair.json.AccessToken }}"
         body: "{{ ai_harness_test_stop }}"
         body_format: json
+        validate_certs: true
+        ca_path: "{{ internalca_trust_bundle }}"
+      changed_when: false
+
+    # 401 proves that apache passes settings refreshes (without body) on to the harness, 403 that
+    # only admins may ask for one; neither has the harness read the ai settings
+    - name: apache must pass settings refreshes on and the ai harness must refuse them without a token
+      ansible.builtin.uri:
+        url: "{{ ai_harness_test_settings_refresh_uri }}"
+        method: POST
+        status_code: 401
+        validate_certs: true
+        ca_path: "{{ internalca_trust_bundle }}"
+      changed_when: false
+
+    - name: the ai harness must refuse settings refreshes of a user without the role admin
+      ansible.builtin.uri:
+        url: "{{ ai_harness_test_settings_refresh_uri }}"
+        method: POST
+        status_code: 403
+        headers:
+          Authorization: "Bearer {{ ai_harness_test_token_pair.json.AccessToken }}"
         validate_certs: true
         ca_path: "{{ internalca_trust_bundle }}"
       changed_when: false

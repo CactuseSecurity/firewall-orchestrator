@@ -1,4 +1,5 @@
 using Bunit;
+using FWO.Ai.Client;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -6,6 +7,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Config.File;
 using FWO.Data;
+using FWO.Data.Ai;
 using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using FWO.Middleware.Server;
@@ -18,6 +20,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.IdentityModel.Tokens;
+using NSubstitute;
 using NUnit.Framework;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
@@ -33,6 +36,8 @@ namespace FWO.Test
     internal class UiSettingsCredentialsTest
     {
         private const string kSettingsLevel = "Global";
+        private const int kAiCredentialId = 3;
+        private const string kHarnessReason = "The secret of the credential 3 of the AI provider could not be decrypted.";
         private static readonly List<int> kRemainingCredentialIds = [1, 3];
         private static readonly List<string> kAdditionalCredentialChoices = ["", "3"];
         private static readonly FieldInfo JwtPublicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)
@@ -410,6 +415,75 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// Saving the credential the AI settings reference has the AI harness read them at once, and its reason why it
+        /// cannot use them is shown as warning.
+        /// </summary>
+        [Test]
+        public async Task Save_OfCredentialOfAiSettings_HasHarnessApplyThemAndShowsResult()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingCredentialsApiConnection apiConnection = CreateApiConnection();
+            apiConnection.UpdateCredentialResult = new ReturnId { UpdatedId = kAiCredentialId };
+            IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Invalid(kHarnessReason));
+            await using RenderSetup setup = await CreateRenderedSetup(apiConnection, Roles.Admin, messages, refreshClient: refreshClient);
+            GetMember<UserConfig>(setup.Component, "userConfig").AiCredentialId = kAiCredentialId;
+            SetMember(setup.Component, "actCredential", CreateEditedCredential(kAiCredentialId));
+
+            await setup.Rendered.InvokeAsync(() => setup.Component.Save());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.updateCredential));
+                Assert.That(refreshClient.ReceivedCalls().Count(), Is.EqualTo(1));
+                Assert.That(messages.Single().Exception, Is.Null);
+                Assert.That(messages.Single().IsError, Is.True);
+                Assert.That(messages.Single().Message, Does.StartWith(AiSettingsApplyService.kInvalidTextKey).And.EndWith(kHarnessReason));
+                Assert.That(GetMember<bool>(setup.Component, "workInProgress"), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// Saving a credential the AI settings do not reference does not involve the AI harness.
+        /// </summary>
+        [Test]
+        public async Task Save_OfOtherCredential_DoesNotAskHarness()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingCredentialsApiConnection apiConnection = CreateApiConnection();
+            apiConnection.UpdateCredentialResult = new ReturnId { UpdatedId = kAiCredentialId };
+            IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Applied);
+            await using RenderSetup setup = await CreateRenderedSetup(apiConnection, Roles.Admin, messages, refreshClient: refreshClient);
+            GetMember<UserConfig>(setup.Component, "userConfig").AiCredentialId = 1;
+            SetMember(setup.Component, "actCredential", CreateEditedCredential(kAiCredentialId));
+
+            await setup.Rendered.InvokeAsync(() => setup.Component.Save());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.updateCredential));
+                Assert.That(refreshClient.ReceivedCalls(), Is.Empty);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// Returns the credential with the given id of <see cref="CreateApiConnection"/> with a changed secret, as edited.
+        /// </summary>
+        private static Credential CreateEditedCredential(int credentialId)
+        {
+            return new Credential
+            {
+                Id = credentialId,
+                Name = "cred-three",
+                ImportUser = "import-three",
+                Secret = "new-secret",
+                IsKeyPair = false
+            };
+        }
+
         private static RecordingCredentialsApiConnection CreateApiConnection()
         {
             return new RecordingCredentialsApiConnection
@@ -449,7 +523,8 @@ namespace FWO.Test
             RecordingCredentialsApiConnection apiConnection,
             string role,
             List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null,
-            bool withToken = true)
+            bool withToken = true,
+            IAiSettingsRefreshClient? refreshClient = null)
         {
             BunitContext context = new();
             try
@@ -463,6 +538,8 @@ namespace FWO.Test
                 context.Services.AddSingleton<ApiConnection>(apiConnection);
                 context.Services.AddSingleton<UserConfig>(CreateUserConfig(role));
                 context.Services.AddSingleton<MiddlewareClient>(new MockMiddlewareClient());
+                context.Services.AddSingleton(new AiSettingsApplyService(refreshClient ?? CreateRefreshClient(AiSettingsApplyResult.Applied),
+                    Substitute.For<IAccessTokenSource>()));
 
                 TokenService tokenService = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
                 if (withToken)
@@ -503,6 +580,16 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = new();
             userConfig.User.Roles = [role];
             return userConfig;
+        }
+
+        /// <summary>
+        /// Creates a refresh client of the AI harness returning the given result.
+        /// </summary>
+        private static IAiSettingsRefreshClient CreateRefreshClient(AiSettingsApplyResult result)
+        {
+            IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
+            refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>()).Returns(result);
+            return refreshClient;
         }
 
         private static TokenPair CreateTokenPair(string role)

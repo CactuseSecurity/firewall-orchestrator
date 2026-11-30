@@ -81,6 +81,12 @@ namespace FWO.Test
             public int NewCommentCallCount { get; private set; }
             public int AssignImplCommentCallCount { get; private set; }
             public int UpdateTicketStateCallCount { get; private set; }
+
+            /// <summary>
+            /// Rows the guarded ticket state write reports as changed; 0 simulates a ticket that has left the expected state.
+            /// </summary>
+            public int TicketStateAffectedRows { get; set; } = 1;
+            public List<object?> TicketStateWriteVariables { get; } = [];
             public int AddHistoryEntryCallCount { get; private set; }
             public object? LastUpdateTicketVariables { get; private set; }
             public object? LastHistoryVariables { get; private set; }
@@ -167,10 +173,11 @@ namespace FWO.Test
                         ReturnIds = new ReturnId[] { new ReturnId { NewIdLong = NewApprovalId } }
                     });
                 }
-                if (query == RequestQueries.updateTicketState)
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
                 {
                     UpdateTicketStateCallCount++;
-                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedTicketId });
+                    TicketStateWriteVariables.Add(variables);
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = TicketStateAffectedRows });
                 }
                 if (query == RequestQueries.newImplementationTask)
                 {
@@ -2508,6 +2515,26 @@ namespace FWO.Test
             WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.request);
 
             WfTicket? ticket = await dbAccess.FetchTicket(2, [7], _ => true);
+
+            Assert.That(ticket, Is.Null);
+        }
+
+        [TestCase(true, TestName = "FetchTicket_ReturnsNull_WhenTheTicketQueryFails")]
+        [TestCase(false, TestName = "FetchTicket_ReturnsNull_WhenTheQueryReturnsAnotherTicket")]
+        public async Task FetchTicket_ReturnsNull_WhenTheTicketCanNotBeRead(bool queryFails)
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                ThrowOnGetTicketById = queryFails,
+                // like the empty ticket GetTicket returns after a failed query
+                Ticket = new WfTicket()
+            };
+            UserConfig userConfig = new();
+            WfHandler wfHandler = new();
+            ActionHandler actionHandler = new(apiConn, wfHandler);
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.request);
+
+            WfTicket? ticket = await dbAccess.FetchTicket(2, null, _ => true);
 
             Assert.That(ticket, Is.Null);
         }

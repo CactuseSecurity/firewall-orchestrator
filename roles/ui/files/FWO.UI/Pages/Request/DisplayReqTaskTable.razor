@@ -361,9 +361,7 @@
 
     private bool CanDisplayBundledTasks()
     {
-        return Phase != WorkflowPhases.request
-            && WfHandler.userConfig.ReqDisplayBundledTasksAsOne
-            && WfHandler.userConfig.ReqConsiderBundling;
+        return TaskBundleHelper.DisplaysBundlesAsOne(Phase, WfHandler, WfHandler.userConfig);
     }
 
     private static string GetDisplayGroupKey(WfReqTask task)

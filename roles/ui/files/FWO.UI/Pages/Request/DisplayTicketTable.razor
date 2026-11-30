@@ -41,7 +41,7 @@
             <Template>
                 @if(Phase < WorkflowPhases.implementation)
                 {
-                    @(context.Tasks.Count)
+                    @(TaskBundleHelper.CountDisplayedTasks(context.Tasks, userConfig))
                 }
                 else
                 {

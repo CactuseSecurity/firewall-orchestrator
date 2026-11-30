@@ -39,6 +39,20 @@ internal static class TaskBundleHelper
     }
 
     /// <summary>
+    /// Returns whether bundled tasks are displayed as one: if configured, in all phases, except while a ticket is edited in
+    /// the request phase, where each task is edited on its own. So a ticket of the request phase that is only displayed, e.g.
+    /// in the ticket overview, shows its bundles like the other phases.
+    /// </summary>
+    /// <param name="phase">The phase of the view.</param>
+    /// <param name="wfHandler">The workflow handler holding the ticket modes.</param>
+    /// <param name="userConfig">The user configuration holding the bundling settings.</param>
+    internal static bool DisplaysBundlesAsOne(WorkflowPhases phase, WfHandler wfHandler, UserConfig userConfig)
+    {
+        bool editedInRequestPhase = phase == WorkflowPhases.request && wfHandler.EditTicketMode && !wfHandler.ReadOnlyMode;
+        return !editedInRequestPhase && userConfig.ReqDisplayBundledTasksAsOne && userConfig.ReqConsiderBundling;
+    }
+
+    /// <summary>
     /// Returns the request task a new implementation task of a group is created from: a single task itself, a bundle
     /// displayed as one its merged request task, which keeps the id of the first task, like automatically created ones.
     /// </summary>

@@ -2051,6 +2051,11 @@ namespace FWO.Test
                     // no stored snapshot: the change history is skipped, the state writes still happen
                     return Task.FromResult((T)(object)new WfTicket());
                 }
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    // the ticket is still in the state the handler read, so the guarded write succeeds
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
                 if (query == RequestQueries.updateTicketState || query == RequestQueries.updateRequestTaskState
                     || query == RequestQueries.updateImplementationTaskState)
                 {

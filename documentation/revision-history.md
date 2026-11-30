@@ -244,11 +244,6 @@
   device types to existing installations, and grants the read-only database user fwo_ro read access to the labelling
   schema
   
-## 9.8.4 - 26.10.2026
-## 9.8.7 - 02.11.2026
-## 9.9.3 - 11.11.2026
-## 9.9.6 - 25.11.2026
-## 9.9.6 - 29.11.2026
 ## 9.9.7 - 30.11.2026
 
 - workflow: the provisioning no longer writes the same implementation task again after a finished firewall write whose task is still not finished, e.g. because the external state ExtReqDone is mapped to an internal state below the end state of the implementation phase; it stops with a workflow alert naming the external state mapping

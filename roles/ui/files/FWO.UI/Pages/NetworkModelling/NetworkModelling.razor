@@ -376,9 +376,10 @@ else
     }
 
     /// <summary>
-    /// Shows a message in the UI, unless the page has already been left. Messages after disposal only come from
+    /// Shows a message in the UI, unless the page has already been left. Messages after disposal mostly come from
     /// loading that was still pending, so they are logged instead of raising a misleading UI error and alert.
     /// The handlers created by the page report through this wrapper as well, as they catch their own errors.
+    /// As a write that was still pending may also fail after disposal, errors are logged as warnings.
     /// </summary>
     /// <param name="exception">Exception to report, if any.</param>
     /// <param name="title">Title of the message.</param>
@@ -388,7 +389,15 @@ else
     {
         if (disposed)
         {
-            Log.WriteDebug("Network Modelling", $"Ignoring message after page was left: {title}: {exception?.Message ?? message}");
+            string logText = $"Not shown, as the page was left: {title}: {exception?.Message ?? message}";
+            if (exception != null || error)
+            {
+                Log.WriteWarning("Network Modelling", logText);
+            }
+            else
+            {
+                Log.WriteDebug("Network Modelling", logText);
+            }
             return;
         }
         DisplayMessageInUi(exception, title, message, error);

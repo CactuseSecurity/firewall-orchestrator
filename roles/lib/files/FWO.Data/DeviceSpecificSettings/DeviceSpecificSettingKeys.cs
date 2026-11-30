@@ -111,6 +111,10 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> AutoPlanImplementationForRules =
         new("autoPlanImplementationForRules", AllScopeTypes);
 
+    /// <summary>Whether the planning of a request task completes automatically once all its implementation tasks were created on such targets.</summary>
+    public static readonly DeviceSpecificSettingKey<bool> AutoCompletePlanning =
+        new("autoCompletePlanning", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<bool> ModellingCreateAppZones =
         new("modellingCreateAppZones", ManagerScopeTypes);
 
@@ -178,6 +182,7 @@ public static class DeviceSpecificSettingKeys
         SshLegacyKeyExchange,
         AutoPlanImplementation,
         AutoPlanImplementationForRules,
+        AutoCompletePlanning,
         ModellingCreateAppZones,
         ModellingImplementNetworkAreaObjects,
         ModellingDynIpLabelsVisibleAsGroups,

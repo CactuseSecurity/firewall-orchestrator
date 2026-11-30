@@ -221,6 +221,11 @@
   and while the rules are handed to an external ticket system it takes over new rules as well. "Create implementation
   tasks" and the provisioning apply it to access tasks, rule_modify and rule_delete keep implementationModeForRules,
   e.g. Check Point writes rule changes and deletions automatically while new rules are implemented manually
+- device specific settings: new setting autoCompletePlanning (boolean, default false, all levels). The action "Create
+  implementation tasks" promotes an approved request task in an active planning phase to the end state of the planning
+  (with a comment) once it has implementation tasks whose targets (gateway of rule tasks, management of object and
+  group tasks) all have the setting; e.g. true for Guardicore plans and writes access tasks fully automatically, while
+  the planning stays a manual step for other device types
 - workflow settings: the state definitions page warns about states whose action "Create external requests" runs before
   "Create implementation tasks" (OnSet, same scope, in execution order), at the top of the page with the affected
   states and in the edit dialog: the external requests then find no implementation tasks, write nothing and the

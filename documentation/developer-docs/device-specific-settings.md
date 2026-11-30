@@ -53,6 +53,7 @@ remains effective and is shown as a dormant override that can be cleared there.
 | sshLegacyKeyExchange | bool | false | Global, device type, manager | Global to manager |
 | autoPlanImplementation | boolean | true | All | All |
 | autoPlanImplementationForRules | boolean | false | All | All |
+| autoCompletePlanning | boolean | false | All | All |
 | modellingCreateAppZones | boolean | true | Global, device type, manager | Global to manager |
 | modellingImplementNetworkAreaObjects | boolean | false | Global, device type, manager | Global to manager |
 | modellingDynIpLabelsVisibleAsGroups | boolean | true | Global, device type, manager | Global to manager |
@@ -139,6 +140,19 @@ on the levels that each importer is responsible for.
 `diffie-hellman-group14-sha1` in addition to the OpenSSH defaults. It is off by default since
 9.8.6; before, every ASA connection offered it. A device that offers nothing else fails with an
 error naming this setting.
+
+## Automatic completion of the planning
+
+`autoCompletePlanning` lets the action "Create implementation tasks" finish the planning by itself: after creating the
+implementation tasks, it promotes an approved request task that is still in an active planning phase to the end state
+of that phase (e.g. 149 "Planned"), if the request task has implementation tasks and the target of each of them (the
+gateway of a rule task, the management of an object or group task) resolves `autoCompletePlanning` to `true`. The
+promotion is commented on the request task. Implementation tasks without target, task types without targets and request
+tasks without active planning phase are not promoted, so the planning stays a manual step there. With "Create external
+requests" attached after "Create implementation tasks" at the state that ends the approval, the request task is then
+written in the same run; for request tasks planned by a person, attach "Create external requests" to the end state of
+the planning as well. Example: `true` for the Guardicore device type and `false` (default) elsewhere plans and writes
+access tasks on Guardicore fully automatically, while a planner confirms those on Check Point.
 
 ## Upgrade to 9.7.4
 

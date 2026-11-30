@@ -98,6 +98,13 @@ public class GlobalDeviceSpecificSettings
     public bool AutoPlanImplementationForRules { get; set; } = false;
 
     /// <summary>
+    /// Whether the planning of a request task is completed automatically: when the action "Create implementation tasks"
+    /// has created implementation tasks on targets that all have this setting, it promotes the request task to the end of
+    /// an active planning phase, so that nobody has to plan it.
+    /// </summary>
+    public bool AutoCompletePlanning { get; set; } = false;
+
+    /// <summary>
     /// Returns whether the implementation tasks of a kind of task are created automatically: rule tasks need both auto
     /// plan settings, every other task type <see cref="AutoPlanImplementation"/>.
     /// </summary>

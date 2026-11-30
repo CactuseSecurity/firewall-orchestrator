@@ -429,6 +429,39 @@ internal class DeviceSpecificSettingsDataTest
         Assert.That(help, Does.Contain("GetText(\"H5200c\")"));
     }
 
+    private static readonly List<string> kAutoCompletePlanningTextKeys = ["dss_auto_complete_planning", "H5200d", "U8006"];
+
+    [Test]
+    public void AutoCompletePlanning_IsAYesNoFieldAtEveryLevelWithDefaultNo()
+    {
+        DeviceSpecificFieldDefinition field = Field(DeviceSpecificSettingKeys.AutoCompletePlanning);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(field.Kind, Is.EqualTo(DeviceSpecificFieldKind.SingleSelect));
+            Assert.That(field.MinLevel, Is.EqualTo(DeviceSpecificScopeType.Global));
+            Assert.That(field.MaxLevel, Is.EqualTo(DeviceSpecificScopeType.Gateway));
+            Assert.That(field.HelpTextKey, Is.EqualTo("H5200d"));
+            Assert.That(field.Read(new GlobalDeviceSpecificSettings()), Is.EqualTo(bool.FalseString));
+        }
+    }
+
+    [Test]
+    public void AutoCompletePlanning_LabelHelpAndCommentAreLocalizedAndListedOnHelpPage()
+    {
+        string texts = File.ReadAllText(LocateRepositoryFile(
+            "roles", "database", "files", "sql", "idempotent", "fworch-texts.sql"));
+        string help = File.ReadAllText(LocateRepositoryFile(
+            "roles", "ui", "files", "FWO.UI", "Pages", "Help", "HelpSettingsDeviceSpecific.cshtml"));
+
+        foreach (string key in kAutoCompletePlanningTextKeys)
+        {
+            Assert.That(texts, Does.Match($@"\('{key}',\s*'German'"), key);
+            Assert.That(texts, Does.Match($@"\('{key}',\s*'English'"), key);
+        }
+        Assert.That(help, Does.Contain("GetText(\"H5200d\")"));
+    }
+
     [Test]
     public void ParseStringList_KeepsEmptyEntriesButNotForAnEmptyValue()
     {

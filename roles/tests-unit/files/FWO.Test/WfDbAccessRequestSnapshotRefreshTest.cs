@@ -106,6 +106,21 @@ internal sealed class WfDbAccessRequestSnapshotRefreshTest
         Assert.That(exception.Message, Does.Contain("201=0").And.Contain("301=1"));
     }
 
+    [TestCase(BatchResultShape.NullResponse)]
+    [TestCase(BatchResultShape.ZeroRows)]
+    public void RefreshTicketRequestSnapshots_InvalidProofErrorDescribesRefreshOnly(BatchResultShape resultShape)
+    {
+        WfTicket ticket = CreateTicket();
+        RecordingApiConnection apiConnection = new() { ResultShape = resultShape };
+
+        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket))!;
+
+        Assert.That(exception.Message,
+            Does.Contain("Request snapshots were not refreshed completely.")
+                .And.Not.Contain("implementation tasks"));
+    }
+
     [Test]
     public async Task RefreshTicketRequestSnapshots_HistoryFailureKeepsSuccessfulRefresh()
     {

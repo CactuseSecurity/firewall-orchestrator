@@ -57,7 +57,7 @@ public partial class WfDbAccess
         if (results == null)
         {
             return new InvalidOperationException(
-                "The request snapshot refresh returned no result; no implementation tasks were created.");
+                "The request snapshot refresh returned no result. Request snapshots were not refreshed completely.");
         }
 
         List<string> outcomes = plan.Replacements.Select((element, index) =>
@@ -69,7 +69,8 @@ public partial class WfDbAccess
         }
         return new InvalidOperationException(
             "The request snapshot refresh did not update every planned element exactly once; "
-            + $"affected rows by element: {string.Join(", ", outcomes)}. No implementation tasks were created.");
+            + $"affected rows by element: {string.Join(", ", outcomes)}. "
+            + "Request snapshots were not refreshed completely.");
     }
 
     private static Dictionary<string, object?> CreateSnapshotUpdate(WfReqElement element)

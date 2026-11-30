@@ -284,7 +284,9 @@ For a feature-centric, thematically grouped view see
 ### 9.9.5 - 23.11.2026
 - Notifications: an email priority (Low, Normal, High) can be set per notification; Low and High set the Importance, Priority and X-Priority headers, which common email clients show as a marker.
 
-### 9.9.6 - 25.11.2026
+### 9.9.6 - 24.11.2026
+- Device specific settings can be exported as file, imported into another installation and stored as named snapshots. Levels are addressed by name instead of database IDs, credentials by name, secrets are never exported; the import validates the whole file, previews the changes per level and writes them in one transaction (merge or replace). The same functions are available through the middleware REST API under `/api/DeviceSpecificSettings`.
+- Workflow configurations can be listed, exported and imported (as new configuration or merged into an existing one) through the middleware REST API under `/api/WorkflowConfiguration`, with the same packages as on the workflow settings page.
 - The state action **"Create external requests"** waits for tasks a person implements (mode manual, not writable, without implementation tasks) instead of skipping them, so that no later task overtakes them; it continues once they are done, a rejection rejects the following tasks. The wait is visible as an external request marked with "WaitForPerson".
 - A manual task is written to the firewall only by the button on that implementation task; buttons on a ticket or request task start the implementation like the state does.
 - "Create implementation tasks" raises an alert for each target set to manual of a request task whose other targets get implementation tasks.

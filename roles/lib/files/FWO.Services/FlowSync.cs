@@ -20,6 +20,7 @@ namespace FWO.Services
         private readonly ApiConnection apiConnection;
         private readonly GlobalConfig globalConfig;
         private readonly FlowHashRecalculator flowHashRecalculator;
+        private readonly FlowSyncMonitoringLog flowSyncMonitoringLog;
 
         /// <summary>
         /// Creates a new flow sync service with API access.
@@ -29,6 +30,7 @@ namespace FWO.Services
             this.apiConnection = apiConnection;
             this.globalConfig = globalConfig;
             flowHashRecalculator = new FlowHashRecalculator(apiConnection);
+            flowSyncMonitoringLog = new FlowSyncMonitoringLog(apiConnection);
         }
 
         /// <summary>
@@ -870,6 +872,7 @@ namespace FWO.Services
 
             LogSkipped(mgmId, skipReport.SkippedRuleCount, "rules", "no deterministic hash for one of the referenced objects");
             skipReport.BuildLogLines(mgmId).ForEach(line => Log.WriteInfo(LogMessageTitle, line));
+            await flowSyncMonitoringLog.UpdateAsync(mgmId, skipReport);
 
             // update normalized rules with flow mappings
             if (newFlowMappings.Count != 0)

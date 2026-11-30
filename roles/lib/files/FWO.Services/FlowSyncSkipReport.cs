@@ -3,7 +3,8 @@ using FWO.Data;
 namespace FWO.Services
 {
     /// <summary>
-    /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines.
+    /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines
+    /// and the description of a monitoring log entry.
     /// The aggregate skip count alone does not tell an admin what to map; this report names the objects, most
     /// blocking first, with a few example rules and the place where they can be mapped manually.
     /// </summary>
@@ -11,6 +12,7 @@ namespace FWO.Services
     {
         internal const int kMaxReportedCauses = 20;
         internal const int kMaxExampleRules = 3;
+        internal const int kMaxMonitoringCauses = 5;
 
         private readonly Dictionary<FlowSyncSkipCause, CauseEntry> entries = [];
 
@@ -52,11 +54,7 @@ namespace FWO.Services
                 return [];
             }
 
-            List<CauseEntry> orderedEntries = [.. entries.Values
-                .OrderByDescending(entry => entry.RuleCount)
-                .ThenBy(entry => entry.Cause.ObjectKind, StringComparer.Ordinal)
-                .ThenBy(entry => entry.Cause.ObjectName, StringComparer.Ordinal)
-                .ThenBy(entry => entry.Cause.ObjectId)];
+            List<CauseEntry> orderedEntries = GetOrderedEntries();
             int shownCount = Math.Min(orderedEntries.Count, kMaxReportedCauses);
 
             List<string> lines =
@@ -74,6 +72,44 @@ namespace FWO.Services
         }
 
         /// <summary>
+        /// Builds the description of the monitoring log entry: the number of skipped rules and the objects blocking the
+        /// most rules (at most <see cref="kMaxMonitoringCauses"/>), without example rules. The text only depends on the
+        /// skipped rules and their objects, so an unchanged situation gives the same text in every sync.
+        /// Empty if no rule was skipped.
+        /// </summary>
+        public string BuildMonitoringDescription()
+        {
+            if (SkippedRuleCount == 0)
+            {
+                return "";
+            }
+
+            List<CauseEntry> orderedEntries = GetOrderedEntries();
+            IEnumerable<string> shownEntries = orderedEntries
+                .Take(kMaxMonitoringCauses)
+                .Select(entry => $"{DescribeObject(entry.Cause)} blocks {DescribeRuleCount(entry.RuleCount)}: {DescribeReason(entry.Cause)}");
+            string description = $"{DescribeRuleCount(SkippedRuleCount)} of this management cannot be added to the flow data. " +
+                $"Objects blocking the most rules: {string.Join(" ", shownEntries)}";
+            if (orderedEntries.Count > kMaxMonitoringCauses)
+            {
+                description += $" {orderedEntries.Count - kMaxMonitoringCauses} more objects are listed in the middleware log.";
+            }
+            return description;
+        }
+
+        /// <summary>
+        /// Returns the entries with the most blocked rules first, in a stable order.
+        /// </summary>
+        private List<CauseEntry> GetOrderedEntries()
+        {
+            return [.. entries.Values
+                .OrderByDescending(entry => entry.RuleCount)
+                .ThenBy(entry => entry.Cause.ObjectKind, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Cause.ObjectName, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Cause.ObjectId)];
+        }
+
+        /// <summary>
         /// Describes one object, how many rules it blocks, and what can be done about it.
         /// </summary>
         private static string DescribeEntry(CauseEntry entry)
@@ -83,8 +119,15 @@ namespace FWO.Services
             {
                 examples += ", ...";
             }
-            string ruleWord = entry.RuleCount == 1 ? "rule" : "rules";
-            return $"{DescribeObject(entry.Cause)} blocks {entry.RuleCount} {ruleWord} ({examples}): {DescribeReason(entry.Cause)}";
+            return $"{DescribeObject(entry.Cause)} blocks {DescribeRuleCount(entry.RuleCount)} ({examples}): {DescribeReason(entry.Cause)}";
+        }
+
+        /// <summary>
+        /// Returns the number of rules with the matching singular or plural noun.
+        /// </summary>
+        private static string DescribeRuleCount(int ruleCount)
+        {
+            return ruleCount == 1 ? "1 rule" : $"{ruleCount} rules";
         }
 
         /// <summary>

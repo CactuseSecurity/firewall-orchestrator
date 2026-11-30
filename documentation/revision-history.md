@@ -16,6 +16,7 @@
   - per management, one line per object (at most 20, most blocking first) with the number of blocked rules, up to 3 example rule uids, the reason, and where to map the object manually (Settings > Flow > Service, Network or Time Objects)
   - all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
   - reasons: service without protocol (cannot be mapped), service with protocol but no ports, network object without IP, time object without start and end, group without usable members, group without flow group, empty rule field
+  - Monitoring > All: an info entry (severity 0, source flowSync) per management names the 5 objects blocking the most rules; it is written only when these objects or their rule counts change (and once after a middleware restart), plus one entry when no rule of the management is skipped any more; deliberately no alert, because skipped rules are expected on most installations
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once

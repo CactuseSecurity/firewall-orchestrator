@@ -112,6 +112,60 @@ namespace FWO.Test
             Assert.That(lines, Does.Contain("An unknown object blocks 1 rule (rule uid \"r-2\"): the object that blocks the rule could not be determined."));
         }
 
+        [Test]
+        public void BuildMonitoringDescription_IsEmptyWithoutSkippedRules()
+        {
+            Assert.That(new FlowSyncSkipReport().BuildMonitoringDescription(), Is.Empty);
+        }
+
+        [Test]
+        public void BuildMonitoringDescription_NamesBlockingObjectsWithoutExampleRules()
+        {
+            FlowSyncSkipReport report = new();
+            report.AddSkippedRule(CreateRule(1, "r-1"), [kIcmpCause, kFqdnCause]);
+            report.AddSkippedRule(CreateRule(2, "r-2"), [kIcmpCause]);
+
+            string description = report.BuildMonitoringDescription();
+
+            Assert.That(description, Is.EqualTo(
+                "2 rules of this management cannot be added to the flow data. Objects blocking the most rules: " +
+                "Service \"icmp-echo\" (id 3, uid \"uid-3\", protocol icmp) blocks 2 rules: has a protocol but no ports and is not mapped; " +
+                "map it to a custom flow service object under Settings > Flow > Service Objects. " +
+                "Network object \"www.example.com\" (id 1, uid \"uid-1\") blocks 1 rule: has no IP address and is not mapped; " +
+                "map it to a custom flow network object under Settings > Flow > Network Objects."));
+        }
+
+        [Test]
+        public void BuildMonitoringDescription_LimitsObjectsAndPointsToTheLog()
+        {
+            FlowSyncSkipReport report = new();
+            int causeCount = FlowSyncSkipReport.kMaxMonitoringCauses + 3;
+            for (int id = 1; id <= causeCount; id++)
+            {
+                FlowSyncSkipCause cause = new(FlowSyncSkipReason.ServiceWithoutProtocol, FlowSyncSkipCauseFinder.kKindService, id, $"svc-{id:D2}", $"uid-{id}");
+                report.AddSkippedRule(CreateRule(id, $"r-{id}"), [cause]);
+            }
+
+            string description = report.BuildMonitoringDescription();
+
+            Assert.That(description, Does.Contain($"\"svc-0{FlowSyncSkipReport.kMaxMonitoringCauses}\""));
+            Assert.That(description, Does.Not.Contain($"\"svc-0{FlowSyncSkipReport.kMaxMonitoringCauses + 1}\""));
+            Assert.That(description, Does.EndWith(" 3 more objects are listed in the middleware log."));
+        }
+
+        [Test]
+        public void BuildMonitoringDescription_IsTheSameForTheSameSituation()
+        {
+            FlowSyncSkipReport first = new();
+            FlowSyncSkipReport second = new();
+            first.AddSkippedRule(CreateRule(1, "r-1"), [kIcmpCause]);
+            first.AddSkippedRule(CreateRule(2, "r-2"), [kFqdnCause]);
+            second.AddSkippedRule(CreateRule(2, "r-2"), [kFqdnCause]);
+            second.AddSkippedRule(CreateRule(1, "r-1"), [kIcmpCause]);
+
+            Assert.That(second.BuildMonitoringDescription(), Is.EqualTo(first.BuildMonitoringDescription()));
+        }
+
         private static Rule CreateRule(long id, string uid)
         {
             return new Rule { Id = id, Uid = uid };

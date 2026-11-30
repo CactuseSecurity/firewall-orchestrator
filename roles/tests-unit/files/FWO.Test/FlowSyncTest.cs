@@ -55,6 +55,7 @@ namespace FWO.Test
             public List<int> ManagementDataRequests { get; } = [];
             public List<(long ControlId, int MgmId)> CompletedImportControlUpdates { get; } = [];
             public Action? OnRemovedMappingsCleared { get; set; }
+            public List<(string Source, int Severity, int? MgmId, string Description)> AddedLogEntries { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -260,6 +261,12 @@ namespace FWO.Test
                     CompletedImportControlId = GetVariable<long>(variables, "controlId");
                     CompletedImportControlUpdates.Add((CompletedImportControlId.Value, GetVariable<int>(variables, "mgmId")));
                     return Task.FromResult((T)(object)new MutationResult { AffectedRows = 1 });
+                }
+                if (query == MonitorQueries.addLogEntry)
+                {
+                    AddedLogEntries.Add((GetVariable<string>(variables, "source"), GetVariable<int>(variables, "severity"),
+                        GetVariable<int?>(variables, "mgmId"), GetVariable<string>(variables, "description")));
+                    return Task.FromResult((T)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1 }] });
                 }
 
                 throw new AssertionException($"Unexpected query: {query}");
@@ -747,7 +754,48 @@ namespace FWO.Test
                 Assert.That(apiConn.InsertedAccesses, Is.Empty);
                 Assert.That(apiConn.RuleMappingUpdates, Is.Empty);
                 Assert.That(apiConn.CompletedImportControlId, Is.EqualTo(9));
+                Assert.That(apiConn.AddedLogEntries, Has.Count.EqualTo(1));
+                Assert.That(apiConn.AddedLogEntries[0].Source, Is.EqualTo(GlobalConst.kFlowSync));
+                Assert.That(apiConn.AddedLogEntries[0].Severity, Is.Zero);
+                Assert.That(apiConn.AddedLogEntries[0].MgmId, Is.EqualTo(7));
+                Assert.That(apiConn.AddedLogEntries[0].Description, Does.Contain("Service \"icmp-echo\" (id 3"));
             });
+        }
+
+        [Test]
+        public async Task Run_WritesMonitoringEntryOnlyWhenSkippedObjectsChange()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService icmp = new() { Id = 3, Name = "icmp-echo", ProtoId = 1, Type = new NetworkServiceType { Name = "simple" } };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [icmp],
+                    Rules = [CreateRule(4, source, destination, icmp)]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            apiConn.PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.PendingImports = [new ImportControl { ControlId = 10, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.ManagementData.Rules = [];
+            apiConn.PendingImports = [new ImportControl { ControlId = 11, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.PendingImports = [new ImportControl { ControlId = 12, MgmId = 7 }];
+            await flowSync.Run();
+
+            Assert.That(apiConn.AddedLogEntries.Select(entry => entry.Description), Is.EqualTo(new[]
+            {
+                apiConn.AddedLogEntries[0].Description,
+                "All rules of this management that the flow sync considers are in the flow data again."
+            }));
+            Assert.That(apiConn.AddedLogEntries[0].Description, Does.StartWith("1 rule of this management cannot be added to the flow data."));
         }
 
         [Test]

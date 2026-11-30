@@ -4,6 +4,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Report.Filter;
 using FWO.Services.Modelling;
 using System.Text;
@@ -329,7 +330,7 @@ namespace FWO.Report
 
         private static string ConstructOutput(ModellingObject inputObj, string type, int chapterNumber, long objId, string style)
         {
-            string linkAddress = GetLinkAddress(OutputLocation.export, $"a{inputObj.AppId}", type, chapterNumber, objId, ReportType.Connections);
+            string linkAddress = GetLinkAddress(OutputLocation.export, $"a{inputObj.AppId}", type, chapterNumber, objId);
             return ConstructLink("", inputObj.Display(), style, linkAddress);
         }
 

@@ -135,7 +135,7 @@ namespace FWO.Test
             StateMatrixApiConnection apiConnection = new(configurations);
             StateMatrix matrix = new();
 
-            await matrix.Init(WorkflowPhases.request, apiConnection, new List<WfState>(), WfTaskType.new_interface);
+            await matrix.Init(WorkflowPhases.request, apiConnection, [], WfTaskType.new_interface);
 
             Assert.That(matrix.MinTicketCompleted, Is.EqualTo(15));
         }
@@ -408,9 +408,9 @@ namespace FWO.Test
 
                 Assert.Multiple(() =>
                 {
-                    Assert.That(dict.Matrices, Has.Count.EqualTo(Enum.GetValues(typeof(WfTaskType)).Length));
+                    Assert.That(dict.Matrices, Has.Count.EqualTo(Enum.GetValues<WfTaskType>().Length));
                     Assert.That(dict.Matrices.Values.All(matrix => matrix.AutomaticOnlyStates.SetEquals([3])), Is.True);
-                    Assert.That(matrices.SelectMany(matrix => matrix.InitializedTaskTypes), Is.EquivalentTo(Enum.GetValues(typeof(WfTaskType))));
+                    Assert.That(matrices.SelectMany(matrix => matrix.InitializedTaskTypes), Is.EquivalentTo(Enum.GetValues<WfTaskType>()));
                 });
             }
             finally
@@ -431,6 +431,7 @@ namespace FWO.Test
             source.GlobalMatrix[WorkflowPhases.approval].LowestStartedState = 50;
             source.GlobalMatrix[WorkflowPhases.approval].LowestEndState = 60;
             source.GlobalMatrix[WorkflowPhases.approval].VisibilityMode = PhaseVisibilityMode.TicketState;
+            source.GlobalMatrix[WorkflowPhases.approval].PromotionMode = PromotionMode.Task;
 
             List<WorkflowConfiguration> configurations = StateMatrixConfigurationTestHelper.FromGlobalMatrix(source, WfTaskType.access);
             StateMatrixTransitionGroup approvalGroup = configurations[0].Phases
@@ -449,6 +450,7 @@ namespace FWO.Test
                 Assert.That(matrix.ExclusiveVisibilityGroupIds, Does.Contain(3));
                 Assert.That(matrix.GetVisibilityGroupIds(49), Does.Contain(3));
                 Assert.That(matrix.VisibilityMode, Is.EqualTo(PhaseVisibilityMode.TicketState));
+                Assert.That(matrix.PromotionMode, Is.EqualTo(PromotionMode.Task));
             });
         }
 
@@ -554,6 +556,59 @@ namespace FWO.Test
             int derived = matrix.getDerivedStateFromSubStates([10, 11]);
 
             Assert.That(derived, Is.EqualTo(99));
+        }
+
+        [TestCase(false, false, 99, 99)]
+        [TestCase(true, false, 99, 149)]
+        [TestCase(true, false, 49, 149)]
+        [TestCase(true, true, 49, 199)]
+        [TestCase(false, true, 99, 199)]
+        [TestCase(false, false, 49, 49)]
+        [TestCase(true, false, 200, 200)]
+        public void GetImplementationReadyState_RaisesTheInputStateToTheEndOfActivePhasesBefore(bool planningActive, bool verificationActive,
+            int implementationInputState, int expected)
+        {
+            Dictionary<WorkflowPhases, StateMatrix> phases = new()
+            {
+                [WorkflowPhases.request] = new StateMatrix { Active = true, LowestEndState = 49 },
+                [WorkflowPhases.approval] = new StateMatrix { Active = false, LowestEndState = 99 },
+                [WorkflowPhases.planning] = new StateMatrix { Active = planningActive, LowestEndState = 149 },
+                [WorkflowPhases.verification] = new StateMatrix { Active = verificationActive, LowestEndState = 199 },
+                [WorkflowPhases.implementation] = new StateMatrix { Active = true, LowestEndState = 249 },
+                [WorkflowPhases.review] = new StateMatrix { Active = true, LowestEndState = 299 }
+            };
+
+            Assert.That(StateMatrix.GetImplementationReadyState(phases, implementationInputState), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GetHighestImplementationReadyState_IsTheHighestOverAllTaskTypes()
+        {
+            StateMatrixDict matrices = new();
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { ImplementationReadyState = 149 };
+            matrices.Matrices[WfTaskType.group_create.ToString()] = new StateMatrix { ImplementationReadyState = 99 };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(matrices.GetHighestImplementationReadyState(), Is.EqualTo(149));
+                Assert.That(new StateMatrixDict().GetHighestImplementationReadyState(), Is.Zero);
+            });
+        }
+
+        [TestCase(99, 149, true)]
+        [TestCase(149, 149, false)]
+        [TestCase(99, 99, false)]
+        public void HasImplementationInputStateBelowReadyState_FindsATaskTypeWithTheInputStateBelow(int accessInputState, int accessReadyState, bool expected)
+        {
+            StateMatrixDict matrices = new();
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { MinImplTasksNeeded = accessInputState, ImplementationReadyState = accessReadyState };
+            matrices.Matrices[WfTaskType.group_create.ToString()] = new StateMatrix { MinImplTasksNeeded = 99, ImplementationReadyState = 99 };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(matrices.HasImplementationInputStateBelowReadyState(), Is.EqualTo(expected));
+                Assert.That(new StateMatrixDict().HasImplementationInputStateBelowReadyState(), Is.False);
+            });
         }
     }
 }

@@ -29,6 +29,9 @@ namespace FWO.Services.Workflow
         [JsonProperty("phase_visibility_mode"), JsonPropertyName("phase_visibility_mode")]
         public PhaseVisibilityMode VisibilityMode { get; set; } = PhaseVisibilityMode.AnyTask;
 
+        [JsonProperty("promotion_mode"), JsonPropertyName("promotion_mode")]
+        public PromotionMode PromotionMode { get; set; } = PromotionMode.Both;
+
         [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public Dictionary<int, List<int>> StateVisibilityGroupIds { get; set; } = [];
 
@@ -38,9 +41,28 @@ namespace FWO.Services.Workflow
         public HashSet<int> AutomaticOnlyStates { get; set; } = [];
         public Dictionary<WorkflowPhases, bool> PhaseActive = [];
         public bool IsLastActivePhase = true;
+        /// <summary>Lowest input state of the implementation phase.</summary>
         public int MinImplTasksNeeded;
         public int MinTicketCompleted;
         public int ApprovalLowestEndState;
+
+        /// <summary>
+        /// Lowest end state of the implementation phase: a task in this state or above is implemented or finished
+        /// otherwise, e.g. rejected, so it is not written to a firewall or handed to an external ticket system again.
+        /// </summary>
+        public int ImplementationLowestEndState;
+
+        /// <summary>
+        /// Lowest end state of the planning phase if the planning phase is active; null otherwise. Implementation tasks of
+        /// a request task below this state are still being planned, so they are not written to a firewall yet.
+        /// </summary>
+        public int? PlanningLowestEndState;
+
+        /// <summary>
+        /// Lowest state in which a request task is ready for the implementation: the lowest input state of the
+        /// implementation, raised to the end state of an active planning or verification phase.
+        /// </summary>
+        public int ImplementationReadyState;
 
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, WfTaskType taskType = WfTaskType.master)
         {
@@ -61,6 +83,7 @@ namespace FWO.Services.Workflow
             LowestEndState = glbStateMatrix.GlobalMatrix[phase].LowestEndState;
             Active = glbStateMatrix.GlobalMatrix[phase].Active;
             VisibilityMode = glbStateMatrix.GlobalMatrix[phase].VisibilityMode;
+            PromotionMode = glbStateMatrix.GlobalMatrix[phase].PromotionMode;
             StateVisibilityGroupIds = glbStateMatrix.GlobalMatrix[phase].StateVisibilityGroupIds.ToDictionary(entry => entry.Key, entry => entry.Value.ToList());
             ExclusiveVisibilityGroupIds = [.. glbStateMatrix.GlobalMatrix[phase].ExclusiveVisibilityGroupIds];
             AutomaticOnlyStates = preloadedStates.Where(state => state.AutomaticOnly).Select(state => state.Id).ToHashSet();
@@ -80,6 +103,29 @@ namespace FWO.Services.Workflow
                 .DefaultIfEmpty(phase)
                 .Max();
             MinTicketCompleted = glbStateMatrix.GlobalMatrix[lastActivePhase].LowestEndState;
+            ImplementationLowestEndState = glbStateMatrix.GlobalMatrix.TryGetValue(WorkflowPhases.implementation, out StateMatrix? implementationMatrix)
+                ? implementationMatrix.LowestEndState
+                : MinTicketCompleted;
+            bool planningActive = PhaseActive.TryGetValue(WorkflowPhases.planning, out bool active) && active;
+            PlanningLowestEndState = planningActive && glbStateMatrix.GlobalMatrix.TryGetValue(WorkflowPhases.planning, out StateMatrix? planningMatrix)
+                ? planningMatrix.LowestEndState
+                : null;
+            ImplementationReadyState = GetImplementationReadyState(glbStateMatrix.GlobalMatrix, MinImplTasksNeeded);
+        }
+
+        /// <summary>
+        /// The lowest input state of the implementation, raised to the highest end state of the active phases between
+        /// the approval and the implementation.
+        /// </summary>
+        /// <param name="phaseMatrices">Matrices of all phases.</param>
+        /// <param name="implementationInputState">Lowest input state of the implementation.</param>
+        public static int GetImplementationReadyState(Dictionary<WorkflowPhases, StateMatrix> phaseMatrices, int implementationInputState)
+        {
+            return phaseMatrices
+                .Where(entry => entry.Key > WorkflowPhases.approval && entry.Key < WorkflowPhases.implementation && entry.Value.Active)
+                .Select(entry => entry.Value.LowestEndState)
+                .Append(implementationInputState)
+                .Max();
         }
 
         public bool getNextActivePhase(ref WorkflowPhases phase)
@@ -191,9 +237,9 @@ namespace FWO.Services.Workflow
                 stateOut = LowestStartedState;
             }
 
-            if (DerivedStates.ContainsKey(stateOut))
+            if (DerivedStates.TryGetValue(stateOut, out int derivedState))
             {
-                return DerivedStates[stateOut];
+                return derivedState;
             }
             return stateOut;
         }
@@ -336,6 +382,7 @@ namespace FWO.Services.Workflow
                 LowestEndState = source.LowestEndState,
                 Active = source.Active,
                 VisibilityMode = source.VisibilityMode,
+                PromotionMode = source.PromotionMode,
                 StateVisibilityGroupIds = source.StateVisibilityGroupIds.ToDictionary(entry => entry.Key, entry => entry.Value.ToList()),
                 ExclusiveVisibilityGroupIds = [.. source.ExclusiveVisibilityGroupIds]
             };
@@ -345,6 +392,7 @@ namespace FWO.Services.Workflow
         {
             return current.Active != original.Active
                 || current.VisibilityMode != original.VisibilityMode
+                || current.PromotionMode != original.PromotionMode
                 || current.LowestInputState != original.LowestInputState
                 || current.LowestStartedState != original.LowestStartedState
                 || current.LowestEndState != original.LowestEndState
@@ -371,13 +419,31 @@ namespace FWO.Services.Workflow
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates)
         {
             Dictionary<string, StateMatrix> matrices = [];
-            foreach (WfTaskType taskType in Enum.GetValues(typeof(WfTaskType)))
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
             {
                 StateMatrix stateMatrix = new();
                 matrices.Add(taskType.ToString(), stateMatrix);
                 await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType);
             }
             Matrices = matrices;
+        }
+
+        /// <summary>
+        /// The highest state over all task types in which a request task is ready for the implementation, see
+        /// <see cref="StateMatrix.ImplementationReadyState"/>; 0 without matrices.
+        /// </summary>
+        public int GetHighestImplementationReadyState()
+        {
+            return Matrices.Values.Select(matrix => matrix.ImplementationReadyState).DefaultIfEmpty(0).Max();
+        }
+
+        /// <summary>
+        /// Whether the lowest input state of the implementation is below the state ready for the implementation in any
+        /// task type, i.e. an active planning or verification ends later. Request tasks promoted to it would stay there.
+        /// </summary>
+        public bool HasImplementationInputStateBelowReadyState()
+        {
+            return Matrices.Values.Any(matrix => matrix.MinImplTasksNeeded < matrix.ImplementationReadyState);
         }
     }
 }

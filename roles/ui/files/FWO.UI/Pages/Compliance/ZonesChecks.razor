@@ -86,25 +86,6 @@
 		}
 	}
 
-	private bool CheckRuleCompliance(Rule rule, out List<(NetworkZone, NetworkZone)> forbiddenCommunication)
-	{
-		List<IPAddressRange> froms = [];
-		List<IPAddressRange> tos = [];
-
-		foreach (NetworkLocation networkLocation in rule.Froms)
-		{
-			// Determine all source ip ranges
-			froms.AddRange(ParseIpRange(networkLocation.Object));
-		}
-		foreach (NetworkLocation networkLocation in rule.Tos)
-		{
-			// Determine all destination ip ranges
-			tos.AddRange(ParseIpRange(networkLocation.Object));
-		}
-
-		return CheckCompliance(froms, tos, out forbiddenCommunication);
-	}
-
 	private bool CheckCompliance(List<IPAddressRange> source, List<IPAddressRange> destination, out List<(NetworkZone, NetworkZone)> forbiddenCommunication)
 	{
 		// Determine all matching source zones
@@ -153,7 +134,7 @@
 
 		// Get ip ranges that are not in any zone
 		List<IPAddressRange> undefinedIpRanges = unseenIpAddressRanges.SelectMany(x => x).ToList();
-		if (undefinedIpRanges.Count() > 0)
+		if (undefinedIpRanges.Count > 0)
 		{
 			result.Add
 			(
@@ -167,30 +148,4 @@
 		return result;
 	}
 
-	private List<IPAddressRange> ParseIpRange(NetworkObject networkObject)
-	{
-		List<IPAddressRange> ranges = [];
-
-		if (networkObject.Type == new NetworkObjectType() { Name = ObjectType.IPRange })
-		{
-			ranges.Add(IPAddressRange.Parse($"{networkObject.IP}-{networkObject.IpEnd}"));
-		}
-		else if (networkObject.Type != new NetworkObjectType() { Name = ObjectType.Group })
-		{
-			for (int j = 0; j < networkObject.ObjectGroupFlats.Length; j++)
-			{
-				if (networkObject.ObjectGroupFlats[j].Object != null)
-				{
-					ranges.AddRange(ParseIpRange(networkObject.ObjectGroupFlats[j].Object!));
-				}
-			}
-		}
-		else
-		{
-			// CIDR notation or single (host) IP can be parsed directly
-			ranges.Add(IPAddressRange.Parse(networkObject.IP));
-		}
-
-		return ranges;
-	}
 }

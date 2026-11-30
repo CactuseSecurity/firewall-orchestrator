@@ -33,6 +33,7 @@ namespace FWO.Test
         private const int kManagementId = 1;
         private const int kOpenStateId = 210;
         private const int kDoneStateId = 631;
+        private const int kInProgressStateId = 220;
         private const int kRejectedStateId = 700;
         private const int kMaxAttempts = 3;
         private const int kCyclesBetweenAttempts = 5;
@@ -73,6 +74,9 @@ namespace FWO.Test
 
             /// <summary>Requests of the implementation task writing a shared rule, returned newest first.</summary>
             public List<ExternalRequest> WriterRequests { get; } = [];
+
+            /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
+            public int DoneStateId { get; init; } = kDoneStateId;
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -119,7 +123,7 @@ namespace FWO.Test
                 }
                 if (typeof(QueryResponseType) == typeof(List<WfExtState>))
                 {
-                    return (QueryResponseType)(object)kExtStates;
+                    return (QueryResponseType)(object)(DoneStateId == kDoneStateId ? kExtStates : ExtStatesWithDone(DoneStateId));
                 }
                 if (typeof(QueryResponseType) == typeof(ConfigItem[]))
                 {
@@ -154,6 +158,13 @@ namespace FWO.Test
                 }
                 return id;
             }
+        }
+
+        private static List<WfExtState> ExtStatesWithDone(int doneStateId)
+        {
+            return [.. kExtStates.Select(extState => extState.Name == ExtStates.ExtReqDone.ToString()
+                ? new WfExtState { Id = extState.Id, Name = extState.Name, StateId = doneStateId }
+                : extState)];
         }
 
         private static WfTicket Ticket(int firstImplTaskStateId = kOpenStateId)
@@ -333,6 +344,26 @@ namespace FWO.Test
                 Assert.That(Variable(createdRequests[0], "implTaskId"), Is.EqualTo(kNextImplTaskId));
                 Assert.That(Variable(createdRequests[0], "waitCycles"), Is.EqualTo(0));
                 Assert.That(Variable(createdRequests[0], "ownerId"), Is.Null, "a ticket without owner creates its requests without owner");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulWriteWhoseTaskStaysUnfinished_StopsWithAnAlertInsteadOfWritingItAgain()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket) { DoneStateId = kInProgressStateId };
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            List<string?> alerts = [.. apiConnection.VariablesOf(MonitorQueries.addAlert).Select(variables => Variable(variables, "description")?.ToString())];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.EqualTo(kFirstImplTaskOnly));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kInProgressStateId));
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty, "the same task must not be written again");
+                Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: external request {kRequestId} finished")
+                    .And.Contain("not written again"));
             }
         }
 

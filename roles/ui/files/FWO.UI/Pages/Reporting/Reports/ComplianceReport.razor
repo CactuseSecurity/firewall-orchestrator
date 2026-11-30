@@ -268,11 +268,9 @@
     private const int ColumnsCount = 22;
     private readonly bool[] EmptyColumns = new bool[ColumnsCount];
 
-    private NatRuleDisplayHtml? ruleDisplay;
     
     protected override void OnInitialized()
     {
-        ruleDisplay = new NatRuleDisplayHtml(userConfig);
         UpdateRuleViewData();
     }
 
@@ -294,19 +292,13 @@
     {
         string classes = "";
 
-        if(rule.DataObject?.SectionHeader != null)
+        // same check as the section header row: an empty header is a regular rule, whose cells must stay visible
+        if(!string.IsNullOrEmpty(rule.DataObject?.SectionHeader))
         {
             classes = "hide-all-but-second-child second-child-full-width ";
         }
 
         return classes;
-    }
-
-    private string getHistoryString(Recertification recert)
-    {
-        string username = new DistName(recert.UserDn).UserName;
-        return $"{userConfig.GetText(recert.Recertified ? "recertified_by" : "decertified_by")} {username} " +
-            $"{userConfig.GetText("as_owner")} {recert.FwoOwner?.Name} {userConfig.GetText("comment")}: {recert.Comment}";
     }
 
     public void UpdateRuleViewData(ReportData? reportData = null)

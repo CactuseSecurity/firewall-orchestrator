@@ -69,7 +69,7 @@
             </ElementTemplate>
         </Dropdown>
     </div>
-    <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5540a"))">
+    <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5540b"))">
         <label class="form-label small mb-1">@(userConfig.GetText("errorState")):</label>
         <Dropdown ElementType="WfState"
                   ElementToString="@(s => DisplayService.DisplayStateWithId(userConfig, s))"
@@ -83,7 +83,7 @@
             </ElementTemplate>
         </Dropdown>
     </div>
-    <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5540a"))">
+    <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5540b"))">
         <label class="form-label small mb-1" for="conditionalTimeoutMinutes">@(userConfig.GetText("timeout_minutes")):</label>
         <input id="conditionalTimeoutMinutes" type="number" min="1" class="form-control form-control-sm"
                value="@timeoutMinutes" @onchange="OnTimeoutChanged" />
@@ -137,7 +137,7 @@
     /// </summary>
     private bool ConfirmMessageApplies => ActAction.Event != nameof(StateActionEvents.WhileSet);
 
-    private string CheckHelpTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "H5540" : "H5528";
+    private string CheckHelpTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "H5540a" : "H5528";
     private string PassedStateTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "ifImportedState" : "ifCompliantState";
     private string NotPassedStateTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "ifNotImportedState" : "ifNotCompliantState";
 

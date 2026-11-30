@@ -28,7 +28,7 @@ namespace FWO.Services.Workflow
         private string? ScopedUserEmailBcc { get; set; } = "";
         private readonly List<UserGroup>? UserGroups = [];
         private readonly string NoAuthUser = "No Auth User";
-        private static readonly object MiddlewareDelegationLock = new();
+        private static readonly Lock MiddlewareDelegationLock = new();
         private static readonly Dictionary<string, DateTime> MiddlewareDelegations = [];
         private static readonly TimeSpan MiddlewareDelegationDeduplicationWindow = TimeSpan.FromSeconds(5);
         /// <summary>
@@ -82,6 +82,11 @@ namespace FWO.Services.Workflow
             List<WfStateAction> stateActions = GetRelevantActions(statefulObject, scope);
             foreach (var action in stateActions.Where(x => x.Event == StateActionEvents.OfferButton.ToString()))
             {
+                // bundling regroups the tasks of the whole ticket, so it is only offered on ticket level
+                if (scope != WfObjectScopes.Ticket && action.ActionType == nameof(StateActionTypes.BundleTasks))
+                {
+                    continue;
+                }
                 if (action.Phase == "" || action.Phase == phase.ToString())
                 {
                     offeredActions.Add(action);
@@ -187,7 +192,8 @@ namespace FWO.Services.Workflow
             RequestTaskEmailBundle = BuildRequestTaskEmailBundle(group);
             try
             {
-                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn);
+                // all items of the group share their placeholder values, as these are part of the bundle key
+                return await TrySendEmail(item.Action, item.RequestTask, WfObjectScopes.RequestTask, item.Owner, item.UserGrpDn, item.PlaceholderData);
             }
             finally
             {
@@ -364,7 +370,7 @@ namespace FWO.Services.Workflow
                 StateChangedByCreation = statefulObject.StateChangedByCreation(),
                 Phase = wfHandler.Phase.ToString(),
                 ExecutionMode = wfHandler.userConfig.ExecutionMode,
-                NotificationPlaceholders = placeholderData,
+                NotificationPlaceholders = WithStateChangeComment(placeholderData),
                 EmailBundleId = wfHandler.WorkflowEmailBundleId ?? ""
             };
         }
@@ -557,7 +563,7 @@ namespace FWO.Services.Workflow
             }
         }
 
-        private long GetStatefulObjectId(WfStatefulObject statefulObject, WfObjectScopes scope)
+        private static long GetStatefulObjectId(WfStatefulObject statefulObject, WfObjectScopes scope)
         {
             return scope switch
             {
@@ -636,9 +642,11 @@ namespace FWO.Services.Workflow
         /// Creates the implementation tasks still missing, using the same logic as the automatic creation: in the
         /// ticket scope for every open request task of the ticket, in the request task scope only for that task, a
         /// bundled task together with its bundle once every member has reached the state. Bundles from a preceding
-        /// bundle tasks action are taken into account.
+        /// bundle tasks action are taken into account. Afterwards the request tasks in scope that are handed to an
+        /// external ticket system are promoted to the target state of the action, see
+        /// <see cref="CreateImplTasksActionParams"/>, as that system plans them itself.
         /// </summary>
-        /// <param name="action">The executed action.</param>
+        /// <param name="action">The executed action ("Create implementation tasks").</param>
         /// <param name="statefulObject">Ticket or request task the action is attached to.</param>
         /// <param name="scope">Scope of the stateful object.</param>
         public async Task CreateImplTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope)
@@ -652,6 +660,8 @@ namespace FWO.Services.Workflow
             WfReqTask? scopeTask = scope == WfObjectScopes.RequestTask ? statefulObject as WfReqTask : null;
             int createdCount = await wfHandler.CreateMissingImplTasksForTicket(ticket, scopeTask, IsOfferedAsButton(action));
             Log.WriteDebug("Create Implementation Tasks", $"Action '{action.Name}' created {createdCount} implementation tasks for ticket {ticket.Id}.");
+            CreateImplTasksActionParams actionParams = CreateImplTasksActionParams.FromExternalParams(action.ExternalParams);
+            await wfHandler.PromoteRequestTasksOfExternalTicketSystem(wfHandler.ActTicket, scopeTask, actionParams.ExternalTicketSystemTargetStateId);
         }
 
         public async Task BundleTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner, long? ticketId)
@@ -826,7 +836,7 @@ namespace FWO.Services.Workflow
                     source = "workflow",
                     userId = 0,
                     title = "Workflow state alert",
-                    description = description,
+                    description,
                     alertCode = (int)AlertCode.WorkflowAlert
                 };
                 await apiConnection.SendQueryAsync<ReturnIdWrapper>(MonitorQueries.addAlert, Variables);

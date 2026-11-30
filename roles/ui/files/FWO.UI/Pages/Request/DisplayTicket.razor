@@ -23,9 +23,20 @@
                         </div>
                     </div>
                     <label for="ticketTitle" class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("title"))*:</label>
-                    <div class="col-sm-9">
+                    <div class="@(ShowPreWorkflowTicketReference ? "col-sm-6" : "col-sm-9")">
                         <input id="ticketTitle" type="text" class="form-control form-control-sm" readonly="@(!CanEditTicketField(WorkflowEditableFieldKeys.Title))" @bind="WfHandler.ActTicket.Title" />
                     </div>
+                    @if (ShowPreWorkflowTicketReference)
+                    {
+                        <div class="col-sm-3">
+                            <div class="form-group row">
+                                <label class="col-sm-4 col-form-label col-form-label-sm">@userConfig.ReqPreWorkflowTicketReferenceLabel:</label>
+                                <div class="col-sm-8">
+                                    <label class="col-sm-12 border bg-secondary">@(PreWorkflowTicketReferenceDisplay.DisplayValue(WfHandler.ActTicket.PreWorkflowTicketReference))</label>
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </div>
                 <div class="form-group row mt-2">
                     <div class="col-sm-3">
@@ -107,6 +118,7 @@
                     {
                         <ApprovalTaskDetailsView @bind-Display="displayApprovalTaskDetailsView"
                             WfHandler="WfHandler" States="States" EditField="OpenApprovalAccessTaskEditor"
+                            ListView="@(userConfig.ReqApprovalEditMode == ApprovalEditMode.ListView)"
                             OfferedActions="offeredActions" PerformTicketAction="PerformAction"
                             CanPromoteTicket="@CanShowTicketPromotionButton()"
                             CanPromoteTasks="@(!WfHandler.ReadOnlyMode && WfHandler.CanPromoteTaskInCurrentPhase())"
@@ -118,6 +130,7 @@
                     {
                         <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
                             WfHandler="WfHandler" States="States" Phase="Phase"
+                            ListView="@(userConfig.ReqPlannerEditMode == PlannerEditMode.ListView)"
                             OfferedActions="offeredActions" PerformTicketAction="PerformAction"
                             CanPromoteTicket="@CanShowTicketPromotionButton()"
                             ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
@@ -190,7 +203,7 @@
             {
                 <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Approver}")">
                     <Authorized>
-                        <button type="button" class="btn btn-sm btn-primary" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(!CanSaveActTicket())" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
@@ -273,6 +286,8 @@
     private List<int> possibleStates = new ();
     private List<WfStateAction> offeredActions = new ();
     private TicketFieldVisibilityConfig TicketFieldVisibility => TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility);
+
+    private bool ShowPreWorkflowTicketReference => PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel);
     private string allComments = "";
     private bool ConfirmCancelMode = false;
     private bool WorkInProgress = false;
@@ -283,9 +298,9 @@
     private string? approvalAccessTaskField { get; set; }
 
     private bool UseApprovalTaskDetailsView => Phase == WorkflowPhases.approval
-        && userConfig.ReqApprovalEditMode == ApprovalEditMode.AccessTaskView;
+        && userConfig.ReqApprovalEditMode != ApprovalEditMode.Classic;
     private bool UsePlanningDetailsView => Phase == WorkflowPhases.planning
-        && userConfig.ReqPlannerEditMode == PlannerEditMode.PlanningView
+        && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic
         && !IsReadOnlyDisplay;
     private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView;
 
@@ -390,9 +405,14 @@
             WfHandler.EditTicketMode, WfHandler.ReadOnlyMode);
     }
 
+    /// <summary>
+    /// Returns whether the ticket promotion is offered; not on an outdated ticket, as the promotion would start from its
+    /// displayed state.
+    /// </summary>
     private bool CanShowTicketPromotionButton()
     {
-        return WfHandler.CanPromoteTicketInCurrentPhase()
+        return !WfHandler.ActTicketOutdated
+            && WfHandler.CanPromoteTicketInCurrentPhase()
             && (CheckPromoteTicket() || CanSaveTicketChangesForApprovalView());
     }
 
@@ -592,11 +612,12 @@
     }
 
     /// <summary>
-    /// Checks whether the user may save the ticket opened for editing.
+    /// Returns whether the ticket may be saved and promoted: not by a read-only user, not if the user may not change it and
+    /// not if it is outdated after a failed reload, as it would be saved with its old states.
     /// </summary>
     private bool CanSaveActTicket()
     {
-        return !WfHandler.ReadOnlyMode && WfHandler.CanChangeActTicket();
+        return !WfHandler.ReadOnlyMode && !WfHandler.ActTicketOutdated && WfHandler.CanChangeActTicket();
     }
 
     private async Task InitSaveTicket()

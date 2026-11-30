@@ -41,6 +41,7 @@ namespace FWO.Services.Workflow
         public HashSet<int> AutomaticOnlyStates { get; set; } = [];
         public Dictionary<WorkflowPhases, bool> PhaseActive = [];
         public bool IsLastActivePhase = true;
+        /// <summary>Lowest input state of the implementation phase.</summary>
         public int MinImplTasksNeeded;
         public int MinTicketCompleted;
         public int ApprovalLowestEndState;
@@ -56,6 +57,12 @@ namespace FWO.Services.Workflow
         /// a request task below this state are still being planned, so they are not written to a firewall yet.
         /// </summary>
         public int? PlanningLowestEndState;
+
+        /// <summary>
+        /// Lowest state in which a request task is ready for the implementation: the lowest input state of the
+        /// implementation, raised to the end state of an active planning or verification phase.
+        /// </summary>
+        public int ImplementationReadyState;
 
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, WfTaskType taskType = WfTaskType.master)
         {
@@ -103,6 +110,22 @@ namespace FWO.Services.Workflow
             PlanningLowestEndState = planningActive && glbStateMatrix.GlobalMatrix.TryGetValue(WorkflowPhases.planning, out StateMatrix? planningMatrix)
                 ? planningMatrix.LowestEndState
                 : null;
+            ImplementationReadyState = GetImplementationReadyState(glbStateMatrix.GlobalMatrix, MinImplTasksNeeded);
+        }
+
+        /// <summary>
+        /// The lowest input state of the implementation, raised to the highest end state of the active phases between
+        /// the approval and the implementation.
+        /// </summary>
+        /// <param name="phaseMatrices">Matrices of all phases.</param>
+        /// <param name="implementationInputState">Lowest input state of the implementation.</param>
+        public static int GetImplementationReadyState(Dictionary<WorkflowPhases, StateMatrix> phaseMatrices, int implementationInputState)
+        {
+            return phaseMatrices
+                .Where(entry => entry.Key > WorkflowPhases.approval && entry.Key < WorkflowPhases.implementation && entry.Value.Active)
+                .Select(entry => entry.Value.LowestEndState)
+                .Append(implementationInputState)
+                .Max();
         }
 
         public bool getNextActivePhase(ref WorkflowPhases phase)
@@ -214,9 +237,9 @@ namespace FWO.Services.Workflow
                 stateOut = LowestStartedState;
             }
 
-            if (DerivedStates.ContainsKey(stateOut))
+            if (DerivedStates.TryGetValue(stateOut, out int derivedState))
             {
-                return DerivedStates[stateOut];
+                return derivedState;
             }
             return stateOut;
         }
@@ -396,13 +419,31 @@ namespace FWO.Services.Workflow
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates)
         {
             Dictionary<string, StateMatrix> matrices = [];
-            foreach (WfTaskType taskType in Enum.GetValues(typeof(WfTaskType)))
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
             {
                 StateMatrix stateMatrix = new();
                 matrices.Add(taskType.ToString(), stateMatrix);
                 await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType);
             }
             Matrices = matrices;
+        }
+
+        /// <summary>
+        /// The highest state over all task types in which a request task is ready for the implementation, see
+        /// <see cref="StateMatrix.ImplementationReadyState"/>; 0 without matrices.
+        /// </summary>
+        public int GetHighestImplementationReadyState()
+        {
+            return Matrices.Values.Select(matrix => matrix.ImplementationReadyState).DefaultIfEmpty(0).Max();
+        }
+
+        /// <summary>
+        /// Whether the lowest input state of the implementation is below the state ready for the implementation in any
+        /// task type, i.e. an active planning or verification ends later. Request tasks promoted to it would stay there.
+        /// </summary>
+        public bool HasImplementationInputStateBelowReadyState()
+        {
+            return Matrices.Values.Any(matrix => matrix.MinImplTasksNeeded < matrix.ImplementationReadyState);
         }
     }
 }

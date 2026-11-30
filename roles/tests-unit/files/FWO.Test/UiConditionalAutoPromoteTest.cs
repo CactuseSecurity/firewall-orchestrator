@@ -266,7 +266,7 @@ namespace FWO.Test
             Assert.That(clearedErrorState, Is.Null);
         }
 
-        [TestCase(ToBeCalled.RolloutCheck, "ifImportedState", "ifNotImportedState", "H5540")]
+        [TestCase(ToBeCalled.RolloutCheck, "ifImportedState", "ifNotImportedState", "H5540a")]
         [TestCase(ToBeCalled.PolicyCheck, "ifCompliantState", "ifNotCompliantState", "H5528")]
         public void AutoPromote_LabelsDependOnCheck(ToBeCalled toBeCalled, string passedKey, string notPassedKey, string helpKey)
         {
@@ -710,7 +710,7 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = new() { ReqAvailableTaskTypes = "[\"access\"]" };
             if (isAdmin)
             {
-                userConfig.User.Roles = new List<string> { Roles.Admin };
+                userConfig.User.Roles = [Roles.Admin];
             }
             await using BunitContext context = CreateSettingsActionsContext(userConfig);
 
@@ -758,18 +758,13 @@ namespace FWO.Test
             SetMember(component, "globalConfig", globalConfig);
             SetMember(component, "apiConnection", apiConnection);
             SetMember(component, "userConfig", new SimulatedUserConfig());
-            SetMember(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>(messages.Record));
+            SetMember(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, _, _, errorFlag) => messages.ErrorFlags.Add(errorFlag)));
             return component;
         }
 
         private sealed class MessageRecorder
         {
             public List<bool> ErrorFlags { get; } = [];
-
-            public void Record(Exception? exception, string title, string message, bool errorFlag)
-            {
-                ErrorFlags.Add(errorFlag);
-            }
         }
 
         private sealed class RecordingApiConnection : JobTestApiConnectionBase

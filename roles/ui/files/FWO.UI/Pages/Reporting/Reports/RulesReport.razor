@@ -209,16 +209,13 @@
                                     <Column TableItem="RuleTreeItem" Title="@(userConfig.GetText("comment"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Comment)" Sortable="true" Filterable="false" Hideable="true" />
                                 }
 
-                                @if (_emptyColumns[13] == false)
+                                @if (_emptyColumns[13] == false && !_showLastModifiedAfterLastHit)
                                 {
-                                    @if (!_showLastModifiedAfterLastHit)
-                                    {
-                                        <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
-                                            <Template>
-                                                @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
-                                            </Template>
-                                        </Column>
-                                    }
+                                    <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
+                                        <Template>
+                                            @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
+                                        </Template>
+                                    </Column>
                                 }
 
                                 @if (_emptyColumns[14] == false && ShowLastHitColumn)
@@ -343,9 +340,9 @@
 
     private NatRuleDisplayHtml? _ruleDisplay;
     private bool _showLastModifiedAfterLastHit => SelectedReportType == ReportType.UnusedRules || SelectedReportType == ReportType.AppRules;
-    private bool ShowLastHitColumn => ReportTypeGroups.IsRuleReport(SelectedReportType);
+    // unused rules and app rules show the last hit right after the number already
+    private bool ShowLastHitColumn => ReportTypeGroups.IsRuleReport(SelectedReportType) && !_showLastModifiedAfterLastHit;
 
-    private Rule? _lastClickedRule = null;
 
     #endregion
 
@@ -364,7 +361,8 @@
     private string GetTableRowClasses(Rule rule)
     {
         string classes = "";
-        if (rule.SectionHeader != null)
+        // same check as the section header row: an empty header is a regular rule, whose cells must stay visible
+        if (!string.IsNullOrEmpty(rule.SectionHeader))
         {
             classes = "hide-all-but-second-child second-child-full-width ";
         }
@@ -440,10 +438,6 @@
 
     private void OnNumberIconClickToggle(Rule rule, ManagementReport managementReport, DeviceReport deviceReport)
     {
-        // Capture clicked rule
-
-        _lastClickedRule = rule;
-
         // Get corresponding tree item for rule
 
         RuleTreeItem ruleTree = GetRuleTree(managementReport, deviceReport);

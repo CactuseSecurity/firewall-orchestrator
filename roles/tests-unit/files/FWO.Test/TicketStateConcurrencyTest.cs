@@ -138,7 +138,8 @@ namespace FWO.Test
         public async Task UpdateTicketStateInDb_ExpectsTheWrittenStateInTheNextWriteOfTheSameTicket()
         {
             StoredTicketApiConn apiConn = new() { StoredStateId = kReadState };
-            WfDbAccess dbAccess = CreateDbAccess(apiConn, new List<string>(), new WfHandler());
+            List<string> messages = [];
+            WfDbAccess dbAccess = CreateDbAccess(apiConn, messages, new WfHandler());
             WfTicket ticket = LoadedTicket(kReadState);
 
             ticket.StateId = kTargetState;
@@ -158,7 +159,8 @@ namespace FWO.Test
         public async Task UpdateTicketStateInDb_ExpectsTheStoredStateForACreatedTicketWhoseActionsHaveNotRun()
         {
             StoredTicketApiConn apiConn = new() { StoredStateId = kReadState };
-            WfDbAccess dbAccess = CreateDbAccess(apiConn, new List<string>(), new WfHandler());
+            List<string> messages = [];
+            WfDbAccess dbAccess = CreateDbAccess(apiConn, messages, new WfHandler());
             WfTicket ticket = LoadedTicket(kReadState);
             ticket.MarkCreatedStateChanged(kReadState);
             ticket.StateId = kTargetState;

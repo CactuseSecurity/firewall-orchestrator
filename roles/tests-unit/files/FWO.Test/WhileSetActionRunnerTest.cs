@@ -169,7 +169,7 @@ namespace FWO.Test
         {
             WfState state = new() { Id = kCheckedState, Name = "Implemented" };
             state.Actions.Add(new WfStateActionDataHelper { SortOrder = 1, Action = CreateAction(kSendEmailActionId, actionType: nameof(StateActionTypes.SendEmail)) });
-            RunnerApiConnection apiConnection = new() { States = new List<WfState> { state }, Tickets = CreateTickets(1) };
+            RunnerApiConnection apiConnection = new() { States = [state], Tickets = CreateTickets(1) };
             RecordingExecutor executor = new();
 
             List<string> failures = await new WhileSetActionRunner(apiConnection, executor).Run();

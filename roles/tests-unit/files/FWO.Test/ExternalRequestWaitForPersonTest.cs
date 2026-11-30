@@ -644,6 +644,26 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A wait created while the ticket was released by a button keeps the release when the button of an implementation
+        /// task ends it, so that the provisioning after the write still writes the released manual tasks.
+        /// </summary>
+        [Test]
+        public async Task ProvisionImplTask_ByButtonEndingAWaitWithARelease_KeepsTheRelease()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+            ExternalRequest wait = UnlockedWait();
+            wait.ExtQueryVariables = "{\"WaitForPerson\":[1],\"ManagementId\":[1],\"ButtonRelease\":[0]}";
+            apiConnection.UnfinishedRequests.Add(wait);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.ProvisionImplTask(kTicketId, kImplTaskId, true);
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            Assert.That(created, Has.Count.EqualTo(1));
+            Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain("\"ButtonRelease\":[0]").And.Contain("\"ResumeProvisioning\":[1]"));
+        }
+
         [Test]
         public async Task ProvisionImplTask_WithoutButtonWhileWaiting_IsNotWrittenAndReported()
         {
@@ -696,7 +716,58 @@ namespace FWO.Test
                 Assert.That(created, Has.Count.EqualTo(1), "the provisioning waits again for the open manual task");
                 Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
                 Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
-                Assert.That(ticket.Tasks[0].StateId, Is.EqualTo(kOpenStateId), "a rejected single task does not reject other tasks");
+                Assert.That(ticket.Tasks[0].StateId, Is.EqualTo(kOpenStateId), "the task before it stays open");
+            }
+        }
+
+        /// <summary>
+        /// The button wrote the awaited task itself and the write was rejected: as in the order, the following tasks are
+        /// rejected, so that none of them overtakes it, and nothing is left to continue with.
+        /// </summary>
+        [Test]
+        public async Task HandleStateChange_RejectedButtonWriteOfTheAwaitedTask_RejectsTheFollowingTasks()
+        {
+            WfTicket ticket = Ticket();
+            WaitApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            ExternalRequest request = SingleWriteThatEndedAWait(ExtStates.ExtReqRejected.ToString());
+            request.TaskNumber = 1;
+            request.ImplTaskId = kImplTaskId;
+
+            await handler.HandleStateChange(request);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ticket.Tasks[0].ImplementationTasks[0].StateId, Is.EqualTo(kRejectedStateId));
+                Assert.That(ticket.Tasks[1].StateId, Is.EqualTo(kRejectedStateId), "the following task does not overtake the rejected one");
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        /// <summary>
+        /// The button wrote a task behind the awaited one and the write was rejected: the tasks after it are rejected, and
+        /// the provisioning waits again for the awaited task before it.
+        /// </summary>
+        [Test]
+        public async Task HandleStateChange_RejectedButtonWriteOfALaterTask_RejectsTheTasksAfterItAndWaitsAgain()
+        {
+            WfTicket ticket = Ticket();
+            WfReqTask third = ReqTask(kSecondReqTaskId + 1, 3);
+            AddImplTask(third, kSecondReqTaskImplTaskId + 10, kOpenStateId);
+            ticket.Tasks.Add(third);
+            WaitApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.HandleStateChange(SingleWriteThatEndedAWait(ExtStates.ExtReqRejected.ToString()));
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(third.StateId, Is.EqualTo(kRejectedStateId));
+                Assert.That(ticket.Tasks[0].StateId, Is.EqualTo(kOpenStateId));
+                Assert.That(created, Has.Count.EqualTo(1));
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Contain(kWaitMarker));
             }
         }
 

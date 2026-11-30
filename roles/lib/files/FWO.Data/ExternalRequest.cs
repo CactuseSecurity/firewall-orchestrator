@@ -14,7 +14,8 @@ namespace FWO.Data
         public const string SingleImplTask = "SingleImplTask";
         /// <summary>
         /// Marks a firewall write of a single implementation task that ended a wait of the provisioning for a person: the
-        /// provisioning of the ticket continues after it, so that it waits again or goes on.
+        /// provisioning of the ticket continues after it, so that it waits again or goes on. If it is rejected, the tasks
+        /// after it are rejected, as in the order of the work list.
         /// </summary>
         public const string ResumeProvisioning = "ResumeProvisioning";
         /// <summary>

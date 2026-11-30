@@ -61,8 +61,10 @@ namespace FWO.Middleware.Server
         /// A rejected write rejects the other open implementation tasks of its request task and the following request
         /// tasks, each with the reason in its history; otherwise the next entry of the provisioning work list of the
         /// ticket follows. Nothing follows the write of a single implementation task started by its own action, and a
-        /// rejection of it leaves the other tasks to the person who started it; if it ended a wait for a person, the
-        /// provisioning continues after it in either case, see <see cref="ExternalVarKeys.ResumeProvisioning"/>.
+        /// rejection of it leaves the other tasks to the person who started it. If it ended a wait for a person, see
+        /// <see cref="ExternalVarKeys.ResumeProvisioning"/>, a rejection rejects the tasks after it like any other, so
+        /// that nothing overtakes it, and the provisioning continues after it in either case: only open tasks before it
+        /// can follow.
         /// </summary>
         private async Task HandleImplTaskStateChange(WfTicket ticket, ExternalRequest request)
         {
@@ -83,7 +85,8 @@ namespace FWO.Middleware.Server
                 Log.WriteWarning(kFirewallWriteLogTitle, $"Implementation task {request.ImplTaskId} of external request {request.Id} not found in ticket {ticket.Id}.");
             }
             await Acknowledge(request);
-            if (rejected && !IsSingleImplTaskRequest(request))
+            bool resumesProvisioning = ResumesProvisioning(request);
+            if (rejected && (!IsSingleImplTaskRequest(request) || resumesProvisioning))
             {
                 if (reqTask != null && implTask != null)
                 {
@@ -92,9 +95,9 @@ namespace FWO.Middleware.Server
                 await RejectFollowingTasks(ticket, request.TaskNumber, kFirewallWriteRequester);
                 Log.WriteInfo($"External Request {request.Id} rejected", $"Reject Following Tasks for internal ticket {ticket.Id}");
             }
-            else if (!rejected || ResumesProvisioning(request))
+            if (!rejected || resumesProvisioning)
             {
-                // a single task that ended a wait lets the provisioning continue, also when rejected, as it was outside the order
+                // after a rejected single task that ended a wait, only open tasks before it are left to continue with
                 await StartProvisioning(ticket.Id, null, request);
             }
         }

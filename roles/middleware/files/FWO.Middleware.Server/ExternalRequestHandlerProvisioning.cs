@@ -85,7 +85,8 @@ namespace FWO.Middleware.Server
         /// Creates the external request writing a single implementation task to the firewall, see
         /// <see cref="WfHandler.BuildProvisioningOfImplTask"/>. The request is marked, so that nothing follows it. Pressed
         /// as a button while the provisioning of the ticket waits for a person, it ends the wait and is marked to let the
-        /// provisioning continue afterwards, so that it waits again or goes on.
+        /// provisioning continue afterwards, so that it waits again or goes on; a release by a button the wait carries is
+        /// kept for that.
         /// </summary>
         /// <param name="ticketId">Ticket of the implementation task.</param>
         /// <param name="implTaskId">Implementation task to write.</param>
@@ -126,9 +127,10 @@ namespace FWO.Middleware.Server
                     return true;
                 }
                 bool endsWait = unfinishedRequests.Count > 0;
+                ProvisioningRelease? releaseOfTheWait = unfinishedRequests.Select(ReleaseOf).FirstOrDefault(release => release != null);
                 await EndWaitsForPerson(unfinishedRequests, $"ended by a person writing implementation task {implTask.Id} by a button; " +
                     "the provisioning continues after it.");
-                await CreateFirewallWriteRequest(ticket, reqTask, implTask, null, true, item.Rule, endsWait);
+                await CreateFirewallWriteRequest(ticket, reqTask, implTask, releaseOfTheWait, true, item.Rule, endsWait);
                 Log.WriteInfo(kProvisioningLogTitle, $"Created the external request for implementation task {implTask.TaskNumber} " +
                     $"of request task {reqTask.TaskNumber} of ticket {ticket.Id}.");
                 return true;

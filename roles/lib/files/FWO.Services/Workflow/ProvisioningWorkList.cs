@@ -1,6 +1,7 @@
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using System.Collections.Frozen;
 
 namespace FWO.Services.Workflow
 {
@@ -219,7 +220,7 @@ namespace FWO.Services.Workflow
         private static int ManagementOf(ProvisioningWorkItem item, IProvisioningModeSource modes) =>
             item.ImplTask == null ? item.ReqTask.ManagementId ?? 0 : modes.GetTargetManagement(item.ReqTask, item.ImplTask) ?? 0;
 
-        private static readonly HashSet<long> kNoReleasedImplTasks = [];
+        private static readonly FrozenSet<long> kNoReleasedImplTasks = FrozenSet<long>.Empty;
 
         private IReadOnlySet<long> releasedImplTaskIds = kNoReleasedImplTasks;
 

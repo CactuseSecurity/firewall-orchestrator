@@ -4,6 +4,7 @@ using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Logging;
+using System.Collections.Frozen;
 using System.Text.Json;
 
 namespace FWO.Services.Workflow
@@ -23,10 +24,7 @@ namespace FWO.Services.Workflow
         private HashSet<long> sharedRuleWriterIds = [];
 
         /// <summary>States of a firewall write that wrote its rule.</summary>
-        private static readonly HashSet<string> kWrittenRequestStates = [ExtStates.ExtReqDone.ToString(), ExtStates.ExtReqAcknowledged.ToString()];
-
-        /// <summary>No implementation task is released by a button: Manual targets are left to a person.</summary>
-        private static readonly HashSet<long> kNoReleasedImplTasks = [];
+        private static readonly FrozenSet<string> kWrittenRequestStates = [ExtStates.ExtReqDone.ToString(), ExtStates.ExtReqAcknowledged.ToString()];
 
         /// <summary>
         /// Builds the provisioning work list of a ticket with the device specific settings in effect now. Tasks nobody
@@ -119,11 +117,11 @@ namespace FWO.Services.Workflow
         /// The implementation tasks a release by a button covers: those of the whole ticket, or of the request task it was
         /// pressed on with its bundle. Empty without release or if the request task no longer exists.
         /// </summary>
-        private IReadOnlySet<long> ReleasedImplTaskIds(List<WfReqTask> ticketTasks, ProvisioningRelease? release)
+        private HashSet<long> ReleasedImplTaskIds(List<WfReqTask> ticketTasks, ProvisioningRelease? release)
         {
             if (release == null)
             {
-                return kNoReleasedImplTasks;
+                return [];
             }
             List<WfReqTask> releasedReqTasks = ticketTasks;
             if (release.ScopeTaskNumber != null)

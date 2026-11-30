@@ -4830,8 +4830,8 @@ INSERT INTO txt VALUES ('U5304', 'German',  '* Einstellungen k&ouml;nnen vom Nut
 INSERT INTO txt VALUES ('U5304', 'English', '* Settings can be overwritten by user in personal settings or by the owner settings.');
 INSERT INTO txt VALUES ('U5311', 'German',  'Verwaltung der Standard-Voreinstellungen f&uuml;r alle Nutzer und einige technische Parameter');
 INSERT INTO txt VALUES ('U5311', 'English', 'Set default values for all users and some technical parameters');
-INSERT INTO txt VALUES ('U5312', 'German',  'Verwaltung der Passwortregeln');
-INSERT INTO txt VALUES ('U5312', 'English', 'Set the policy for all user passwords');
+INSERT INTO txt VALUES ('U5312', 'German',  'Verwaltung der Passwortregeln. Die Regeln gelten nur f&uuml;r lokale Benutzerkonten, nicht f&uuml;r Benutzer aus externen LDAP-Verzeichnissen.');
+INSERT INTO txt VALUES ('U5312', 'English', 'Set the password policy. The policy only applies to local user accounts, not to users from external LDAP directories.');
 INSERT INTO txt VALUES ('U5313', 'German',  'Verwaltung der Statusdefinitionen f&uuml;r die Workflows. Vorsicht bei &Auml;nderungen an einem bereits verwendeten Workflow!');
 INSERT INTO txt VALUES ('U5313', 'English', 'Set the state definitions of the workflows. Be careful when changing workflow already in use!');
 INSERT INTO txt VALUES ('U5314', 'German',  'Verwaltung der Einstellungen f&uuml;r den Auftrags-Workflow. Vorsicht bei &Auml;nderungen an einem bereits verwendeten Workflow!');
@@ -7534,8 +7534,8 @@ INSERT INTO txt VALUES ('H5429', 'German',  'Rezert Check alle: Abstand der Pr&u
 INSERT INTO txt VALUES ('H5429', 'English', 'Recert Check every: Interval between checks for recertification notifications.');
 INSERT INTO txt VALUES ('H5430', 'German',  'Rezert Check - Email Betreff: Betreff der Benachrichtigungs-Email.');
 INSERT INTO txt VALUES ('H5430', 'English', 'Recert Check - Email subject: Subject line of the notification email.');
-INSERT INTO txt VALUES ('H5431', 'German',  'Der Administrator kann Vorgaben f&uuml;r Passw&ouml;rter definieren, gegen die alle neuen Passw&ouml;rter aller (internen) Nutzer gepr&uuml;ft werden.');
-INSERT INTO txt VALUES ('H5431', 'English', 'The admin user can define a password policy, against which all new passwords of all (internal) users are checked.');
+INSERT INTO txt VALUES ('H5431', 'German',  'Der Administrator kann Vorgaben f&uuml;r Passw&ouml;rter definieren, gegen die alle neuen Passw&ouml;rter gepr&uuml;ft werden. Die Vorgaben gelten nur f&uuml;r lokale Benutzerkonten. F&uuml;r Benutzer aus externen LDAP-Verzeichnissen gelten die Passwortregeln des jeweiligen Verzeichnisses.');
+INSERT INTO txt VALUES ('H5431', 'English', 'The admin user can define a password policy, against which all new passwords are checked. The policy only applies to local user accounts. For users from external LDAP directories the password rules of their directory apply.');
 INSERT INTO txt VALUES ('H5432', 'German',  'Rezert Check - Text &uuml;berf&auml;llig: Text f&uuml;r &uuml;berf&auml;llige Rezertifizierungen (Eskalation). Dieser Text wird als @@CONTENT@@ in den Benachrichtigungstext eingesetzt.');
 INSERT INTO txt VALUES ('H5432', 'English', 'Recert Check - text overdue: Text for overdue recertifications (escalation). This text is inserted as @@CONTENT@@ into the notification body.');
 

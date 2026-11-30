@@ -21,7 +21,7 @@ internal class DeviceSpecificSettingsDataTest
         "dss_zone_name_substring",
         "dss_zone_name_replacement",
         "E5302",
-        "E5303",
+        "E5306",
         "H5199y",
         "H5199ya"
     ];

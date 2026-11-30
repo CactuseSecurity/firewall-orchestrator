@@ -206,7 +206,7 @@ internal sealed class UiSettingsDeviceSpecificTest
         {
             Assert.That(api.ReadValue(kGlobalNodeId,
                 DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements), Is.Null);
-            Assert.That(displayedMessages.Select(message => message.Message), Is.EqualTo(["E5303"]));
+            Assert.That(displayedMessages.Select(message => message.Message), Is.EqualTo(["E5306"]));
             Assert.That(displayedMessages.Single().IsError, Is.True);
         }
     }

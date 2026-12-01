@@ -9,10 +9,12 @@ from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRES
 from fw_modules.guardicoremanagementREST.gc_models import GuardicoreConfig
 from fw_modules.guardicoremanagementREST.gc_normalizer import normalize_config
 from fwo_exceptions import FwoNativeConfigParseError
+from model_controllers.fwconfig_import_rule import FwConfigImportRule
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from model_controllers.import_state_controller import ImportStateController
 from model_controllers.management_controller import ManagementController
-from models.rule import RuleAction, RuleTrack
+from models.fwconfig_normalized import FwConfigNormalized
+from models.rule import RuleAction, RuleNormalized, RuleTrack
 from pytest_mock import MockerFixture
 
 FIXTURE_FILE = Path(__file__).parent / "data" / "guardicore_native_config.json"
@@ -21,6 +23,57 @@ FIXTURE_FILE = Path(__file__).parent / "data" / "guardicore_native_config.json"
 def load_native_config() -> dict[str, Any]:
     with FIXTURE_FILE.open(encoding="utf-8") as fixture:
         return json.load(fixture)
+
+
+def reverse_label_expression(expression: dict[str, Any] | None) -> None:
+    """Reverses the AND-groups of an or_labels expression and the labels within each group."""
+    if not expression:
+        return
+    or_labels: list[dict[str, Any]] = expression.get("or_labels", [])
+    for and_group in or_labels:
+        and_group.get("and_labels", []).reverse()
+    or_labels.reverse()
+
+
+def with_second_and_group(native_config: dict[str, Any]) -> dict[str, Any]:
+    """Adds a second AND-group to the destination of the Allow rule, so that it is an OR of AND-groups."""
+    allow_rule = next(rule for rule in native_config["rules"] if rule["id"] == "rule-allow-web-db")
+    allow_rule["destination"]["labels"]["or_labels"].append(
+        {"and_labels": [{"id": "label-approle-web", "key": "AppRole", "value": "AR1001"}]}
+    )
+    return native_config
+
+
+def reorder_native_config(native_config: dict[str, Any]) -> dict[str, Any]:
+    """
+    The same Guardicore config as the API may return it at the next import: labels, label groups and assets in another
+    order, and the label expressions of rules and label groups reversed. The order of the rules is kept, as it is
+    the order of the policy.
+    """
+    for key in ("labels", "label_groups", "assets"):
+        native_config[key].reverse()
+    for asset in native_config["assets"]:
+        asset.get("labels", []).reverse()
+    for label_group in native_config["label_groups"]:
+        reverse_label_expression(label_group.get("include_labels"))
+        reverse_label_expression(label_group.get("exclude_labels"))
+    for rule in native_config["rules"]:
+        for side in ("source", "destination"):
+            reverse_label_expression(rule[side].get("labels"))
+    return native_config
+
+
+def stored_rules(config: FwConfigNormalized) -> dict[str, RuleNormalized]:
+    """The rules of a normalized config as they are read back after being stored as JSON."""
+    return {
+        rule_uid: RuleNormalized.model_validate(json.loads(rule.model_dump_json()))
+        for rulebase in config.rulebases
+        for rule_uid, rule in rulebase.rules.items()
+    }
+
+
+def rule_to_rulebase(config: FwConfigNormalized) -> dict[str, str]:
+    return {rule_uid: rulebase.uid for rulebase in config.rulebases for rule_uid in rulebase.rules}
 
 
 class TestNormalizeConfig:
@@ -89,6 +142,23 @@ class TestNormalizeConfig:
         second_labels = second.rulebases[1].rules["rule-allow-web-db"].rule_dst_labels
         assert first_labels == [{"AppRole": "AR1001"}, {"AppRole": "AR1002", "Stage": "Prod"}]
         assert stored_labels == second_labels
+
+    def test_reimport_of_unchanged_config_creates_no_rule_changes(
+        self, management_controller: ManagementController, fwconfig_import_rule: FwConfigImportRule
+    ) -> None:
+        native_config = with_second_and_group(load_native_config())
+        previous = normalize_config(GuardicoreConfig.model_validate(native_config), management_controller)
+        reordered_config = reorder_native_config(with_second_and_group(load_native_config()))
+        current = normalize_config(GuardicoreConfig.model_validate(reordered_config), management_controller)
+        fwconfig_import_rule.normalized_config = current
+
+        previous_rules = stored_rules(previous)
+        added, removed, changed = fwconfig_import_rule.get_all_rule_diffs(
+            previous_rules, stored_rules(current), rule_to_rulebase(previous), rule_to_rulebase(current)
+        )
+
+        assert any(rule.rule_src_labels or rule.rule_dst_labels for rule in previous_rules.values())
+        assert (added, removed, changed) == (set(), set(), set())
 
 
 class TestFwCommon:

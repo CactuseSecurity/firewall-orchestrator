@@ -233,6 +233,42 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// Allow rules that FWO did not write (no connection marker, or one that only resembles it) are never taken over,
+        /// replaced or deleted, even when they look exactly like the rule FWO would write.
+        /// </summary>
+        [Test]
+        public async Task AllowRulesWithoutConnectionMarker_AreLeftUnchanged()
+        {
+            JsonObject noComment = WrittenTcpRule("r-no-comment");
+            noComment.Remove("comments");
+            List<JsonObject> foreignRules =
+            [
+                WrittenTcpRule("r-empty-comment", ""),
+                noComment,
+                OtherRule("r-manual", "UDP", "manual rule"),
+                OtherRule("r-longer-id", "UDP", kMarker + "3"),
+                OtherRule("r-suffix", "UDP", kMarker + "x"),
+                OtherRule("r-prefix", "UDP", "X" + kMarker)
+            ];
+            FirewallSimulation modifySimulation = Simulation(foreignRules);
+            FirewallSimulation deleteSimulation = Simulation(foreignRules);
+
+            ModifyFirewallResult modify = await Write(modifySimulation, AccessTask(WfTaskType.rule_modify));
+            ModifyFirewallResult delete = await Write(deleteSimulation, FirewallWriteTestSupport.Task(WfTaskType.rule_delete, FirewallWriteTestSupport.Rule("r-tcp")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(modify.Success, Is.True, modify.Message);
+                Assert.That(Calls(modifySimulation, Method.Post, kRulesPath), Has.Count.EqualTo(2), "both rules of the connection are created");
+                Assert.That(modifySimulation.Requests.Exists(request => request.Method == Method.Put), Is.False, "no foreign rule is replaced");
+                Assert.That(RuleActions(modifySimulation, kRuleDeletePath), Is.Empty, "no foreign rule is deleted");
+                Assert.That(delete.Success, Is.True, delete.Message);
+                Assert.That(RuleActions(deleteSimulation, kRuleDeletePath), Is.Empty, "deleting the connection leaves the foreign rules");
+                Assert.That(deleteSimulation.Requests.Exists(request => request.Method == Method.Put), Is.False);
+            });
+        }
+
         [Test]
         public async Task RuleDelete_DeletesAllRulesOfTheConnection()
         {

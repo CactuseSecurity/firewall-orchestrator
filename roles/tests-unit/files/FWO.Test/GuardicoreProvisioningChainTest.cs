@@ -32,6 +32,8 @@ namespace FWO.Test
         private const int kCompletedStateId = 10;
         private const string kAppId = "APP-4711";
         private const string kMarker = "FWOC1";
+        private const int kEspProtoId = 50;
+        private const string kCheckPointExtMgtData = "{\"id\":\"1\",\"name\":\"CheckpointExt\"}";
         private const string kRecognitionOption =
             "{\"nwRegardIp\":true,\"nwRegardName\":false,\"nwRegardGroupName\":false,\"nwResolveGroup\":false,\"nwSeparateGroupAnalysis\":true," +
             "\"svcRegardPortAndProt\":true,\"svcRegardName\":false,\"svcRegardGroupName\":false,\"svcResolveGroup\":true,\"svcSplitPortRanges\":false}";
@@ -90,6 +92,12 @@ namespace FWO.Test
             public Device Gateway { get; }
             public bool LabelBasedModelling { get; init; }
 
+            /// <summary>Device type of the management the variance analysis requests for; Guardicore unless a test sets another.</summary>
+            public int AnalysedDeviceTypeId { get; init; } = FirewallVendors.kGuardicoreManagement;
+
+            /// <summary>External management data of the analysed management, needed for managements that write no labels.</summary>
+            public string? AnalysedExtMgtData { get; init; }
+
             public Chain()
             {
                 Management = new()
@@ -142,7 +150,11 @@ namespace FWO.Test
 
             private async Task<List<WfReqTask>> Request(List<ModellingConnection> connections, bool reimport)
             {
-                GuardicoreVarianceTestApiConn analysisApi = new();
+                GuardicoreVarianceTestApiConn analysisApi = new()
+                {
+                    ManagementDeviceTypeId = AnalysedDeviceTypeId,
+                    ManagementExtMgtData = AnalysedExtMgtData
+                };
                 if (reimport)
                 {
                     analysisApi.Rules = Guardicore.ImportedRules(kManagementId, Gateway);
@@ -326,6 +338,50 @@ namespace FWO.Test
                 Assert.That(run.Failures, Does.Contain("Stage: Missing"));
                 Assert.That(chain.Guardicore.Rules, Is.Empty);
                 Assert.That(chain.Guardicore.Revisions, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task UnsupportedProtocol_FailsTheRuleAsUnsupported()
+        {
+            Chain chain = new();
+            ModellingConnection connection = Connection();
+            connection.Services = [new() { Content = Service(1, "ipsec", kEspProtoId, 0) }];
+            connection.ServiceGroups = [];
+
+            ChainRun run = await chain.Run([connection]);
+
+            (WfImplTask Task, ModifyFirewallResult Result) access = run.Written.Single(write => write.Task.TaskType == nameof(WfTaskType.access));
+            Assert.Multiple(() =>
+            {
+                Assert.That(access.Result.Success, Is.False);
+                Assert.That(access.Result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(run.Failures, Does.Contain("ipsec"), "the failure names the service");
+                Assert.That(chain.Guardicore.Rules, Is.Empty);
+                Assert.That(chain.Guardicore.Revisions, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task LabelOnlySide_IsNotRequestedForCheckPoint()
+        {
+            Chain chain = new()
+            {
+                LabelBasedModelling = true,
+                AnalysedDeviceTypeId = FirewallVendors.kCheckPointR8x,
+                AnalysedExtMgtData = kCheckPointExtMgtData
+            };
+            ModellingConnection connection = Connection();
+            connection.SourceAppRoles = [];
+            connection.SourceLabels = [ConnLabel(0, "Stage", "Prod"), ConnLabel(0, "OS", "Linux")];
+
+            ChainRun run = await chain.Run([connection]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(run.RuleTasks, Is.Empty, "a management that writes no labels cannot implement a side of labels only");
+                Assert.That(run.Written.Where(write => kRuleTaskTypes.Contains(write.Task.TaskType)), Is.Empty);
+                Assert.That(chain.Guardicore.Rules, Is.Empty);
             });
         }
     }

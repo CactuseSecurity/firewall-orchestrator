@@ -243,7 +243,9 @@ class GcNetworkObjectCollector:
         """
         uids: list[str | None] = []
         if side.labels is not None:
-            uids.extend(self.add_and_labels(and_labels) for and_labels in side.labels.or_labels)
+            # sorted like the rule labels, so that the same AND-groups in another order are no rule change
+            and_group_uids = [self.add_and_labels(and_labels) for and_labels in side.labels.or_labels]
+            uids.extend(sorted(uid for uid in and_group_uids if uid is not None))
         uids.extend(self.add_label_group(group_ref) for group_ref in side.label_groups)
         uids.extend(self.add_label_group(GcObjectRef(id=group_id)) for group_id in side.label_group_ids)
         uids.extend(self.add_asset(asset_ref.id, asset_ref.name) for asset_ref in side.assets)

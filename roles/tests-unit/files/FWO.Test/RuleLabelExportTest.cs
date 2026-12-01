@@ -297,6 +297,39 @@ namespace FWO.Test
             });
         }
 
+        [TestCase('D')]
+        [TestCase('I')]
+        [TestCase('C')]
+        public void ChangesHtml_EncodesLabelsFromImports(char changeAction)
+        {
+            List<RuleLabelAssignment> payloadRuleLabels = [new() { Label = new() { Value = kPayload, Key = new() { Name = kPayload } } }];
+            Rule payloadRule = new() { SourceLabels = kPayloadGroup, DestinationLabels = kPayloadGroup, RuleLabels = payloadRuleLabels };
+            Rule otherRule = new() { SourceLabels = kQuoteGroup, DestinationLabels = kQuoteGroup, RuleLabels = kAppLabels };
+            RuleChange change = new() { ChangeAction = changeAction, OldRule = payloadRule, NewRule = changeAction == 'I' ? payloadRule : otherRule };
+            RuleChangeDisplayHtml display = new(new SimulatedUserConfig());
+
+            List<string> outputs =
+            [
+                display.DisplayLabelChange(change, RuleDisplayHtml.DisplaySourceLabels),
+                display.DisplaySourceLabelsCell(change), display.DisplayDestinationLabelsCell(change), display.DisplayRuleLabelsCell(change)
+            ];
+
+            Assert.Multiple(() =>
+            {
+                foreach (string output in outputs)
+                {
+                    Assert.That(output, Does.Not.Contain("<script>"));
+                    Assert.That(output, Does.Not.Contain("\" onmouseover"));
+                    Assert.That(output, Does.Not.Contain("x'"));
+                    Assert.That(output, Does.Contain("&lt;script&gt;"));
+                }
+                if (changeAction == 'C')
+                {
+                    Assert.That(display.DisplaySourceLabelsCell(change), Does.Not.Contain("a\"b"), "the quote of the new labels is encoded as well");
+                }
+            });
+        }
+
         [Test]
         public void RulesReport_ExportsLabelColumnsByDefault()
         {

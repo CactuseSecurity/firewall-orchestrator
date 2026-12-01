@@ -958,6 +958,120 @@ namespace FWO.Test
             Assert.That(handler.ActReqTask.ImplementationTasks[0].StateId, Is.EqualTo(4));
         }
 
+        [TestCase(WorkflowPhases.planning, 3)]
+        [TestCase(WorkflowPhases.implementation, 2)]
+        public async Task AutoPromote_TicketScope_UpgradesImplTasksOnlyInPlanning(WorkflowPhases phase, int expectedImplTaskState)
+        {
+            WfImplTask laggingImplTask = new() { Id = 31, TicketId = 21, ReqTaskId = 27, StateId = 2 };
+            WfImplTask advancedImplTask = new() { Id = 32, TicketId = 21, ReqTaskId = 27, StateId = 4 };
+            WfReqTask reqTask = CreatePlanningReqTask(27, 21, laggingImplTask, advancedImplTask);
+            WfTicket ticket = new() { Id = 21, StateId = 2, Tasks = [reqTask] };
+            ImplTaskStateApiConn apiConnection = new();
+            WfHandler handler = CreatePlanningHandler(phase, ticket, apiConnection, considerBundling: false);
+
+            await handler.AutoPromote(ticket, WfObjectScopes.Ticket, 3);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(3));
+                Assert.That(reqTask.StateId, Is.EqualTo(3));
+                Assert.That(laggingImplTask.StateId, Is.EqualTo(expectedImplTaskState));
+                Assert.That(advancedImplTask.StateId, Is.EqualTo(4));
+                Assert.That(apiConnection.UpdatedImplTaskIds, Has.Count.EqualTo(expectedImplTaskState == 3 ? 1 : 0));
+                Assert.That(apiConnection.UpdatedImplTaskIds, Does.Not.Contain(32L));
+            });
+        }
+
+        [TestCase(WorkflowPhases.planning, 3)]
+        [TestCase(WorkflowPhases.implementation, 2)]
+        public async Task PromoteTicketAndTasks_UpgradesImplTasksOnlyInPlanning(WorkflowPhases phase, int expectedImplTaskState)
+        {
+            WfImplTask laggingImplTask = new() { Id = 51, TicketId = 23, ReqTaskId = 47, StateId = 2 };
+            WfImplTask advancedImplTask = new() { Id = 52, TicketId = 23, ReqTaskId = 47, StateId = 4 };
+            WfReqTask reqTask = CreatePlanningReqTask(47, 23, laggingImplTask, advancedImplTask);
+            WfTicket ticket = new() { Id = 23, StateId = 2, Tasks = [reqTask] };
+            ImplTaskStateApiConn apiConnection = new();
+            WfHandler handler = CreatePlanningHandler(phase, ticket, apiConnection, considerBundling: false);
+
+            bool promoted = await handler.PromoteTicketAndTasks(new WfStatefulObject { StateId = 3 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(reqTask.StateId, Is.EqualTo(3));
+                Assert.That(laggingImplTask.StateId, Is.EqualTo(expectedImplTaskState));
+                Assert.That(advancedImplTask.StateId, Is.EqualTo(4));
+                Assert.That(apiConnection.UpdatedImplTaskIds, Has.Count.EqualTo(expectedImplTaskState == 3 ? 1 : 0));
+                Assert.That(apiConnection.UpdatedImplTaskIds, Does.Not.Contain(52L));
+            });
+        }
+
+        [TestCase(WorkflowPhases.planning, 3)]
+        [TestCase(WorkflowPhases.implementation, 2)]
+        public async Task AutoPromote_RequestTaskScope_UpgradesImplTasksOfBundleOnlyInPlanning(WorkflowPhases phase, int expectedImplTaskState)
+        {
+            WfImplTask firstImplTask = new() { Id = 41, TicketId = 22, ReqTaskId = 37, StateId = 2 };
+            WfImplTask secondImplTask = new() { Id = 42, TicketId = 22, ReqTaskId = 38, StateId = 2 };
+            WfReqTask firstTask = CreatePlanningReqTask(37, 22, firstImplTask);
+            WfReqTask secondTask = CreatePlanningReqTask(38, 22, secondImplTask);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-37-38");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-37-38");
+            WfTicket ticket = new() { Id = 22, StateId = 2, Tasks = [firstTask, secondTask] };
+            ImplTaskStateApiConn apiConnection = new();
+            WfHandler handler = CreatePlanningHandler(phase, ticket, apiConnection, considerBundling: true);
+
+            await handler.AutoPromote(firstTask, WfObjectScopes.RequestTask, 3);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticket.Tasks.Select(task => task.StateId), Is.All.EqualTo(3));
+                Assert.That(firstImplTask.StateId, Is.EqualTo(expectedImplTaskState));
+                Assert.That(secondImplTask.StateId, Is.EqualTo(expectedImplTaskState));
+                Assert.That(apiConnection.UpdatedImplTaskIds, Has.Count.EqualTo(expectedImplTaskState == 3 ? 2 : 0));
+            });
+        }
+
+        private static StateMatrix CreatePlanningMatrix()
+        {
+            return new StateMatrix
+            {
+                LowestInputState = 0,
+                LowestStartedState = 2,
+                LowestEndState = 5,
+                MinTicketCompleted = 99,
+                Matrix = new() { [2] = [3] }
+            };
+        }
+
+        private static WfReqTask CreatePlanningReqTask(long id, long ticketId, params WfImplTask[] implTasks)
+        {
+            WfReqTask reqTask = new()
+            {
+                Id = id,
+                TicketId = ticketId,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 2
+            };
+            reqTask.ImplementationTasks.AddRange(implTasks);
+            return reqTask;
+        }
+
+        private static WfHandler CreatePlanningHandler(WorkflowPhases phase, WfTicket ticket, ApiConnection apiConnection, bool considerBundling)
+        {
+            WfHandler handler = new()
+            {
+                Phase = phase,
+                ActTicket = ticket,
+                userConfig = new SimulatedUserConfig { ReqConsiderBundling = considerBundling },
+                MasterStateMatrix = CreatePlanningMatrix(),
+                ActStateMatrix = CreatePlanningMatrix()
+            };
+            handler.TicketList.Add(ticket);
+            SetMatrix(handler, WfTaskType.access.ToString(), CreatePlanningMatrix());
+            SetDbAccess(handler, apiConnection);
+            return handler;
+        }
+
         private static WfHandler CreateImplementationHandler(bool considerBundling)
         {
             return new()
@@ -1919,6 +2033,37 @@ namespace FWO.Test
                 {
                     UpdateReqTaskStateCallCount++;
                     long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
+                }
+
+                throw new AssertionException($"Unexpected query: {query}");
+            }
+        }
+
+        private sealed class ImplTaskStateApiConn : SimulatedApiConnection
+        {
+            public List<long> UpdatedImplTaskIds { get; } = [];
+
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
+                {
+                    // no stored snapshot: the change history is skipped, the state writes still happen
+                    return Task.FromResult((T)(object)new WfTicket());
+                }
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    // the ticket is still in the state the handler read, so the guarded write succeeds
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateTicketState || query == RequestQueries.updateRequestTaskState
+                    || query == RequestQueries.updateImplementationTaskState)
+                {
+                    long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    if (query == RequestQueries.updateImplementationTaskState)
+                    {
+                        UpdatedImplTaskIds.Add(id);
+                    }
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
                 }
 

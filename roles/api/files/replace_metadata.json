@@ -2653,7 +2653,7 @@
                       "column": "flow_timeobj_id",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -7576,6 +7576,59 @@
             },
             {
               "table": {
+                "name": "device_specific_config_snapshot",
+                "schema": "public"
+              },
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "content",
+                      "description",
+                      "fwo_version",
+                      "name"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "content",
+                      "created",
+                      "description",
+                      "fwo_version",
+                      "id",
+                      "name"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "content",
+                      "created",
+                      "description",
+                      "fwo_version",
+                      "id",
+                      "name"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
                 "name": "config",
                 "schema": "public"
               },
@@ -10542,7 +10595,7 @@
                       "column": "removed",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -10554,7 +10607,7 @@
                       "column": "created",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -12533,7 +12586,7 @@
                       "column": "mgm_id",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -27778,7 +27831,13 @@
             {
               "table": {
                 "name": "time_object",
-                "schema": "public"
+                "schema": "firewall"
+              },
+              "configuration": {
+                "column_config": {},
+                "custom_column_names": {},
+                "custom_name": "time_object",
+                "custom_root_fields": {}
               },
               "object_relationships": [
                 {

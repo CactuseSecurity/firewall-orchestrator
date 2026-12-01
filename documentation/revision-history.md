@@ -7,6 +7,9 @@
 - workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
   - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
   - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
 
 ## 9.9.6 - 30.11.2026
 
@@ -52,9 +55,6 @@
   - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
   - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
   - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
-- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
-  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
-  - extra small popups keep their minimum height again
 - workflow: new state action event "While set" and rollout check of implemented tickets (#5717)
   - state actions with event "While set" are performed by a middleware job in a configurable interval (new setting on the state actions page, default 10 minutes, 0 disables) for every ticket in the state; only the auto-forward with scope ticket can use this event, other action types would send emails or write data on every run
   - the conditional auto-forward offers the new check "Rollout check": it passes when every management involved in the ticket has been imported successfully by a rule import started after the implementation was completed (latest stop date of the implementation tasks); sub-managements are covered by the import of their super management; the result is recorded as a ticket comment when the ticket is moved

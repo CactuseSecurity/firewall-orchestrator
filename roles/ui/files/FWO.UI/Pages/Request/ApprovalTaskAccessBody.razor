@@ -7,6 +7,13 @@
 
 @inject UserConfig userConfig
 
+@if (IsRuleChangeTask)
+{
+    <div class="form-group row approval-task-rule-row">
+        @ReadOnlyValue(userConfig.GetText("rule_uid"), RuleUids, ApprovalTaskFieldLayout.DoubleColumnClass)
+        @ReadOnlyValue(userConfig.GetText("device"), RuleDevices, ApprovalTaskFieldLayout.StandardColumnClass)
+    </div>
+}
 <div class="form-group row">
     @if (Visibility.ShowHandler)
     {
@@ -25,6 +32,8 @@
         @EditableValue(userConfig.GetText("management"), Management, CanEditManagement, EditManagement, ManagementColumnClass)
     }
 </div>
+@if (!IsRuleDeleteTask)
+{
 <div class="form-group row">
     @if (ShowRuleAction)
     {
@@ -39,6 +48,7 @@
         @EditableValue(userConfig.GetText("time_restriction"), TimeObject, CanEditTimeObject, EditTimeObject, ApprovalTaskFieldLayout.DoubleColumnClass)
     }
 </div>
+}
 <div class="form-group row">
     @if (ShowReason)
     {
@@ -49,11 +59,14 @@
         @EditableValue(userConfig.GetText("free_text"), FreeText, CanEditFreeText, EditFreeText, ApprovalTaskFieldLayout.DoubleColumnClass)
     }
 </div>
+@if (!IsRuleDeleteTask)
+{
 <div class="form-group row">
     @EditableNetworkListValue(userConfig.GetText("source"), ElemFieldType.source, CanEditSource, EditSource)
     @EditableNetworkListValue(userConfig.GetText("destination"), ElemFieldType.destination, CanEditDestination, EditDestination)
     @EditableServiceListValue(userConfig.GetText("services"), ElemFieldType.service, CanEditServices, EditServices)
 </div>
+}
 
 @code {
     [Parameter] public WfReqTask Task { get; set; } = new();
@@ -84,16 +97,24 @@
     private bool ShowValidTo => Visibility.ShowValidTo;
     private bool ShowReason => Visibility.ShowReason;
     private bool ShowFreeText => Visibility.ShowFreeText;
-    private bool CanEditOwner => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Owner);
-    private bool CanEditManagement => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Management);
-    private bool CanEditRuleAction => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.RuleAction);
-    private bool CanEditTracking => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Track);
-    private bool CanEditTimeObject => Context.CanEditTimeObject(TaskGroup);
+    /// <summary>
+    /// Rule modify and rule delete tasks use this body read-only, as in the list view: the access task editors do not
+    /// apply to them. They show their rule uid and device; a rule delete task has no rule content to show.
+    /// </summary>
+    private bool IsRuleChangeTask => ApprovalTaskListRowBuilder.IsRuleChangeTask(Task);
+    private bool IsRuleDeleteTask => Task.TaskType == WfTaskType.rule_delete.ToString();
+    private string RuleUids => string.Join(", ", ApprovalTaskListRowBuilder.RuleUids(TaskGroup));
+    private string RuleDevices => DisplayLogic.RuleDevices(TaskGroup);
+    private bool CanEditOwner => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Owner);
+    private bool CanEditManagement => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Management);
+    private bool CanEditRuleAction => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.RuleAction);
+    private bool CanEditTracking => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Track);
+    private bool CanEditTimeObject => !IsRuleChangeTask && Context.CanEditTimeObject(TaskGroup);
     private bool CanEditReason => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Reason);
     private bool CanEditFreeText => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.FreeText);
-    private bool CanEditSource => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Source);
-    private bool CanEditDestination => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Destination);
-    private bool CanEditServices => Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Services);
+    private bool CanEditSource => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Source);
+    private bool CanEditDestination => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Destination);
+    private bool CanEditServices => !IsRuleChangeTask && Context.CanEdit(TaskGroup, WorkflowEditableFieldKeys.Services);
     private Func<Task> EditOwner => () => Context.EditOwner(Task);
     private Func<Task> EditManagement => () => Context.EditManagement(Task);
     private Func<Task> EditRuleAction => () => Context.EditRuleAction(Task);

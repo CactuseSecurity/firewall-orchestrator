@@ -104,6 +104,14 @@ namespace FWO.Ui.Services
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct());
 
+        /// <summary>Returns the distinct names of the devices holding the rules changed or deleted by the tasks; the id if the device is unknown.</summary>
+        public string RuleDevices(IEnumerable<WfReqTask> tasks) => string.Join(", ", tasks
+            .SelectMany(task => task.Elements)
+            .Where(element => element.Field == ElemFieldType.rule.ToString() && element.DeviceId is > 0)
+            .Select(element => wfHandler.Devices.FirstOrDefault(device => device.Id == element.DeviceId)?.Name ?? element.DeviceId.ToString())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct());
+
         /// <summary>Returns distinct owner names.</summary>
         public string Owners(IEnumerable<WfReqTask> tasks) => string.Join(", ", tasks
             .SelectMany(task => task.Owners)

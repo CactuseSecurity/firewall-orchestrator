@@ -41,7 +41,8 @@
     {
         rows = new ApprovalTaskListRowBuilder(Context, userConfig, States) { ComplianceResults = Compliance?.Results }.Build(TaskGroups, Table);
         List<TaskListColumn> visibleColumns = ApprovalTaskListRowBuilder.VisibleColumns(Table, Context.Visibility, Compliance?.IsConfigured == true,
-            ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility));
+            ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility),
+            ApprovalTaskListRowBuilder.ShowsRuleUid(Table, TaskGroups));
         string signature = $"{string.Join("|", visibleColumns.Select(column => column.Key))}|{ShowActionsColumn}";
         if (signature != columnSignature)
         {

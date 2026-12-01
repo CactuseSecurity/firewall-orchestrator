@@ -403,6 +403,28 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// The target of the awaited task was set to automatic: the wait is done while the task is still open, and FWO
+        /// writes it; this is no finished write of an unfinished task, so nothing stops the provisioning.
+        /// </summary>
+        [Test]
+        public async Task Run_TargetSetToAutomatic_EndsTheWaitAndWritesTheTask()
+        {
+            WaitApiConn apiConnection = new(Ticket());
+
+            await RunSender(apiConnection, WaitRequest(), new GlobalDeviceSpecificSettings());
+
+            List<object> created = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
+                Assert.That(created, Has.Count.EqualTo(1));
+                Assert.That(Variable(created[0], "implTaskId"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(created[0], "extQueryVariables")?.ToString(), Does.Not.Contain(kWaitMarker), "the task is written");
+                Assert.That(apiConnection.AlertDescriptions, Is.Empty);
+            }
+        }
+
         [Test]
         public async Task Run_TaskRejected_RejectsTheFollowingTasksAndCreatesNothing()
         {

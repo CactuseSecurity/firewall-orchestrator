@@ -99,6 +99,7 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Export, import and snapshots of the device specific settings (natural keys, preview, merge or replace), also through the REST API | 9.9.6 |
 | Workflow configuration list, export and import through the REST API | 9.9.6 |
 | Implementation of a ticket waits for tasks implemented by a person (manual, not writable) and continues once they are finished | 9.9.6 |
+| State action event "While set" (periodic execution by the middleware) and conditional auto-forward with rollout check, error state with timeout and target "Remain in state" | 9.9.6 |
 
 ## Recertification
 

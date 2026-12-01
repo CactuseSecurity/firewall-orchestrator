@@ -25,8 +25,8 @@ internal class HarnessProviderErrorLogTest
     private const string kRelativeUrl = "v1/chat/completions";
     private const string kErrorContent = """{"error":{"message":"The model `test-model` does not exist","code":"model_not_found"}}""";
     private const string kForgedEntry = "warn: forged entry";
-    private const char kRightToLeftOverride = '‮';
-    private const char kZeroWidthSpace = '​';
+    private const char kRightToLeftOverride = '\u202E';
+    private const char kZeroWidthSpace = '\u200B';
     private const string kEmoji = "\U0001F600";
     private const string kTail = "tail";
     private const char kFiller = 'x';

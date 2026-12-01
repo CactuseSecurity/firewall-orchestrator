@@ -9,25 +9,25 @@ namespace FWO.Ui.Pages.Settings
     {
         private static readonly Dictionary<AiSettingsProblem, string> kTextKeys = new()
         {
-            [AiSettingsProblem.ModelMissing] = "E5303",
-            [AiSettingsProblem.CredentialMissing] = "E5304",
-            [AiSettingsProblem.EndpointInvalid] = "E5305",
-            [AiSettingsProblem.EndpointNotSecure] = "E5306",
-            [AiSettingsProblem.ContextWindowInvalid] = "E5307",
-            [AiSettingsProblem.MaxOutputTokensInvalid] = "E5308",
-            [AiSettingsProblem.MaxIterationsInvalid] = "E5309",
-            [AiSettingsProblem.MaxConsecutiveErrorsInvalid] = "E5310",
-            [AiSettingsProblem.CompactionReserveInvalid] = "E5311",
-            [AiSettingsProblem.OAuthNotSupported] = "E5312",
-            [AiSettingsProblem.OAuthEndpointMissing] = "E5313",
-            [AiSettingsProblem.TokenUrlInvalid] = "E5314",
-            [AiSettingsProblem.CustomHeadersUnreadable] = "E5315",
-            [AiSettingsProblem.CustomHeadersTooMany] = "E5316",
-            [AiSettingsProblem.CustomHeaderNameInvalid] = "E5317",
-            [AiSettingsProblem.CustomHeaderNameReserved] = "E5318",
-            [AiSettingsProblem.CustomHeaderNameDuplicate] = "E5319",
-            [AiSettingsProblem.CustomHeaderValueInvalid] = "E5320",
-            [AiSettingsProblem.RequestTimeoutInvalid] = "E5321"
+            [AiSettingsProblem.ModelMissing] = "E5350",
+            [AiSettingsProblem.CredentialMissing] = "E5351",
+            [AiSettingsProblem.EndpointInvalid] = "E5352",
+            [AiSettingsProblem.EndpointNotSecure] = "E5353",
+            [AiSettingsProblem.ContextWindowInvalid] = "E5354",
+            [AiSettingsProblem.MaxOutputTokensInvalid] = "E5355",
+            [AiSettingsProblem.MaxIterationsInvalid] = "E5356",
+            [AiSettingsProblem.MaxConsecutiveErrorsInvalid] = "E5357",
+            [AiSettingsProblem.CompactionReserveInvalid] = "E5358",
+            [AiSettingsProblem.OAuthNotSupported] = "E5359",
+            [AiSettingsProblem.OAuthEndpointMissing] = "E5360",
+            [AiSettingsProblem.TokenUrlInvalid] = "E5361",
+            [AiSettingsProblem.CustomHeadersUnreadable] = "E5362",
+            [AiSettingsProblem.CustomHeadersTooMany] = "E5363",
+            [AiSettingsProblem.CustomHeaderNameInvalid] = "E5364",
+            [AiSettingsProblem.CustomHeaderNameReserved] = "E5365",
+            [AiSettingsProblem.CustomHeaderNameDuplicate] = "E5366",
+            [AiSettingsProblem.CustomHeaderValueInvalid] = "E5367",
+            [AiSettingsProblem.RequestTimeoutInvalid] = "E5368"
         };
 
         /// <summary>

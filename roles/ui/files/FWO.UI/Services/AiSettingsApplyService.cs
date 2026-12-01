@@ -39,13 +39,13 @@ namespace FWO.Ui.Services
         internal const string kNotConfiguredTextKey = "U5334";
 
         /// <summary>Text of settings the harness cannot use, followed by its reason.</summary>
-        internal const string kInvalidTextKey = "E5322";
+        internal const string kInvalidTextKey = "E5369";
 
         /// <summary>Text of settings the harness could not read.</summary>
-        internal const string kReadFailedTextKey = "E5323";
+        internal const string kReadFailedTextKey = "E5370";
 
         /// <summary>Text of a refresh the harness did not answer, e.g. as it is not reachable.</summary>
-        internal const string kNotConfirmedTextKey = "E5324";
+        internal const string kNotConfirmedTextKey = "E5371";
 
         private const string kLogTitle = "AI Settings";
 

@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 9.9.6 - 25.11.2026
+## 10.1.0 - 30.11.2026
 - new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
 - new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation
 - both AI servers are installed by default on the middleware host; skip them with `install_ai_server=no`
@@ -18,6 +18,9 @@
 - the AI settings limit each AI function to roles selected in a dropdown (`aiChatRoles`, `aiReasonCheckRoles`, every user if none is selected); the UI hides the function from other users and the AI harness refuses their runs, checking the roles of the user's JWT
 - new AI chat in the UI: a navigation bar button opens a resizable panel docked on the right over every page, minimizes it and shows a badge for a running answer, a new answer or pending approvals; answers stream as plain text, tool calls (at most 2 in parallel) that change data need the approval of the user, the conversation lasts until reload, logout or "New Chat"; the footer messages are shown left of the open panel; online help page `/help/ai`
 - "Cancel" in the AI chat discards the step the AI is working on: the AI harness gets a stop request (`POST /agui/stop`, own runs of the user only), cancels the model request at once and ends the run with what it finished, so the question and the tool calls that ran stay in the conversation, with a note for the model that the user stopped the answer; a running tool call gets `Harness__ToolStopGraceSeconds` (default 5) to finish, then it is cancelled through MCP
+
+## 9.9.6 - 25.11.2026
+
 - dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
 - dependencies: update NuGet packages (AngleSharp to 1.11.0)
 - UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
@@ -28,6 +31,7 @@
   - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
   - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
   - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+
 
 ## 9.9.5 - 23.11.2026
 - security fix: a report schedule repeated with an offset below 1 (e.g. "every 0 days") made the scheduled report job loop endlessly, so no scheduled report ran any more (GHSA-6mh5-c5hj-qjwp)

@@ -54,6 +54,9 @@ internal class HarnessProviderErrorLoggingTest
 
 
         """;
+    private const string kReasoningEffortError = "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. "
+        + "To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+    private const string kGatewayErrorEventStream = $"data: {{\"error\": \"{kReasoningEffortError}\", \"object\": \"error\"}}\n\ndata: [DONE]\n\n";
     private const int kContextWindowTokens = 8192;
     private const long kTokenLifetimeSeconds = 3600;
     private const int kFirstChatRequest = 0;
@@ -68,6 +71,24 @@ internal class HarnessProviderErrorLoggingTest
           "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 }
         }
         """;
+    private const string kResponsesResponse = """
+        {
+          "id": "resp_stub",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "completed",
+          "model": "test-model",
+          "output": [ { "id": "msg_stub", "type": "message", "status": "completed", "role": "assistant",
+                        "content": [ { "type": "output_text", "text": "stub answer", "annotations": [] } ] } ],
+          "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
+        }
+        """;
+    private const string kResponsesErrorEventStream =
+        "event: error\ndata: {\"type\":\"error\",\"sequence_number\":0,\"code\":\"invalid_request_error\",\"message\":\"" + kReasoningEffortError + "\",\"param\":null}\n\n";
+    private const string kResponsesFailedEventStream =
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":0,\"response\":{\"id\":\"resp_failed\",\"object\":\"response\","
+        + "\"created_at\":1700000000,\"status\":\"failed\",\"model\":\"test-model\",\"output\":[],\"error\":{\"code\":\"server_error\",\"message\":\""
+        + kServerErrorContent + "\"}}}\n\n";
     private const string kAnthropicResponse = """
         {
           "id": "msg_stub",
@@ -98,6 +119,8 @@ internal class HarnessProviderErrorLoggingTest
     [TestCase(AiProvider.Ollama, "", true)]
     [TestCase(AiProvider.OpenAi, kOpenAiBasePath, false)]
     [TestCase(AiProvider.OpenAi, kOpenAiBasePath, true)]
+    [TestCase(AiProvider.OpenAiResponses, kOpenAiBasePath, false)]
+    [TestCase(AiProvider.OpenAiResponses, kOpenAiBasePath, true)]
     [TestCase(AiProvider.Anthropic, "", false)]
     [TestCase(AiProvider.Anthropic, "", true)]
     [TestCase(AiProvider.Google, "", false)]
@@ -129,6 +152,7 @@ internal class HarnessProviderErrorLoggingTest
     /// </summary>
     [TestCase(AiProvider.Ollama, "")]
     [TestCase(AiProvider.OpenAi, kOpenAiBasePath)]
+    [TestCase(AiProvider.OpenAiResponses, kOpenAiBasePath)]
     [TestCase(AiProvider.Anthropic, "")]
     [TestCase(AiProvider.Google, "")]
     public async Task Create_WithLoggerFactory_LogsNothingForSuccessfulAnswer(AiProvider provider, string basePath)
@@ -151,16 +175,18 @@ internal class HarnessProviderErrorLoggingTest
     /// <summary>
     /// Verifies that a successful answer to a streamed request of the OpenAI client that is no event stream, e.g. a page
     /// or an error of an API gateway sent with HTTP 200, is logged with its content type and content, and that the
-    /// stream, which the SDK reads without data, fails as empty answer.
+    /// stream, which the SDK reads without data, fails as invalid answer.
     /// </summary>
-    [TestCase(kHtmlContentType, kGatewayPage)]
-    [TestCase(kJsonContentType, kGatewayError)]
-    [TestCase(kJsonContentType, kOpenAiResponse)]
-    public async Task Create_OpenAiStreamedAnswerWithoutEventStream_LogsItAndFailsAsEmptyAnswer(string contentType, string content)
+    [TestCase(AiProvider.OpenAi, kHtmlContentType, kGatewayPage)]
+    [TestCase(AiProvider.OpenAi, kJsonContentType, kGatewayError)]
+    [TestCase(AiProvider.OpenAi, kJsonContentType, kOpenAiResponse)]
+    [TestCase(AiProvider.OpenAiResponses, kHtmlContentType, kGatewayPage)]
+    [TestCase(AiProvider.OpenAiResponses, kJsonContentType, kResponsesResponse)]
+    public async Task Create_OpenAiStreamedAnswerWithoutEventStream_LogsItAndFailsAsInvalidAnswer(AiProvider provider, string contentType, string content)
     {
         ProviderStub stub = new(_ => Results.Text(content, contentType));
         await using WebApplication app = await stub.Start();
-        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
+        AiProviderSettings settings = CreateSettings(provider, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
         RecordingLoggerFactory loggerFactory = new();
 
         Exception failure = await CatchFailure(settings, loggerFactory, streaming: true);
@@ -169,9 +195,9 @@ internal class HarnessProviderErrorLoggingTest
         string logEntry = GetErrorLogEntries(loggerFactory).Single();
         Assert.Multiple(() =>
         {
-            Assert.That(failure, Is.InstanceOf<AiProviderEmptyAnswerException>());
+            Assert.That(failure, Is.InstanceOf<AiProviderInvalidAnswerException>());
             Assert.That(logEntry, Does.StartWith(
-                $"The AI provider OpenAi answered the streamed request POST {expectedUrl} for the model {kModel} with HTTP 200 OK and the content type {contentType}"));
+                $"The AI provider {provider} answered the streamed request POST {expectedUrl} for the model {kModel} with HTTP 200 OK and the content type {contentType}"));
             Assert.That(logEntry, Does.EndWith($"instead of text/event-stream: {ProviderErrorLog.DescribeContent(content)}"));
             Assert.That(logEntry, Does.Not.Contain(kApiKey));
         });
@@ -199,12 +225,59 @@ internal class HarnessProviderErrorLoggingTest
     }
 
     /// <summary>
-    /// Verifies that a page an API gateway sent with HTTP 200 instead of an event stream fails the streamed answer of the
-    /// Anthropic client as empty answer, which its SDK reads without data like the OpenAI SDK; only the OpenAI client logs
-    /// the content type. The Google SDK fails on such a page itself.
+    /// Verifies that an event stream holding an error object instead of the answer, as an API gateway in front of Azure
+    /// OpenAI sends it with HTTP 200, fails the streamed answer of the OpenAI client with the error text, while the policy
+    /// logs nothing, as the answer is an event stream.
     /// </summary>
     [Test]
-    public async Task Create_AnthropicStreamedAnswerWithoutEventStream_FailsAsEmptyAnswer()
+    public async Task Create_OpenAiEventStreamWithErrorObject_FailsWithItsText()
+    {
+        ProviderStub stub = new(_ => Results.Text(kGatewayErrorEventStream, kEventStreamContentType));
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
+        RecordingLoggerFactory loggerFactory = new();
+
+        Exception failure = await CatchFailure(settings, loggerFactory, streaming: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure, Is.InstanceOf<AiProviderInvalidAnswerException>());
+            Assert.That(failure.Message, Does.EndWith($"for the model {kModel}: {kReasoningEffortError}"));
+            Assert.That(GetErrorLogEntries(loggerFactory), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an error the Responses API reports in its event stream, as event error or as failed response, fails
+    /// the streamed answer with the code and the text of the error, while the policy logs nothing, as the answer is an
+    /// event stream.
+    /// </summary>
+    [TestCase(kResponsesErrorEventStream, "invalid_request_error: " + kReasoningEffortError)]
+    [TestCase(kResponsesFailedEventStream, "server_error: " + kServerErrorContent)]
+    public async Task Create_OpenAiResponsesEventStreamWithError_FailsWithItsText(string eventStream, string expectedError)
+    {
+        ProviderStub stub = new(_ => Results.Text(eventStream, kEventStreamContentType));
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAiResponses, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
+        RecordingLoggerFactory loggerFactory = new();
+
+        Exception failure = await CatchFailure(settings, loggerFactory, streaming: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure, Is.InstanceOf<AiProviderInvalidAnswerException>());
+            Assert.That(failure.Message, Does.EndWith($"for the model {kModel}: {expectedError}"));
+            Assert.That(GetErrorLogEntries(loggerFactory), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a page an API gateway sent with HTTP 200 instead of an event stream fails the streamed answer of the
+    /// Anthropic client as invalid answer, which its SDK reads without data like the OpenAI SDK; only the OpenAI client
+    /// logs the content type. The Google SDK fails on such a page itself.
+    /// </summary>
+    [Test]
+    public async Task Create_AnthropicStreamedAnswerWithoutEventStream_FailsAsInvalidAnswer()
     {
         ProviderStub stub = new(_ => Results.Text(kGatewayPage, kHtmlContentType));
         await using WebApplication app = await stub.Start();
@@ -212,7 +285,7 @@ internal class HarnessProviderErrorLoggingTest
 
         Exception failure = await CatchFailure(settings, new RecordingLoggerFactory(), streaming: true);
 
-        Assert.That(failure, Is.InstanceOf<AiProviderEmptyAnswerException>());
+        Assert.That(failure, Is.InstanceOf<AiProviderInvalidAnswerException>());
     }
 
     /// <summary>
@@ -569,6 +642,7 @@ internal class HarnessProviderErrorLoggingTest
                 done_reason = "stop"
             }),
             AiProvider.OpenAi => Results.Text(kOpenAiResponse, kJsonContentType),
+            AiProvider.OpenAiResponses => Results.Text(kResponsesResponse, kJsonContentType),
             AiProvider.Anthropic => Results.Text(kAnthropicResponse, kJsonContentType),
             _ => Results.Text(kGoogleResponse, kJsonContentType)
         };

@@ -48,6 +48,14 @@ internal class UiSettingsAiTest
     private const string kAuthMethodChoiceSelector = "button[id^='dropdown-menu-element-aiAuthMethod']";
     private const string kTokenUrlSelector = "#aiTokenUrl";
     private const string kOAuthTextKey = "ai_auth_oauth2_client_credentials";
+    private const string kReasoningEffortInputSelector = "#dropdown-input-aiReasoningEffort";
+    private const string kSelectedProviderSelector = "button[id^='dropdown-menu-selected-aiProvider']";
+    private const string kChatCompletionsTextKey = "ai_provider_openai_chat_completions";
+    private const string kResponsesTextKey = "ai_provider_openai_responses";
+    private const string kReasoningEffortChoiceSelector = "button[id^='dropdown-menu-element-aiReasoningEffort']";
+    private const string kSelectedReasoningEffortSelector = "button[id^='dropdown-menu-selected-aiReasoningEffort']";
+    private const string kReasoningMediumTextKey = "ai_reasoning_medium";
+    private const string kReasoningNoneTextKey = "ai_reasoning_none";
     private static readonly string kSaveIconSelector = "span." + Icons.Save.Replace(' ', '.');
     private const string kCredentialChoiceSelector = "button[id^='dropdown-menu-element-aiCredential']";
     private const string kSelectedCredentialSelector = "button[id^='dropdown-menu-selected-aiCredential']";
@@ -524,6 +532,7 @@ internal class UiSettingsAiTest
             CredentialId = kApiKeyCredentialId,
             ContextWindowTokens = 200000,
             RequestTimeoutSeconds = kChangedRequestTimeoutSeconds,
+            ReasoningEffort = AiReasoningEffort.None,
             ChatEnabled = true
         });
 
@@ -540,6 +549,8 @@ internal class UiSettingsAiTest
             Assert.That(storedValues[AiSettings.kCredentialIdKey], Is.EqualTo(kApiKeyCredentialId.ToString()));
             Assert.That(storedValues[AiSettings.kContextWindowTokensKey], Is.EqualTo("200000"));
             Assert.That(storedValues[AiSettings.kRequestTimeoutSecondsKey], Is.EqualTo(kChangedRequestTimeoutSeconds.ToString()));
+            Assert.That(storedValues[AiSettings.kReasoningEffortKey], Is.EqualTo(nameof(AiReasoningEffort.None)));
+            Assert.That(AiSettings.FromConfigValues(storedValues).ReasoningEffort, Is.EqualTo(AiReasoningEffort.None));
             Assert.That(storedValues[AiSettings.kChatKey], Is.EqualTo("True").IgnoreCase);
             Assert.That(AiSettings.FromConfigValues(storedValues).Provider, Is.EqualTo(AiProvider.Anthropic));
             Assert.That(AiSettings.FromConfigValues(storedValues).ChatEnabled, Is.True);
@@ -558,15 +569,16 @@ internal class UiSettingsAiTest
         globalConfig.AiProvider = AiProvider.OpenAi;
         globalConfig.AiAuthMethod = AiAuthMethod.OAuth2ClientCredentials;
         string oauthText = CreateUserConfig(Roles.Admin).GetText(kOAuthTextKey);
+        string chatCompletionsText = CreateUserConfig(Roles.Admin).GetText(kChatCompletionsTextKey);
         await using BunitContext context = CreateContext(Roles.Admin, CreateApiConnection(), globalConfig);
         IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-        wrapper.WaitForState(() => GetInputText(wrapper, kProviderInputSelector) == nameof(AiProvider.OpenAi)
+        wrapper.WaitForState(() => GetInputText(wrapper, kProviderInputSelector) == chatCompletionsText
             && GetInputText(wrapper, kAuthMethodInputSelector) == oauthText);
 
         Assert.Multiple(() =>
         {
-            Assert.That(GetInputText(wrapper, kProviderInputSelector), Is.EqualTo(nameof(AiProvider.OpenAi)));
+            Assert.That(GetInputText(wrapper, kProviderInputSelector), Is.EqualTo(chatCompletionsText));
             Assert.That(GetInputText(wrapper, kAuthMethodInputSelector), Is.EqualTo(oauthText));
             Assert.That(wrapper.FindAll(kTokenUrlSelector), Has.Count.EqualTo(1));
             Assert.That(GetAiSettings(wrapper).Provider, Is.EqualTo(AiProvider.OpenAi));
@@ -602,6 +614,71 @@ internal class UiSettingsAiTest
             Assert.That(GetAiSettings(wrapper).AuthMethod, Is.EqualTo(AiAuthMethod.OAuth2ClientCredentials));
             Assert.That(GetInputText(wrapper, kProviderInputSelector), Is.EqualTo(nameof(AiProvider.Anthropic)));
             Assert.That(GetInputText(wrapper, kAuthMethodInputSelector), Is.EqualTo(oauthText));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the provider dropdown offers every provider, both APIs of OpenAI next to each other with their texts,
+    /// and that choosing the Responses API sets it.
+    /// </summary>
+    [Test]
+    public async Task SettingsAi_OffersBothOpenAiApisAndChoosesResponses()
+    {
+        SimulatedUserConfig userConfig = CreateUserConfig(Roles.Admin);
+        string noneText = userConfig.GetText("none");
+        string chatCompletionsText = userConfig.GetText(kChatCompletionsTextKey);
+        string responsesText = userConfig.GetText(kResponsesTextKey);
+        List<string> expectedChoices = [nameof(AiProvider.Ollama), chatCompletionsText, responsesText, nameof(AiProvider.Anthropic), nameof(AiProvider.Google)];
+        await using BunitContext context = CreateContext(Roles.Admin, CreateApiConnection(), CreateGlobalConfig());
+        IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+        // the role dropdowns are rendered once the settings are loaded, which would replace an earlier choice
+        wrapper.WaitForState(() => wrapper.FindAll(kChatRolesInputSelector).Count == 1);
+
+        await OpenDropdown(wrapper, kProviderInputSelector, kProviderChoiceSelector);
+        List<string> selectedChoices = [.. wrapper.FindAll(kSelectedProviderSelector).Select(choice => choice.TextContent.Trim())];
+        List<string> otherChoices = [.. wrapper.FindAll(kProviderChoiceSelector).Select(choice => choice.TextContent.Trim())];
+        wrapper.FindAll(kProviderChoiceSelector).Single(choice => choice.TextContent.Trim() == responsesText).Click();
+        wrapper.WaitForState(() => GetAiSettings(wrapper).Provider == AiProvider.OpenAiResponses);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(selectedChoices.Single(), Is.EqualTo(noneText));
+            Assert.That(otherChoices, Is.EqualTo(expectedChoices));
+            Assert.That(selectedChoices.Count + otherChoices.Count, Is.EqualTo(Enum.GetValues<AiProvider>().Length));
+            Assert.That(GetAiSettings(wrapper).Provider, Is.EqualTo(AiProvider.OpenAiResponses));
+            Assert.That(GetInputText(wrapper, kProviderInputSelector), Is.EqualTo(responsesText));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the dropdown of the reasoning effort shows the stored value with its text, offers every value, and
+    /// that choosing one sets it.
+    /// </summary>
+    [Test]
+    public async Task SettingsAi_ShowsAndChoosesReasoningEffort()
+    {
+        SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+        globalConfig.AiReasoningEffort = AiReasoningEffort.Medium;
+        SimulatedUserConfig userConfig = CreateUserConfig(Roles.Admin);
+        string mediumText = userConfig.GetText(kReasoningMediumTextKey);
+        string noneText = userConfig.GetText(kReasoningNoneTextKey);
+        await using BunitContext context = CreateContext(Roles.Admin, CreateApiConnection(), globalConfig);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+        // the role dropdowns are rendered once the settings are loaded, which would replace an earlier choice
+        wrapper.WaitForState(() => wrapper.FindAll(kChatRolesInputSelector).Count == 1
+            && GetInputText(wrapper, kReasoningEffortInputSelector) == mediumText);
+
+        await OpenDropdown(wrapper, kReasoningEffortInputSelector, kReasoningEffortChoiceSelector);
+        // the dropdown lists the selected value on top and the others below it
+        int offeredEfforts = wrapper.FindAll(kSelectedReasoningEffortSelector).Count + wrapper.FindAll(kReasoningEffortChoiceSelector).Count;
+        wrapper.FindAll(kReasoningEffortChoiceSelector).Single(choice => choice.TextContent.Trim() == noneText).Click();
+        wrapper.WaitForState(() => GetAiSettings(wrapper).ReasoningEffort == AiReasoningEffort.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offeredEfforts, Is.EqualTo(Enum.GetValues<AiReasoningEffort>().Length));
+            Assert.That(GetAiSettings(wrapper).ReasoningEffort, Is.EqualTo(AiReasoningEffort.None));
+            Assert.That(GetInputText(wrapper, kReasoningEffortInputSelector), Is.EqualTo(noneText));
         });
     }
 

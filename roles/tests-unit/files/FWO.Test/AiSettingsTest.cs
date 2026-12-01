@@ -182,6 +182,35 @@ internal class AiSettingsTest
     }
 
     /// <summary>
+    /// Verifies that the reasoning effort is read ignoring case and blanks, and that a missing, unknown or numeric value
+    /// falls back to the default of the provider, so that nothing is sent. Its key is among those the harness reads.
+    /// </summary>
+    [TestCase("None", AiReasoningEffort.None)]
+    [TestCase(" extrahigh ", AiReasoningEffort.ExtraHigh)]
+    [TestCase("Medium", AiReasoningEffort.Medium)]
+    [TestCase("ProviderDefault", AiReasoningEffort.ProviderDefault)]
+    [TestCase("xhigh", AiReasoningEffort.ProviderDefault)]
+    [TestCase("1", AiReasoningEffort.ProviderDefault)]
+    [TestCase("", AiReasoningEffort.ProviderDefault)]
+    [TestCase(null, AiReasoningEffort.ProviderDefault)]
+    public void FromConfigValues_ReadsReasoningEffort(string? reasoningEffort, AiReasoningEffort expectedEffort)
+    {
+        Dictionary<string, string?> configValues = new()
+        {
+            [AiSettings.kProviderKey] = "OpenAi",
+            [AiSettings.kReasoningEffortKey] = reasoningEffort
+        };
+
+        AiSettings settings = AiSettings.FromConfigValues(configValues);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(settings.ReasoningEffort, Is.EqualTo(expectedEffort));
+            Assert.That(AiSettings.kKeys, Does.Contain(AiSettings.kReasoningEffortKey));
+        });
+    }
+
+    /// <summary>
     /// Verifies that the switches of the AI functions are read ignoring case, and are off for a missing or unreadable
     /// value, so that a function is only offered once it is switched on. Their keys are among those the harness reads.
     /// </summary>
@@ -361,6 +390,7 @@ internal class AiSettingsTest
     /// https unless it is a loopback address.
     /// </summary>
     [TestCase(AiProvider.OpenAi, kHttpsEndpoint, kTokenUrl, null)]
+    [TestCase(AiProvider.OpenAiResponses, kHttpsEndpoint, kTokenUrl, null)]
     [TestCase(AiProvider.OpenAi, kHttpsEndpoint, "http://localhost:8080/realms/fwo/protocol/openid-connect/token", null)]
     [TestCase(AiProvider.Anthropic, kHttpsEndpoint, kTokenUrl, AiSettingsProblem.OAuthNotSupported)]
     [TestCase(AiProvider.Ollama, kHttpsEndpoint, kTokenUrl, AiSettingsProblem.OAuthNotSupported)]
@@ -380,6 +410,30 @@ internal class AiSettingsTest
         List<AiSettingsProblem> problems = settings.Validate();
 
         Assert.That(problems, expectedProblem == null ? Is.Empty : Has.Count.EqualTo(1).And.Contains(expectedProblem.Value));
+    }
+
+    /// <summary>
+    /// Verifies that the provider is read by its name ignoring case, the Responses API of OpenAI too, and that only both
+    /// APIs of OpenAI count as OpenAI and need a credential like the other cloud providers.
+    /// </summary>
+    [TestCase("OpenAi", AiProvider.OpenAi, true)]
+    [TestCase("openairesponses", AiProvider.OpenAiResponses, true)]
+    [TestCase("Anthropic", AiProvider.Anthropic, false)]
+    [TestCase("Google", AiProvider.Google, false)]
+    [TestCase("Ollama", AiProvider.Ollama, false)]
+    [TestCase("5", AiProvider.None, false)]
+    public void FromConfigValues_ReadsProvider(string storedProvider, AiProvider expectedProvider, bool expectOpenAiApi)
+    {
+        Dictionary<string, string?> configValues = new() { [AiSettings.kProviderKey] = storedProvider };
+
+        AiSettings settings = AiSettings.FromConfigValues(configValues);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(settings.Provider, Is.EqualTo(expectedProvider));
+            Assert.That(settings.Provider.UsesOpenAiApi(), Is.EqualTo(expectOpenAiApi));
+            Assert.That(settings.RequiresCredential, Is.EqualTo(expectedProvider is not (AiProvider.None or AiProvider.Ollama)));
+        });
     }
 
     /// <summary>
@@ -471,6 +525,7 @@ internal class AiSettingsTest
         settings.Endpoint = $" {kHttpsEndpoint} ";
         settings.MaxOutputTokens = 2000;
         settings.RequestTimeoutSeconds = 1200;
+        settings.ReasoningEffort = AiReasoningEffort.None;
         settings.MaxIterationsPerRequest = 5;
         settings.MaxConsecutiveErrorsPerRequest = 1;
         settings.CompactionReserveTokens = 25000;
@@ -500,6 +555,8 @@ internal class AiSettingsTest
             Assert.That(readBack.MaxOutputTokens, Is.EqualTo(2000));
             Assert.That(config.AiRequestTimeoutSeconds, Is.EqualTo(1200));
             Assert.That(readBack.RequestTimeoutSeconds, Is.EqualTo(1200));
+            Assert.That(config.AiReasoningEffort, Is.EqualTo(AiReasoningEffort.None));
+            Assert.That(readBack.ReasoningEffort, Is.EqualTo(AiReasoningEffort.None));
             Assert.That(readBack.MaxIterationsPerRequest, Is.EqualTo(5));
             Assert.That(readBack.MaxConsecutiveErrorsPerRequest, Is.EqualTo(1));
             Assert.That(readBack.CompactionReserveTokens, Is.EqualTo(25000));
@@ -609,6 +666,8 @@ internal class AiSettingsTest
             Assert.That(fromConfig.MaxIterationsPerRequest, Is.EqualTo(defaults.MaxIterationsPerRequest));
             Assert.That(fromConfig.MaxConsecutiveErrorsPerRequest, Is.EqualTo(defaults.MaxConsecutiveErrorsPerRequest));
             Assert.That(fromConfig.CompactionReserveTokens, Is.EqualTo(defaults.CompactionReserveTokens));
+            Assert.That(fromConfig.ReasoningEffort, Is.EqualTo(defaults.ReasoningEffort));
+            Assert.That(defaults.ReasoningEffort, Is.EqualTo(AiReasoningEffort.ProviderDefault));
             Assert.That(fromConfig.ChatEnabled, Is.False);
             Assert.That(fromConfig.ReasonCheckEnabled, Is.False);
             Assert.That(defaults.ChatEnabled, Is.False);

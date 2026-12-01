@@ -3,6 +3,7 @@ using FWO.Ai.Harness.Providers;
 using FWO.Ai.Harness.Settings;
 using FWO.Basics;
 using FWO.Data.Ai;
+using Microsoft.Extensions.AI;
 using NUnit.Framework;
 
 namespace FWO.Ai.Tests;
@@ -75,7 +76,29 @@ internal class HarnessAiRuntimeSettingsTest
         Assert.That(providerSettings.Endpoint, Is.Null);
         Assert.That(providerSettings.MaxOutputTokens, Is.Null);
         Assert.That(providerSettings.CustomHeaders, Is.Empty);
+        Assert.That(providerSettings.ReasoningEffort, Is.Null);
         Assert.That(agentSettings.CompactionReserveTokens, Is.Null);
+    }
+
+    /// <summary>
+    /// Verifies that each reasoning effort of the AI settings is passed on as the reasoning effort of
+    /// Microsoft.Extensions.AI, and the default of the provider as none, so that nothing is sent.
+    /// </summary>
+    [TestCase(AiReasoningEffort.ProviderDefault, null)]
+    [TestCase(AiReasoningEffort.None, ReasoningEffort.None)]
+    [TestCase(AiReasoningEffort.Low, ReasoningEffort.Low)]
+    [TestCase(AiReasoningEffort.Medium, ReasoningEffort.Medium)]
+    [TestCase(AiReasoningEffort.High, ReasoningEffort.High)]
+    [TestCase(AiReasoningEffort.ExtraHigh, ReasoningEffort.ExtraHigh)]
+    [TestCase((AiReasoningEffort)99, null)]
+    public void ToProviderSettings_PassesReasoningEffortOn(AiReasoningEffort reasoningEffort, ReasoningEffort? expectedEffort)
+    {
+        AiSettings settings = CreateSettings(AiProvider.OpenAi);
+        settings.ReasoningEffort = reasoningEffort;
+
+        AiProviderSettings providerSettings = new AiRuntimeSettings(settings, kApiKey).ToProviderSettings();
+
+        Assert.That(providerSettings.ReasoningEffort, Is.EqualTo(expectedEffort));
     }
 
     /// <summary>
@@ -149,11 +172,14 @@ internal class HarnessAiRuntimeSettingsTest
         changedModel.Model = "other-model";
         AiSettings changedRequestTimeout = CreateSettings(AiProvider.OpenAi);
         changedRequestTimeout.RequestTimeoutSeconds = kRequestTimeoutSeconds + 1;
+        AiSettings changedReasoningEffort = CreateSettings(AiProvider.OpenAi);
+        changedReasoningEffort.ReasoningEffort = AiReasoningEffort.None;
 
         Assert.That(settings.HasSameValues(new AiRuntimeSettings(CreateSettings(AiProvider.OpenAi), kApiKey)), Is.True);
         Assert.That(settings.HasSameValues(new AiRuntimeSettings(CreateSettings(AiProvider.OpenAi), kOtherApiKey)), Is.False);
         Assert.That(settings.HasSameValues(new AiRuntimeSettings(changedModel, kApiKey)), Is.False);
         Assert.That(settings.HasSameValues(new AiRuntimeSettings(changedRequestTimeout, kApiKey)), Is.False);
+        Assert.That(settings.HasSameValues(new AiRuntimeSettings(changedReasoningEffort, kApiKey)), Is.False);
         Assert.That(settings.HasSameValues(new AiRuntimeSettings(CreateSettings(AiProvider.OpenAi), kApiKey, "problem")), Is.False);
         Assert.That(settings.HasSameValues(null), Is.False);
     }

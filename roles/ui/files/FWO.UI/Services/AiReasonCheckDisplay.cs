@@ -81,7 +81,7 @@ namespace FWO.Ui.Services
         /// </summary>
         private static readonly Dictionary<string, string> kRunErrorTextKeys = new()
         {
-            { AiRunErrorCodes.kProviderAnswerEmpty, "E9045" }
+            { AiRunErrorCodes.kProviderAnswerInvalid, "E9045" }
         };
 
         /// <summary>

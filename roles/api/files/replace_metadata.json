@@ -7958,6 +7958,7 @@
                               "aiContextWindowTokens",
                               "aiMaxOutputTokens",
                               "aiRequestTimeoutSeconds",
+                              "aiReasoningEffort",
                               "aiMaxIterationsPerRequest",
                               "aiMaxConsecutiveErrorsPerRequest",
                               "aiCompactionReserveTokens",

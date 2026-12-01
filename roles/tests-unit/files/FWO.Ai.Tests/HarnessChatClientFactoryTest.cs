@@ -36,6 +36,31 @@ internal class HarnessChatClientFactoryTest
     private const string kOpenAiBasePath = "v1/";
     private const string kOpenAiChatPath = "/v1/chat/completions";
     private const string kOpenAiMaxTokensProperty = "max_completion_tokens";
+    private const string kOpenAiReasoningEffortProperty = "reasoning_effort";
+    private const string kResponsesPath = "/v1/responses";
+    private const string kResponsesAnswer = "responses stub answer";
+    private const string kResponsesResponse = """
+        {
+          "id": "resp_stub",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "completed",
+          "model": "test-model",
+          "output": [ { "id": "msg_stub", "type": "message", "status": "completed", "role": "assistant",
+                        "content": [ { "type": "output_text", "text": "responses stub answer", "annotations": [] } ] } ],
+          "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
+        }
+        """;
+    private const string kResponsesEventStream =
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":0,\"item_id\":\"msg_stub\","
+        + "\"output_index\":0,\"content_index\":0,\"delta\":\"responses stub answer\"}\n\n"
+        + "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":" + kResponsesCompleted + "}\n\n";
+    private const string kResponsesCompleted =
+        "{\"id\":\"resp_stub\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"test-model\",\"output\":[],"
+        + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}";
+    private const string kEventStreamContentType = "text/event-stream";
+    private const string kEncryptedReasoning = "reasoning.encrypted_content";
+    private const string kOllamaThinkProperty = "think";
     private const string kOpenAiAnswer = "openai stub answer";
     private const string kJsonContentType = "application/json";
     private const string kOpenAiResponse = """
@@ -74,6 +99,14 @@ internal class HarnessChatClientFactoryTest
           "usage": { "input_tokens": 1, "output_tokens": 1 }
         }
         """;
+    private const string kCatchAllPath = "/{**path}";
+    private const string kGoogleAnswer = "google stub answer";
+    private const string kGoogleResponse = """
+        {
+          "candidates": [ { "content": { "role": "model", "parts": [ { "text": "google stub answer" } ] }, "finishReason": "STOP", "index": 0 } ],
+          "usageMetadata": { "promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2 }
+        }
+        """;
 
     private static readonly List<string> kOtherAdditionalPropertyKeys = [kOtherAdditionalProperty];
     private static readonly TimeSpan kTestRequestTimeout = TimeSpan.FromSeconds(kTestRequestTimeoutSeconds);
@@ -85,6 +118,7 @@ internal class HarnessChatClientFactoryTest
     /// </summary>
     [TestCase(AiProvider.Ollama, "ollama")]
     [TestCase(AiProvider.OpenAi, "openai")]
+    [TestCase(AiProvider.OpenAiResponses, "openai")]
     [TestCase(AiProvider.Anthropic, "anthropic")]
     [TestCase(AiProvider.Google, "gcp.gen_ai")]
     public void Create_ForProvider_ReturnsClientOfModel(AiProvider provider, string expectedProviderName)
@@ -105,6 +139,7 @@ internal class HarnessChatClientFactoryTest
     /// </summary>
     [TestCase(AiProvider.Ollama, "http://ollama.example.com:11434/")]
     [TestCase(AiProvider.OpenAi, "https://llm.example.com/v1")]
+    [TestCase(AiProvider.OpenAiResponses, "https://llm.example.com/v1")]
     [TestCase(AiProvider.Anthropic, "https://anthropic.example.com/")]
     [TestCase(AiProvider.Google, "https://gemini.example.com/")]
     public void Create_WithEndpointAndMaxOutputTokens_ReturnsClient(AiProvider provider, string endpoint)
@@ -315,6 +350,173 @@ internal class HarnessChatClientFactoryTest
     }
 
     /// <summary>
+    /// Verifies that a configured reasoning effort alone is a request default.
+    /// </summary>
+    [Test]
+    public void Create_WithReasoningEffort_AddsRequestDefaults()
+    {
+        AiProviderSettings settings = CreateSettings(AiProvider.Anthropic);
+        settings.ReasoningEffort = ReasoningEffort.None;
+
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        Assert.That(chatClient.GetService<ConfigureOptionsChatClient>(), Is.Not.Null);
+    }
+
+    /// <summary>
+    /// Verifies that the configured reasoning effort is sent to OpenAI as reasoning_effort, and nothing for the default
+    /// of the provider.
+    /// </summary>
+    [TestCase(ReasoningEffort.None, "none")]
+    [TestCase(ReasoningEffort.Low, "low")]
+    [TestCase(ReasoningEffort.ExtraHigh, "xhigh")]
+    [TestCase(null, null)]
+    public async Task Create_OpenAiWithReasoningEffort_SendsIt(ReasoningEffort? reasoningEffort, string? expectedEffort)
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication openAiStub = await StartProviderStub(requests, kOpenAiChatPath, () => Results.Text(kOpenAiResponse, kJsonContentType));
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi);
+        settings.Endpoint = new Uri(McpTestServer.GetBaseAddress(openAiStub), kOpenAiBasePath);
+        settings.ReasoningEffort = reasoningEffort;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        await chatClient.GetResponseAsync(kPrompt);
+
+        Assert.That(GetStringProperty(requests.Single(), kOpenAiReasoningEffortProperty), Is.EqualTo(expectedEffort));
+    }
+
+    /// <summary>
+    /// Verifies that a reasoning effort set on the request is kept, and that the caller's options are not changed.
+    /// </summary>
+    [Test]
+    public async Task Create_WithReasoningEffort_KeepsReasoningOfRequest()
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication openAiStub = await StartProviderStub(requests, kOpenAiChatPath, () => Results.Text(kOpenAiResponse, kJsonContentType));
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi);
+        settings.Endpoint = new Uri(McpTestServer.GetBaseAddress(openAiStub), kOpenAiBasePath);
+        settings.ReasoningEffort = ReasoningEffort.None;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+        ReasoningOptions requestReasoning = new() { Effort = ReasoningEffort.High };
+        ChatOptions requestOptions = new() { Reasoning = requestReasoning };
+
+        await chatClient.GetResponseAsync(kPrompt, requestOptions);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GetStringProperty(requests.Single(), kOpenAiReasoningEffortProperty), Is.EqualTo("high"));
+            Assert.That(requestOptions.Reasoning, Is.SameAs(requestReasoning));
+            Assert.That(requestReasoning.Effort, Is.EqualTo(ReasoningEffort.High));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that Ollama gets the reasoning effort as its think switch: none switches thinking off.
+    /// </summary>
+    [Test]
+    public async Task Create_OllamaWithReasoningEffortNone_SwitchesThinkingOff()
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication ollamaStub = await StartOllamaStub(requests);
+        AiProviderSettings settings = CreateOllamaStubSettings(ollamaStub, null);
+        settings.ReasoningEffort = ReasoningEffort.None;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        await chatClient.GetResponseAsync(kPrompt);
+
+        JsonElement request = requests.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(request.GetProperty(kOllamaThinkProperty).ValueKind, Is.EqualTo(JsonValueKind.False));
+            Assert.That(GetOllamaOption(request, kNumCtxProperty), Is.EqualTo(kContextWindowTokens));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that Ollama gets the other reasoning efforts as level of its think switch, extra high as high, as Ollama
+    /// knows no higher level.
+    /// </summary>
+    [TestCase(ReasoningEffort.Low, "low")]
+    [TestCase(ReasoningEffort.Medium, "medium")]
+    [TestCase(ReasoningEffort.ExtraHigh, "high")]
+    public async Task Create_OllamaWithReasoningEffort_SendsThinkLevel(ReasoningEffort reasoningEffort, string expectedLevel)
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication ollamaStub = await StartOllamaStub(requests);
+        AiProviderSettings settings = CreateOllamaStubSettings(ollamaStub, null);
+        settings.ReasoningEffort = reasoningEffort;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        await chatClient.GetResponseAsync(kPrompt);
+
+        Assert.That(GetStringProperty(requests.Single(), kOllamaThinkProperty), Is.EqualTo(expectedLevel));
+    }
+
+    /// <summary>
+    /// Verifies that Anthropic gets the reasoning effort as switched off thinking for none, else as effort of its output
+    /// configuration with adaptive thinking, and nothing for the default of the provider.
+    /// </summary>
+    [TestCase(ReasoningEffort.None, "disabled", null)]
+    [TestCase(ReasoningEffort.Low, "adaptive", "low")]
+    [TestCase(ReasoningEffort.High, "adaptive", "high")]
+    [TestCase(ReasoningEffort.ExtraHigh, "adaptive", "xhigh")]
+    [TestCase(null, null, null)]
+    public async Task Create_AnthropicWithReasoningEffort_SendsThinkingAndEffort(ReasoningEffort? reasoningEffort, string? expectedThinking,
+        string? expectedEffort)
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication anthropicStub = await StartProviderStub(requests, kAnthropicMessagesPath,
+            () => Results.Text(kAnthropicResponse, kJsonContentType));
+        AiProviderSettings settings = CreateSettings(AiProvider.Anthropic);
+        settings.Endpoint = McpTestServer.GetBaseAddress(anthropicStub);
+        settings.ContextWindowTokens = kAnthropicContextWindowTokens;
+        settings.ReasoningEffort = reasoningEffort;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        ChatResponse response = await chatClient.GetResponseAsync(kPrompt);
+
+        JsonElement request = requests.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Text, Is.EqualTo(kAnthropicAnswer));
+            Assert.That(GetStringProperty(FindObject(request, "thinking"), "type"), Is.EqualTo(expectedThinking));
+            Assert.That(GetStringProperty(FindObject(request, "output_config"), "effort"), Is.EqualTo(expectedEffort));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that Google gets the reasoning effort as thinking budget 0 for none, else as thinking level, extra high as
+    /// high, as Gemini knows no higher level, and no thinking configuration for the default of the provider.
+    /// </summary>
+    [TestCase(ReasoningEffort.None, 0, null)]
+    [TestCase(ReasoningEffort.Low, null, "LOW")]
+    [TestCase(ReasoningEffort.Medium, null, "MEDIUM")]
+    [TestCase(ReasoningEffort.ExtraHigh, null, "HIGH")]
+    [TestCase(null, null, null)]
+    public async Task Create_GoogleWithReasoningEffort_SendsThinkingConfig(ReasoningEffort? reasoningEffort, int? expectedBudget,
+        string? expectedLevel)
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication googleStub = await StartProviderStub(requests, kCatchAllPath, () => Results.Text(kGoogleResponse, kJsonContentType));
+        AiProviderSettings settings = CreateSettings(AiProvider.Google);
+        settings.Endpoint = McpTestServer.GetBaseAddress(googleStub);
+        settings.ReasoningEffort = reasoningEffort;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        ChatResponse response = await chatClient.GetResponseAsync(kPrompt);
+
+        JsonElement? thinkingConfig = FindObject(FindObject(requests.Single(), "generationConfig"), "thinkingConfig");
+        JsonElement? budget = FindProperty(thinkingConfig, "thinkingBudget");
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Text, Is.EqualTo(kGoogleAnswer));
+            Assert.That(thinkingConfig.HasValue, Is.EqualTo(reasoningEffort != null));
+            Assert.That(budget?.GetInt32(), Is.EqualTo(expectedBudget));
+            Assert.That(GetStringProperty(thinkingConfig, "thinkingLevel"), Is.EqualTo(expectedLevel));
+        });
+    }
+
+    /// <summary>
     /// Verifies that the configured maximum of output tokens and the context window are sent with a request that sets neither.
     /// </summary>
     [Test]
@@ -443,6 +645,42 @@ internal class HarnessChatClientFactoryTest
         JsonElement request = requests.Single();
         Assert.That(request.GetProperty(kOpenAiMaxTokensProperty).GetInt32(), Is.EqualTo(kConfiguredMaxOutputTokens));
         Assert.That(request.GetRawText(), Does.Not.Contain(kNumCtxProperty));
+    }
+
+    /// <summary>
+    /// Verifies that the Responses API gets a request that does not store the answer, requests the encrypted reasoning
+    /// and carries the request defaults in its own form, streamed or not, and that the answer comes without conversation
+    /// id, so that the agent keeps the history itself.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Create_OpenAiResponses_SendsStatelessRequest(bool streaming)
+    {
+        List<JsonElement> requests = [];
+        await using WebApplication responsesStub = await StartProviderStub(requests, kResponsesPath,
+            () => streaming ? Results.Text(kResponsesEventStream, kEventStreamContentType) : Results.Text(kResponsesResponse, kJsonContentType));
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAiResponses);
+        settings.Endpoint = new Uri(McpTestServer.GetBaseAddress(responsesStub), kOpenAiBasePath);
+        settings.MaxOutputTokens = kConfiguredMaxOutputTokens;
+        settings.ReasoningEffort = ReasoningEffort.Low;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        ChatResponse response = streaming
+            ? await chatClient.GetStreamingResponseAsync(kPrompt).ToChatResponseAsync()
+            : await chatClient.GetResponseAsync(kPrompt);
+
+        JsonElement request = requests.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Text, Is.EqualTo(kResponsesAnswer));
+            Assert.That(response.ConversationId, Is.Null);
+            Assert.That(request.GetProperty("model").GetString(), Is.EqualTo(kModel));
+            Assert.That(request.GetProperty("store").GetBoolean(), Is.False);
+            Assert.That(request.GetProperty("include").EnumerateArray().Select(item => item.GetString()), Does.Contain(kEncryptedReasoning));
+            Assert.That(request.GetProperty("reasoning").GetProperty("effort").GetString(), Is.EqualTo("low"));
+            Assert.That(request.GetProperty("max_output_tokens").GetInt32(), Is.EqualTo(kConfiguredMaxOutputTokens));
+            Assert.That(request.TryGetProperty("previous_response_id", out _), Is.False);
+        });
     }
 
     /// <summary>
@@ -700,6 +938,41 @@ internal class HarnessChatClientFactoryTest
     private static int GetOllamaOption(JsonElement request, string optionName)
     {
         return request.GetProperty(kOllamaOptionsProperty).GetProperty(optionName).GetInt32();
+    }
+
+    /// <summary>
+    /// Returns a text property of a request; null if the request does not set it.
+    /// </summary>
+    private static string? GetStringProperty(JsonElement request, string propertyName)
+    {
+        return request.TryGetProperty(propertyName, out JsonElement value) ? value.GetString() : null;
+    }
+
+    /// <summary>
+    /// Returns a text property of an object of a request; null if the object or the property is missing.
+    /// </summary>
+    private static string? GetStringProperty(JsonElement? jsonObject, string propertyName)
+    {
+        return FindProperty(jsonObject, propertyName)?.GetString();
+    }
+
+    /// <summary>
+    /// Returns a property of an object of a request; null if the object or the property is missing.
+    /// </summary>
+    private static JsonElement? FindProperty(JsonElement? jsonObject, string propertyName)
+    {
+        bool isPresent = jsonObject is JsonElement element && element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(propertyName, out _);
+        return isPresent ? jsonObject!.Value.GetProperty(propertyName) : null;
+    }
+
+    /// <summary>
+    /// Returns an object property of an object of a request; null if the object or the property is missing or no object.
+    /// </summary>
+    private static JsonElement? FindObject(JsonElement? jsonObject, string propertyName)
+    {
+        JsonElement? property = FindProperty(jsonObject, propertyName);
+        return property?.ValueKind == JsonValueKind.Object ? property : null;
     }
 
     /// <summary>

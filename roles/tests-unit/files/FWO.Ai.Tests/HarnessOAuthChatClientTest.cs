@@ -31,6 +31,7 @@ internal class HarnessOAuthChatClientTest
     private const string kTokenPath = "/realms/fwo/protocol/openid-connect/token";
     private const string kOpenAiBasePath = "v1/";
     private const string kOpenAiChatPath = "/v1/chat/completions";
+    private const string kOpenAiResponsesPath = "/v1/responses";
     private const string kLoopbackUrlWithFreePort = "http://127.0.0.1:0";
     private const string kJsonContentType = "application/json";
     private const string kHttpsEndpoint = "https://llm.example.test/v1";
@@ -48,6 +49,20 @@ internal class HarnessOAuthChatClientTest
         }
         """;
 
+    private const string kResponsesResponse = """
+        {
+          "id": "resp_stub",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "completed",
+          "model": "test-model",
+          "output": [ { "id": "msg_stub", "type": "message", "status": "completed", "role": "assistant",
+                        "content": [ { "type": "output_text", "text": "oauth stub answer", "annotations": [] } ] } ],
+          "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 }
+        }
+        """;
+
+    private static readonly List<string?> kFirstTokenOnce = [$"Bearer {kFirstToken}"];
     private static readonly List<string?> kFirstTokenTwice = [$"Bearer {kFirstToken}", $"Bearer {kFirstToken}"];
     private static readonly List<string?> kFirstThenSecondToken = [$"Bearer {kFirstToken}", $"Bearer {kSecondToken}"];
     private static readonly List<string> kIssuedTokens = [kFirstToken, kSecondToken];
@@ -146,6 +161,29 @@ internal class HarnessOAuthChatClientTest
             Assert.That(tokenException?.Error, Is.EqualTo("invalid_client"));
             Assert.That(exception?.ToString(), Does.Not.Contain(kClientSecret));
             Assert.That(stub.ChatAuthorizations, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the client of the Responses API sends the access token too.
+    /// </summary>
+    [Test]
+    public async Task Create_WithOAuthForResponsesApi_SendsTheAccessToken()
+    {
+        OAuthStub stub = new();
+        stub.AnswerToken(kFirstToken);
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateStubSettings(app);
+        settings.Provider = AiProvider.OpenAiResponses;
+        using IChatClient chatClient = ChatClientFactory.Create(settings);
+
+        ChatResponse response = await chatClient.GetResponseAsync(kPrompt);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Text, Is.EqualTo(kOpenAiAnswer));
+            Assert.That(stub.ChatAuthorizations, Is.EqualTo(kFirstTokenOnce));
+            Assert.That(stub.TokenRequests, Has.Count.EqualTo(1));
         });
     }
 
@@ -340,6 +378,22 @@ internal class HarnessOAuthChatClientTest
             TokenAnswers.Enqueue(() => Results.Json(new { access_token = accessToken, token_type = "Bearer", expires_in = kTokenLifetimeSeconds }));
         }
 
+        /// <summary>
+        /// Records the authorization of a request to the chat API and answers it with the next queued status, with the
+        /// given answer for 200.
+        /// </summary>
+        private IResult AnswerChatRequest(HttpContext context, string answer)
+        {
+            lock (ChatAuthorizations)
+            {
+                ChatAuthorizations.Add(context.Request.Headers.Authorization.ToString());
+                int status = ChatStatuses.Count > 0 ? ChatStatuses.Dequeue() : StatusCodes.Status200OK;
+                return status == StatusCodes.Status200OK
+                    ? Results.Text(answer, kJsonContentType)
+                    : Results.Json(new { error = new { message = "invalid token" } }, statusCode: status);
+            }
+        }
+
         internal async Task<WebApplication> Start()
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
@@ -355,17 +409,8 @@ internal class HarnessOAuthChatClientTest
                     return TokenAnswers.Dequeue()();
                 }
             });
-            app.MapPost(kOpenAiChatPath, (HttpContext context) =>
-            {
-                lock (ChatAuthorizations)
-                {
-                    ChatAuthorizations.Add(context.Request.Headers.Authorization.ToString());
-                    int status = ChatStatuses.Count > 0 ? ChatStatuses.Dequeue() : StatusCodes.Status200OK;
-                    return status == StatusCodes.Status200OK
-                        ? Results.Text(kOpenAiResponse, kJsonContentType)
-                        : Results.Json(new { error = new { message = "invalid token" } }, statusCode: status);
-                }
-            });
+            app.MapPost(kOpenAiChatPath, (HttpContext context) => AnswerChatRequest(context, kOpenAiResponse));
+            app.MapPost(kOpenAiResponsesPath, (HttpContext context) => AnswerChatRequest(context, kResponsesResponse));
             await app.StartAsync();
             return app;
         }

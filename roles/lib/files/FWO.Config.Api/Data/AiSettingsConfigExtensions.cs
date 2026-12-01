@@ -33,6 +33,7 @@ namespace FWO.Config.Api.Data
                 ContextWindowTokens = config.AiContextWindowTokens,
                 MaxOutputTokens = config.AiMaxOutputTokens,
                 RequestTimeoutSeconds = config.AiRequestTimeoutSeconds,
+                ReasoningEffort = config.AiReasoningEffort,
                 MaxIterationsPerRequest = config.AiMaxIterationsPerRequest,
                 MaxConsecutiveErrorsPerRequest = config.AiMaxConsecutiveErrorsPerRequest,
                 CompactionReserveTokens = config.AiCompactionReserveTokens,
@@ -62,6 +63,7 @@ namespace FWO.Config.Api.Data
             config.AiContextWindowTokens = settings.ContextWindowTokens;
             config.AiMaxOutputTokens = settings.MaxOutputTokens;
             config.AiRequestTimeoutSeconds = settings.RequestTimeoutSeconds;
+            config.AiReasoningEffort = settings.ReasoningEffort;
             config.AiMaxIterationsPerRequest = settings.MaxIterationsPerRequest;
             config.AiMaxConsecutiveErrorsPerRequest = settings.MaxConsecutiveErrorsPerRequest;
             config.AiCompactionReserveTokens = settings.CompactionReserveTokens;

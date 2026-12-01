@@ -120,6 +120,17 @@
                    class="form-control form-control-sm" @bind="aiSettings.RequestTimeoutSeconds" />
         </div>
     </div>
+    <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5390"))">
+        <label for="@($"dropdown-input-{kReasoningEffortDropdownId}")" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("ai_reasoning_effort")):</label>
+        <div class="col-sm-4">
+            <Dropdown Id="@kReasoningEffortDropdownId" ElementType="AiReasoningEffort" ElementToString="@(reasoningEffort => GetReasoningEffortName(reasoningEffort))"
+                      @bind-SelectedElement="aiSettings.ReasoningEffort" Elements="kReasoningEfforts">
+                <ElementTemplate Context="reasoningEffort">
+                    @(GetReasoningEffortName(reasoningEffort))
+                </ElementTemplate>
+            </Dropdown>
+        </div>
+    </div>
     <hr />
     <h5>@(userConfig.GetText("ai_functions"))</h5>
     <div class="form-group row mt-2">
@@ -207,6 +218,7 @@
     private const string kProviderDropdownId = "aiProvider";
     private const string kAuthMethodDropdownId = "aiAuthMethod";
     private const string kCredentialDropdownId = "aiCredential";
+    private const string kReasoningEffortDropdownId = "aiReasoningEffort";
     private const string kChatRolesDropdownId = "aiChatRoles";
     private const string kReasonCheckRolesDropdownId = "aiReasonCheckRoles";
     private const string kCustomHeaderNameIdPrefix = "aiCustomHeaderName";
@@ -214,7 +226,15 @@
     private const string kCustomHeaderRemoveIdPrefix = "aiCustomHeaderRemove";
     private const string kCustomHeaderAddId = "aiCustomHeaderAdd";
 
-    private static readonly List<AiProvider> kProviders = [.. Enum.GetValues<AiProvider>()];
+    private static readonly List<AiProvider> kProviders =
+        [AiProvider.None, AiProvider.Ollama, AiProvider.OpenAi, AiProvider.OpenAiResponses, AiProvider.Anthropic, AiProvider.Google];
+
+    private static readonly Dictionary<AiProvider, string> kProviderTextKeys = new()
+    {
+        [AiProvider.None] = "none",
+        [AiProvider.OpenAi] = "ai_provider_openai_chat_completions",
+        [AiProvider.OpenAiResponses] = "ai_provider_openai_responses"
+    };
 
     private static readonly Dictionary<AiAuthMethod, string> kAuthMethodTextKeys = new()
     {
@@ -223,6 +243,18 @@
     };
 
     private static readonly List<AiAuthMethod> kAuthMethods = [.. kAuthMethodTextKeys.Keys];
+
+    private static readonly Dictionary<AiReasoningEffort, string> kReasoningEffortTextKeys = new()
+    {
+        [AiReasoningEffort.ProviderDefault] = "ai_reasoning_provider_default",
+        [AiReasoningEffort.None] = "ai_reasoning_none",
+        [AiReasoningEffort.Low] = "ai_reasoning_low",
+        [AiReasoningEffort.Medium] = "ai_reasoning_medium",
+        [AiReasoningEffort.High] = "ai_reasoning_high",
+        [AiReasoningEffort.ExtraHigh] = "ai_reasoning_extra_high"
+    };
+
+    private static readonly List<AiReasoningEffort> kReasoningEfforts = [.. kReasoningEffortTextKeys.Keys];
 
     private ConfigData? editableConfig;
     private AiSettings aiSettings = new();
@@ -369,11 +401,12 @@
     }
 
     /// <summary>
-    /// Returns the name shown for a provider; the localized "none" for no provider.
+    /// Returns the name shown for a provider: the localized "none" for no provider, the name with the API for OpenAI,
+    /// else the name of the provider.
     /// </summary>
     private string GetProviderName(AiProvider provider)
     {
-        return provider == AiProvider.None ? userConfig.GetText("none") : provider.ToString();
+        return kProviderTextKeys.TryGetValue(provider, out string? textKey) ? userConfig.GetText(textKey) : provider.ToString();
     }
 
     /// <summary>
@@ -382,6 +415,14 @@
     private string GetAuthMethodName(AiAuthMethod authMethod)
     {
         return userConfig.GetText(kAuthMethodTextKeys[authMethod]);
+    }
+
+    /// <summary>
+    /// Returns the localized name shown for a reasoning effort, with the value the provider gets.
+    /// </summary>
+    private string GetReasoningEffortName(AiReasoningEffort reasoningEffort)
+    {
+        return userConfig.GetText(kReasoningEffortTextKeys[reasoningEffort]);
     }
 
     /// <summary>

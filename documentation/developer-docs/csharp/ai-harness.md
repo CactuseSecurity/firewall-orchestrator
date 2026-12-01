@@ -46,7 +46,7 @@ See [Deployment](#deployment) for how the installer deploys it.
 - **Client tools** (`tools` of the input) are not supported; such a run fails with `RUN_ERROR`.
 - **Errors** reach the client as `RUN_ERROR` without details; the harness logs them. The code of the `RUN_ERROR` is
   `StreamingError` of the SDK, except for a run that failed for a reason the client can explain to its user: then it is
-  the code of that reason (`AiRunErrorCodes` in FWO.Data, set by `RunErrorCode`), so far only `ProviderAnswerEmpty`, see
+  the code of that reason (`AiRunErrorCodes` in FWO.Data, set by `RunErrorCode`), so far only `ProviderAnswerInvalid`, see
   [Errors of the provider](#errors-of-the-provider).
 - `state` and `context` of the input are ignored.
 - **Keep-alive**: while the agent sends nothing for 15 seconds (e.g. while the history is compacted, the model reads a
@@ -323,7 +323,7 @@ AI settings (`FWO.Data.Ai.AiSettings`, config keys in `AiSettings.kKeys`):
 
 | Setting | Config key | Meaning |
 |---|---|---|
-| Provider | `aiProvider` | `None` (default, the agent is not available), `Ollama`, `OpenAi`, `Anthropic`, `Google` |
+| Provider | `aiProvider` | `None` (default, the agent is not available), `Ollama`, `OpenAi` (Chat Completions API), `OpenAiResponses` (Responses API, see [OpenAI APIs](#openai-apis)), `Anthropic`, `Google` |
 | Model | `aiModel` | Model id known to the provider; required |
 | Endpoint | `aiEndpoint` | Optional base URL, e.g. of an OpenAI compatible server; Ollama defaults to `http://localhost:11434`. Must be https if an API key or access token is sent to a host other than the local one |
 | Authentication | `aiAuthMethod` | `ApiKey` (default) or `OAuth2ClientCredentials`, see [OAuth 2.0](#oauth-20) |
@@ -333,6 +333,7 @@ AI settings (`FWO.Data.Ai.AiSettings`, config keys in `AiSettings.kKeys`):
 | Context window | `aiContextWindowTokens` | Context window of the model in tokens; required |
 | Max output tokens | `aiMaxOutputTokens` | 0 for the provider's default; must be smaller than the context window |
 | Request timeout | `aiRequestTimeoutSeconds` | Seconds a request to the provider may take, 1 to 3600 (default 600), see [Request timeout](#request-timeout) |
+| Reasoning effort | `aiReasoningEffort` | `ProviderDefault` (default, nothing is sent), `None`, `Low`, `Medium`, `High` or `ExtraHigh` for every request to the provider; any other value counts as `ProviderDefault`. See [Reasoning effort](#reasoning-effort) |
 | Max iterations | `aiMaxIterationsPerRequest` | Model requests per user turn (default 10), see [Agent loop](#agent-loop) |
 | Max consecutive errors | `aiMaxConsecutiveErrorsPerRequest` | Failed tool call rounds in a row before a turn fails (default 3) |
 | Compaction reserve | `aiCompactionReserveTokens` | 0 for a quarter of the context window; must be smaller than the context window and larger than the max output tokens if those are set |
@@ -346,11 +347,34 @@ The harness checks them again when it reads them: without a provider, or with se
 with HTTP 500 and the reason is logged once per change (e.g. a missing credential), never with the API key. If the
 settings cannot be read at all, e.g. while the API is not reachable, the last usable settings stay in effect.
 
+### OpenAI APIs
+
+OpenAI and OpenAI compatible servers are offered with two APIs, which share endpoint, authentication, additional
+headers, request timeout and error log (`ChatClientFactory.CreateOpenAiClient`):
+
+- `OpenAi`: the Chat Completions API (`/v1/chat/completions`, `OpenAIClient.GetChatClient`), which most OpenAI
+  compatible servers offer.
+- `OpenAiResponses`: the Responses API (`/v1/responses`, `OpenAIClient.GetResponsesClient`). Some models support function
+  tools together with reasoning only there. `StatelessResponsesChatClient` sets on every request, also on one that
+  brings options of the Responses API of its own:
+  - `store: false`: the provider does not store the answer. So no response id comes back as conversation id, and every
+    request carries the whole history, which the agent keeps and compacts itself as with the Chat Completions API; no
+    `previous_response_id` is sent.
+  - `include: ["reasoning.encrypted_content"]`: a reasoning model returns its reasoning encrypted, and the client sends
+    it back with the tool results of the same turn, so the model keeps its reasoning between the tool calls although
+    nothing is stored. Without encrypted content, the client leaves the reasoning out of the history.
+
+The Responses API is experimental in the OpenAI SDK 2.14 (`OPENAI001`), so the warning is suppressed only where it is
+used (`ChatClientFactory`, `StatelessResponsesChatClient`, `ProviderStreamError`); a change of the API in a later SDK
+version shows up when building. The stored value `OpenAi` keeps meaning the Chat Completions API; `OpenAiResponses` is
+the last value of `AiProvider`, and the settings page lists both next to each other as "OpenAI (Chat Completions)" and
+"OpenAI (Responses)".
+
 ### OAuth 2.0
 
 For an OpenAI compatible server behind an authorization server such as Keycloak, the harness can authenticate with an
-access token instead of an API key (`aiAuthMethod` = `OAuth2ClientCredentials`, provider `OpenAi` with an endpoint
-only):
+access token instead of an API key (`aiAuthMethod` = `OAuth2ClientCredentials`, provider `OpenAi` or `OpenAiResponses`
+with an endpoint only):
 
 - The token is requested with the client credentials grant (RFC 6749, 4.4) from `aiTokenUrl`, with client id and
   secret in the request body (`client_secret_post`) and without scope. The token client lives in FWO.Basics
@@ -398,6 +422,28 @@ it is cancelled by a timeout, the turn fails and the next turn tries again.
 | Anthropic | `ClientOptions.Timeout` | each attempt (the SDK retries up to 2 times); replaces the timeout derived from the output tokens and its refusal |
 | Google | `HttpOptions.Timeout` (milliseconds) | each attempt, for a streamed answer the whole answer |
 
+### Reasoning effort
+
+`aiReasoningEffort` (`AiProviderSettings.ReasoningEffort`) sets how much a reasoning model thinks before it answers. It
+applies to every request of the harness: the chat, the reason check and the summary of a long history.
+`ChatClientFactory` sets it as `ChatOptions.Reasoning` of a request that does not set its own, and the client of each
+provider translates it; `ProviderDefault` sets nothing, so the request carries no reasoning parameter and the model uses
+its own default:
+
+| Provider | `None` | `Low` to `High` | `ExtraHigh` |
+|---|---|---|---|
+| OpenAI (Chat Completions) | `reasoning_effort: none` | `reasoning_effort: low`, `medium`, `high` | `reasoning_effort: xhigh` |
+| OpenAI (Responses) | `reasoning: {effort: none}` | `reasoning: {effort: low}`, `medium`, `high` | `reasoning: {effort: xhigh}` |
+| Anthropic | `thinking: {type: disabled}` | `output_config: {effort: low}`, `medium`, `high` with `thinking: {type: adaptive}` | `output_config: {effort: xhigh}` with adaptive thinking |
+| Google | `thinkingConfig: {thinkingBudget: 0}` | `thinkingConfig: {thinkingLevel: LOW}`, `MEDIUM`, `HIGH` | as `High` |
+| Ollama | `think: false` | `think: low`, `medium`, `high` | as `High` |
+
+A model that cannot reason may refuse a value other than `ProviderDefault`. Some models behind an OpenAI compatible
+endpoint refuse function tools together with reasoning on `/v1/chat/completions`, e.g. an API gateway answering
+`Function tools with reasoning_effort are not supported for <model> in /v1/chat/completions` in an event of the stream.
+The chat then fails with E9045 (see [Errors of the provider](#errors-of-the-provider)), while the reason check, which
+offers no tools, works; `None` or the Responses API (`OpenAiResponses`) lets such a model use the tools of the chat.
+
 ### Errors of the provider
 
 The SDKs report an error answer of the provider without the URL they built from the endpoint. With the logger factory
@@ -414,11 +460,20 @@ error, so the run would end without answer and without a trace in the log (the G
   does not buffer) whose content type is not `text/event-stream`, with content type and the start of the content
   (`ProviderErrorLog.LogAnswerWithoutEventStream`), e.g. `... answered the streamed request POST https://.../v1/chat/completions
   for the model gpt-x with HTTP 200 OK and the content type application/json instead of text/event-stream: {...}`.
-- `EmptyStreamGuardChatClient`, which `ChatClientFactory.Create` puts around the client of every provider, fails a
-  streamed answer ending without any update with `AiProviderEmptyAnswerException` (FWO.Basics). A model always sends at
-  least one update, even for an empty answer. The run is logged as failed and ends with `RUN_ERROR` of the code
-  `ProviderAnswerEmpty`, for which the UI tells the user that the AI provider sent no usable answer (E9045) instead of
-  the general E9034.
+- The provider or an API gateway may also report an error in an event of the stream, which the SDKs end without
+  exception; `ProviderStreamError` reads its text:
+  - Chat Completions, e.g. `data: {"error": {"message": "..."}}`: the OpenAI SDK reads it as an update without content
+    and without finish reason and keeps the error object only in the raw update.
+  - Responses API, event `error`: Microsoft.Extensions.AI turns it into an `ErrorContent`, as it may do for other
+    providers too.
+  - Responses API, event `response.failed`: an update without content whose raw update holds the failed response with
+    its error.
+- `StreamAnswerGuardChatClient`, which `ChatClientFactory.Create` puts around the client of every provider, fails a
+  streamed answer with `AiProviderInvalidAnswerException` (FWO.Basics) if an update holds such an error (the
+  exception names its text, at most 500 characters on one line), or if the stream ends without any content and without
+  finish reason. A model always sends one of them, even for an empty answer. The run is logged as failed with that
+  text and ends with `RUN_ERROR` of the code `ProviderAnswerInvalid`, for which the UI tells the user that the AI
+  provider sent no usable answer (E9045) instead of the general E9034; the text of the provider stays in the log.
 
 ### Reading the AI settings
 
@@ -523,8 +578,10 @@ the providers do (`ProviderHistoryRules`).
 `AiHarnessAccessGuardTest` in FWO.Test checks the Hasura permissions of the role `ai-harness`.
 `HarnessKeepAliveAgentTest` tests the keep-alive events of a silent run, also through the server pipeline.
 `HarnessProviderErrorLogTest` and `HarnessProviderErrorLoggingTest` test the log of the error answers and of the answers
-without event stream against a provider stub, `HarnessEmptyStreamGuardTest` the failure of a stream without update, and
-`HarnessRunErrorCodeTest` its `RUN_ERROR` code, also through the server pipeline.
+without event stream against a provider stub, `HarnessStreamAnswerGuardTest` the failure of a stream holding an error or
+without content and finish reason, and `HarnessRunErrorCodeTest` its `RUN_ERROR` code, also through the server pipeline.
+`HarnessChatClientFactoryTest` tests the request defaults, the reasoning effort among them, and the requests of both
+OpenAI APIs against a provider stub; `HarnessStatelessResponsesTest` tests the options of the Responses API.
 `HarnessRunStopTest`, `HarnessStoppableModelClientTest`, `HarnessStoppableToolTest` and `HarnessRunRegistryTest` test
 the parts of a stop; `HarnessFwoUserAgentStopTest` stops runs during the model answer, before the start, during a tool
 call that finishes within the grace period or is cancelled on the MCP server after it, during parallel tool calls and

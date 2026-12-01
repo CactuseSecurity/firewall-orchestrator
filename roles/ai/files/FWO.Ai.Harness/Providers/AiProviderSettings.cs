@@ -1,5 +1,6 @@
 using FWO.Basics.OAuth;
 using FWO.Data.Ai;
+using Microsoft.Extensions.AI;
 
 namespace FWO.Ai.Harness.Providers;
 
@@ -24,7 +25,7 @@ public class AiProviderSettings
 
     /// <summary>
     /// Client credentials of OAuth 2.0: if set, the access token they get is sent as bearer token instead of an API key.
-    /// For <see cref="AiProvider.OpenAi"/> with an <see cref="Endpoint"/> only.
+    /// For <see cref="AiProvider.OpenAi"/> and <see cref="AiProvider.OpenAiResponses"/> with an <see cref="Endpoint"/> only.
     /// </summary>
     public OAuthClientCredentials? OAuthClient { get; set; }
 
@@ -55,4 +56,10 @@ public class AiProviderSettings
     /// streamed. Positive and at most <see cref="AiSettings.kMaxRequestTimeoutSeconds"/> seconds.
     /// </summary>
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(AiSettings.kDefaultRequestTimeoutSeconds);
+
+    /// <summary>
+    /// Default reasoning effort of every request, which each provider client translates (e.g. OpenAI reasoning_effort);
+    /// the default of the provider if null, i.e. nothing is sent.
+    /// </summary>
+    public ReasoningEffort? ReasoningEffort { get; set; }
 }

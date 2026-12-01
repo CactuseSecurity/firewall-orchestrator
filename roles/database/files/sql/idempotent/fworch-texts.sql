@@ -701,7 +701,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Neues Ereignis &quot;Solange gesetzt&quot; f&uuml;r die automatische Weiterleitung (Geltungsbereich Ticket): Die Middleware f&uuml;hrt diese Aktion in einem einstellbaren Intervall (Standard 10 Minuten) aus, solange ein Ticket im Status ist. Die bedingte automatische Weiterleitung bietet zus&auml;tzlich die &quot;Rollout-Pr&uuml;fung&quot;, die wartet, bis alle betroffenen Managements nach Abschluss der Implementierung erfolgreich importiert wurden, einen Status bei Fehler, der bei einer Zeit&uuml;berschreitung nur dann gesetzt wird, wenn die Pr&uuml;fung nicht bestanden ist, sowie den Zielstatus &quot;Im Status bleiben&quot;.</li>
     <li>Der KI-MCP-Server stellt Firewall-Orchestrator-Werkzeuge und Prompts f&uuml;r KI-Clients bereit. Der KI-Agent verwendet dieselben Werkzeuge mit den Rollen und Berechtigungen des angemeldeten Benutzers. Bisher gibt es nur ein Werkzeug, das Name und Rollen des angemeldeten Benutzers liefert; Werkzeuge, die Regeln, Objekte, Modellierung oder Antr&auml;ge lesen, gibt es noch nicht.</li>
     <li>Modellierung: Die fachliche Begr&uuml;ndung einer Verbindung, die Beschreibung einer Schnittstelle oder die Begr&uuml;ndung einer Schnittstellennutzung kann per Schaltfl&auml;che von einer KI bewertet werden (stichhaltig, unzureichend, nicht stichhaltig), mit R&uuml;ckfragen an den Antragsteller und einem Verbesserungsvorschlag. Die Funktion wird in den KI-Einstellungen eingeschaltet, kann dort auf bestimmte Rollen beschr&auml;nkt werden und ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.</li>
-    <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
+    <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. F&uuml;r OpenAI stehen die Chat-Completions-API und die Responses-API (ohne Speicherung der Antworten beim Anbieter) zur Wahl, und der Denkaufwand eines Reasoning-Modells ist einstellbar. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
     <li>KI-Chat: Ein Chat mit der KI ist auf jeder Seite &uuml;ber die Navigationsleiste erreichbar. Er liegt rechts &uuml;ber der Seite, l&auml;sst sich in der Breite &auml;ndern und minimieren, und die KI arbeitet mit den Rollen des Benutzers. Sie beantwortet Fragen mit dem Wissen des KI-Modells; Daten von Firewall Orchestrator wie Regeln oder Objekte kann sie noch nicht lesen. Aktionen, die Daten &auml;ndern, f&uuml;hrt sie erst nach Freigabe durch den Benutzer aus. Der Chat wird in den KI-Einstellungen eingeschaltet und kann dort auf bestimmte Rollen beschr&auml;nkt werden.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
@@ -742,7 +742,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>New event &quot;While set&quot; for the auto-forward (scope ticket): the middleware performs this action in a configurable interval (default 10 minutes) as long as a ticket is in the state. The conditional auto-forward additionally offers the &quot;Rollout check&quot;, which waits until all affected managements have been imported successfully after the implementation was completed, an error state that a timeout sets only if the check has not passed, and the target &quot;Remain in state&quot;.</li>
     <li>The AI MCP server exposes Firewall Orchestrator tools and prompts to AI clients. The AI agent uses the same tools with the signed-in user''s roles and permissions. So far there is only one tool, which returns the name and roles of the signed-in user; tools that read rules, objects, modelling or requests are not available yet.</li>
     <li>Modelling: The functional reason of a connection, the description of an interface or the reason of an interface usage can be assessed by an AI at the push of a button (genuine, insufficient, not genuine), with questions to the requester and a proposal for improvement. The feature is switched on in the AI settings, can be restricted to certain roles there and needs the AI server with a configured AI provider.</li>
-    <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. The AI server applies saved changes at once and reports whether it can use them.</li>
+    <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. For OpenAI the Chat Completions API and the Responses API (without storing the answers at the provider) are offered, and the reasoning effort of a reasoning model can be set. The AI server applies saved changes at once and reports whether it can use them.</li>
     <li>AI chat: a chat with the AI can be reached on every page from the navigation bar. It lies on the right over the page, can be resized and minimized, and the AI works with the roles of the user. It answers questions with the knowledge of the AI model; it cannot read data of Firewall Orchestrator such as rules or objects yet. Actions that change data only run after the user approved them. The chat is switched on in the AI settings and can be restricted to certain roles there.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
@@ -2440,6 +2440,24 @@ INSERT INTO txt VALUES ('ai_max_output_tokens', 'German', 	'Max. Ausgabe-Tokens'
 INSERT INTO txt VALUES ('ai_max_output_tokens', 'English', 	'Max. output tokens');
 INSERT INTO txt VALUES ('ai_request_timeout',   'German', 	'Zeitlimit pro Anfrage (Sekunden)');
 INSERT INTO txt VALUES ('ai_request_timeout',   'English', 	'Request timeout (seconds)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'German', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'English', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'German', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'English', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'German', 	'Denkaufwand');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'English', 	'Reasoning effort');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'German', 'Anbieter-Standard');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'English', 'Provider default');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'German', 	'Kein (none)');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'English', 	'None (none)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'German', 	'Niedrig (low)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'English', 	'Low (low)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'German', 	'Mittel (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'English', 	'Medium (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'German', 	'Hoch (high)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'English', 	'High (high)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'German', 'Sehr hoch (xhigh)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'English', 'Extra high (xhigh)');
 INSERT INTO txt VALUES ('ai_functions',         'German', 	'KI-Funktionen');
 INSERT INTO txt VALUES ('ai_functions',         'English', 	'AI functions');
 INSERT INTO txt VALUES ('ai_chat',              'German', 	'KI-Chat');
@@ -5407,8 +5425,8 @@ INSERT INTO txt VALUES ('E5357', 'German',  'Die max. Werkzeugfehler in Folge d&
 INSERT INTO txt VALUES ('E5357', 'English', 'The max. consecutive tool errors must not be negative.');
 INSERT INTO txt VALUES ('E5358', 'German',  'Die Reserve f&uuml;r die Verlaufsverdichtung muss kleiner als das Kontextfenster und gr&ouml;&szlig;er als die max. Ausgabe-Tokens sein.');
 INSERT INTO txt VALUES ('E5358', 'English', 'The compaction reserve must be smaller than the context window and larger than the max. output tokens.');
-INSERT INTO txt VALUES ('E5359', 'German',  'OAuth 2.0 wird nur f&uuml;r den Anbieter OpenAi (einen OpenAI-kompatiblen Server) unterst&uuml;tzt.');
-INSERT INTO txt VALUES ('E5359', 'English', 'OAuth 2.0 is only supported for the provider OpenAi (an OpenAI compatible server).');
+INSERT INTO txt VALUES ('E5359', 'German',  'OAuth 2.0 wird nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) (einen OpenAI-kompatiblen Server) unterst&uuml;tzt.');
+INSERT INTO txt VALUES ('E5359', 'English', 'OAuth 2.0 is only supported for the providers OpenAI (Chat Completions) and OpenAI (Responses) (an OpenAI compatible server).');
 INSERT INTO txt VALUES ('E5360', 'German',  'Bei OAuth 2.0 bitte die Endpunkt-URL des OpenAI-kompatiblen Servers angeben.');
 INSERT INTO txt VALUES ('E5360', 'English', 'For OAuth 2.0 please enter the endpoint URL of the OpenAI compatible server.');
 INSERT INTO txt VALUES ('E5361', 'German',  'Die Token-URL muss eine absolute https-URL sein; http ist nur f&uuml;r eine Loopback-Adresse erlaubt.');
@@ -5636,8 +5654,8 @@ INSERT INTO txt VALUES ('E9043', 'German',  'Der KI-Assistent hat nicht rechtzei
 INSERT INTO txt VALUES ('E9043', 'English', 'The AI assistant did not answer in time. Please try again later.');
 INSERT INTO txt VALUES ('E9044', 'German',  'Die Antwort des KI-Assistenten war ung&uuml;ltig.');
 INSERT INTO txt VALUES ('E9044', 'English', 'The answer of the AI assistant was invalid.');
-INSERT INTO txt VALUES ('E9045', 'German',  'Der KI-Anbieter hat keine verwertbare Antwort geliefert, z.B. weil ein API-Gateway die Anfrage statt des Modells beantwortet hat. Bitte wenden Sie sich an den Administrator.');
-INSERT INTO txt VALUES ('E9045', 'English', 'The AI provider sent no usable answer, e.g. because an API gateway answered the request instead of the model. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9045', 'German',  'Der KI-Anbieter hat keine verwertbare Antwort geliefert oder einen Fehler gemeldet. Die Details stehen im Log des KI-Assistenten. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9045', 'English', 'The AI provider sent no usable answer or reported an error. The details are in the log of the AI assistant. Please contact the administrator.');
 INSERT INTO txt VALUES ('E9101', 'German',  'Fehler bei externer Auftragserzeugung.');
 INSERT INTO txt VALUES ('E9101', 'English', 'Error at external ticket creation.');
 INSERT INTO txt VALUES ('E9102', 'German',  'Fehler beim &Auml;ndern des externen Auftragsstatus.');
@@ -7639,10 +7657,12 @@ INSERT INTO txt VALUES ('H5370', 'German',  'Der KI-Assistent l&auml;uft auf dem
 INSERT INTO txt VALUES ('H5370', 'English', 'The AI assistant runs on the AI server next to the middleware.
     These settings define which AI provider and model it uses. As long as no provider is selected, the AI functions are not available.
 ');
-INSERT INTO txt VALUES ('H5371', 'German',  'KI-Anbieter: Ollama (meist ein lokaler Modellserver, ohne API-Schl&uuml;ssel), OpenAi (OpenAI oder ein OpenAI-kompatibler Server),
-    Anthropic (Claude) oder Google (Gemini). Keine(r/s) schaltet die KI-Funktionen ab.');
-INSERT INTO txt VALUES ('H5371', 'English', 'AI provider: Ollama (usually a local model server, no API key), OpenAi (OpenAI or an OpenAI compatible server),
-    Anthropic (Claude) or Google (Gemini). None switches the AI functions off.');
+INSERT INTO txt VALUES ('H5371', 'German',  'KI-Anbieter: Ollama (meist ein lokaler Modellserver, ohne API-Schl&uuml;ssel), OpenAI (Chat Completions) oder OpenAI (Responses)
+    (OpenAI oder ein OpenAI-kompatibler Server mit der Chat-Completions-API /v1/chat/completions bzw. der Responses-API /v1/responses), Anthropic (Claude) oder Google (Gemini).
+    Keine(r/s) schaltet die KI-Funktionen ab.');
+INSERT INTO txt VALUES ('H5371', 'English', 'AI provider: Ollama (usually a local model server, no API key), OpenAI (Chat Completions) or OpenAI (Responses)
+    (OpenAI or an OpenAI compatible server with the Chat Completions API /v1/chat/completions or the Responses API /v1/responses), Anthropic (Claude) or Google (Gemini).
+    None switches the AI functions off.');
 INSERT INTO txt VALUES ('H5372', 'German',  'Modell: Name des Modells, wie ihn der Anbieter in seiner Dokumentation nennt. Pflichtfeld, sobald ein Anbieter gew&auml;hlt ist.');
 INSERT INTO txt VALUES ('H5372', 'English', 'Model: name of the model as the provider names it in its documentation. Required once a provider is selected.');
 INSERT INTO txt VALUES ('H5373', 'German',  'Endpunkt-URL: Optionale Basis-URL des Anbieters, z.B. eines OpenAI-kompatiblen Servers; leer f&uuml;r die Standard-URL des Anbieters
@@ -7681,10 +7701,10 @@ INSERT INTO txt VALUES ('H5381', 'English', 'The AI server reads the settings wi
     After saving, the page shows whether the AI server applied the settings or why it cannot use them. A credential selected here cannot be deleted.');
 INSERT INTO txt VALUES ('H5382', 'German',  'Authentifizierung: Wie sich der KI-Server beim Anbieter anmeldet. API-Schl&uuml;ssel sendet den API-Schl&uuml;ssel der Zugangsdaten.
     OAuth 2.0 (Client Credentials) holt mit Client-ID und Client-Secret der Zugangsdaten ein Zugriffstoken von der Token-URL und sendet es statt eines API-Schl&uuml;ssels
-    als Bearer-Token; das Token wird bis kurz vor seinem Ablauf wiederverwendet. Nur f&uuml;r den Anbieter OpenAi mit der Endpunkt-URL eines OpenAI-kompatiblen Servers.');
+    als Bearer-Token; das Token wird bis kurz vor seinem Ablauf wiederverwendet. Nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) mit der Endpunkt-URL eines OpenAI-kompatiblen Servers.');
 INSERT INTO txt VALUES ('H5382', 'English', 'Authentication: how the AI server logs in at the provider. API key sends the API key of the credential.
     OAuth 2.0 (client credentials) gets an access token from the token URL with the client id and client secret of the credential and sends it as bearer token
-    instead of an API key; the token is reused until shortly before it expires. Only for the provider OpenAi with the endpoint URL of an OpenAI compatible server.');
+    instead of an API key; the token is reused until shortly before it expires. Only for the providers OpenAI (Chat Completions) and OpenAI (Responses) with the endpoint URL of an OpenAI compatible server.');
 INSERT INTO txt VALUES ('H5383', 'German',  'Token-URL: Vollst&auml;ndige URL des Token-Endpunkts f&uuml;r OAuth 2.0, bei Keycloak z.B. https://sso.example.com/realms/&lt;Realm&gt;/protocol/openid-connect/token.
     Pflichtfeld bei OAuth 2.0. Sie muss https verwenden, au&szlig;er bei einer Loopback-Adresse; das Zertifikat wird immer gepr&uuml;ft.');
 INSERT INTO txt VALUES ('H5383', 'English', 'Token URL: full URL of the token endpoint for OAuth 2.0, for Keycloak e.g. https://sso.example.com/realms/&lt;realm&gt;/protocol/openid-connect/token.
@@ -7721,6 +7741,18 @@ INSERT INTO txt VALUES ('H5389', 'German',  'Zeitlimit pro Anfrage: Wie lange de
 INSERT INTO txt VALUES ('H5389', 'English', 'Request timeout: how long the AI server waits at most for the answer of the provider to a request, in seconds (1 to 3600, default 600);
     after that the question fails. Applies to all providers, also to the summary of a long conversation, which a local model
     (e.g. Ollama without graphics card) can take several minutes for.');
+INSERT INTO txt VALUES ('H5390', 'German',  'Denkaufwand: Wie lange das Modell vor seiner Antwort nachdenken soll (reasoning effort). Gilt f&uuml;r alle Anfragen an den Anbieter: Chat, Pr&uuml;fung der Begr&uuml;ndung
+    und Zusammenfassung eines langen Gespr&auml;chs. Mit &quot;Anbieter-Standard&quot; (Voreinstellung) sendet der KI-Server keinen Wert, das Modell nutzt dann seinen eigenen Standard.
+    Jeder Anbieter erh&auml;lt den Wert in seiner Form: OpenAI als reasoning_effort bzw. reasoning.effort (der Wert in Klammern); Anthropic, Google und Ollama schalten bei &quot;Kein&quot; das Nachdenken ab,
+    bei Google und Ollama entspricht &quot;Sehr hoch&quot; dem Wert &quot;Hoch&quot;. Modelle, die nicht nachdenken k&ouml;nnen, lehnen einen Wert unter Umst&auml;nden ab.
+    Manche Modelle hinter einem OpenAI-kompatiblen Endpunkt (z.B. einem API-Gateway) unterst&uuml;tzen die Werkzeuge des Chats nur ohne Nachdenken; scheitert der Chat mit einem Fehler des Anbieters
+    zu reasoning_effort im Log des KI-Assistenten, hilft &quot;Kein (none)&quot; oder der Anbieter OpenAI (Responses).');
+INSERT INTO txt VALUES ('H5390', 'English', 'Reasoning effort: how long the model is to think before it answers. Applies to all requests to the provider: chat, check of the reason
+    and summary of a long conversation. With &quot;Provider default&quot; (default) the AI server sends no value, the model then uses its own default.
+    Each provider gets the value in its own form: OpenAI as reasoning_effort or reasoning.effort (the value in brackets); Anthropic, Google and Ollama switch thinking off for &quot;None&quot;,
+    for Google and Ollama &quot;Extra high&quot; means &quot;High&quot;. Models that cannot think may reject a value.
+    Some models behind an OpenAI compatible endpoint (e.g. an API gateway) support the tools of the chat only without thinking; if the chat fails with an error of the provider
+    about reasoning_effort in the log of the AI assistant, &quot;None (none)&quot; or the provider OpenAI (Responses) helps.');
 INSERT INTO txt VALUES ('H5401', 'German',  'Der Admin kann verschiedene Standardwerte definieren, die dann f&uuml;r alle Nutzer gelten.<br>
     Manche von ihnen k&ouml;nnen in den individuellen Nutzereinstellungen &uuml;berschrieben werden.
 ');

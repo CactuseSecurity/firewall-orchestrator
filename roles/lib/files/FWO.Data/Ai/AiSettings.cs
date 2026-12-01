@@ -102,6 +102,9 @@ namespace FWO.Data.Ai
         /// <summary>Config key of <see cref="RequestTimeoutSeconds"/>.</summary>
         public const string kRequestTimeoutSecondsKey = "aiRequestTimeoutSeconds";
 
+        /// <summary>Config key of <see cref="ReasoningEffort"/>.</summary>
+        public const string kReasoningEffortKey = "aiReasoningEffort";
+
         /// <summary>Config key of <see cref="MaxIterationsPerRequest"/>.</summary>
         public const string kMaxIterationsPerRequestKey = "aiMaxIterationsPerRequest";
 
@@ -165,7 +168,7 @@ namespace FWO.Data.Ai
         public static readonly IReadOnlyList<string> kKeys =
         [
             kProviderKey, kModelKey, kEndpointKey, kCredentialIdKey, kContextWindowTokensKey, kMaxOutputTokensKey, kRequestTimeoutSecondsKey,
-            kMaxIterationsPerRequestKey, kMaxConsecutiveErrorsPerRequestKey, kCompactionReserveTokensKey, kAuthMethodKey, kTokenUrlKey,
+            kReasoningEffortKey, kMaxIterationsPerRequestKey, kMaxConsecutiveErrorsPerRequestKey, kCompactionReserveTokensKey, kAuthMethodKey, kTokenUrlKey,
             kCustomHeadersKey, kChatKey, kReasonCheckKey, kChatRolesKey, kReasonCheckRolesKey
         ];
 
@@ -216,6 +219,12 @@ namespace FWO.Data.Ai
         /// <see cref="kMinRequestTimeoutSeconds"/> to <see cref="kMaxRequestTimeoutSeconds"/>.
         /// </summary>
         public int RequestTimeoutSeconds { get; set; } = kDefaultRequestTimeoutSeconds;
+
+        /// <summary>
+        /// How much the model may reason, for every request of the AI harness (chat, reason check and summary of a long
+        /// conversation); the default of the provider if <see cref="AiReasoningEffort.ProviderDefault"/>.
+        /// </summary>
+        public AiReasoningEffort ReasoningEffort { get; set; } = AiReasoningEffort.ProviderDefault;
 
         /// <summary>Maximum number of model requests offering the tools per turn, the initial request included.</summary>
         public int MaxIterationsPerRequest { get; set; } = kDefaultMaxIterationsPerRequest;
@@ -294,6 +303,7 @@ namespace FWO.Data.Ai
             settings.ContextWindowTokens = ReadNumber(configValues, kContextWindowTokensKey, settings.ContextWindowTokens);
             settings.MaxOutputTokens = ReadNumber(configValues, kMaxOutputTokensKey, settings.MaxOutputTokens);
             settings.RequestTimeoutSeconds = ReadNumber(configValues, kRequestTimeoutSecondsKey, settings.RequestTimeoutSeconds);
+            settings.ReasoningEffort = ReadEnum(configValues, kReasoningEffortKey, settings.ReasoningEffort);
             settings.MaxIterationsPerRequest = ReadNumber(configValues, kMaxIterationsPerRequestKey, settings.MaxIterationsPerRequest);
             settings.MaxConsecutiveErrorsPerRequest = ReadNumber(configValues, kMaxConsecutiveErrorsPerRequestKey, settings.MaxConsecutiveErrorsPerRequest);
             settings.CompactionReserveTokens = ReadNumber(configValues, kCompactionReserveTokensKey, settings.CompactionReserveTokens);
@@ -378,7 +388,7 @@ namespace FWO.Data.Ai
             {
                 return;
             }
-            if (Provider != AiProvider.OpenAi)
+            if (!Provider.UsesOpenAiApi())
             {
                 problems.Add(AiSettingsProblem.OAuthNotSupported);
             }

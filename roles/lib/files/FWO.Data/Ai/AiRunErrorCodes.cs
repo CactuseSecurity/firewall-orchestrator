@@ -8,9 +8,9 @@ namespace FWO.Data.Ai
     public static class AiRunErrorCodes
     {
         /// <summary>
-        /// The AI provider answered a streamed request of the run without any data, e.g. because an API gateway in front
-        /// of the model answered instead of the model.
+        /// The AI provider answered a streamed request of the run without a usable answer: with an error object, e.g. of an
+        /// API gateway in front of the model, or without any content.
         /// </summary>
-        public const string kProviderAnswerEmpty = "ProviderAnswerEmpty";
+        public const string kProviderAnswerInvalid = "ProviderAnswerInvalid";
     }
 }

@@ -33,9 +33,9 @@ internal sealed class RunErrorCode
         Exception? current = exception;
         for (int depth = 0; current != null && depth <= kMaxInnerExceptionDepth; depth++)
         {
-            if (current is AiProviderEmptyAnswerException)
+            if (current is AiProviderInvalidAnswerException)
             {
-                return AiRunErrorCodes.kProviderAnswerEmpty;
+                return AiRunErrorCodes.kProviderAnswerInvalid;
             }
             current = current.InnerException;
         }

@@ -30,7 +30,8 @@ public static class ChatClientFactory
 
     /// <summary>
     /// Creates the chat client of the configured provider. Disposing the returned client frees the SDK client too. A
-    /// streamed answer without any update fails (see <see cref="EmptyStreamGuardChatClient"/>).
+    /// streamed answer holding an error, or ending without content and without finish reason, fails (see
+    /// <see cref="StreamAnswerGuardChatClient"/>).
     /// </summary>
     /// <param name="settings">Provider, model, credentials and token limits</param>
     /// <param name="loggerFactory">Logger factory of the error answers of the provider (see <see cref="ProviderErrorLog"/>);
@@ -43,11 +44,11 @@ public static class ChatClientFactory
         IChatClient providerClient = settings.Provider switch
         {
             AiProvider.Ollama => CreateOllamaClient(settings, errorLog),
-            AiProvider.OpenAi => CreateOpenAiClient(settings, errorLog),
+            AiProvider.OpenAi or AiProvider.OpenAiResponses => CreateOpenAiClient(settings, errorLog),
             AiProvider.Anthropic => CreateAnthropicClient(settings, errorLog),
             _ => CreateGoogleClient(settings, errorLog)
         };
-        IChatClient guardedClient = new EmptyStreamGuardChatClient(providerClient, settings.Provider, settings.Model);
+        IChatClient guardedClient = new StreamAnswerGuardChatClient(providerClient, settings.Provider, settings.Model);
         return AddRequestDefaults(guardedClient, settings);
     }
 
@@ -117,9 +118,9 @@ public static class ChatClientFactory
     /// <exception cref="ArgumentException">OAuth 2.0 cannot be used with these settings.</exception>
     private static void ValidateOAuth(AiProviderSettings settings, OAuthClientCredentials oauthClient)
     {
-        if (settings.Provider != AiProvider.OpenAi)
+        if (!settings.Provider.UsesOpenAiApi())
         {
-            throw new ArgumentException($"OAuth 2.0 is only supported for {AiProvider.OpenAi}.", nameof(settings));
+            throw new ArgumentException($"OAuth 2.0 is only supported for {AiProvider.OpenAi} and {AiProvider.OpenAiResponses}.", nameof(settings));
         }
         if (settings.Endpoint == null)
         {
@@ -180,19 +181,21 @@ public static class ChatClientFactory
     }
 
     /// <summary>
-    /// Adds the defaults every request gets unless it sets them itself: the maximum number of output tokens, if
-    /// configured, and for Ollama the context window. Returns the provider client unchanged if there is no default.
+    /// Adds the defaults every request gets unless it sets them itself: the maximum number of output tokens and the
+    /// reasoning effort, each if configured, and for Ollama the context window. Returns the provider client unchanged if
+    /// there is no default.
     /// </summary>
     private static IChatClient AddRequestDefaults(IChatClient providerClient, AiProviderSettings settings)
     {
         int? maxOutputTokens = settings.MaxOutputTokens;
         int? ollamaContextWindowTokens = settings.Provider == AiProvider.Ollama ? settings.ContextWindowTokens : null;
-        if (maxOutputTokens == null && ollamaContextWindowTokens == null)
+        ReasoningEffort? reasoningEffort = settings.ReasoningEffort;
+        if (maxOutputTokens == null && ollamaContextWindowTokens == null && reasoningEffort == null)
         {
             return providerClient;
         }
         return new ChatClientBuilder(providerClient)
-            .ConfigureOptions(options => ApplyRequestDefaults(options, maxOutputTokens, ollamaContextWindowTokens))
+            .ConfigureOptions(options => ApplyRequestDefaults(options, maxOutputTokens, ollamaContextWindowTokens, reasoningEffort))
             .Build();
     }
 
@@ -203,9 +206,15 @@ public static class ChatClientFactory
     /// <param name="options">Options of the request</param>
     /// <param name="maxOutputTokens">Default maximum number of output tokens; none if null</param>
     /// <param name="ollamaContextWindowTokens">Context window sent to Ollama as num_ctx; none if null</param>
-    private static void ApplyRequestDefaults(ChatOptions options, int? maxOutputTokens, int? ollamaContextWindowTokens)
+    /// <param name="reasoningEffort">Default reasoning effort, translated by the provider client; none if null</param>
+    private static void ApplyRequestDefaults(ChatOptions options, int? maxOutputTokens, int? ollamaContextWindowTokens,
+        ReasoningEffort? reasoningEffort)
     {
         options.MaxOutputTokens ??= maxOutputTokens;
+        if (reasoningEffort is ReasoningEffort effort)
+        {
+            options.Reasoning ??= new ReasoningOptions { Effort = effort };
+        }
         if (ollamaContextWindowTokens is int numCtx && !HasOllamaOption(options, OllamaOption.NumCtx))
         {
             options.AddOllamaOption(OllamaOption.NumCtx, numCtx);
@@ -265,16 +274,34 @@ public static class ChatClientFactory
 
     /// <summary>
     /// Creates an OpenAI client with the request timeout and the additional headers, for a custom OpenAI compatible
-    /// endpoint if one is given; with the access token of OAuth 2.0 if configured, else with the API key.
+    /// endpoint if one is given; with the access token of OAuth 2.0 if configured, else with the API key. It talks to the
+    /// Chat Completions API, or for <see cref="AiProvider.OpenAiResponses"/> to the Responses API.
     /// </summary>
     private static IChatClient CreateOpenAiClient(AiProviderSettings settings, ProviderErrorLog? errorLog)
     {
         OpenAIClientOptions clientOptions = CreateOpenAiClientOptions(settings, errorLog);
         if (settings.OAuthClient != null)
         {
-            return CreateOpenAiOAuthClient(settings.Model, settings.OAuthClient, clientOptions);
+            return CreateOpenAiOAuthClient(settings, settings.OAuthClient, clientOptions);
         }
         OpenAIClient openAiClient = new(new ApiKeyCredential(GetApiKey(settings)), clientOptions);
+        return GetOpenAiChatClient(openAiClient, settings);
+    }
+
+    /// <summary>
+    /// Returns the chat client of the API the provider uses: the Chat Completions API, or the Responses API without
+    /// storing the answers at the provider (see <see cref="StatelessResponsesChatClient"/>).
+    /// </summary>
+    private static IChatClient GetOpenAiChatClient(OpenAIClient openAiClient, AiProviderSettings settings)
+    {
+        if (settings.Provider == AiProvider.OpenAiResponses)
+        {
+            // the Responses API is experimental in the OpenAI SDK 2.14 (OPENAI001); a change in a later SDK version shows
+            // up when building
+#pragma warning disable OPENAI001
+            return new StatelessResponsesChatClient(openAiClient.GetResponsesClient().AsIChatClient(settings.Model));
+#pragma warning restore OPENAI001
+        }
         return openAiClient.GetChatClient(settings.Model).AsIChatClient();
     }
 
@@ -307,7 +334,8 @@ public static class ChatClientFactory
     /// shortly before it expires; its provider, with the connections to the token endpoint, is disposed with the client.
     /// The certificate of the token endpoint is always checked.
     /// </summary>
-    private static ProviderChatClient CreateOpenAiOAuthClient(string model, OAuthClientCredentials oauthClient, OpenAIClientOptions clientOptions)
+    private static ProviderChatClient CreateOpenAiOAuthClient(AiProviderSettings settings, OAuthClientCredentials oauthClient,
+        OpenAIClientOptions clientOptions)
     {
         CachedOAuthTokenProvider tokenProvider = new(new OAuthTokenClient(), oauthClient);
         // the constructor taking an authentication policy is experimental in the OpenAI SDK 2.14 (OPENAI001); it is the
@@ -315,7 +343,7 @@ public static class ChatClientFactory
 #pragma warning disable OPENAI001
         OpenAIClient openAiClient = new(new OAuthBearerPolicy(tokenProvider), clientOptions);
 #pragma warning restore OPENAI001
-        IChatClient chatClient = openAiClient.GetChatClient(model).AsIChatClient();
+        IChatClient chatClient = GetOpenAiChatClient(openAiClient, settings);
         return new ProviderChatClient(chatClient, tokenProvider);
     }
 

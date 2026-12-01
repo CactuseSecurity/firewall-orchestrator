@@ -96,7 +96,7 @@ namespace FWO.Test
         /// Verifies that a run the harness ended with RUN_ERROR shows the message of its error code if the code is known,
         /// else the general message of a failed run.
         /// </summary>
-        [TestCase(AiRunErrorCodes.kProviderAnswerEmpty, "E9045")]
+        [TestCase(AiRunErrorCodes.kProviderAnswerInvalid, "E9045")]
         [TestCase("StreamingError", "E9034")]
         [TestCase(null, "E9034")]
         public void StateMessage_FailedRunWithErrorCode_ShowsTheMessageOfTheCode(string? runErrorCode, string expectedMessage)

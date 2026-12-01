@@ -7,7 +7,7 @@ namespace FWO.Ai.Harness.Providers;
 /// Pipeline policy of the OpenAI client that logs every error answer of the provider (4xx or 5xx, see
 /// <see cref="ProviderErrorLog"/>), and every other answer to a streamed request that is no event stream
 /// (text/event-stream), e.g. a page or a JSON document an API gateway sent with HTTP 200: the SDK reads such an answer as
-/// a stream without data, see <see cref="EmptyStreamGuardChatClient"/>. Added per try, so it runs after the retry and the
+/// a stream without data, see <see cref="StreamAnswerGuardChatClient"/>. Added per try, so it runs after the retry and the
 /// authentication policy and logs each attempt, also an answer 401 after which <see cref="OAuthBearerPolicy"/> sends the
 /// request again with a new token. The content of a logged answer is buffered for the log, so that the SDK still reads
 /// it. Requests that fail without answer are not logged here; the failed run is logged with its exception.

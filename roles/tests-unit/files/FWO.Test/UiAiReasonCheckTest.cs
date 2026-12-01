@@ -46,7 +46,7 @@ namespace FWO.Test
         ];
         private static readonly List<AIContent> kRunError = [new ErrorContent("no provider configured") { ErrorCode = "provider" }];
         private static readonly List<AIContent> kEmptyProviderAnswerError =
-            [new ErrorContent("An error occurred while streaming the agent response.") { ErrorCode = AiRunErrorCodes.kProviderAnswerEmpty }];
+            [new ErrorContent("An error occurred while streaming the agent response.") { ErrorCode = AiRunErrorCodes.kProviderAnswerInvalid }];
         private static readonly List<string> kInjectedAttributes = ["onerror", "onmouseover", "onclick"];
 
         private static readonly List<string> kInjectionPayloads =

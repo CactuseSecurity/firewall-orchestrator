@@ -2,6 +2,7 @@ using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Providers;
 using FWO.Basics.OAuth;
 using FWO.Data.Ai;
+using Microsoft.Extensions.AI;
 
 namespace FWO.Ai.Harness.Settings;
 
@@ -15,6 +16,16 @@ public sealed class AiRuntimeSettings
 {
     private const string kEndpointPurpose = "AI provider endpoint";
     private const string kTokenUrlPurpose = "token URL";
+
+    /// <summary>Reasoning effort sent for each value of the AI settings; none for the default of the provider.</summary>
+    private static readonly Dictionary<AiReasoningEffort, ReasoningEffort> kReasoningEfforts = new()
+    {
+        [AiReasoningEffort.None] = ReasoningEffort.None,
+        [AiReasoningEffort.Low] = ReasoningEffort.Low,
+        [AiReasoningEffort.Medium] = ReasoningEffort.Medium,
+        [AiReasoningEffort.High] = ReasoningEffort.High,
+        [AiReasoningEffort.ExtraHigh] = ReasoningEffort.ExtraHigh
+    };
 
     /// <summary>
     /// Creates the runtime settings.
@@ -80,8 +91,19 @@ public sealed class AiRuntimeSettings
             CustomHeaders = CreateCustomHeaders(),
             ContextWindowTokens = Values.ContextWindowTokens,
             MaxOutputTokens = Values.MaxOutputTokens > 0 ? Values.MaxOutputTokens : null,
-            RequestTimeout = TimeSpan.FromSeconds(Values.RequestTimeoutSeconds)
+            RequestTimeout = TimeSpan.FromSeconds(Values.RequestTimeoutSeconds),
+            ReasoningEffort = ToReasoningEffort(Values.ReasoningEffort)
         };
+    }
+
+    /// <summary>
+    /// Returns the reasoning effort of Microsoft.Extensions.AI for the reasoning effort of the AI settings; null for the
+    /// default of the provider, so that nothing is sent.
+    /// </summary>
+    /// <param name="reasoningEffort">Reasoning effort of the AI settings</param>
+    internal static ReasoningEffort? ToReasoningEffort(AiReasoningEffort reasoningEffort)
+    {
+        return kReasoningEfforts.TryGetValue(reasoningEffort, out ReasoningEffort effort) ? effort : null;
     }
 
     /// <summary>
@@ -143,10 +165,10 @@ public sealed class AiRuntimeSettings
     /// filters of the AI functions too, as the factory hands them to its agents. The role filters and the additional
     /// headers are compared in their normalized stored form, as lists compare by reference.
     /// </summary>
-    private (AiProvider, string, string, int, int, int, int, int, int, int, AiAuthMethod, string, string?, string?, string?, bool, bool, string, string, string) GetComparableValues()
+    private (AiProvider, string, string, int, int, int, int, AiReasoningEffort, int, int, int, AiAuthMethod, string, string?, string?, string?, bool, bool, string, string, string) GetComparableValues()
     {
         return (Values.Provider, Values.Model, Values.Endpoint, Values.CredentialId, Values.ContextWindowTokens, Values.MaxOutputTokens,
-            Values.RequestTimeoutSeconds, Values.MaxIterationsPerRequest, Values.MaxConsecutiveErrorsPerRequest, Values.CompactionReserveTokens, Values.AuthMethod,
+            Values.RequestTimeoutSeconds, Values.ReasoningEffort, Values.MaxIterationsPerRequest, Values.MaxConsecutiveErrorsPerRequest, Values.CompactionReserveTokens, Values.AuthMethod,
             Values.TokenUrl, ClientId, Secret, Problem, Values.ChatEnabled, Values.ReasonCheckEnabled,
             AiFunctionRoles.Serialize(Values.ChatRoles), AiFunctionRoles.Serialize(Values.ReasonCheckRoles),
             AiCustomHeaderList.Serialize(Values.CustomHeaders));

@@ -443,6 +443,10 @@ namespace FWO.Config.Api.Data
         [JsonProperty(AiSettings.kRequestTimeoutSecondsKey), JsonPropertyName(AiSettings.kRequestTimeoutSecondsKey)]
         public int AiRequestTimeoutSeconds { get; set; } = AiSettings.kDefaultRequestTimeoutSeconds;
 
+        /// <summary>How much the AI model may reason, see <see cref="AiSettings.ReasoningEffort"/>.</summary>
+        [JsonProperty(AiSettings.kReasoningEffortKey), JsonPropertyName(AiSettings.kReasoningEffortKey)]
+        public AiReasoningEffort AiReasoningEffort { get; set; } = AiReasoningEffort.ProviderDefault;
+
         /// <summary>Maximum number of model requests per turn, see <see cref="AiSettings.MaxIterationsPerRequest"/>.</summary>
         [JsonProperty(AiSettings.kMaxIterationsPerRequestKey), JsonPropertyName(AiSettings.kMaxIterationsPerRequestKey)]
         public int AiMaxIterationsPerRequest { get; set; } = AiSettings.kDefaultMaxIterationsPerRequest;

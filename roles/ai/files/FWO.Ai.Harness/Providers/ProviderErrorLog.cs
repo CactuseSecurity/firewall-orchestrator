@@ -10,13 +10,18 @@ namespace FWO.Ai.Harness.Providers;
 /// Logs an HTTP error the AI provider answers a request with, as warning: provider, model, method and URL of the request,
 /// status of the answer and the start of its content on one line, e.g. the reason the provider or an API gateway in front
 /// of it gives. The SDKs report such an error without the URL they built from the endpoint, so a path the server does not
-/// know (HTTP 404) could not be told from a model it does not know otherwise. The URL is logged without user info, query
-/// and fragment, which may carry credentials; headers and the content of the request are never logged.
+/// know (HTTP 404) could not be told from a model it does not know otherwise. Likewise it logs a successful answer to a
+/// streamed request that is no event stream, with its content type, which the SDKs read as a stream without data. The
+/// URL is logged without user info, query and fragment, which may carry credentials; headers and the content of the
+/// request are never logged.
 /// </summary>
 internal sealed class ProviderErrorLog
 {
     /// <summary>Maximum number of characters of the answer's content in the log entry.</summary>
     internal const int kMaxContentLength = 500;
+
+    /// <summary>Maximum number of characters of the model name in the log entry.</summary>
+    internal const int kMaxModelLength = 200;
 
     /// <summary>Text logged instead of the content if the answer has none.</summary>
     internal const string kNoContent = "(no content)";
@@ -27,11 +32,14 @@ internal sealed class ProviderErrorLog
     /// <summary>Text logged instead of the URL if the request has no absolute one.</summary>
     internal const string kNoUrl = "(no URL)";
 
+    /// <summary>Text logged instead of the content type if the answer names none.</summary>
+    internal const string kNoContentType = "(none)";
+
     /// <summary>Appended to content cut at <see cref="kMaxContentLength"/>.</summary>
     internal const string kTruncationMark = "...";
 
     private const int kFirstErrorStatus = 400;
-    private const int kMaxModelLength = 200;
+    private const int kMaxContentTypeLength = 200;
     private const char kSeparator = ' ';
 
     private readonly ILogger logger;
@@ -78,6 +86,32 @@ internal sealed class ProviderErrorLog
     {
         logger.LogWarning("The AI provider {Provider} answered {Method} {Url} for the model {Model} with HTTP {Status} {ReasonPhrase}: {Content}",
             provider, method, DescribeUrl(requestUri), model, status, ReasonPhrases.GetReasonPhrase(status), DescribeContent(content));
+    }
+
+    /// <summary>
+    /// Logs as warning a successful answer to a streamed request whose content type is not text/event-stream, e.g. a page
+    /// or a JSON document of an API gateway in front of the model.
+    /// </summary>
+    /// <param name="method">HTTP method of the request</param>
+    /// <param name="requestUri">URL of the request; logged without user info, query and fragment</param>
+    /// <param name="status">HTTP status of the answer</param>
+    /// <param name="contentType">Content type of the answer; null if it names none</param>
+    /// <param name="content">Content of the answer; null if it could not be read</param>
+    internal void LogAnswerWithoutEventStream(string method, Uri? requestUri, int status, string? contentType, string? content)
+    {
+        logger.LogWarning("The AI provider {Provider} answered the streamed request {Method} {Url} for the model {Model} with HTTP {Status} {ReasonPhrase} "
+            + "and the content type {ContentType} instead of text/event-stream: {Content}",
+            provider, method, DescribeUrl(requestUri), model, status, ReasonPhrases.GetReasonPhrase(status), DescribeContentType(contentType),
+            DescribeContent(content));
+    }
+
+    /// <summary>
+    /// Returns the content type to log: on one line and cut, or the note that the answer names none.
+    /// </summary>
+    /// <param name="contentType">Content type of the answer; null if it names none</param>
+    internal static string DescribeContentType(string? contentType)
+    {
+        return contentType == null ? kNoContentType : ToSingleLine(contentType, kMaxContentTypeLength) ?? kNoContentType;
     }
 
     /// <summary>

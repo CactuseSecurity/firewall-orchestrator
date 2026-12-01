@@ -427,6 +427,7 @@ namespace FWO.Ui.Services
             {
                 Log.WriteWarning(kLogTitle, $"The run on thread {run.ThreadId} failed: {run.Error.ErrorCode} {run.Error.Message}");
                 KeepToolCallsOfRunWithoutAnswerLocked(run);
+                answer.RunErrorCode = run.Error.ErrorCode;
                 answer.State = AiChatAnswerState.Failed;
             }
             else if (run.Stopped)

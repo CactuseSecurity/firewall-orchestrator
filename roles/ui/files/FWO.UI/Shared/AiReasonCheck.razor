@@ -205,7 +205,7 @@
         {
             Log.WriteWarning(kLogTitle, $"The run on thread {run.ThreadId} failed: {run.Error.ErrorCode} {run.Error.Message}");
             answerVisible = false;
-            ShowMessage(userConfig.GetText(AiReasonCheckDisplay.kFailedTextKey), AiReasonCheckDisplay.kErrorAlertClass);
+            ShowMessage(userConfig.GetText(AiReasonCheckDisplay.RunErrorTextKey(run.Error.ErrorCode)), AiReasonCheckDisplay.kErrorAlertClass);
         }
         else if (run.PendingApprovals > 0)
         {

@@ -3,6 +3,7 @@ using FWO.Ai.Client.ReasonChecks;
 using FWO.Ai.Harness.Hosting;
 using FWO.Ai.Harness.Settings;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data.Ai;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -299,6 +300,33 @@ internal class ClientHarnessTest
         Assert.That(error.Message, Is.Not.Empty);
         Assert.That(error.Message, Does.Not.Contain(kProviderFailure));
         Assert.That(run.Conversation, Is.Null);
+    }
+
+    /// <summary>
+    /// Verifies that a run whose AI provider sent an empty answer ends with an error of its own code, which the UI shows
+    /// its own message for, without the details of the failure.
+    /// </summary>
+    [Test]
+    public async Task Run_WhenProviderAnswerIsEmpty_ReturnsErrorWithItsCode()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        ScriptedChatClient chatClient = new ScriptedChatClient()
+            .Respond((_, _, _) => Task.FromException<ChatResponse>(new AiProviderEmptyAnswerException(kProviderFailure)));
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+        List<ChatMessage> messages = [new ChatMessage(ChatRole.User, kQuestion)];
+
+        ClientRun run = await ClientRun.RunAsync(client, messages, new ChatOptions());
+
+        ErrorContent error = run.Errors.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(error.ErrorCode, Is.EqualTo(AiRunErrorCodes.kProviderAnswerEmpty));
+            Assert.That(error.Message, Does.Not.Contain(kProviderFailure));
+            Assert.That(run.Conversation, Is.Null);
+        });
     }
 
     /// <summary>

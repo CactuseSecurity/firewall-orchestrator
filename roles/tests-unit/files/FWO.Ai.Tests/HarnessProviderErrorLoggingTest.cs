@@ -1,4 +1,5 @@
 using FWO.Ai.Harness.Providers;
+using FWO.Basics.Exceptions;
 using FWO.Basics.OAuth;
 using FWO.Data.Ai;
 using Microsoft.AspNetCore.Builder;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using System.ClientModel.Primitives;
 using System.Net;
+using System.Text;
 using AnthropicClientOptions = Anthropic.Core.ClientOptions;
 using GoogleClientOptions = Google.GenAI.Types.ClientOptions;
 
@@ -41,6 +43,17 @@ internal class HarnessProviderErrorLoggingTest
     private const string kErrorContent = """{"error":{"message":"The model `test-model` does not exist","type":"invalid_request_error","code":"model_not_found"}}""";
     private const string kRefusedTokenContent = """{"error":{"message":"token expired","type":"invalid_request_error","code":"invalid_token"}}""";
     private const string kServerErrorContent = "upstream failed";
+    private const string kHtmlContentType = "text/html";
+    private const string kEventStreamContentType = "text/event-stream";
+    private const string kGatewayPage = "<html><body>Request blocked by the gateway</body></html>";
+    private const string kGatewayError = """{"error":{"code":"policy","message":"blocked by the gateway"}}""";
+    private const string kOpenAiEventStream = """
+        data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"stub answer"},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+
+        """;
     private const int kContextWindowTokens = 8192;
     private const long kTokenLifetimeSeconds = 3600;
     private const int kFirstChatRequest = 0;
@@ -133,6 +146,147 @@ internal class HarnessProviderErrorLoggingTest
             Assert.That(response.Text, Is.EqualTo(kAnswer));
             Assert.That(GetErrorLogEntries(loggerFactory), Is.Empty);
         });
+    }
+
+    /// <summary>
+    /// Verifies that a successful answer to a streamed request of the OpenAI client that is no event stream, e.g. a page
+    /// or an error of an API gateway sent with HTTP 200, is logged with its content type and content, and that the
+    /// stream, which the SDK reads without data, fails as empty answer.
+    /// </summary>
+    [TestCase(kHtmlContentType, kGatewayPage)]
+    [TestCase(kJsonContentType, kGatewayError)]
+    [TestCase(kJsonContentType, kOpenAiResponse)]
+    public async Task Create_OpenAiStreamedAnswerWithoutEventStream_LogsItAndFailsAsEmptyAnswer(string contentType, string content)
+    {
+        ProviderStub stub = new(_ => Results.Text(content, contentType));
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
+        RecordingLoggerFactory loggerFactory = new();
+
+        Exception failure = await CatchFailure(settings, loggerFactory, streaming: true);
+
+        string expectedUrl = McpTestServer.GetBaseAddress(app).GetLeftPart(UriPartial.Authority) + stub.ChatPaths.Single();
+        string logEntry = GetErrorLogEntries(loggerFactory).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure, Is.InstanceOf<AiProviderEmptyAnswerException>());
+            Assert.That(logEntry, Does.StartWith(
+                $"The AI provider OpenAi answered the streamed request POST {expectedUrl} for the model {kModel} with HTTP 200 OK and the content type {contentType}"));
+            Assert.That(logEntry, Does.EndWith($"instead of text/event-stream: {ProviderErrorLog.DescribeContent(content)}"));
+            Assert.That(logEntry, Does.Not.Contain(kApiKey));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that nothing is logged for a streamed answer that is an event stream, which the client still gets.
+    /// </summary>
+    [Test]
+    public async Task Create_OpenAiStreamedEventStream_LogsNothing()
+    {
+        ProviderStub stub = new(_ => Results.Text(kOpenAiEventStream, kEventStreamContentType));
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateSettings(AiProvider.OpenAi, new Uri(McpTestServer.GetBaseAddress(app), kOpenAiBasePath));
+        RecordingLoggerFactory loggerFactory = new();
+        using IChatClient chatClient = ChatClientFactory.Create(settings, loggerFactory);
+
+        ChatResponse response = await chatClient.GetStreamingResponseAsync(kPrompt).ToChatResponseAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Text, Is.EqualTo(kAnswer));
+            Assert.That(GetErrorLogEntries(loggerFactory), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a page an API gateway sent with HTTP 200 instead of an event stream fails the streamed answer of the
+    /// Anthropic client as empty answer, which its SDK reads without data like the OpenAI SDK; only the OpenAI client logs
+    /// the content type. The Google SDK fails on such a page itself.
+    /// </summary>
+    [Test]
+    public async Task Create_AnthropicStreamedAnswerWithoutEventStream_FailsAsEmptyAnswer()
+    {
+        ProviderStub stub = new(_ => Results.Text(kGatewayPage, kHtmlContentType));
+        await using WebApplication app = await stub.Start();
+        AiProviderSettings settings = CreateSettings(AiProvider.Anthropic, McpTestServer.GetBaseAddress(app));
+
+        Exception failure = await CatchFailure(settings, new RecordingLoggerFactory(), streaming: true);
+
+        Assert.That(failure, Is.InstanceOf<AiProviderEmptyAnswerException>());
+    }
+
+    /// <summary>
+    /// Verifies that the policy logs a successful answer to a streamed request that is no event stream, with its content
+    /// type, on the synchronous and the asynchronous path, and leaves its content readable for the SDK.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Policy_StreamedAnswerWithoutEventStream_LogsItAndKeepsContent(bool isAsync)
+    {
+        RecordingLogger logger = new();
+        ClientPipeline pipeline = CreatePipeline(logger, () => new StringContent(kGatewayPage, Encoding.UTF8, kHtmlContentType), HttpStatusCode.OK);
+        using PipelineMessage message = CreateMessage(pipeline);
+        message.BufferResponse = false;
+
+        await Send(pipeline, message, isAsync);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(logger.Entries.Single().Message, Does.EndWith(
+                $"with HTTP 200 OK and the content type {kHtmlContentType}; charset=utf-8 instead of text/event-stream: {kGatewayPage}"));
+            Assert.That(message.Response!.Content.ToString(), Is.EqualTo(kGatewayPage));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the policy logs a streamed answer naming no content type with a note instead of the content type.
+    /// </summary>
+    [Test]
+    public async Task Policy_StreamedAnswerWithoutContentType_LogsNote()
+    {
+        RecordingLogger logger = new();
+        ClientPipeline pipeline = CreatePipeline(logger, () => new ByteArrayContent(Encoding.UTF8.GetBytes(kGatewayError)), HttpStatusCode.OK);
+        using PipelineMessage message = CreateMessage(pipeline);
+        message.BufferResponse = false;
+
+        await Send(pipeline, message, isAsync: true);
+
+        Assert.That(logger.Entries.Single().Message, Does.EndWith(
+            $"and the content type {ProviderErrorLog.kNoContentType} instead of text/event-stream: {kGatewayError}"));
+    }
+
+    /// <summary>
+    /// Verifies that the policy logs nothing for a streamed answer that is an event stream.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Policy_StreamedEventStream_LogsNothing(bool isAsync)
+    {
+        RecordingLogger logger = new();
+        ClientPipeline pipeline = CreatePipeline(logger, () => new StringContent(kOpenAiEventStream, Encoding.UTF8, kEventStreamContentType), HttpStatusCode.OK);
+        using PipelineMessage message = CreateMessage(pipeline);
+        message.BufferResponse = false;
+
+        await Send(pipeline, message, isAsync);
+
+        Assert.That(logger.Entries, Is.Empty);
+    }
+
+    /// <summary>
+    /// Verifies which content types name an event stream: the media type text/event-stream with any parameters, ignoring
+    /// case and white space around it.
+    /// </summary>
+    [TestCase("text/event-stream", true)]
+    [TestCase("Text/Event-Stream; charset=utf-8", true)]
+    [TestCase(" text/event-stream ;charset=utf-8", true)]
+    [TestCase("application/json", false)]
+    [TestCase("text/event-streams", false)]
+    [TestCase("text/html; profile=text/event-stream", false)]
+    [TestCase("", false)]
+    [TestCase(null, false)]
+    public void IsEventStream_ChecksTheMediaType(string? contentType, bool expected)
+    {
+        Assert.That(ProviderErrorLoggingPolicy.IsEventStream(contentType), Is.EqualTo(expected));
     }
 
     /// <summary>

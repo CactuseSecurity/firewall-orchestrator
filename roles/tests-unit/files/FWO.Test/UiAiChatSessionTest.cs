@@ -217,6 +217,7 @@ namespace FWO.Test
             {
                 Assert.That(answer.State, Is.EqualTo(AiChatAnswerState.Failed));
                 Assert.That(answer.ClientFailure, Is.Null);
+                Assert.That(answer.RunErrorCode, Is.EqualTo(AiChatTestUpdates.kRunErrorCode));
                 Assert.That(AiChatTestUpdates.GetTexts(test.ChatClient.Calls[1].Messages), Is.EqualTo(kNextQuestionOnly));
                 Assert.That(test.ChatClient.Calls[1].Options?.ConversationId, Is.EqualTo(kThreadId));
             });

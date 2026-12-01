@@ -142,6 +142,9 @@ internal sealed class AiChatTestSession : IDisposable
 /// </summary>
 internal static class AiChatTestUpdates
 {
+    /// <summary>Error code of <see cref="RunError"/> unless another one is given.</summary>
+    internal const string kRunErrorCode = "run_error";
+
     private static readonly JsonSerializerOptions kJsonOptions = CreateJsonOptions();
 
     /// <summary>
@@ -191,9 +194,11 @@ internal static class AiChatTestUpdates
     /// <summary>
     /// Returns the RUN_ERROR update of a failed run.
     /// </summary>
-    internal static ChatResponseUpdate RunError(string message)
+    /// <param name="message">Message of the RUN_ERROR</param>
+    /// <param name="errorCode">Error code of the RUN_ERROR</param>
+    internal static ChatResponseUpdate RunError(string message, string errorCode = kRunErrorCode)
     {
-        List<AIContent> contents = [new ErrorContent(message) { ErrorCode = "run_error" }];
+        List<AIContent> contents = [new ErrorContent(message) { ErrorCode = errorCode }];
         return new ChatResponseUpdate(ChatRole.Assistant, contents);
     }
 

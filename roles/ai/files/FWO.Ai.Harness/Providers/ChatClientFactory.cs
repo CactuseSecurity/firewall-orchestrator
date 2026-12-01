@@ -29,7 +29,8 @@ public static class ChatClientFactory
     private static readonly TimeSpan kMaxRequestTimeout = TimeSpan.FromSeconds(AiSettings.kMaxRequestTimeoutSeconds);
 
     /// <summary>
-    /// Creates the chat client of the configured provider. Disposing the returned client frees the SDK client too.
+    /// Creates the chat client of the configured provider. Disposing the returned client frees the SDK client too. A
+    /// streamed answer without any update fails (see <see cref="EmptyStreamGuardChatClient"/>).
     /// </summary>
     /// <param name="settings">Provider, model, credentials and token limits</param>
     /// <param name="loggerFactory">Logger factory of the error answers of the provider (see <see cref="ProviderErrorLog"/>);
@@ -46,7 +47,8 @@ public static class ChatClientFactory
             AiProvider.Anthropic => CreateAnthropicClient(settings, errorLog),
             _ => CreateGoogleClient(settings, errorLog)
         };
-        return AddRequestDefaults(providerClient, settings);
+        IChatClient guardedClient = new EmptyStreamGuardChatClient(providerClient, settings.Provider, settings.Model);
+        return AddRequestDefaults(guardedClient, settings);
     }
 
     /// <summary>
@@ -279,7 +281,8 @@ public static class ChatClientFactory
     /// <summary>
     /// Returns the options of the OpenAI client: the request timeout instead of the default of 100 seconds (per attempt,
     /// for a streamed answer per read of the stream), the custom endpoint if one is given, the additional headers, and
-    /// with an error log the policy logging the error answers of the server.
+    /// with an error log the policy logging the error answers of the server and the answers to a streamed request that
+    /// are no event stream.
     /// </summary>
     internal static OpenAIClientOptions CreateOpenAiClientOptions(AiProviderSettings settings, ProviderErrorLog? errorLog = null)
     {

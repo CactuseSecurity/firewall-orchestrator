@@ -5,13 +5,19 @@ namespace FWO.Ai.Harness.Providers;
 
 /// <summary>
 /// Pipeline policy of the OpenAI client that logs every error answer of the provider (4xx or 5xx, see
-/// <see cref="ProviderErrorLog"/>). Added per try, so it runs after the retry and the authentication policy and logs each
-/// attempt, also an answer 401 after which <see cref="OAuthBearerPolicy"/> sends the request again with a new token. The
-/// content of such an answer is buffered for the log, so that the SDK still reads it for its exception. Requests that fail
-/// without answer are not logged here; the failed run is logged with its exception.
+/// <see cref="ProviderErrorLog"/>), and every other answer to a streamed request that is no event stream
+/// (text/event-stream), e.g. a page or a JSON document an API gateway sent with HTTP 200: the SDK reads such an answer as
+/// a stream without data, see <see cref="EmptyStreamGuardChatClient"/>. Added per try, so it runs after the retry and the
+/// authentication policy and logs each attempt, also an answer 401 after which <see cref="OAuthBearerPolicy"/> sends the
+/// request again with a new token. The content of a logged answer is buffered for the log, so that the SDK still reads
+/// it. Requests that fail without answer are not logged here; the failed run is logged with its exception.
 /// </summary>
 internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
 {
+    private const string kContentTypeHeader = "Content-Type";
+    private const string kEventStreamMediaType = "text/event-stream";
+    private const char kMediaTypeParameterSeparator = ';';
+
     private readonly ProviderErrorLog errorLog;
 
     /// <summary>
@@ -28,10 +34,10 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
     public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
     {
         ProcessNext(message, pipeline, currentIndex);
-        if (TryGetErrorAnswer(message, out PipelineResponse? response))
+        if (TryGetAnswerToLog(message, out PipelineResponse? response))
         {
             string? content = ReadContent(response, message.CancellationToken);
-            errorLog.LogErrorAnswer(message.Request.Method, message.Request.Uri, response.Status, content);
+            LogAnswer(message, response, content);
         }
     }
 
@@ -39,20 +45,60 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
     public override async ValueTask ProcessAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
     {
         await ProcessNextAsync(message, pipeline, currentIndex);
-        if (TryGetErrorAnswer(message, out PipelineResponse? response))
+        if (TryGetAnswerToLog(message, out PipelineResponse? response))
         {
             string? content = await ReadContentAsync(response, message.CancellationToken);
-            errorLog.LogErrorAnswer(message.Request.Method, message.Request.Uri, response.Status, content);
+            LogAnswer(message, response, content);
         }
     }
 
     /// <summary>
-    /// Returns the answer of the request if it is an error that is to be logged.
+    /// Tells whether the content type names an event stream (text/event-stream, with any parameters, ignoring case).
     /// </summary>
-    private bool TryGetErrorAnswer(PipelineMessage message, [NotNullWhen(true)] out PipelineResponse? response)
+    /// <param name="contentType">Content type of the answer; null if it names none</param>
+    internal static bool IsEventStream(string? contentType)
+    {
+        if (contentType == null)
+        {
+            return false;
+        }
+        string mediaType = contentType.Split(kMediaTypeParameterSeparator, 2)[0].Trim();
+        return mediaType.Equals(kEventStreamMediaType, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Returns the answer of the request if it is to be logged: an error, or an answer to a streamed request (one whose
+    /// answer the SDK does not buffer) that is no event stream.
+    /// </summary>
+    private bool TryGetAnswerToLog(PipelineMessage message, [NotNullWhen(true)] out PipelineResponse? response)
     {
         response = message.Response;
-        return response != null && ProviderErrorLog.IsErrorStatus(response.Status) && errorLog.IsEnabled;
+        if (response == null || !errorLog.IsEnabled)
+        {
+            return false;
+        }
+        return ProviderErrorLog.IsErrorStatus(response.Status) || (!message.BufferResponse && !IsEventStream(GetContentType(response)));
+    }
+
+    /// <summary>
+    /// Logs the answer as error answer or as answer without event stream.
+    /// </summary>
+    private void LogAnswer(PipelineMessage message, PipelineResponse response, string? content)
+    {
+        if (ProviderErrorLog.IsErrorStatus(response.Status))
+        {
+            errorLog.LogErrorAnswer(message.Request.Method, message.Request.Uri, response.Status, content);
+            return;
+        }
+        errorLog.LogAnswerWithoutEventStream(message.Request.Method, message.Request.Uri, response.Status, GetContentType(response), content);
+    }
+
+    /// <summary>
+    /// Returns the content type of the answer; null if it names none.
+    /// </summary>
+    private static string? GetContentType(PipelineResponse response)
+    {
+        return response.Headers.TryGetValue(kContentTypeHeader, out string? contentType) ? contentType : null;
     }
 
     /// <summary>
@@ -67,7 +113,7 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
         }
         catch (IOException)
         {
-            // an error answer is logged without its content if the content cannot be read
+            // an answer is logged without its content if the content cannot be read
             return null;
         }
     }
@@ -84,7 +130,7 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
         }
         catch (IOException)
         {
-            // an error answer is logged without its content if the content cannot be read
+            // an answer is logged without its content if the content cannot be read
             return null;
         }
     }

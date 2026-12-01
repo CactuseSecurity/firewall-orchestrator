@@ -5636,6 +5636,8 @@ INSERT INTO txt VALUES ('E9043', 'German',  'Der KI-Assistent hat nicht rechtzei
 INSERT INTO txt VALUES ('E9043', 'English', 'The AI assistant did not answer in time. Please try again later.');
 INSERT INTO txt VALUES ('E9044', 'German',  'Die Antwort des KI-Assistenten war ung&uuml;ltig.');
 INSERT INTO txt VALUES ('E9044', 'English', 'The answer of the AI assistant was invalid.');
+INSERT INTO txt VALUES ('E9045', 'German',  'Der KI-Anbieter hat keine verwertbare Antwort geliefert, z.B. weil ein API-Gateway die Anfrage statt des Modells beantwortet hat. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9045', 'English', 'The AI provider sent no usable answer, e.g. because an API gateway answered the request instead of the model. Please contact the administrator.');
 INSERT INTO txt VALUES ('E9101', 'German',  'Fehler bei externer Auftragserzeugung.');
 INSERT INTO txt VALUES ('E9101', 'English', 'Error at external ticket creation.');
 INSERT INTO txt VALUES ('E9102', 'German',  'Fehler beim &Auml;ndern des externen Auftragsstatus.');

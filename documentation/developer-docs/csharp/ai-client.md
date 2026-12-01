@@ -57,7 +57,7 @@ token provider at the start of every run and sends the token it returns, so that
 | `MESSAGES_SNAPSHOT` | update without contents, `RawRepresentation` is the `MessagesSnapshotEvent`; `AgentConversation.TryGetSnapshot` reads the conversation |
 | `RUN_FINISHED` with outcome `interrupt` | one `ToolApprovalRequestContent` per tool approval the run waits for |
 | `RUN_FINISHED` with outcome `cancelled` | update without contents, `RawRepresentation` is the `RunFinishedEvent`; `AgentConversation.IsStopped` tells a run the user stopped |
-| `RUN_ERROR` | `ErrorContent` with the message and code of the harness, which sends no details |
+| `RUN_ERROR` | `ErrorContent` with the message and code of the harness, which sends no details; the UI shows the message of a code of `AiRunErrorCodes` (FWO.Data, e.g. `ProviderAnswerEmpty` → E9045, `AiReasonCheckDisplay.RunErrorTextKey`), else E9034 |
 | any other type | ignored by the formatter of the SDK, also types defined after this client, so that newer servers can send more events |
 
 `GetResponseAsync` collects the updates into a `ChatResponse` whose `RawRepresentation` is the snapshot of the run, if

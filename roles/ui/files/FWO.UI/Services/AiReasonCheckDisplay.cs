@@ -76,6 +76,15 @@ namespace FWO.Ui.Services
         };
 
         /// <summary>
+        /// Text keys of the error codes the harness sends in the RUN_ERROR of a run that failed for a known reason; any
+        /// other failed run shows <see cref="kFailedTextKey"/>.
+        /// </summary>
+        private static readonly Dictionary<string, string> kRunErrorTextKeys = new()
+        {
+            { AiRunErrorCodes.kProviderAnswerEmpty, "E9045" }
+        };
+
+        /// <summary>
         /// Failures the user can solve or wait for; all others are failures of the AI assistant or its installation.
         /// </summary>
         private static readonly HashSet<AgentClientFailure> kUserSolvableFailures =
@@ -122,6 +131,20 @@ namespace FWO.Ui.Services
         public static string FailureTextKey(AgentClientFailure failure)
         {
             return kFailureTextKeys.GetValueOrDefault(failure, kFailedTextKey);
+        }
+
+        /// <summary>
+        /// Returns the text key of the message of a run the harness ended with RUN_ERROR: the message of its error code if
+        /// the harness sent a known one (see <see cref="AiRunErrorCodes"/>), else <see cref="kFailedTextKey"/>.
+        /// </summary>
+        /// <param name="errorCode">Error code of the RUN_ERROR; null if it has none</param>
+        public static string RunErrorTextKey(string? errorCode)
+        {
+            if (errorCode != null && kRunErrorTextKeys.TryGetValue(errorCode, out string? textKey))
+            {
+                return textKey;
+            }
+            return kFailedTextKey;
         }
 
         /// <summary>

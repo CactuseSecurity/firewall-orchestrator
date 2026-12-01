@@ -36,6 +36,7 @@ namespace FWO.Test
         private const string kDisabledAttribute = "disabled";
         private const string kWarningAlert = "alert-warning";
         private const string kErrorAlert = "alert-danger";
+        private const string kEmptyProviderAnswerTextKey = "E9045";
 
         private static readonly Dictionary<string, string> kPromptArguments = new() { { "reason", "nightly backup of the database" } };
         private static readonly AgentPromptRequest kPromptRequest = new(ConnectionReasonCheck.kPromptName, kPromptArguments);
@@ -44,6 +45,8 @@ namespace FWO.Test
             new ToolApprovalRequestContent("interrupt-1", new FunctionCallContent("call-1", "delete_owner"))
         ];
         private static readonly List<AIContent> kRunError = [new ErrorContent("no provider configured") { ErrorCode = "provider" }];
+        private static readonly List<AIContent> kEmptyProviderAnswerError =
+            [new ErrorContent("An error occurred while streaming the agent response.") { ErrorCode = AiRunErrorCodes.kProviderAnswerEmpty }];
         private static readonly List<string> kInjectedAttributes = ["onerror", "onmouseover", "onclick"];
 
         private static readonly List<string> kInjectionPayloads =
@@ -298,6 +301,18 @@ namespace FWO.Test
         }
 
         [Test]
+        public void RunCheck_ShowsTheMessageOfTheErrorCodeOfTheRun()
+        {
+            chatClient = ScriptedChatClient.Returning(new ChatResponseUpdate(ChatRole.Assistant, kEmptyProviderAnswerError));
+            IRenderedComponent<AiReasonCheck> check = RenderCheck();
+
+            check.Find(kCheckButton).Click();
+
+            WaitUntil(check, () => HasMessage(check, kEmptyProviderAnswerTextKey));
+            Assert.That(check.Find(kMessage).ClassList, Does.Contain(kErrorAlert));
+        }
+
+        [Test]
         public void RunCheck_ShowsFailedMessageWhenTheAnswerIsEmpty()
         {
             chatClient = ScriptedChatClient.Returning(ScriptedChatClient.Text(" "));
@@ -486,6 +501,8 @@ namespace FWO.Test
                 Assert.That(AiReasonCheckDisplay.VerdictCssClass((ReasonVerdict)99), Is.EqualTo("bg-secondary"));
                 Assert.That(AiReasonCheckDisplay.FailureTextKey((AgentClientFailure)99), Is.EqualTo(AiReasonCheckDisplay.kFailedTextKey));
                 Assert.That(AiReasonCheckDisplay.IsUserSolvable((AgentClientFailure)99), Is.False);
+                Assert.That(AiReasonCheckDisplay.RunErrorTextKey("StreamingError"), Is.EqualTo(AiReasonCheckDisplay.kFailedTextKey));
+                Assert.That(AiReasonCheckDisplay.RunErrorTextKey(null), Is.EqualTo(AiReasonCheckDisplay.kFailedTextKey));
             });
         }
 

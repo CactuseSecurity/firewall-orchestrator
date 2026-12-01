@@ -7,9 +7,9 @@ using NUnit.Framework;
 namespace FWO.Ai.Tests;
 
 /// <summary>
-/// Tests the log entry of an error answer of the AI provider: it names provider, model, request and status with the
-/// content of the answer, and neither the credentials a URL may carry nor line breaks or format characters of the
-/// answer or the model get into the log.
+/// Tests the log entry of an error answer of the AI provider, and of an answer to a streamed request that is no event
+/// stream: it names provider, model, request and status with the content of the answer, and neither the credentials a
+/// URL may carry nor line breaks or format characters of the answer or the model get into the log.
 /// </summary>
 [TestFixture]
 internal class HarnessProviderErrorLogTest
@@ -17,6 +17,9 @@ internal class HarnessProviderErrorLogTest
     private const string kModel = "test-model";
     private const string kMethod = "POST";
     private const int kNotFoundStatus = 404;
+    private const int kOkStatus = 200;
+    private const string kHtmlContentType = "text/html; charset=utf-8";
+    private const string kGatewayPage = "<html>blocked</html>";
     private const string kRequestUrl = "https://llm.example.com:8443/v1/chat/completions";
     private const string kUrlPassword = "url-password";
     private const string kQuerySecret = "query-secret";
@@ -66,6 +69,39 @@ internal class HarnessProviderErrorLogTest
         errorLog.LogErrorAnswer(kMethod, new Uri(kRequestUrl), kNotFoundStatus, content);
 
         Assert.That(logger.Entries.Single().Message, Does.EndWith($"HTTP 404 Not Found: {expectedNote}"));
+    }
+
+    /// <summary>
+    /// Verifies the warning of a successful answer to a streamed request that is no event stream: provider, method, URL
+    /// without credentials, model, status with its reason phrase, content type and the content of the answer.
+    /// </summary>
+    [Test]
+    public void LogAnswerWithoutEventStream_LogsWarningWithRequestStatusContentTypeAndContent()
+    {
+        RecordingLogger logger = new();
+        ProviderErrorLog errorLog = new(logger, AiProvider.OpenAi, kModel);
+
+        errorLog.LogAnswerWithoutEventStream(kMethod, new Uri(kUrlWithSecrets), kOkStatus, kHtmlContentType, kGatewayPage);
+
+        (LogLevel level, string message) = logger.Entries.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(level, Is.EqualTo(LogLevel.Warning));
+            Assert.That(message, Is.EqualTo($"The AI provider OpenAi answered the streamed request {kMethod} {kRequestUrl} for the model {kModel} "
+                + $"with HTTP 200 OK and the content type {kHtmlContentType} instead of text/event-stream: {kGatewayPage}"));
+            Assert.That(message, Does.Not.Contain(kUrlPassword));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a missing or blank content type is logged with a note, and one spanning lines on one line.
+    /// </summary>
+    [TestCase(null, ProviderErrorLog.kNoContentType)]
+    [TestCase(" \t", ProviderErrorLog.kNoContentType)]
+    [TestCase($"text/html\r\n{kForgedEntry}", $"text/html {kForgedEntry}")]
+    public void DescribeContentType_ReturnsNoteOrSingleLine(string? contentType, string expected)
+    {
+        Assert.That(ProviderErrorLog.DescribeContentType(contentType), Is.EqualTo(expected));
     }
 
     /// <summary>

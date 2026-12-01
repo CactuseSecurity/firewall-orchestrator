@@ -15,7 +15,8 @@ namespace FWO.Ai.Harness.Hosting;
 /// Framework does for a stateless server (no session store), and in addition registers the run so that its user can stop
 /// it (see <see cref="RunStopEndpoint"/>): a run the user stopped ends with RUN_FINISHED of the outcome cancelled, as
 /// AG-UI 1.0 expects of a producer ending a run early. The AG-UI hosting cannot send that outcome. The events are made by
-/// the AG-UI server of the SDK, which also closes a text message still open before RUN_FINISHED.
+/// the AG-UI server of the SDK, which also closes a text message still open before RUN_FINISHED. A run that failed for a
+/// reason the client can explain to its user ends with RUN_ERROR of the code of that reason (see <see cref="RunErrorCode"/>).
 /// </summary>
 internal static class AgUiRunEndpoint
 {
@@ -54,9 +55,12 @@ internal static class AgUiRunEndpoint
         }
         AgentSession session = await agent.CreateSessionAsync(cancellationToken);
         ChatClientAgentRunOptions runOptions = new() { ChatOptions = requestContext.ChatOptions };
-        IAsyncEnumerable<AgentResponseUpdate> updates = agent.RunStreamingAsync(requestContext.Messages, session, runOptions, cancellationToken);
+        RunErrorCode runErrorCode = new();
+        IAsyncEnumerable<AgentResponseUpdate> updates = runErrorCode.RecordAsync(
+            agent.RunStreamingAsync(requestContext.Messages, session, runOptions, cancellationToken), cancellationToken);
         IAsyncEnumerable<BaseEvent> events = updates.AsChatResponseUpdatesAsync().AsAGUIEventStreamAsync(requestContext, cancellationToken);
-        return TypedResults.ServerSentEvents(WithStopOutcomeAsync(events, runStop, cancellationToken));
+        IAsyncEnumerable<BaseEvent> eventsWithErrorCode = runErrorCode.ApplyAsync(events, cancellationToken);
+        return TypedResults.ServerSentEvents(WithStopOutcomeAsync(eventsWithErrorCode, runStop, cancellationToken));
     }
 
     /// <summary>

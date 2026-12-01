@@ -78,7 +78,9 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Returns the message shown below an answer that was cancelled or failed; empty for all other answers.
+        /// Returns the message shown below an answer that was cancelled or failed; empty for all other answers. A failed
+        /// run shows why the client could not do it, else the message of the error code the harness sent (see
+        /// <see cref="AiReasonCheckDisplay.RunErrorTextKey"/>).
         /// </summary>
         /// <param name="userConfig">Config of the user, for the texts</param>
         /// <param name="entry">The answer</param>
@@ -88,7 +90,7 @@ namespace FWO.Ui.Services
             {
                 AiChatAnswerState.Cancelled => userConfig.GetText(kCancelledTextKey),
                 AiChatAnswerState.Failed when entry.ClientFailure != null => AiReasonCheckDisplay.FailureMessage(userConfig, entry.ClientFailure),
-                AiChatAnswerState.Failed => userConfig.GetText(AiReasonCheckDisplay.kFailedTextKey),
+                AiChatAnswerState.Failed => userConfig.GetText(AiReasonCheckDisplay.RunErrorTextKey(entry.RunErrorCode)),
                 _ => ""
             };
         }

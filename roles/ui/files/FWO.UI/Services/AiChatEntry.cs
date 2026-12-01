@@ -134,6 +134,9 @@ namespace FWO.Ui.Services
         /// <summary>Why a failed run could not be done, if the client knows it.</summary>
         public AgentClientException? ClientFailure { get; internal set; }
 
+        /// <summary>Error code the harness sent in the RUN_ERROR of a failed run (see <c>AiRunErrorCodes</c>), if any.</summary>
+        public string? RunErrorCode { get; internal set; }
+
         /// <summary>Tool calls of the answer the AI asked the user to approve.</summary>
         public IReadOnlyList<AiChatApproval> Approvals { get; internal set; } = [];
     }

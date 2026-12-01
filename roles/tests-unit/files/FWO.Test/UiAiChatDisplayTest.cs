@@ -92,6 +92,24 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// Verifies that a run the harness ended with RUN_ERROR shows the message of its error code if the code is known,
+        /// else the general message of a failed run.
+        /// </summary>
+        [TestCase(AiRunErrorCodes.kProviderAnswerEmpty, "E9045")]
+        [TestCase("StreamingError", "E9034")]
+        [TestCase(null, "E9034")]
+        public void StateMessage_FailedRunWithErrorCode_ShowsTheMessageOfTheCode(string? runErrorCode, string expectedMessage)
+        {
+            AiChatEntry entry = new(AiChatEntryKind.Assistant) { State = AiChatAnswerState.Failed, RunErrorCode = runErrorCode };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(AiChatDisplay.StateMessage(new SimulatedUserConfig(), entry), Is.EqualTo(expectedMessage));
+                Assert.That(AiChatDisplay.StateAlertClass(entry), Is.EqualTo(kErrorAlert));
+            });
+        }
+
         [TestCase(true, AiChatDisplay.kApprovedBadgeClass, AiChatDisplay.kApprovedTextKey)]
         [TestCase(false, AiChatDisplay.kRejectedBadgeClass, AiChatDisplay.kRejectedTextKey)]
         public void ApprovalBadge_ShowsTheAnswer(bool approved, string expectedClass, string expectedTextKey)

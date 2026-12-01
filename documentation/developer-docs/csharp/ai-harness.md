@@ -44,7 +44,10 @@ See [Deployment](#deployment) for how the installer deploys it.
   [stop request](#stopping-a-run); a second run of the same user with the run id of a run going on is refused with 409.
   The FWO client creates a new one per run (`AgentConversation.CreateRunId`).
 - **Client tools** (`tools` of the input) are not supported; such a run fails with `RUN_ERROR`.
-- **Errors** reach the client as `RUN_ERROR` without details; the harness logs them.
+- **Errors** reach the client as `RUN_ERROR` without details; the harness logs them. The code of the `RUN_ERROR` is
+  `StreamingError` of the SDK, except for a run that failed for a reason the client can explain to its user: then it is
+  the code of that reason (`AiRunErrorCodes` in FWO.Data, set by `RunErrorCode`), so far only `ProviderAnswerEmpty`, see
+  [Errors of the provider](#errors-of-the-provider).
 - `state` and `context` of the input are ignored.
 - **Keep-alive**: while the agent sends nothing for 15 seconds (e.g. while the history is compacted, the model reads a
   long conversation before its first token, or a tool runs), the harness sends `{"type":"CUSTOM","name":"keepalive","value":null}`,
@@ -395,6 +398,28 @@ it is cancelled by a timeout, the turn fails and the next turn tries again.
 | Anthropic | `ClientOptions.Timeout` | each attempt (the SDK retries up to 2 times); replaces the timeout derived from the output tokens and its refusal |
 | Google | `HttpOptions.Timeout` (milliseconds) | each attempt, for a streamed answer the whole answer |
 
+### Errors of the provider
+
+The SDKs report an error answer of the provider without the URL they built from the endpoint. With the logger factory
+of the harness, `ProviderErrorLog` therefore logs every answer with HTTP 4xx or 5xx as warning: provider, method, URL
+(without user info, query and fragment), model, status and the first 500 characters of the content on one line. The
+OpenAI client logs it with a per-try pipeline policy (`ProviderErrorLoggingPolicy`), the other clients with a handler
+of their HTTP client (`ProviderErrorLoggingHandler`).
+
+An API gateway in front of the model may answer a streamed request itself with HTTP 200, e.g. with a page or a JSON
+document of its own. The OpenAI and Anthropic SDKs read such an answer as a stream without data and end it without
+error, so the run would end without answer and without a trace in the log (the Google SDK fails on it itself):
+
+- `ProviderErrorLoggingPolicy` logs every answer to a streamed request of the OpenAI client (one whose answer the SDK
+  does not buffer) whose content type is not `text/event-stream`, with content type and the start of the content
+  (`ProviderErrorLog.LogAnswerWithoutEventStream`), e.g. `... answered the streamed request POST https://.../v1/chat/completions
+  for the model gpt-x with HTTP 200 OK and the content type application/json instead of text/event-stream: {...}`.
+- `EmptyStreamGuardChatClient`, which `ChatClientFactory.Create` puts around the client of every provider, fails a
+  streamed answer ending without any update with `AiProviderEmptyAnswerException` (FWO.Basics). A model always sends at
+  least one update, even for an empty answer. The run is logged as failed and ends with `RUN_ERROR` of the code
+  `ProviderAnswerEmpty`, for which the UI tells the user that the AI provider sent no usable answer (E9045) instead of
+  the general E9034.
+
 ### Reading the AI settings
 
 The harness reads the AI settings with its own identity, the technical LDAP user `ai-harness` with the technical role
@@ -497,6 +522,9 @@ the providers do (`ProviderHistoryRules`).
 `HarnessAgentFactoryHolderTest` and `HarnessTechnicalUserLoginTest` test reading and applying the AI settings;
 `AiHarnessAccessGuardTest` in FWO.Test checks the Hasura permissions of the role `ai-harness`.
 `HarnessKeepAliveAgentTest` tests the keep-alive events of a silent run, also through the server pipeline.
+`HarnessProviderErrorLogTest` and `HarnessProviderErrorLoggingTest` test the log of the error answers and of the answers
+without event stream against a provider stub, `HarnessEmptyStreamGuardTest` the failure of a stream without update, and
+`HarnessRunErrorCodeTest` its `RUN_ERROR` code, also through the server pipeline.
 `HarnessRunStopTest`, `HarnessStoppableModelClientTest`, `HarnessStoppableToolTest` and `HarnessRunRegistryTest` test
 the parts of a stop; `HarnessFwoUserAgentStopTest` stops runs during the model answer, before the start, during a tool
 call that finishes within the grace period or is cancelled on the MCP server after it, during parallel tool calls and

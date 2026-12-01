@@ -9,6 +9,25 @@ namespace FWO.Test;
 [Parallelizable]
 internal class DeviceSpecificSettingValueSerializerTest
 {
+    [Test]
+    public void ZoneNameReplacementsKey_UsesDictionaryAtEveryScope()
+    {
+        DeviceSpecificSettingKey key =
+            DeviceSpecificSettingKeys.ByDatabaseKey["checkPointLayerGuardZoneNameReplacements"];
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(key.ValueType, Is.EqualTo(typeof(Dictionary<string, string>)));
+            Assert.That(key.AllowedScopes, Is.EquivalentTo(new[]
+            {
+                DeviceSpecificScopeType.Global,
+                DeviceSpecificScopeType.DeviceType,
+                DeviceSpecificScopeType.Management,
+                DeviceSpecificScopeType.Gateway
+            }));
+        }
+    }
+
     private static IEnumerable<TestCaseData> RoundTripCases()
     {
         foreach (DeviceSpecificSettingKey key in DeviceSpecificSettingKeys.All)
@@ -47,6 +66,14 @@ internal class DeviceSpecificSettingValueSerializerTest
                 yield return new TestCaseData(key, new List<string> { "Strict", "ScanAll" })
                     .SetName($"RoundTrip_{key.DatabaseKey}_StringList");
             }
+            else if (key.ValueType == typeof(Dictionary<string, string>))
+            {
+                yield return new TestCaseData(key, new Dictionary<string, string>
+                {
+                    ["DC-INTERN"] = "DCI",
+                    ["SERVICES"] = "SVE"
+                }).SetName($"RoundTrip_{key.DatabaseKey}_StringMap");
+            }
         }
     }
 
@@ -81,6 +108,12 @@ internal class DeviceSpecificSettingValueSerializerTest
         {
             Assert.That(serialized.Type, Is.EqualTo(JTokenType.Array));
             Assert.That((List<string>)roundTripped, Is.EqualTo((List<string>)originalValue));
+        }
+        else if (key.ValueType == typeof(Dictionary<string, string>))
+        {
+            Assert.That(serialized.Type, Is.EqualTo(JTokenType.Object));
+            Assert.That((Dictionary<string, string>)roundTripped,
+                Is.EquivalentTo((Dictionary<string, string>)originalValue));
         }
         else
         {
@@ -131,5 +164,42 @@ internal class DeviceSpecificSettingValueSerializerTest
     {
         Assert.Throws<ArgumentException>(() => DeviceSpecificSettingValueSerializer.Serialize(
             DeviceSpecificSettingKeys.RuleLoggingOverride, ProvisioningLoggingMode.Undefined));
+    }
+
+    [Test]
+    public void Serialize_RejectsBlankStringMapEntries()
+    {
+        Dictionary<string, string> blankKey = new() { [" "] = "DCI" };
+        Dictionary<string, string> blankValue = new() { ["DC-INTERN"] = " " };
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() => DeviceSpecificSettingValueSerializer.Serialize(
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements, blankKey));
+            Assert.Throws<ArgumentException>(() => DeviceSpecificSettingValueSerializer.Serialize(
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements, blankValue));
+        });
+    }
+
+    [Test]
+    public void Serialize_RejectsCaseInsensitiveDuplicateStringMapKeys()
+    {
+        Dictionary<string, string> duplicates = new()
+        {
+            ["DC-INTERN"] = "DCI",
+            ["dc-intern"] = "duplicate"
+        };
+
+        Assert.Throws<ArgumentException>(() => DeviceSpecificSettingValueSerializer.Serialize(
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements, duplicates));
+    }
+
+    [TestCase("{\" \":\"DCI\"}")]
+    [TestCase("{\"DC-INTERN\":\" \"}")]
+    [TestCase("{\"DC-INTERN\":\"DCI\",\"dc-intern\":\"duplicate\"}")]
+    public void Deserialize_RejectsInvalidStringMapEntries(string stored)
+    {
+        Assert.Throws<InvalidOperationException>(() => DeviceSpecificSettingValueSerializer.Deserialize(
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements, JObject.Parse(stored)));
     }
 }

@@ -25,7 +25,9 @@ namespace FWO.Middleware.Server
         /// handed to its external ticket system, or an implementation task written to the firewall. The requests of a
         /// ticket run one after another, so nothing is created while a request of the ticket is still being processed.
         /// The work list is built anew from the current tasks and settings each time, so a second call creates nothing
-        /// twice and a finished entry, e.g. set to done by hand, is skipped.
+        /// twice and a finished entry, e.g. set to done by hand, is skipped. After a finished firewall write whose
+        /// implementation task is still not finished, nothing is created and a workflow alert is raised, as the same
+        /// task would be written again.
         /// </summary>
         /// <param name="ticketId">Ticket to provision.</param>
         /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope.</param>
@@ -47,6 +49,10 @@ namespace FWO.Middleware.Server
                 if (ticket == null)
                 {
                     Log.WriteWarning(kProvisioningLogTitle, $"Ticket {ticketId} not found.");
+                    return false;
+                }
+                if (await StopsAfterUnfinishedWrite(ticket, previousRequest))
+                {
                     return false;
                 }
                 if (await HasUnfinishedRequest(ticket.Id))
@@ -162,7 +168,46 @@ namespace FWO.Middleware.Server
         /// </summary>
         private async Task ReportImplTaskNotWritten(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, string reason)
         {
-            string description = $"Ticket {ticket.Id}, request task {reqTask.Id}, implementation task {implTask.Id}: not written, {reason}";
+            await ReportImplTaskAlert(ticket, reqTask, implTask, $"not written, {reason}");
+        }
+
+        /// <summary>
+        /// Whether the provisioning stops after a finished firewall write whose implementation task is still not
+        /// finished, usually because the external state of the request is mapped to an internal state below the end state of
+        /// the implementation phase: the work list would write the same task again. The stop is reported with a workflow
+        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again.
+        /// Only a request finished as done counts: a discarded request leaves its task unfinished on purpose, and the
+        /// provisioning continues with the next entry, which no longer contains that task.
+        /// </summary>
+        /// <param name="ticket">Ticket just resolved for the provisioning.</param>
+        /// <param name="previousRequest">Request just finished, if the provisioning continues after it.</param>
+        /// <returns>true if the provisioning stops.</returns>
+        private async Task<bool> StopsAfterUnfinishedWrite(WfTicket ticket, ExternalRequest? previousRequest)
+        {
+            if (previousRequest?.ImplTaskId == null || previousRequest.ExtRequestState != ExtStates.ExtReqDone.ToString())
+            {
+                return false;
+            }
+            (WfReqTask? reqTask, WfImplTask? implTask) = FindImplTask(ticket, previousRequest.ImplTaskId);
+            if (reqTask == null || implTask == null || IsImplTaskFinished(implTask))
+            {
+                return false;
+            }
+            string extState = previousRequest.ExtRequestState;
+            int? mappedStateId = extStateHandler?.GetInternalStateId(extState);
+            int endStateId = wfHandler.StateMatrix(implTask.TaskType).ImplementationLowestEndState;
+            string mapping = mappedStateId == null ? "no internal state" : $"internal state {mappedStateId}";
+            await ReportImplTaskAlert(ticket, reqTask, implTask, $"external request {previousRequest.Id} finished in state {extState}, " +
+                $"but the task is still in state {implTask.StateId}, below the end state {endStateId} of the implementation phase. " +
+                $"Check the external state mapping: {extState} is mapped to {mapping}. " +
+                "The provisioning of the ticket stops so that the task is not written again; set the state of the task and start the provisioning again.");
+            return true;
+        }
+
+        /// <summary>Reports a problem with an implementation task with a warning and a workflow alert on its management.</summary>
+        private async Task ReportImplTaskAlert(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, string problem)
+        {
+            string description = $"Ticket {ticket.Id}, request task {reqTask.Id}, implementation task {implTask.Id}: {problem}";
             Log.WriteWarning(kProvisioningLogTitle, description);
             int? managementId = await wfHandler.ResolveImplTaskManagementId(reqTask, implTask) ?? implTask.ManagementId;
             await AlertHelper.SetAlert(ApiConnection, kProvisioningLogTitle, description, kWorkflowAlertSource, AlertCode.WorkflowAlert,

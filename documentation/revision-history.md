@@ -1,5 +1,19 @@
 # Firewall Orchestrator Revision History
 
+## 9.9.8 - 01.12.2026
+
+- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
+  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
+  - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
+  - buttons: offered on a ticket or request task, "Create external requests" writes implementation tasks on targets set to manual only if its new action setting "Also write implementation tasks on targets set to manual" is set (default: no, the button starts the implementation like the state does); the button on a single implementation task always writes its task. While the ticket waits, such a button ends the wait, and the implementation continues afterwards; if such a write is rejected, the following tasks are rejected as in the order. The button on an implementation task only releases this task (before: its whole request task)
+  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
+  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the query variables and lock
+- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
+- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
+  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
+  - a covered task finished by hand no longer gets the rule installed on its gateway
+- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+
 ## 9.9.7 - 30.11.2026
 
 - build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md
@@ -51,17 +65,6 @@
   - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
 - UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
   - the header above the modelled objects of the variance report shows the owner name instead of being empty
-- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
-  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
-  - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
-  - buttons: offered on a ticket or request task, "Create external requests" writes implementation tasks on targets set to manual only if its new action setting "Also write implementation tasks on targets set to manual" is set (default: no, the button starts the implementation like the state does); the button on a single implementation task always writes its task. While the ticket waits, such a button ends the wait, and the implementation continues afterwards; if such a write is rejected, the following tasks are rejected as in the order. The button on an implementation task only releases this task (before: its whole request task)
-  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
-  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the query variables and lock
-- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
-- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
-  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
-  - a covered task finished by hand no longer gets the rule installed on its gateway
-- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
 - device specific settings: export, import and snapshots (#5797)
   - admins export the stored settings as JSON file (format `fwo-device-specific-settings`, version 1) with one entry per level, addressed by natural keys (device type name and version, management name, management and gateway name) instead of database ids; `scCredential` is exported as credential name, secrets are never exported; levels of deleted objects are left out and reported
   - the import validates the whole file before anything is written (known keys, allowed levels, values like the settings page, unknown levels and credentials reported, never created), shows the added, changed and removed overrides per level and writes them in one transaction; mode merge (only the values of the file) or replace (the file is the complete state of the levels it names); at most 1 MiB and 10000 levels

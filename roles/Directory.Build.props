@@ -11,7 +11,7 @@
        (obj/project.assets.json). Whether the analyzer runs is decided at build time: other configurations remove it
        before compiling, even when a Release build reuses the result of a Debug restore. -->
   <ItemGroup>
-    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.36.0.15337" PrivateAssets="all" IncludeAssets="analyzers" />
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" PrivateAssets="all" IncludeAssets="analyzers" />
     <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)SonarAnalyzer.globalconfig" />
   </ItemGroup>
   <Target Name="RemoveSonarAnalyzerOutsideDebug" AfterTargets="ResolveLockFileAnalyzers" Condition="'$(Configuration)' != 'Debug'">

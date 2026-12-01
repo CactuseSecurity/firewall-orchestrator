@@ -9,7 +9,8 @@ public static class CheckPointLayerGuardSectionNameResolver
     /// <summary>Validates only referenced zone variables and renders the normalized section name.</summary>
     public static PositioningResult<string, CheckPointLayerGuardSectionNameFailureCategory> Resolve(
         CheckPointSectionNameTemplate template,
-        CreationRuleZoneInput? zoneInput)
+        CreationRuleZoneInput? zoneInput,
+        IReadOnlyDictionary<string, string>? zoneNameReplacements = null)
     {
         ArgumentNullException.ThrowIfNull(template);
 
@@ -25,6 +26,7 @@ public static class CheckPointLayerGuardSectionNameResolver
                 CheckPointSectionNameVariable.SourceZone,
                 zoneInput!.SourceZones,
                 zoneInput.SourceCoverage,
+                zoneNameReplacements,
                 out CheckPointLayerGuardSectionNameFailureCategory sourceFailure))
         {
             return Failure(sourceFailure);
@@ -36,6 +38,7 @@ public static class CheckPointLayerGuardSectionNameResolver
                 CheckPointSectionNameVariable.DestinationZone,
                 zoneInput!.DestinationZones,
                 zoneInput.DestinationCoverage,
+                zoneNameReplacements,
                 out CheckPointLayerGuardSectionNameFailureCategory destinationFailure))
         {
             return Failure(destinationFailure);
@@ -52,6 +55,7 @@ public static class CheckPointLayerGuardSectionNameResolver
         CheckPointSectionNameVariable variable,
         IReadOnlyCollection<PositioningZoneReference> zones,
         ZoneCoverage coverage,
+        IReadOnlyDictionary<string, string>? zoneNameReplacements,
         out CheckPointLayerGuardSectionNameFailureCategory failure)
     {
         if (coverage != ZoneCoverage.Complete)
@@ -84,7 +88,10 @@ public static class CheckPointLayerGuardSectionNameResolver
             return false;
         }
 
-        values.Add(variable, name);
+        string resolvedName = zoneNameReplacements is { Count: > 0 }
+            ? CheckPointZoneNameReplacer.Apply(name, zoneNameReplacements)
+            : name;
+        values.Add(variable, resolvedName);
         failure = default;
         return true;
     }

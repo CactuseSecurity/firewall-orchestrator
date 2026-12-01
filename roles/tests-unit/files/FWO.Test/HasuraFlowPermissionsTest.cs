@@ -21,7 +21,12 @@ namespace FWO.Test
         private static readonly List<string> kWorkflowRoles = ["approver", "implementer", "planner", "requester", "reviewer"];
         private static readonly List<string> kReqElementInsertRoles = ["approver", "modeller", "requester"];
         private static readonly List<string> kReqElementUpdateRoles = ["approver", "requester"];
-        private static readonly List<string> kFlowCatalogTables = ["nwobject", "svcobject", "timeobject"];
+        private static readonly List<string> kFlowCatalogTables = ["nwobject", "nwgroup", "nwgroup_member", "svcobject", "svcgroup", "svcgroup_member", "timeobject"];
+        private static readonly Dictionary<string, List<string>> kFlowGroupMemberRelationships = new()
+        {
+            ["nwgroup_member"] = ["nwgroup", "nwobject"],
+            ["svcgroup_member"] = ["svcgroup", "svcobject"]
+        };
         private static readonly List<string> kAuditorReadableFlowTables = ["nwobject", "nwgroup", "nwgroup_member", "svcobject", "svcgroup", "svcgroup_member", "timeobject"];
         private static readonly List<string> kWritePermissionKinds = ["insert_permissions", "update_permissions", "delete_permissions"];
         private static readonly List<string> kUnrestrictedReadRoles = ["middleware-server", "auditor"];
@@ -68,6 +73,31 @@ namespace FWO.Test
                         Assert.That(filter, Does.Contain(kNotRetiredCondition), $"flow.{tableName} / {role}");
                         Assert.That(filter, Does.Contain(kLiveStateCondition), $"flow.{tableName} / {role}");
                         Assert.That(filter, Does.Not.Contain(kNonNegativeProtocolCondition), $"flow.{tableName} / {role}");
+                    });
+                }
+            }
+        }
+
+        /// <summary>
+        /// A workflow role sees a group member only when both its group and its member object are visible
+        /// to it, so the group lookup of the approval editor never reveals a hidden or retired object.
+        /// </summary>
+        [Test]
+        public void FlowGroupMemberSelectFilters_HoldGroupAndMemberToBeingLive()
+        {
+            foreach ((string tableName, List<string> relationships) in kFlowGroupMemberRelationships)
+            {
+                JsonNode table = FindTable("flow", tableName);
+                foreach (string role in RolesWith(table, "select_permissions", kWorkflowRoles))
+                {
+                    string filter = Serialize(FindPermission(table, "select_permissions", role)?["filter"]);
+                    Assert.Multiple(() =>
+                    {
+                        foreach (string relationship in relationships)
+                        {
+                            Assert.That(filter, Does.Contain($"\"{relationship}\":{{\"_and\":[{{{kShownCondition}}},{{{kNotRetiredCondition}}},{{{kLiveStateCondition}}}]}}"),
+                                $"flow.{tableName} / {role} / {relationship}");
+                        }
                     });
                 }
             }

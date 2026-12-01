@@ -10,6 +10,9 @@
 - database: the table `time_object` moves from the `public` to the `firewall` schema, like the other firewall configuration tables in 9.2.1 (#5493)
   - the GraphQL names (`time_object`, `time_objects`) stay unchanged, API clients are not affected
   - direct SQL access needs `firewall.time_object` instead of `public.time_object`; unqualified references still work through the search path of the database
+- workflow fix: the approval task details no longer fail for workflow roles when loading the flow group lookup (since 9.9.1, #5864)
+  - API: the workflow roles (requester, approver, planner, implementer, reviewer) can read `flow.nwgroup`, `flow.svcgroup` and their member tables, limited to offered, not retired, live entries like the flow objects; a member is visible only when its group and its object are
+  - a failing catalog lookup in the elements editor is now reported, and the editor stays usable with the data loaded so far
 - UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
   - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
   - extra small popups keep their minimum height again

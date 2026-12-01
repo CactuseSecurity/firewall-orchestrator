@@ -27,6 +27,8 @@ remains effective and is shown as a dormant override that can be cleared there.
 | installOn | enum | ANY | All | All |
 | positioningAlgorithm | enum | DefaultEndOfRulebase | All | All |
 | checkPointLayerGuardSectionNameTemplate | string | `[@@SOURCE_ZONE@@] -> [@@DESTINATION_ZONE@@]` | All | All |
+| rulesetNameFormat | string | `{id}` | Global, device type, manager | Global to manager |
+| commonServiceRulesetNameFormat | string | `ComSvc {id}` | Global, device type, manager | Global to manager |
 | ruleLoggingOverride | enum | log | All | All |
 | serviceObjectCreation | enum | Supermanager | All | Global to manager |
 | addressObjectCreation | enum | Supermanager | All | Global to manager |
@@ -97,6 +99,22 @@ coverage and exactly one persisted zone. A fixed template therefore needs no zon
 matrix lookup. The rendered name is trimmed and uppercased once, while interior
 whitespace remains significant. The value inherits through Global > device type >
 manager > gateway like the other settings.
+
+On firewalls that group rules by ruleset (Guardicore), `rulesetNameFormat` names the
+ruleset the rules of a modelled connection are written to, with the placeholders
+`{name}` and `{id}` of the app of the connection (e.g. `{name} ({id})` for
+`Exchange (COM-1611)`; default `{id}`, the external app id). With the positioning
+algorithm `gcEndOfAppRulesetCommonSvc` the rules of common services go to a ruleset
+of their own named by `commonServiceRulesetNameFormat` (default `ComSvc {id}`); the
+Guardicore importer reads this format (importer role) to show these rulesets first
+within a section. Both formats follow the rules of `LabelValueFormat` (`{id}` exactly
+once and delimited, `{name}` at most once, at most 100 characters); the settings page
+and the import reject other formats, and an empty or invalid stored format falls back
+to the default. The firewall writer and the variance analysis read them with the
+effective settings of every task and analysis, so a change applies without a
+middleware restart, and rules in another ruleset are moved with the next request of
+their connection. The roles that run the variance analysis may read both formats and
+`positioningAlgorithm`.
 
 `provisioningExcludedObjectTypes` lists the group types of `ModellingTypes.ModObjectType`
 that the variance analysis does not request and the firewall write library does not write

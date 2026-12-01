@@ -469,6 +469,10 @@ else
         {
             DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5302"), true);
         }
+        catch (ArgumentException exception) when (IsRulesetNameFormatKey(exception.ParamName))
+        {
+            DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5306"), true);
+        }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), "", true);
@@ -478,6 +482,10 @@ else
             saving = false;
         }
     }
+
+    /// <summary>Whether an error of the shared value rules names a ruleset name format as its parameter.</summary>
+    private static bool IsRulesetNameFormatKey(string? key) =>
+        DeviceSpecificSettingValueRules.RulesetNameFormatKeys.Any(formatKey => formatKey.DatabaseKey == key);
 
     /// <summary>
     /// Checks the auto plan settings of all levels against the path analysis algorithm and the planning phases. A

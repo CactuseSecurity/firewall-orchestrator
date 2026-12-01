@@ -221,6 +221,8 @@ namespace FWO.Ui.Pages.Settings
             { "dss_templates", "H5194" },
             { "dss_positioning_algorithm", "H5195" },
             { "dss_cp_layer_guard_section_name_template", "H5199y" },
+            { "dss_ruleset_name_format", "H5200e" },
+            { "dss_common_service_ruleset_name_format", "H5200f" },
             { "dss_common_service_separation", "H5196" },
             { "dss_zone_from", "H5198" },
             { "dss_sc_url", "H5198a" },
@@ -309,6 +311,9 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningPositioningAlgorithm.AllowCategoryEndOfAppSectionDistinguishCommonServices, "dss_opt_allow_category"),
                     (ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices, "dss_opt_gc_end_of_app_ruleset_common_svc"))),
             CheckPointLayerGuardSectionNameTemplateField(),
+            RulesetNameFormatField(DeviceSpecificSettingKeys.RulesetNameFormat, "dss_ruleset_name_format", s => s.RulesetNameFormat),
+            RulesetNameFormatField(DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "dss_common_service_ruleset_name_format",
+                s => s.CommonServiceRulesetNameFormat),
             EnumField(DeviceSpecificSettingKeys.RuleLoggingOverride, "dss_logging", s => s.RuleLoggingOverride,
                 EnumOptions(
                     (ProvisioningLoggingMode.Log, "dss_opt_log"),
@@ -747,6 +752,22 @@ namespace FWO.Ui.Pages.Settings
                 DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate,
                 ValidateCheckPointLayerGuardSectionNameTemplate(value))
         };
+
+        /// <summary>
+        /// Creates a ruleset name format field ({name}, {id} of the app), set from Global down to the management, with the
+        /// format validation shared with the import.
+        /// </summary>
+        private static DeviceSpecificFieldDefinition RulesetNameFormatField(DeviceSpecificSettingKey<string> key, string textKey,
+            Func<GlobalDeviceSpecificSettings, string> get) => new()
+            {
+                Key = key,
+                LabelTextKey = textKey,
+                HelpTextKey = HelpKey(textKey),
+                Kind = DeviceSpecificFieldKind.Text,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                Read = get,
+                SetOverride = (changes, value) => changes.Set(key, (string)DeviceSpecificSettingValueRules.Normalize(key, value))
+            };
 
         /// <summary>Checks the template with the value rules shared with the import.</summary>
         private static string ValidateCheckPointLayerGuardSectionNameTemplate(string value) =>

@@ -23,7 +23,7 @@ def normalize_labels(native_config: GuardicoreConfig) -> list[LabelNormalized]:
 def normalize_config(
     native_config: GuardicoreConfig,
     mgm_details: ManagementController,
-    common_service_prefix: str = gc_const.GC_DEFAULT_COMMON_SERVICE_PREFIX,
+    common_service_ruleset_format: str = gc_const.GC_DEFAULT_COMMON_SERVICE_RULESET_FORMAT,
 ) -> FwConfigNormalized:
     """
     Normalize a Guardicore configuration.
@@ -35,7 +35,8 @@ def normalize_config(
     Args:
         native_config (GuardicoreConfig): The native Guardicore configuration.
         mgm_details (ManagementController): The management details object.
-        common_service_prefix (str): Prefix of the rulesets of common services, whose rulebases come first in a section.
+        common_service_ruleset_format (str): Format of the rulesets of common services ({name}, {id}), whose rulebases
+            come first in a section.
 
     Returns:
         FwConfigNormalized: The normalized configuration.
@@ -46,7 +47,7 @@ def normalize_config(
     collector.add_label_groups()
 
     service_objects: dict[str, ServiceObject] = {}
-    rulebases = normalize_rules(native_config, collector, mgm_details, service_objects, common_service_prefix)
+    rulebases = normalize_rules(native_config, collector, mgm_details, service_objects, common_service_ruleset_format)
 
     normalized_config.network_objects = collector.network_objects
     normalized_config.service_objects = service_objects

@@ -9786,6 +9786,7 @@
                     "filter": {
                       "config_key": {
                         "_in": [
+                          "commonServiceRulesetNameFormat",
                           "importerHostName",
                           "sshLegacyKeyExchange"
                         ]
@@ -9817,11 +9818,14 @@
                     "filter": {
                       "config_key": {
                         "_in": [
+                          "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
+                          "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
-                          "resolveServiceGroups"
+                          "resolveServiceGroups",
+                          "rulesetNameFormat"
                         ]
                       }
                     }
@@ -9839,11 +9843,14 @@
                     "filter": {
                       "config_key": {
                         "_in": [
+                          "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
+                          "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
-                          "resolveServiceGroups"
+                          "resolveServiceGroups",
+                          "rulesetNameFormat"
                         ]
                       }
                     }
@@ -9861,11 +9868,14 @@
                     "filter": {
                       "config_key": {
                         "_in": [
+                          "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
+                          "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
-                          "resolveServiceGroups"
+                          "resolveServiceGroups",
+                          "rulesetNameFormat"
                         ]
                       }
                     }
@@ -9883,11 +9893,14 @@
                     "filter": {
                       "config_key": {
                         "_in": [
+                          "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
+                          "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
-                          "resolveServiceGroups"
+                          "resolveServiceGroups",
+                          "rulesetNameFormat"
                         ]
                       }
                     }

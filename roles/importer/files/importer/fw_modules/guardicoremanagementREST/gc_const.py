@@ -39,9 +39,14 @@ GC_ANY_OBJECT_NAME = "Any"
 GC_ANY_SERVICE_UID = "any"
 GC_ANY_SERVICE_NAME = "Any"
 GC_RULESET_NAME_NONE = ""
-# prefix of the rulesets FWO writes common services to (config modComSvcSectionPrefix); their rulebases come first in a section
-GC_COMMON_SERVICE_PREFIX_CONFIG_KEY = "modComSvcSectionPrefix"
-GC_DEFAULT_COMMON_SERVICE_PREFIX = "ComSvc"
+# device type id of Guardicore managements (stm_dev_typ, DeviceTypeIds.kGuardicoreManagement in C#)
+GC_MANAGEMENT_DEVICE_TYPE_ID = 33
+# format of the rulesets FWO writes common services to (device specific setting commonServiceRulesetNameFormat, placeholders
+# {name} and {id} of the app); their rulebases come first in a section
+GC_COMMON_SERVICE_RULESET_FORMAT_SETTING_KEY = "commonServiceRulesetNameFormat"
+GC_DEFAULT_COMMON_SERVICE_RULESET_FORMAT = "ComSvc {id}"
+GC_RULESET_FORMAT_ID_PLACEHOLDER = "{id}"
+GC_RULESET_FORMAT_NAME_PLACEHOLDER = "{name}"
 # rule side fields the importer cannot express as addresses (e.g. processes, domains) become an empty placeholder
 # group each, so that the side neither turns into "any" nor silently loses them
 GC_UNSUPPORTED_UID_PREFIX = "unsupported:"

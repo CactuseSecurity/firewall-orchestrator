@@ -186,15 +186,17 @@
     request task data can be changed by several roles, the writer only writes and renames labels whose LabelName and
     FormerLabelName stand for the group of the task (GrpName) by the configured format
 - Guardicore rule positioning by app ruleset (issue #5829): new device specific positioning algorithm
-  gcEndOfAppRulesetCommonSvc. The writer puts the rules of a connection into the ruleset named like the App label of its
-  owner by the App label value format of #5821 (e.g. "Exchange (COM-1611)" for "{name} ({id})", the bare app id for the
-  default "{id}"), those of common services into "<prefix> <app id>" (e.g. "ComSvc COM-1611") with the new modelling setting
-  modComSvcSectionPrefix (default ComSvc); Guardicore creates a missing ruleset with its first rule and appends new rules
-  at its end. The default algorithm keeps the ruleset named by the app id. The variance analysis requests a connection
-  again if one of its rules lies in another ruleset (e.g. after switching the algorithm, changing the App label value format, renaming the app or turning the
-  connection into a common service; compared ignoring case, as the writer does), and the writer moves the rules there
-  by replacing them. The importer orders the
-  rulebases of a section with the rulesets of common services (by the configured prefix) first, then alphabetically
+  gcEndOfAppRulesetCommonSvc. The rulesets are named by the new device specific settings rulesetNameFormat (default
+  "{id}", the bare app id; e.g. "Exchange (COM-1611)" for "{name} ({id})") and, for the rules of common services with this
+  algorithm, commonServiceRulesetNameFormat (default "ComSvc {id}", e.g. "ComSvc COM-1611"), set per device type or
+  management with the placeholders {name} and {id} of the app; Guardicore creates a missing ruleset with its first rule
+  and appends new rules at its end. The firewall writer and the variance analysis read the formats with every task and
+  analysis, so a change applies without restart. The variance analysis requests a connection again if one of its rules
+  lies in another ruleset (e.g. after switching the algorithm or a format, renaming the app or turning the connection
+  into a common service; compared ignoring case, as the writer does), and the writer moves the rules there by replacing
+  them. The roles running the variance analysis may now read positioningAlgorithm and both formats, so that the analysis
+  of a modeller uses the algorithm of the management. The importer orders the rulebases of a section with the rulesets of
+  the common service format first, then alphabetically
 - Guardicore importer and firewall write: the label and rule lists are paged with start_at/max_results as the Centra API
   v4.0 documents them, together with offset/limit for older releases; the importer fails instead of importing objects
   twice if a page repeats objects read before, i.e. the management ignores the paging parameters. A label of a rule

@@ -22,6 +22,14 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> CheckPointLayerGuardSectionNameTemplate =
         new("checkPointLayerGuardSectionNameTemplate", AllScopeTypes);
 
+    /// <summary>Format of the ruleset of the rules of a connection by the name and id of its app, see <see cref="RulesetNameFormats"/>.</summary>
+    public static readonly DeviceSpecificSettingKey<string> RulesetNameFormat =
+        new("rulesetNameFormat", ManagerScopeTypes);
+
+    /// <summary>Format of the ruleset of the rules of a common service, see <see cref="RulesetNameFormats"/>.</summary>
+    public static readonly DeviceSpecificSettingKey<string> CommonServiceRulesetNameFormat =
+        new("commonServiceRulesetNameFormat", ManagerScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
 
@@ -156,6 +164,8 @@ public static class DeviceSpecificSettingKeys
         InstallOn,
         PositioningAlgorithm,
         CheckPointLayerGuardSectionNameTemplate,
+        RulesetNameFormat,
+        CommonServiceRulesetNameFormat,
         RuleLoggingOverride,
         ServiceObjectCreation,
         AddressObjectCreation,

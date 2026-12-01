@@ -90,36 +90,38 @@ namespace FWO.Test
 
         /// <summary>
         /// The context of a connection of the app Exchange with the positioning algorithm of app rulesets, by default with
-        /// the App label value format "{name} ({id})".
+        /// the ruleset name format "{name} ({id})" and the default format of common services.
         /// </summary>
-        private static FirewallWriteContext AppRulesetContext(bool isCommonService = false, string? prefix = null, string? appValueFormat = kNameAndIdFormat) =>
+        private static FirewallWriteContext AppRulesetContext(bool isCommonService = false, string commonServiceFormat = RulesetNameFormats.kDefaultCommonService,
+            string rulesetFormat = kNameAndIdFormat) =>
             Context() with
             {
                 Settings = new GatewayDeviceSpecificSettings
                 {
                     FwWriteDeleteObjects = true,
-                    PositioningAlgorithm = ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices
+                    PositioningAlgorithm = ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices,
+                    RulesetNameFormat = rulesetFormat,
+                    CommonServiceRulesetNameFormat = commonServiceFormat
                 },
                 ExtAppId = "COM-1611",
                 AppName = "Exchange",
-                IsCommonService = isCommonService,
-                RulesetFormat = new(appValueFormat, prefix)
+                IsCommonService = isCommonService
             };
 
         private static List<string> CreatedRulesets(FirewallSimulation simulation) =>
             [.. Calls(simulation, Method.Post, kRulesPath).Select(request => JsonNode.Parse(request.Body!)!["ruleset_name"]!.GetValue<string>()).Distinct()];
 
-        [TestCase(false, null, kNameAndIdFormat, "Exchange (COM-1611)")]
-        [TestCase(true, null, kNameAndIdFormat, "ComSvc COM-1611")]
-        [TestCase(true, " CS ", kNameAndIdFormat, "CS COM-1611")]
-        [TestCase(false, null, null, "COM-1611")]
-        [TestCase(true, null, "{id}", "ComSvc COM-1611")]
-        [TestCase(false, null, "{id} - {name}", "COM-1611 - Exchange")]
-        public async Task AppRulesets_NameTheAppAndSeparateCommonServices(bool isCommonService, string? prefix, string? appValueFormat, string expectedRuleset)
+        [TestCase(false, RulesetNameFormats.kDefaultCommonService, kNameAndIdFormat, "Exchange (COM-1611)")]
+        [TestCase(true, RulesetNameFormats.kDefaultCommonService, kNameAndIdFormat, "ComSvc COM-1611")]
+        [TestCase(true, " CS {name} ({id}) ", kNameAndIdFormat, "CS Exchange (COM-1611)")]
+        [TestCase(false, RulesetNameFormats.kDefaultCommonService, "", "COM-1611")]
+        [TestCase(true, "", "{id}", "ComSvc COM-1611")]
+        [TestCase(false, RulesetNameFormats.kDefaultCommonService, "{id} - {name}", "COM-1611 - Exchange")]
+        public async Task AppRulesets_NameTheAppAndSeparateCommonServices(bool isCommonService, string commonServiceFormat, string rulesetFormat, string expectedRuleset)
         {
             FirewallSimulation simulation = Simulation([]);
 
-            ModifyFirewallResult result = await Write(simulation, AccessTask(), AppRulesetContext(isCommonService, prefix, appValueFormat));
+            ModifyFirewallResult result = await Write(simulation, AccessTask(), AppRulesetContext(isCommonService, commonServiceFormat, rulesetFormat));
 
             Assert.Multiple(() =>
             {

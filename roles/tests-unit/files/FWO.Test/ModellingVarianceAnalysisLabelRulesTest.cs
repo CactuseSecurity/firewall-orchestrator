@@ -94,11 +94,13 @@ namespace FWO.Test
 
         private static async Task<ModellingVarianceResult> Analyse(ModellingConnection connection, Rule rule, bool areasAsLabels = false,
             int deviceTypeId = FirewallVendors.kGuardicoreManagement, bool labelBasedModelling = true, Action<SimulatedUserConfig>? configure = null,
-            ProvisioningPositioningAlgorithm positioningAlgorithm = ProvisioningPositioningAlgorithm.DefaultEndOfRulebase)
+            ProvisioningPositioningAlgorithm positioningAlgorithm = ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+            Action<InMemoryDeviceSpecificSettingsApiConnection>? configureSettings = null)
         {
             ModellingVarianceAnalysisTestApiConn api = new() { ManagementDeviceTypeId = deviceTypeId, Rules = [rule] };
             api.Settings.SetValue(1, DeviceSpecificSettingKeys.ModellingImplementNetworkAreaObjects, areasAsLabels);
             api.Settings.SetValue(1, DeviceSpecificSettingKeys.PositioningAlgorithm, positioningAlgorithm);
+            configureSettings?.Invoke(api.Settings);
             SimulatedUserConfig userConfig = new()
             {
                 RuleRecognitionOption = kRecognitionOption,
@@ -159,8 +161,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// With the app ruleset algorithm a rule has to lie in the ruleset of its app, named by the App label value format
-        /// (common services in the one of the prefix and the app id); a rule in another ruleset differs, so that the connection is
+        /// With the app ruleset algorithm a rule has to lie in the ruleset of its app, named by the ruleset name formats of the
+        /// management (common services by their own format); a rule in another ruleset differs, so that the connection is
         /// requested again and its rules are moved.
         /// </summary>
         [TestCase(false, "Exchange (COM-1611)", true)]
@@ -173,24 +175,37 @@ namespace FWO.Test
         public async Task Rules_HaveToLieInTheRulesetOfTheirApp(bool isCommonService, string rulesetName, bool implemented)
         {
             ModellingVarianceResult result = await Analyse(ExchangeConnection(isCommonService), RuleInRuleset(rulesetName),
-                configure: config => config.AppLabelValueFormat = kNameAndId,
-                positioningAlgorithm: ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices);
+                positioningAlgorithm: ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices,
+                configureSettings: settings => settings.SetValue(1, DeviceSpecificSettingKeys.RulesetNameFormat, kNameAndId));
 
             Assert.That(result.RuleDifferences, implemented ? Is.Empty : Is.Not.Empty);
         }
 
         /// <summary>
-        /// The app ruleset follows the App label value format: with the default format "{id}" it is the bare app id, so a
-        /// rule in the ruleset "app name (app id)" written with another format is requested again.
+        /// The rulesets follow the formats of the management, not the App label value format: by default the bare app id and
+        /// "ComSvc" with the app id, a format set on the management level replaces the one of the device type.
         /// </summary>
-        [TestCase(false, "COM-1611", true)]
-        [TestCase(true, "ComSvc COM-1611", true)]
-        [TestCase(false, "Exchange (COM-1611)", false)]
-        [TestCase(true, "CS COM-1611", false)]
-        public async Task Rules_FollowTheAppLabelValueFormat(bool isCommonService, string rulesetName, bool implemented)
+        [TestCase(false, null, null, "COM-1611", true)]
+        [TestCase(true, null, null, "ComSvc COM-1611", true)]
+        [TestCase(false, null, null, "Exchange (COM-1611)", false)]
+        [TestCase(true, null, "CS {name} [{id}]", "CS Exchange [COM-1611]", true)]
+        [TestCase(true, null, "CS {name} [{id}]", "ComSvc COM-1611", false)]
+        [TestCase(false, "{id} - {name}", null, "COM-1611 - Exchange", true)]
+        public async Task Rules_FollowTheRulesetNameFormatsOfTheManagement(bool isCommonService, string? rulesetFormat, string? commonServiceFormat,
+            string rulesetName, bool implemented)
         {
             ModellingVarianceResult result = await Analyse(ExchangeConnection(isCommonService), RuleInRuleset(rulesetName),
-                positioningAlgorithm: ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices);
+                configure: config => config.AppLabelValueFormat = kNameAndId,
+                positioningAlgorithm: ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices,
+                configureSettings: settings =>
+                {
+                    settings.AddNode(2, DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement.ToString(), 1);
+                    settings.AddNode(3, DeviceSpecificScopeType.Management, "1", 2);
+                    settings.SetValue(2, DeviceSpecificSettingKeys.RulesetNameFormat, "unused {id}");
+                    settings.SetValue(2, DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "unused {id}");
+                    settings.SetValue(3, DeviceSpecificSettingKeys.RulesetNameFormat, rulesetFormat ?? RulesetNameFormats.kDefault);
+                    settings.SetValue(3, DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, commonServiceFormat ?? RulesetNameFormats.kDefaultCommonService);
+                });
 
             Assert.That(result.RuleDifferences, implemented ? Is.Empty : Is.Not.Empty);
         }

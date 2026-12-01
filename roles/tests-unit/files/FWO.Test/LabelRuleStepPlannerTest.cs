@@ -164,21 +164,25 @@ namespace FWO.Test
         private const ProvisioningPositioningAlgorithm kAppRulesets = ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices;
         private const string kNameAndId = "{name} ({id})";
 
-        [TestCase(ProvisioningPositioningAlgorithm.Undefined, false, null, null, kAppId)]
-        [TestCase(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, true, kNameAndId, "CS", kAppId)]
-        [TestCase(kAppRulesets, false, kNameAndId, null, "Exchange (APP-1234)")]
-        [TestCase(kAppRulesets, false, null, null, kAppId)]
-        [TestCase(kAppRulesets, true, kNameAndId, null, "ComSvc APP-1234")]
-        [TestCase(kAppRulesets, true, kNameAndId, " CS ", "CS APP-1234")]
+        [TestCase(ProvisioningPositioningAlgorithm.Undefined, false, RulesetNameFormats.kDefault, kNameAndId, kAppId)]
+        [TestCase(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, true, kNameAndId, "CS {id}", "Exchange (APP-1234)")]
+        [TestCase(kAppRulesets, false, kNameAndId, "CS {id}", "Exchange (APP-1234)")]
+        [TestCase(kAppRulesets, false, RulesetNameFormats.kDefault, "CS {id}", kAppId)]
+        [TestCase(kAppRulesets, true, kNameAndId, RulesetNameFormats.kDefaultCommonService, "ComSvc APP-1234")]
+        [TestCase(kAppRulesets, true, kNameAndId, " CS {name} ({id}) ", "CS Exchange (APP-1234)")]
         public void RuleSteps_NameTheRulesetByThePositioningAlgorithm(ProvisioningPositioningAlgorithm algorithm, bool isCommonService,
-            string? appValueFormat, string? prefix, string expectedRuleset)
+            string rulesetFormat, string commonServiceFormat, string expectedRuleset)
         {
             FirewallWriteContext context = Context() with
             {
-                Settings = new GatewayDeviceSpecificSettings { PositioningAlgorithm = algorithm },
+                Settings = new GatewayDeviceSpecificSettings
+                {
+                    PositioningAlgorithm = algorithm,
+                    RulesetNameFormat = rulesetFormat,
+                    CommonServiceRulesetNameFormat = commonServiceFormat
+                },
                 AppName = "Exchange",
-                IsCommonService = isCommonService,
-                RulesetFormat = new(appValueFormat, prefix)
+                IsCommonService = isCommonService
             };
 
             List<FirewallWriteStep> ruleSteps = [.. Plan(AccessTask(Service(kTcp, 443), Service(kUdp, 53)), context)

@@ -4,6 +4,7 @@ using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
 using FWO.ExternalSystems.FirewallWrite;
+using FWO.Services.DeviceSpecificSettings;
 using FWO.Ui.Pages.Settings;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -26,7 +27,8 @@ internal class DeviceSpecificSettingsGuardicoreTest
     ];
     private static readonly List<string> kExpectedKeys =
     [
-        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "ruleLoggingOverride",
+        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "rulesetNameFormat", "commonServiceRulesetNameFormat",
+        "ruleLoggingOverride",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
         "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",
@@ -42,7 +44,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static readonly HashSet<string> kManagerConfigKeys =
     [
         "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
+        "rulesetNameFormat", "commonServiceRulesetNameFormat", "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
         "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "scUrl", "scCredential", "scLookupRequesterId"
@@ -191,6 +193,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
             DeviceSpecificFieldKind.StringList => field.Key == DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes ? "AppRole,NetworkArea" : "profile1,profile2",
             DeviceSpecificFieldKind.FirewallEndpoint => "POST custom-endpoint",
             DeviceSpecificFieldKind.Number => "42",
+            DeviceSpecificFieldKind.Text when DeviceSpecificSettingValueRules.RulesetNameFormatKeys.Contains(field.Key) => "custom {name} ({id})",
             _ => "custom value"
         };
         DeviceSpecificSettingsChangeSet changes = new(new DeviceSpecificSettingsScope

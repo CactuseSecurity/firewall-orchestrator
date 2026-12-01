@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -69,13 +70,34 @@ def get_rulebase_name(rule: GcRule) -> str:
     return f"{name} {ruleset_name}" if ruleset_name else name
 
 
-def get_rulebase_sort_key(rule: GcRule, common_service_prefix: str) -> tuple[int, bool, str]:
+def get_effective_ruleset_format(ruleset_format: str | None) -> str:
     """
-    Order the rulebases by section, within a section the rulesets of common services (named with the prefix) first,
-    then alphabetically by ruleset, e.g. "04 Allow ComSvc COM-1613" before "04 Allow Exchange (COM-1611)".
+    Return the configured format of the common service rulesets, the default if it is empty or cannot name a ruleset per
+    app: it needs {id} exactly once and {name} at most once (the FWO settings check the format in full on saving).
+    """
+    trimmed = (ruleset_format or "").strip()
+    id_count = trimmed.count(gc_const.GC_RULESET_FORMAT_ID_PLACEHOLDER)
+    name_count = trimmed.count(gc_const.GC_RULESET_FORMAT_NAME_PLACEHOLDER)
+    if id_count != 1 or name_count > 1:
+        return gc_const.GC_DEFAULT_COMMON_SERVICE_RULESET_FORMAT
+    return trimmed
+
+
+def get_ruleset_pattern(ruleset_format: str) -> re.Pattern[str]:
+    """Return the pattern of the ruleset names of a format, e.g. "ComSvc .+" for "ComSvc {id}"."""
+    placeholders = (gc_const.GC_RULESET_FORMAT_ID_PLACEHOLDER, gc_const.GC_RULESET_FORMAT_NAME_PLACEHOLDER)
+    parts = re.split(r"(\{id\}|\{name\})", get_effective_ruleset_format(ruleset_format))
+    return re.compile("".join(".+" if part in placeholders else re.escape(part) for part in parts))
+
+
+def get_rulebase_sort_key(rule: GcRule, common_service_pattern: re.Pattern[str]) -> tuple[int, bool, str]:
+    """
+    Order the rulebases by section, within a section the rulesets of common services (named by the common service
+    ruleset format) first, then alphabetically by ruleset, e.g. "04 Allow ComSvc COM-1613" before
+    "04 Allow Exchange (COM-1611)".
     """
     ruleset_name = get_ruleset_name(rule)
-    is_common_service = ruleset_name.startswith(f"{common_service_prefix} ")
+    is_common_service = common_service_pattern.fullmatch(ruleset_name) is not None
     return get_section(rule).number, not is_common_service, ruleset_name
 
 
@@ -196,7 +218,7 @@ def normalize_rules(
     collector: GcNetworkObjectCollector,
     mgm_details: ManagementController,
     service_objects: dict[str, ServiceObject],
-    common_service_prefix: str = gc_const.GC_DEFAULT_COMMON_SERVICE_PREFIX,
+    common_service_ruleset_format: str = gc_const.GC_DEFAULT_COMMON_SERVICE_RULESET_FORMAT,
 ) -> list[Rulebase]:
     """
     Normalize the Guardicore segmentation rules into one rulebase per section and ruleset, sorted by section, within a
@@ -206,6 +228,7 @@ def normalize_rules(
     The services used by the rules are added to service_objects.
     """
     rule_installon = get_rule_installon(mgm_details)
+    common_service_pattern = get_ruleset_pattern(common_service_ruleset_format)
     rulebases: dict[str, Rulebase] = {}
     sort_keys: dict[str, tuple[int, bool, str]] = {}
     for rule in native_config.rules:
@@ -219,7 +242,7 @@ def normalize_rules(
         rulebase = rulebases.setdefault(
             rulebase_name, Rulebase(uid=rulebase_name, name=rulebase_name, mgm_uid=mgm_details.uid, rules={})
         )
-        sort_keys.setdefault(rulebase_name, get_rulebase_sort_key(rule, common_service_prefix))
+        sort_keys.setdefault(rulebase_name, get_rulebase_sort_key(rule, common_service_pattern))
         rulebase.rules[rule.id] = normalize_rule(rule, collector, services, rule_installon)
     return [rulebases[name] for name in sorted(rulebases, key=lambda name: sort_keys[name])]
 

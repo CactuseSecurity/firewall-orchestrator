@@ -20,9 +20,10 @@ namespace FWO.Test
         private const string kValueTable = "device_specific_config_value";
         private const string kAuditorRole = "auditor";
         private const string kImporterRole = "importer";
-        private const string kImporterSettingsFilter = "{\"config_key\":{\"_in\":[\"importerHostName\",\"sshLegacyKeyExchange\"]}}";
+        private const string kImporterSettingsFilter =
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
-            "{\"config_key\":{\"_in\":[\"fwWriteDeleteObjects\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\"]}}";
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
         private const string kModellerRole = "modeller";
         private const string kRecertifierRole = "recertifier";
         private const string kReporterRole = "reporter";

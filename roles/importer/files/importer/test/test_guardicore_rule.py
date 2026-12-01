@@ -10,6 +10,7 @@ from fw_modules.guardicoremanagementREST.gc_rule import (
     get_rule_installon,
     get_rule_track,
     get_rulebase_name,
+    get_ruleset_pattern,
     get_side_labels,
     normalize_rules,
 )
@@ -96,12 +97,12 @@ class TestNormalizeRules:
         native_config = GuardicoreConfig.model_validate({"rules": rules})
 
         rulebases = normalize_rules(native_config, GcNetworkObjectCollector(native_config), management_controller, {})
-        renamed_prefix = normalize_rules(
+        other_format = normalize_rules(
             native_config,
             GcNetworkObjectCollector(native_config),
             management_controller,
             {},
-            common_service_prefix="CS",
+            common_service_ruleset_format="{name} ({id})",
         )
 
         assert [rulebase.name for rulebase in rulebases] == [
@@ -111,11 +112,34 @@ class TestNormalizeRules:
             "04 Allow Speiseplan (COM-1613)",
             "06 Block ComSvc Late",
         ]
-        assert renamed_prefix[0].name == "04 Allow Adressbuch (COM-1600)", "the configured prefix decides"
+        assert [rulebase.name for rulebase in other_format][:2] == [
+            "04 Allow Adressbuch (COM-1600)",
+            "04 Allow Speiseplan (COM-1613)",
+        ], "the configured format decides which rulesets are common services"
         assert [link.to_rulebase_uid for link in build_rulebase_links(rulebases)][:2] == [
             "04 Allow ComSvc COM-1611",
             "04 Allow ComSvc COM-1613",
         ]
+
+    @pytest.mark.parametrize(
+        ("ruleset_format", "ruleset_name", "expected"),
+        [
+            ("ComSvc {id}", "ComSvc COM-1611", True),
+            ("ComSvc {id}", "ComSvcX COM-1611", False),
+            ("ComSvc {id}", "Exchange (COM-1611)", False),
+            ("CS {name} [{id}]", "CS Exchange [COM-1611]", True),
+            ("CS {name} [{id}]", "CS COM-1611", False),
+            ("{id} (C.S.)", "COM-1611 (C.S.)", True),
+            ("{id} (C.S.)", "COM-1611 (CxS.)", False),
+            ("", "ComSvc COM-1611", True),
+            ("no id", "ComSvc COM-1611", True),
+            ("{id} {id}", "ComSvc COM-1611", True),
+        ],
+    )
+    def test_ruleset_pattern_matches_the_names_of_the_format(
+        self, ruleset_format: str, ruleset_name: str, expected: bool
+    ) -> None:
+        assert (get_ruleset_pattern(ruleset_format).fullmatch(ruleset_name) is not None) is expected
 
     def test_rules_are_split_into_sorted_rulebases(self, management_controller: ManagementController) -> None:
         native_config = GuardicoreConfig.model_validate(

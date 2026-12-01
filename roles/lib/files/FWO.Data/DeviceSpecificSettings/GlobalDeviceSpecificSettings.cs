@@ -17,6 +17,12 @@ public class GlobalDeviceSpecificSettings
 
     public string CheckPointLayerGuardSectionNameTemplate { get; set; } = CheckPointLayerGuardSettingDefaults.kSectionNameTemplate;
 
+    /// <summary>Format of the ruleset of the rules of a connection, e.g. "{name} ({id})"; see <see cref="RulesetNameFormats"/>.</summary>
+    public string RulesetNameFormat { get; set; } = RulesetNameFormats.kDefault;
+
+    /// <summary>Format of the ruleset of the rules of a common service, e.g. "ComSvc {id}"; see <see cref="RulesetNameFormats"/>.</summary>
+    public string CommonServiceRulesetNameFormat { get; set; } = RulesetNameFormats.kDefaultCommonService;
+
     public ProvisioningLoggingMode RuleLoggingOverride { get; set; } = ProvisioningLoggingMode.Log;
 
     public ProvisioningObjectCreationMode ServiceObjectCreation { get; set; } = ProvisioningObjectCreationMode.Supermanager;

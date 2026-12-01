@@ -218,19 +218,30 @@ class TestFwCommon:
         fetch.assert_called_once_with("https://mock.example.com:443", "mock-user", "mock-secret")
 
     @pytest.mark.parametrize(
-        ("configured", "expected"), [("CS", "CS"), (" Shared ", "Shared"), ("", "ComSvc"), (None, "ComSvc")]
+        ("configured", "expected"),
+        [
+            ("CS {name} ({id})", "CS {name} ({id})"),
+            (" Shared {id} ", "Shared {id}"),
+            ("", "ComSvc {id}"),
+            (None, "ComSvc {id}"),
+            (42, "ComSvc {id}"),
+            ("without id", "ComSvc {id}"),
+        ],
     )
-    def test_common_service_prefix_comes_from_the_config(
+    def test_common_service_ruleset_format_comes_from_the_device_specific_settings(
         self,
         import_state_controller: ImportStateController,
         mocker: MockerFixture,
-        configured: str | None,
+        configured: object,
         expected: str,
     ) -> None:
-        get_value = mocker.patch.object(import_state_controller.api_call, "get_config_value", return_value=configured)
+        settings = {} if configured is None else {"commonServiceRulesetNameFormat": configured}
+        get_settings = mocker.patch.object(ManagementController, "get_importer_settings", return_value=settings)
 
-        assert fwcommon.get_common_service_prefix(import_state_controller) == expected
-        get_value.assert_called_once_with(key="modComSvcSectionPrefix")
+        assert fwcommon.get_common_service_ruleset_format(import_state_controller) == expected
+        get_settings.assert_called_once_with(
+            import_state_controller.api_connection, import_state_controller.state.mgm_details.mgm_id, 33
+        )
 
     def test_get_config_rejects_invalid_native_config(
         self, import_state_controller: ImportStateController, mocker: MockerFixture

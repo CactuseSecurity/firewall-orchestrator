@@ -3,7 +3,6 @@
 @using FWO.Basics
 @using FWO.Data
 @using FWO.Data.Labelling
-@using FWO.ExternalSystems.FirewallWrite
 @using FWO.Data.Middleware
 @using FWO.Middleware.Client
 @using FWO.Services
@@ -51,9 +50,6 @@
         </SettingsRow>
         <SettingsRow LabelKey="groupLabelValueFormat" TooltipKey="H5604b" LabelFor="groupLabelValueFormat">
             <input id="groupLabelValueFormat" type="text" maxlength="@LabelValueFormat.kMaxFormatLength" class="form-control form-control-sm settings-input-md" @bind="configData!.GroupLabelValueFormat" />
-        </SettingsRow>
-        <SettingsRow LabelKey="modComSvcSectionPrefix" TooltipKey="H5604c" LabelFor="modComSvcSectionPrefix">
-            <input id="modComSvcSectionPrefix" type="text" maxlength="@GuardicoreRulesets.kMaxCommonServicePrefixLength" class="form-control form-control-sm settings-input-md" @bind="configData!.ModComSvcSectionPrefix" />
         </SettingsRow>
         <hr />
         <SettingsRow LabelKey="overviewDisplayLines" TooltipKey="H5605" Marked="true" LabelFor="overviewDisplayLines">
@@ -547,8 +543,6 @@ else
         configData!.VarianceAnalysisStartAt = varAnalysisDate.Date.Add(varAnalysisTime.TimeOfDay);
         configData!.RuleRecognitionOption = JsonSerializer.Serialize(ruleRecognitionOption);
         configData!.GroupLabelValueFormat = configData.GroupLabelValueFormat.Trim();
-        // an empty prefix would mix the rulesets of common services with those of the apps
-        configData!.ModComSvcSectionPrefix = GuardicoreRulesets.EffectivePrefix(configData.ModComSvcSectionPrefix);
     }
 
     private string PrepareAreas(List<CommonArea> areas, List<CommonArea> areasToDelete)

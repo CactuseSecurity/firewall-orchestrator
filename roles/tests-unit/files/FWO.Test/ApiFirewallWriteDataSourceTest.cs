@@ -72,7 +72,7 @@ namespace FWO.Test
         {
             try
             {
-                await new ApiFirewallWriteDataSource(api, null, naming).LoadContext(task ?? RuleTask());
+                await new ApiFirewallWriteDataSource(api, naming).LoadContext(task ?? RuleTask());
                 return null;
             }
             catch (FirewallWriteException exception)
@@ -98,8 +98,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// The ruleset of the rules of a connection is named by the app name, its common service flag and the configured
-        /// App label value format and common service prefix, which the context passes on.
+        /// The ruleset of the rules of a connection is named by the app name, its common service flag and the ruleset name
+        /// formats of the device specific settings, which the context passes on.
         /// </summary>
         [Test]
         public async Task RuleTasksOfLabelWriters_TakeWhatNamesTheAppRuleset()
@@ -107,15 +107,38 @@ namespace FWO.Test
             InMemoryDeviceSpecificSettingsApiConnection api = GuardicoreApi();
             api.Connections[0].App.Name = " Exchange ";
             api.Connections[0].IsCommonService = true;
-            GuardicoreRulesetFormat format = new("{name} ({id})", "CS");
+            api.SetValue(1, DeviceSpecificSettingKeys.RulesetNameFormat, "{name} ({id})");
+            api.SetValue(1, DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "CS {id}");
 
-            FirewallWriteContext context = await new ApiFirewallWriteDataSource(api, format).LoadContext(RuleTask());
+            FirewallWriteContext context = await new ApiFirewallWriteDataSource(api).LoadContext(RuleTask());
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(context.AppName, Is.EqualTo("Exchange"));
                 Assert.That(context.IsCommonService, Is.True);
-                Assert.That(context.RulesetFormat, Is.EqualTo(format));
+                Assert.That(context.Settings.RulesetNameFormat, Is.EqualTo("{name} ({id})"));
+                Assert.That(context.Settings.CommonServiceRulesetNameFormat, Is.EqualTo("CS {id}"));
+            }
+        }
+
+        /// <summary>
+        /// The ruleset name formats are read with every task: a format changed after the data source was created applies to the
+        /// next task without restart.
+        /// </summary>
+        [Test]
+        public async Task RulesetNameFormats_ChangedAtRuntime_ApplyToTheNextTask()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = GuardicoreApi();
+            ApiFirewallWriteDataSource dataSource = new(api);
+            FirewallWriteContext before = await dataSource.LoadContext(RuleTask());
+
+            api.SetValue(1, DeviceSpecificSettingKeys.RulesetNameFormat, "{name} ({id})");
+            FirewallWriteContext after = await dataSource.LoadContext(RuleTask());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(before.Settings.RulesetNameFormat, Is.EqualTo(RulesetNameFormats.kDefault));
+                Assert.That(after.Settings.RulesetNameFormat, Is.EqualTo("{name} ({id})"));
             }
         }
 
@@ -178,7 +201,7 @@ namespace FWO.Test
         public async Task GroupTasks_TakeOnlyLabelsOfTheirGroup()
         {
             ModelledObjectNaming naming = new(null, "{name} ({id})");
-            FirewallWriteContext context = await new ApiFirewallWriteDataSource(GuardicoreGroupApi("AppRole: Web (AR1)", "AppRole: AR1"), null, naming)
+            FirewallWriteContext context = await new ApiFirewallWriteDataSource(GuardicoreGroupApi("AppRole: Web (AR1)", "AppRole: AR1"), naming)
                 .LoadContext(GroupTask());
 
             using (Assert.EnterMultipleScope())

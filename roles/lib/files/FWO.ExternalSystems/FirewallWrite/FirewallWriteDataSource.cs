@@ -42,12 +42,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// specific settings resolved along Global, device type, management and gateway.
     /// </summary>
     /// <param name="apiConnection">Api connection.</param>
-    /// <param name="rulesetFormat">Configured App label value format (appLabelValueFormat) and prefix of the Guardicore rulesets of
-    /// common services (modComSvcSectionPrefix), which name the Guardicore rulesets; null for the defaults.</param>
     /// <param name="naming">Configured connection marker and group label value format, by which the variance analysis names the
     /// connections and labels of its tasks; null for the defaults.</param>
-    public sealed class ApiFirewallWriteDataSource(ApiConnection apiConnection, GuardicoreRulesetFormat? rulesetFormat = null,
-        ModelledObjectNaming? naming = null) : IFirewallWriteDataSource
+    public sealed class ApiFirewallWriteDataSource(ApiConnection apiConnection, ModelledObjectNaming? naming = null) : IFirewallWriteDataSource
     {
         private readonly ModelledObjectNaming objectNaming = naming ?? new ModelledObjectNaming(null, null);
 
@@ -133,8 +130,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 ExtAppId = NonBlank(app?.ExtAppId),
                 AppName = NonBlank(app?.Name),
                 IsCommonService = app?.IsCommonService ?? false,
-                AppLabelKey = objectNaming.AppLabelKey,
-                RulesetFormat = rulesetFormat
+                AppLabelKey = objectNaming.AppLabelKey
             };
         }
 

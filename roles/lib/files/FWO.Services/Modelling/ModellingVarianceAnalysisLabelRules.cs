@@ -94,8 +94,7 @@ namespace FWO.Services.Modelling
                 return true;
             }
             GuardicoreRulesetApp rulesetApp = new(app.Name, app.ExtAppId, conn.IsCommonService);
-            GuardicoreRulesetFormat format = new(userConfig.AppLabelValueFormat, userConfig.ModComSvcSectionPrefix);
-            string targetRuleset = GuardicoreRulesets.Name(SettingsOf(mgt).PositioningAlgorithm, rulesetApp, format);
+            string targetRuleset = GuardicoreRulesets.Name(SettingsOf(mgt), rulesetApp);
             return GuardicoreRulesets.AreSame(ruleset, targetRuleset);
         }
 

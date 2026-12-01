@@ -71,9 +71,6 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public string? AppLabelKey { get; init; }
 
-        /// <summary>Configured App label value format and prefix of the rulesets of common services, which name the ruleset; null for the defaults.</summary>
-        public GuardicoreRulesetFormat? RulesetFormat { get; init; }
-
         /// <summary>Layer uid of each existing rule of the task by rule uid, from the imported configuration.</summary>
         public IReadOnlyDictionary<string, string> RuleLayerUids { get; init; } = new Dictionary<string, string>();
 

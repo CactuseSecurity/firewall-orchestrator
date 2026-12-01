@@ -1,4 +1,4 @@
--- Test the move of time_object to the firewall schema and the repeatability of upgrade/9.9.6.sql.
+-- Test the move of time_object to the firewall schema and the repeatability of upgrade/9.9.7.sql.
 -- The test task inserts the upgrade file at both run-upgrade markers; the transaction is rolled back.
 \set ON_ERROR_STOP 1
 BEGIN;
@@ -56,7 +56,7 @@ DECLARE
     v_difference text;
 BEGIN
     IF to_regclass('public.time_object') IS NOT NULL OR to_regclass('firewall.time_object') IS NULL THEN
-        RAISE EXCEPTION 'upgrade 9.9.6 (%): time_object is not in the firewall schema', i_step;
+        RAISE EXCEPTION 'upgrade 9.9.7 (%): time_object is not in the firewall schema', i_step;
     END IF;
     SELECT string_agg(kind || ' ' || coalesce(name, '?'), ', ') INTO v_difference
     FROM (
@@ -65,10 +65,10 @@ BEGIN
         (SELECT * FROM time_object_dependents EXCEPT SELECT * FROM time_object_expected)
     ) AS difference;
     IF v_difference IS NOT NULL THEN
-        RAISE EXCEPTION 'upgrade 9.9.6 (%): differs from the installed state: %', i_step, v_difference;
+        RAISE EXCEPTION 'upgrade 9.9.7 (%): differs from the installed state: %', i_step, v_difference;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM firewall.time_object WHERE time_obj_id = (SELECT time_obj_id FROM time_object_probe)) THEN
-        RAISE EXCEPTION 'upgrade 9.9.6 (%): the existing time object was lost', i_step;
+        RAISE EXCEPTION 'upgrade 9.9.7 (%): the existing time object was lost', i_step;
     END IF;
 END;
 $check$ LANGUAGE plpgsql;
@@ -91,7 +91,7 @@ WITH new_credential AS (
 )
 INSERT INTO time_object_probe SELECT mgm_id, time_obj_id FROM inserted;
 
--- @run-upgrade-9.9.6
+-- @run-upgrade-9.9.7
 
 DO $$
 DECLARE
@@ -104,15 +104,15 @@ BEGIN
     SELECT mgm_id, 'upgrade-time-object-probe-2', 'after the move' FROM time_object_probe
     RETURNING time_obj_id INTO i_new_id;
     IF i_new_id IS NULL OR i_new_id <= (SELECT time_obj_id FROM time_object_probe) THEN
-        RAISE EXCEPTION 'upgrade 9.9.6: the moved table does not assign ids from its sequence';
+        RAISE EXCEPTION 'upgrade 9.9.7: the moved table does not assign ids from its sequence';
     END IF;
 END $$;
 
--- @run-upgrade-9.9.6
+-- @run-upgrade-9.9.7
 
 DO $$
 BEGIN
     PERFORM pg_temp.check_time_object_move('second run');
 END $$;
 ROLLBACK;
-\echo '9.9.6 time_object schema move and idempotency checks passed'
+\echo '9.9.7 time_object schema move and idempotency checks passed'

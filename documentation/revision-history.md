@@ -7,12 +7,12 @@
 - workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
   - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
   - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
-- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
-  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
-  - extra small popups keep their minimum height again
 - database: the table `time_object` moves from the `public` to the `firewall` schema, like the other firewall configuration tables in 9.2.1 (#5493)
   - the GraphQL names (`time_object`, `time_objects`) stay unchanged, API clients are not affected
   - direct SQL access needs `firewall.time_object` instead of `public.time_object`; unqualified references still work through the search path of the database
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
 
 ## 9.9.6 - 30.11.2026
 

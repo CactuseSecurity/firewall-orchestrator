@@ -308,6 +308,60 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task EditExtStates_StaticStateWithSeveralInternalStates_IsRejected()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            await component.WaitForAssertionAsync(() => Assert.That(((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates")).Cast<object>(), Is.Not.Empty));
+            List<string> messages = [];
+            SetMember(component.Instance, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+            object staticGroup = ((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates"))
+                .Cast<object>()
+                .First(group => GetVariable<string>(group, "Name") == ExtStates.ExtReqDone.ToString());
+            GetPrivateMethod(typeof(EditExtStates), "EditExtStateGroup").Invoke(component.Instance, new object?[] { staticGroup });
+
+            await component.InvokeAsync(async () =>
+            {
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { kTestStates })!;
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!;
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.replaceExtStates));
+                Assert.That(messages, Is.EqualTo(new List<string> { "static_external_state_one_internal_state" }));
+                Assert.That(GetPrivateField<bool>(component.Instance, "SelectStateMode"), Is.True, "the editor stays open for correction");
+            });
+        }
+
+        [Test]
+        public async Task EditExtStates_ManualStateWithSeveralInternalStates_IsSaved()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            await component.WaitForAssertionAsync(() => Assert.That(((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates")).Cast<object>(), Is.Not.Empty));
+
+            await component.InvokeAsync(async () =>
+            {
+                GetPrivateMethod(typeof(EditExtStates), "AddManualExtState").Invoke(component.Instance, null);
+                object editGroup = GetPrivateField<object>(component.Instance, "editGroup");
+                editGroup.GetType().GetProperty("Name")!.SetValue(editGroup, "InProgress");
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { kTestStates })!;
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!;
+            });
+
+            object addVariables = apiConnection.Variables.First(variables => variables.GetType().GetProperty("objects") != null);
+            List<object> objects = ((System.Collections.IEnumerable)GetVariable<object>(addVariables, "objects")).Cast<object>().ToList();
+            Assert.That(objects.Select(o => GetVariable<int?>(o, "state_id")), Is.EqualTo(new List<int?> { 0, 1 }));
+        }
+
+        [Test]
         public async Task EditExtStates_NewManualStateCanBeSavedWithoutInternalMapping()
         {
             SettingsStatesRenderApiConn apiConnection = new();

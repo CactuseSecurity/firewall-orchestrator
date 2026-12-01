@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS device_specific_config_snapshot
     CONSTRAINT device_specific_config_snapshot_name_key UNIQUE (name)
 );
 
+-- interval in minutes in which the middleware performs the state actions with event "While set"
+INSERT INTO config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0) ON CONFLICT DO NOTHING;
+
 -- issue #5493: move time_object to the firewall schema, following the tables moved in 9.2.1.
 --
 -- ALTER TABLE ... SET SCHEMA moves indexes, constraints and the owned sequence along with the table.

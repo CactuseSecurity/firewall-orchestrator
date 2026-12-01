@@ -45,21 +45,19 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// <param name="runAgent">Agent running the turn of this request; it keeps no history</param>
     /// <param name="historyReducer">Compacts the history of a run, see <see cref="HistoryCompaction"/></param>
     /// <param name="agentSettings">Settings of the factory, deciding which AI functions the user may run; not changed later</param>
-    /// <param name="userRoles">Roles of the user, from the JWT, deciding whether the user may run an AI function</param>
-    /// <param name="userConnection">MCP endpoint, the provider of the user's JWT and the number of tool calls at a time</param>
-    /// <param name="runStop">Stop of the run, which the agent of the run also observes</param>
+    /// <param name="userRun">Roles of the user, MCP connection with the user's JWT and stop of the run</param>
     /// <param name="mcpHandlerFactory">Creates the handler sending the MCP requests of a run, e.g. of a test server;
     /// a new <see cref="SocketsHttpHandler"/> per run if null</param>
     /// <param name="loggerFactory">Logger factory of the MCP clients and of failed runs</param>
-    internal FwoUserAgent(AIAgent runAgent, IChatReducer historyReducer, AgentSettings agentSettings, IReadOnlyCollection<string> userRoles,
-        McpConnectionSettings userConnection, RunStop runStop, Func<HttpMessageHandler>? mcpHandlerFactory, ILoggerFactory? loggerFactory)
+    internal FwoUserAgent(AIAgent runAgent, IChatReducer historyReducer, AgentSettings agentSettings, UserRunContext userRun,
+        Func<HttpMessageHandler>? mcpHandlerFactory, ILoggerFactory? loggerFactory)
         : base(runAgent)
     {
         this.historyReducer = historyReducer;
         this.agentSettings = agentSettings;
-        this.userRoles = userRoles;
-        this.userConnection = userConnection;
-        this.runStop = runStop;
+        userRoles = userRun.UserRoles;
+        userConnection = userRun.UserConnection;
+        runStop = userRun.RunStop;
         this.mcpHandlerFactory = mcpHandlerFactory;
         this.loggerFactory = loggerFactory;
         logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<FwoUserAgent>();

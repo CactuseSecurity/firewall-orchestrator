@@ -94,7 +94,8 @@ public sealed class FwoAgentFactory : IDisposable
         RunStop stop = runStop ?? new RunStop(TimeSpan.Zero);
         IChatClient agentLoopClient = CreateAgentLoopClient(new StoppableModelClient(providerClient, stop), agentSettings, loggerFactory);
         ChatClientAgent runAgent = new(agentLoopClient, CreateAgentOptions(), loggerFactory);
-        return new FwoUserAgent(runAgent, historyReducer, agentSettings, [.. userRoles], userConnection, stop, mcpHandlerFactory, loggerFactory);
+        UserRunContext userRun = new([.. userRoles], userConnection, stop);
+        return new FwoUserAgent(runAgent, historyReducer, agentSettings, userRun, mcpHandlerFactory, loggerFactory);
     }
 
     /// <summary>

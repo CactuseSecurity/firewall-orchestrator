@@ -1,0 +1,165 @@
+using FWO.Data.Ai;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
+using System.Globalization;
+using System.Text;
+
+namespace FWO.Ai.Harness.Providers;
+
+/// <summary>
+/// Logs an HTTP error the AI provider answers a request with, as warning: provider, model, method and URL of the request,
+/// status of the answer and the start of its content on one line, e.g. the reason the provider or an API gateway in front
+/// of it gives. The SDKs report such an error without the URL they built from the endpoint, so a path the server does not
+/// know (HTTP 404) could not be told from a model it does not know otherwise. The URL is logged without user info, query
+/// and fragment, which may carry credentials; headers and the content of the request are never logged.
+/// </summary>
+internal sealed class ProviderErrorLog
+{
+    /// <summary>Maximum number of characters of the answer's content in the log entry.</summary>
+    internal const int kMaxContentLength = 500;
+
+    /// <summary>Text logged instead of the content if the answer has none.</summary>
+    internal const string kNoContent = "(no content)";
+
+    /// <summary>Text logged instead of the content if it could not be read.</summary>
+    internal const string kUnreadableContent = "(content not readable)";
+
+    /// <summary>Text logged instead of the URL if the request has no absolute one.</summary>
+    internal const string kNoUrl = "(no URL)";
+
+    /// <summary>Appended to content cut at <see cref="kMaxContentLength"/>.</summary>
+    internal const string kTruncationMark = "...";
+
+    private const int kFirstErrorStatus = 400;
+    private const int kMaxModelLength = 200;
+    private const char kSeparator = ' ';
+
+    private readonly ILogger logger;
+    private readonly AiProvider provider;
+    private readonly string model;
+
+    /// <summary>
+    /// Creates the log of the errors of one provider client.
+    /// </summary>
+    /// <param name="logger">Logger to write the warnings to</param>
+    /// <param name="provider">Provider the client talks to</param>
+    /// <param name="model">Model the client requests</param>
+    internal ProviderErrorLog(ILogger logger, AiProvider provider, string model)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(model);
+        this.logger = logger;
+        this.provider = provider;
+        this.model = ToSingleLine(model, kMaxModelLength) ?? "";
+    }
+
+    /// <summary>
+    /// Whether warnings are logged; if not, the content of an error is not read for the log.
+    /// </summary>
+    internal bool IsEnabled => logger.IsEnabled(LogLevel.Warning);
+
+    /// <summary>
+    /// Tells whether an HTTP status is an error of the client or the server (4xx or 5xx).
+    /// </summary>
+    /// <param name="status">HTTP status of the answer</param>
+    internal static bool IsErrorStatus(int status)
+    {
+        return status >= kFirstErrorStatus;
+    }
+
+    /// <summary>
+    /// Logs the error answer to a request as warning.
+    /// </summary>
+    /// <param name="method">HTTP method of the request</param>
+    /// <param name="requestUri">URL of the request; logged without user info, query and fragment</param>
+    /// <param name="status">HTTP status of the answer</param>
+    /// <param name="content">Content of the answer; null if it could not be read</param>
+    internal void LogErrorAnswer(string method, Uri? requestUri, int status, string? content)
+    {
+        logger.LogWarning("The AI provider {Provider} answered {Method} {Url} for the model {Model} with HTTP {Status} {ReasonPhrase}: {Content}",
+            provider, method, DescribeUrl(requestUri), model, status, ReasonPhrases.GetReasonPhrase(status), DescribeContent(content));
+    }
+
+    /// <summary>
+    /// Returns the URL to log: scheme, host, port and path, without user info, query and fragment.
+    /// </summary>
+    /// <param name="requestUri">URL of the request</param>
+    internal static string DescribeUrl(Uri? requestUri)
+    {
+        if (requestUri == null || !requestUri.IsAbsoluteUri)
+        {
+            return kNoUrl;
+        }
+        return requestUri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+    }
+
+    /// <summary>
+    /// Returns the content to log: on one line, cut at <see cref="kMaxContentLength"/> characters, or the note that there
+    /// is none or that it could not be read.
+    /// </summary>
+    /// <param name="content">Content of the answer; null if it could not be read</param>
+    internal static string DescribeContent(string? content)
+    {
+        if (content == null)
+        {
+            return kUnreadableContent;
+        }
+        return ToSingleLine(content, kMaxContentLength) ?? kNoContent;
+    }
+
+    /// <summary>
+    /// Returns the text on one line, so that it cannot add lines to the log: white space, control and format characters
+    /// (e.g. line breaks and bidirectional overrides) become a single space. A text longer than the maximum is cut and
+    /// ends with <see cref="kTruncationMark"/>.
+    /// </summary>
+    /// <param name="text">Text to log</param>
+    /// <param name="maxLength">Maximum number of characters taken from the text</param>
+    /// <returns>The text on one line; null if nothing but separators is left.</returns>
+    internal static string? ToSingleLine(string text, int maxLength)
+    {
+        StringBuilder line = new();
+        bool separatorPending = false;
+        foreach (char character in text)
+        {
+            if (IsSeparator(character))
+            {
+                separatorPending = line.Length > 0;
+                continue;
+            }
+            if (line.Length >= maxLength)
+            {
+                return CutAtCharacterBoundary(line) + kTruncationMark;
+            }
+            if (separatorPending)
+            {
+                line.Append(kSeparator);
+                separatorPending = false;
+            }
+            line.Append(character);
+        }
+        return line.Length > 0 ? line.ToString() : null;
+    }
+
+    /// <summary>
+    /// Tells whether a character only separates words or could change the log line: white space, control and format
+    /// characters.
+    /// </summary>
+    private static bool IsSeparator(char character)
+    {
+        return char.IsWhiteSpace(character) || char.IsControl(character)
+            || CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.Format;
+    }
+
+    /// <summary>
+    /// Returns the cut text without the first half of a character the cut split.
+    /// </summary>
+    private static string CutAtCharacterBoundary(StringBuilder line)
+    {
+        int length = line.Length;
+        if (char.IsHighSurrogate(line[length - 1]))
+        {
+            length--;
+        }
+        return line.ToString(0, length);
+    }
+}

@@ -290,3 +290,7 @@ For a feature-centric, thematically grouped view see
 - Workflow configurations can be listed, exported and imported (as new configuration or merged into an existing one) through the middleware REST API under `/api/WorkflowConfiguration`, with the same packages as on the workflow settings page.
 - New state action event "While set": the middleware performs the auto-forward (scope ticket) periodically (configurable interval, default 10 minutes) as long as a ticket is in the state.
 - The conditional auto-forward offers a "Rollout check" (all involved managements imported after the implementation), an optional error state that a timeout sets only if the check has not passed, and the target "Remain in state".
+
+### 10.1.0 - 30.11.2026
+- The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.
+- Administrators can configure the AI provider and enable the chat and modelling reason check for selected roles. The chat asks for approval before changing data.

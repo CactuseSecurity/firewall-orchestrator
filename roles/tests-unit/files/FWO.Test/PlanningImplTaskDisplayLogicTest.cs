@@ -165,6 +165,71 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         });
     }
 
+    [TestCase(ApprovalTaskElementDisplayMode.Resolved, "host", "10.0.0.1", "https", "443")]
+    [TestCase(ApprovalTaskElementDisplayMode.Technical, "", "10.0.0.1", "", "443")]
+    [TestCase(ApprovalTaskElementDisplayMode.UnresolvedGroups, "host", "", "https", "")]
+    public void DisplayRows_FollowTheElementDisplayMode(ApprovalTaskElementDisplayMode mode, string expectedNetworkName,
+        string expectedNetworkContent, string expectedServiceName, string expectedServiceContent)
+    {
+        WfImplTask accessTask = new()
+        {
+            TaskType = WfTaskType.access.ToString(),
+            ImplElements =
+            [
+                Source("host", "10.0.0.1/32"),
+                new WfImplElement { Field = ElemFieldType.service.ToString(), Name = "https", Port = 443, ProtoId = 6 }
+            ]
+        };
+        PlanningImplTaskDisplayLogic logic = new(new WfHandler(), new SimulatedUserConfig(), [], [],
+            [new IpProtocol { Id = 6, Name = "tcp" }], mode);
+
+        PlanningImplElementRow networkRow = logic.NetworkDisplayRows(accessTask, ElemFieldType.source).Single();
+        PlanningImplElementRow serviceRow = logic.ServiceDisplayRows(accessTask).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(logic.DisplayMode, Is.EqualTo(mode));
+            Assert.That(networkRow.Name, Is.EqualTo(expectedNetworkName));
+            Assert.That(networkRow.Content, expectedNetworkContent == "" ? Is.Empty : Does.Contain(expectedNetworkContent));
+            Assert.That(serviceRow.Name, Is.EqualTo(expectedServiceName));
+            Assert.That(serviceRow.Content, expectedServiceContent == "" ? Is.Empty : Does.Contain(expectedServiceContent));
+        });
+    }
+
+    [Test]
+    public void DisplayRows_UnresolvedGroupsShowGroupNameAndKeepContentOfUnnamedElements()
+    {
+        WfReqTask groupRequestTask = new()
+        {
+            Id = 30,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements = [.. kMemberIps.Select(ip => new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = ip })]
+        };
+        groupRequestTask.SetAddInfo(AdditionalInfoKeys.GrpName, "big-group");
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [groupRequestTask] } };
+        WfImplTask accessTask = new()
+        {
+            TaskType = WfTaskType.access.ToString(),
+            ImplElements =
+            [
+                new WfImplElement { Field = ElemFieldType.source.ToString(), GroupName = "big-group" },
+                new WfImplElement { Field = ElemFieldType.source.ToString(), IpString = "10.0.0.9/32" }
+            ]
+        };
+        PlanningImplTaskDisplayLogic logic = new(handler, new SimulatedUserConfig(), [], [], [],
+            ApprovalTaskElementDisplayMode.UnresolvedGroups);
+
+        List<PlanningImplElementRow> rows = logic.NetworkDisplayRows(accessTask, ElemFieldType.source);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows[0].Name, Is.EqualTo("big-group"));
+            Assert.That(rows[0].Content, Is.Empty);
+            Assert.That(rows[1].Name, Is.Empty);
+            Assert.That(rows[1].Content, Does.Contain("10.0.0.9"));
+        });
+    }
+
     [Test]
     public void ServiceRowsAndContent_DisplayServiceDefinition()
     {

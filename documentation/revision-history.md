@@ -13,6 +13,9 @@
 - workflow fix: the approval task details no longer fail for workflow roles when loading the flow group lookup (since 9.9.1, #5864)
   - API: the workflow roles (requester, approver, planner, implementer, reviewer) can read `flow.nwgroup`, `flow.svcgroup` and their member tables, limited to offered, not retired, live entries like the flow objects; a member is visible only when its group and its object are
   - a failing catalog lookup in the elements editor is now reported, and the editor stays usable with the data loaded so far
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
 
 ## 9.9.6 - 30.11.2026
 

@@ -5871,11 +5871,15 @@ INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion
     Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet die KI weiter; bis dahin kann keine neue Nachricht gesendet werden.
     Ist der KI-Server beim Senden der Antworten nicht erreichbar oder lehnt er sie ab, weil er ausgelastet ist, einen Fehler meldet oder Ihre Anmeldung abgelaufen ist,
     wurde keine Aktion ausgef&uuml;hrt: Die Aktionen warten dann erneut auf Ihre Freigabe.
+    Bricht die Verbindung zum KI-Server ab, nachdem die Antworten gesendet wurden, z.B. weil er neu gestartet wurde, kann eine genehmigte Aktion
+    bereits ausgef&uuml;hrt worden sein: Die Aktionen warten dann nicht erneut auf Ihre Freigabe. Pr&uuml;fen Sie die Daten, bevor Sie die KI die Aktion wiederholen lassen.
 ');
 INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before the AI runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
     The AI goes on once all actions shown are approved or rejected; until then no new message can be sent.
     If the AI server cannot be reached when the answers are sent, or refuses them because it is busy, reports an error or your login has expired,
     no action has run: the actions then wait for your approval again.
+    If the connection to the AI server breaks off after the answers were sent, e.g. as it was restarted, an approved action may have run already:
+    the actions then do not wait for your approval again. Check the data before you let the AI repeat the action.
 ');
 INSERT INTO txt VALUES ('H0006', 'German',  'Verlauf: Das Gespr&auml;ch bleibt erhalten, solange der Browser-Tab offen ist, auch beim Wechsel zwischen den Seiten. Es wird nicht gespeichert:
     Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. Die KI kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.

@@ -21,8 +21,20 @@ internal static class AgUiFailures
     ];
 
     /// <summary>
+    /// Statuses of the web server in front of the harness telling that the harness got the request but its response
+    /// failed or did not come in time (502, 504), e.g. as the harness ended during an approved tool call, before it
+    /// started its response.
+    /// </summary>
+    private static readonly HashSet<HttpStatusCode> kGatewayFailureStatuses =
+    [
+        HttpStatusCode.BadGateway,
+        HttpStatusCode.GatewayTimeout
+    ];
+
+    /// <summary>
     /// Throws if the harness refused the run, mapping the HTTP status to the failure. The harness did not process a
-    /// refused request (see <see cref="AgentClientException.NotProcessed"/>).
+    /// refused request, unless the web server in front of it reports a failed or late response of the harness (see
+    /// <see cref="IsNotProcessed"/>).
     /// </summary>
     /// <param name="response">Response of the harness</param>
     /// <param name="now">Current time, to compute the wait time of a Retry-After date</param>
@@ -37,8 +49,21 @@ internal static class AgUiFailures
         throw new AgentClientException(ToFailure(statusCode), $"The AI harness refused the run with HTTP status {(int)statusCode}.",
             statusCode, GetRetryAfter(response.Headers.RetryAfter, now))
         {
-            NotProcessed = true
+            NotProcessed = IsNotProcessed(statusCode)
         };
+    }
+
+    /// <summary>
+    /// Returns whether a run answered with the given error status certainly was not processed by the harness (see
+    /// <see cref="AgentClientException.NotProcessed"/>). The harness refuses a run with a status before it starts it,
+    /// and the web server in front of it answers 503 if it cannot reach the harness. A 502 or 504 of the web server,
+    /// however, may come after the harness started the run: it runs the tool calls the user approved before it starts its
+    /// response, so the response starts only with their results or with the first keep-alive.
+    /// </summary>
+    /// <param name="statusCode">Error status of the response</param>
+    internal static bool IsNotProcessed(HttpStatusCode statusCode)
+    {
+        return !kGatewayFailureStatuses.Contains(statusCode);
     }
 
     /// <summary>

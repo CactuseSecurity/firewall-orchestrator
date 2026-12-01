@@ -71,10 +71,11 @@ public sealed class AgentClientException : Exception
     /// <summary>
     /// Whether the harness certainly did not process the request: the request was not sent (no usable token), the
     /// connection to the harness could not be made, or the harness, or the web server in front of it, refused the request
-    /// with an HTTP status. The harness starts the response of a run (status 200) no later than with the first update of
-    /// its agent, and it sends an update after each tool call before it ends with a failure. A run refused with an HTTP
-    /// status therefore did not run any tool call, and it can be sent again. False if the harness may have started the
-    /// run, e.g. after a timeout or a connection that broke off.
+    /// with an HTTP status other than 502 and 504. The harness starts the response of a run (status 200) no later than
+    /// with the first update of its agent, and it sends an update after each tool call before it ends with a failure. A
+    /// run refused by the harness therefore did not run any tool call, and it can be sent again. False if the harness may
+    /// have started the run, e.g. after a timeout, a connection that broke off, or a 502 or 504 of the web server in front
+    /// of the harness: a run answering approvals runs the approved tool calls before the harness starts its response.
     /// </summary>
     public bool NotProcessed { get; init; }
 }

@@ -1,5 +1,6 @@
 using FWO.Ai.Client;
 using FWO.Ai.Client.AgUi;
+using FWO.Ui.Services;
 using Microsoft.Extensions.AI;
 using NUnit.Framework;
 using System.Diagnostics;
@@ -340,8 +341,7 @@ internal class FwoAgentChatClientFactoryTest
     }
 
     /// <summary>
-    /// Verifies the mapping of the statuses of refused runs to failures, keeping the status and leaving out the token,
-    /// and that a run refused with a status counts as not processed by the harness.
+    /// Verifies the mapping of the statuses of refused runs to failures, keeping the status and leaving out the token.
     /// </summary>
     [TestCase(HttpStatusCode.Unauthorized, AgentClientFailure.Unauthorized)]
     [TestCase(HttpStatusCode.Forbidden, AgentClientFailure.Forbidden)]
@@ -363,8 +363,49 @@ internal class FwoAgentChatClientFactoryTest
         Assert.That(exception?.Failure, Is.EqualTo(expectedFailure));
         Assert.That(exception?.StatusCode, Is.EqualTo(statusCode));
         Assert.That(exception?.RetryAfter, Is.Null);
-        Assert.That(exception?.NotProcessed, Is.True);
         Assert.That(exception?.Message, Does.Not.Contain(kAccessToken));
+    }
+
+    /// <summary>
+    /// Verifies that a run refused with a status counts as not processed by the harness, so that the UI lets the user
+    /// answer the approvals of a refused run again, unless the web server in front of the harness reports a failed or late
+    /// response of the harness (502, 504): the harness may then have run the approved tool calls already.
+    /// </summary>
+    [TestCase(HttpStatusCode.Unauthorized, true)]
+    [TestCase(HttpStatusCode.Forbidden, true)]
+    [TestCase(HttpStatusCode.NotFound, true)]
+    [TestCase(HttpStatusCode.RequestEntityTooLarge, true)]
+    [TestCase(HttpStatusCode.TooManyRequests, true)]
+    [TestCase(HttpStatusCode.InternalServerError, true)]
+    [TestCase(HttpStatusCode.ServiceUnavailable, true)]
+    [TestCase(HttpStatusCode.BadGateway, false)]
+    [TestCase(HttpStatusCode.GatewayTimeout, false)]
+    public void Runs_WithRefusedRun_AreNotProcessedUnlessTheGatewayReportsAFailedHarnessResponse(HttpStatusCode statusCode,
+        bool expectedNotProcessed)
+    {
+        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+            () => RunAsync(AgUiFakeHandler.WithStatus(statusCode), kQuestionOnly));
+
+        Assert.That(exception?.NotProcessed, Is.EqualTo(expectedNotProcessed));
+        Assert.That(AgUiFailures.IsNotProcessed(statusCode), Is.EqualTo(expectedNotProcessed));
+    }
+
+    /// <summary>
+    /// Verifies that the UI lets the user answer the approvals again after a 503, as the web server could not reach the
+    /// harness, but not after a 502 or 504, as the approved tool calls may have run, so a call changing data would run twice.
+    /// </summary>
+    [TestCase(HttpStatusCode.ServiceUnavailable, true)]
+    [TestCase(HttpStatusCode.BadGateway, false)]
+    [TestCase(HttpStatusCode.GatewayTimeout, false)]
+    public void Runs_RefusedByTheGateway_LetApprovalsBeAnsweredAgainOnlyIfTheHarnessWasNotReached(HttpStatusCode statusCode,
+        bool expectedAnswerAgain)
+    {
+        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+            () => RunAsync(AgUiFakeHandler.WithStatus(statusCode), kQuestionOnly));
+
+        Assert.That(exception, Is.Not.Null);
+        Assert.That(exception!.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
+        Assert.That(AiChatSession.CanAnswerApprovalsAgain(exception), Is.EqualTo(expectedAnswerAgain));
     }
 
     /// <summary>

@@ -148,6 +148,14 @@ contains the access token.
 | the harness sends nothing for the idle timeout (no response headers, no event, no keep-alive), or the run is cancelled other than by the caller, e.g. by the timeout of a given HTTP client | `Timeout` |
 | the response is no AG-UI event stream (malformed JSON, an event without type), breaks the AG-UI event lifecycle, ends or breaks off before the run finished, or exceeds the size limit | `ProtocolError` |
 
+`AgentClientException.NotProcessed` tells whether the harness certainly did not process the run, so that it can be
+sent again: true if the request was not sent (no usable token), the connection could not be made, or the run was
+refused with a status other than 502 and 504. A 502 or 504 of the web server in front of the harness may come after the
+harness started the run: a run answering approvals runs the approved tool calls before the harness starts its
+response. So it is false then, as after a timeout or a connection that broke off. The UI lets the user answer the
+approvals of a failed run again only if the run was not processed and its failure passes
+(`AiChatSession.CanAnswerApprovalsAgain`), so that an approved tool call does not run twice.
+
 A run cancelled by the caller's `CancellationToken` ends with an `OperationCanceledException`.
 
 ## Timeouts and limits

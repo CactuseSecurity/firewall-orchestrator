@@ -7,6 +7,14 @@
 - workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
   - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
   - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
+- flow sync: the log names the objects that keep rules out of the flow data (#5181)
+  - per management, one line per object (at most 20, most blocking first) with the number of blocked rules, up to 3 example rule uids, the reason, and where to map the object manually (Settings > Flow > Service, Network or Time Objects)
+  - all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
+  - reasons: service without protocol (cannot be mapped), service with protocol but no ports, network object without IP, time object without start and end, group without usable members, group without flow group, empty rule field
+  - Monitoring > All: an info entry (severity 0, source flowSync) per management names the 5 objects blocking the most rules; it is written only when these objects or their rule counts change (and once after a middleware restart), plus one entry when no rule of the management is skipped any more; deliberately no alert, because skipped rules are expected on most installations
+- Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
+  - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
+  - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 
 ## 9.9.6 - 30.11.2026
 
@@ -20,14 +28,6 @@
   - `@@REASON@@` remains the reason of the request; `@@CONTENT@@` is unchanged
   - an interface rejection reason is no longer appended to the end of the email body when the body already shows it via `@@STATECHANGE_COMMENT@@`
 - REST API: `owners/get` accepts the optional `exactMatch` flag (#5833); when `true`, plain text in the `name` and `appIdExternal` filters must match the whole value (case-insensitive) instead of being matched as contains; a blank text filter combined with `exactMatch` is rejected with 400
-- flow sync: the log names the objects that keep rules out of the flow data (#5181)
-  - per management, one line per object (at most 20, most blocking first) with the number of blocked rules, up to 3 example rule uids, the reason, and where to map the object manually (Settings > Flow > Service, Network or Time Objects)
-  - all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
-  - reasons: service without protocol (cannot be mapped), service with protocol but no ports, network object without IP, time object without start and end, group without usable members, group without flow group, empty rule field
-  - Monitoring > All: an info entry (severity 0, source flowSync) per management names the 5 objects blocking the most rules; it is written only when these objects or their rule counts change (and once after a middleware restart), plus one entry when no rule of the management is skipped any more; deliberately no alert, because skipped rules are expected on most installations
-- Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
-  - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
-  - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 - UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
   - change reports get a "Report" tab in the right sidebar listing the object versions of the reported changes (old and new rule versions, NAT translations, changed objects) and the members of their groups, fetched by id (new queries `getNetworkObjectDetailsByIds`, `getNetworkServiceDetailsByIds`, `getUserDetailsByIds`), including objects of a super manager; the links target this tab
   - the Report and Rule tabs of rule and change reports show the objects and group members as of the generated report, independent of the current time filter; before, the imports of the All tab were used, so users without this tab (e.g. reporters, or after selecting a tenant) got no rule details in the Rule tab

@@ -161,6 +161,51 @@ namespace FWO.Test
             });
         }
 
+        private const ProvisioningPositioningAlgorithm kAppRulesets = ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices;
+        private const string kNameAndId = "{name} ({id})";
+
+        [TestCase(ProvisioningPositioningAlgorithm.Undefined, false, null, null, kAppId)]
+        [TestCase(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, true, kNameAndId, "CS", kAppId)]
+        [TestCase(kAppRulesets, false, kNameAndId, null, "Exchange (APP-1234)")]
+        [TestCase(kAppRulesets, false, null, null, kAppId)]
+        [TestCase(kAppRulesets, true, kNameAndId, null, "ComSvc APP-1234")]
+        [TestCase(kAppRulesets, true, kNameAndId, " CS ", "CS APP-1234")]
+        public void RuleSteps_NameTheRulesetByThePositioningAlgorithm(ProvisioningPositioningAlgorithm algorithm, bool isCommonService,
+            string? appValueFormat, string? prefix, string expectedRuleset)
+        {
+            FirewallWriteContext context = Context() with
+            {
+                Settings = new GatewayDeviceSpecificSettings { PositioningAlgorithm = algorithm },
+                AppName = "Exchange",
+                IsCommonService = isCommonService,
+                RulesetFormat = new(appValueFormat, prefix)
+            };
+
+            List<FirewallWriteStep> ruleSteps = [.. Plan(AccessTask(Service(kTcp, 443), Service(kUdp, 53)), context)
+                .Where(step => step.Operation == FirewallWriteOperation.RuleCreate)];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ruleSteps, Has.Count.EqualTo(2), "one rule per protocol");
+                Assert.That(ruleSteps.Select(step => Text(step, FirewallWritePlaceholders.RuleName)), Is.All.EqualTo(expectedRuleset),
+                    "all rules of the connection go to the same ruleset");
+                Assert.That(ruleSteps.Select(step => Text(step, FirewallWritePlaceholders.RuleComment)), Is.All.EqualTo(kMarker),
+                    "the ruleset does not change the comment the rules are found by");
+            });
+        }
+
+        [Test]
+        public void RuleSteps_WithoutAppId_AreRefusedForAppRulesets()
+        {
+            FirewallWriteContext context = Context(appId: " ") with
+            {
+                Settings = new GatewayDeviceSpecificSettings { PositioningAlgorithm = kAppRulesets },
+                AppName = "Exchange"
+            };
+
+            Assert.That(Kind(() => Plan(AccessTask(Service(kTcp, 443)), context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+        }
+
         private static WfImplTask LabelOnlyTask(params WfImplElement[] sides) =>
             FirewallWriteTestSupport.Task(WfTaskType.access, [.. sides, Service(kTcp, 445)]);
 

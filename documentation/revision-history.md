@@ -1,5 +1,13 @@
 # Firewall Orchestrator Revision History
 
+## 9.9.7 - 30.11.2026
+
+- build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md
+- workflow: the provisioning no longer writes the same implementation task again after a finished firewall write whose task is still not finished, e.g. because the external state ExtReqDone is mapped to an internal state below the end state of the implementation phase; it stops with a workflow alert naming the external state mapping
+- workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
+  - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
+  - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
+
 ## 9.9.6 - 30.11.2026
 
 - CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
@@ -47,6 +55,11 @@
 - UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
   - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
   - extra small popups keep their minimum height again
+- workflow: new state action event "While set" and rollout check of implemented tickets (#5717)
+  - state actions with event "While set" are performed by a middleware job in a configurable interval (new setting on the state actions page, default 10 minutes, 0 disables) for every ticket in the state; only the auto-forward with scope ticket can use this event, other action types would send emails or write data on every run
+  - the conditional auto-forward offers the new check "Rollout check": it passes when every management involved in the ticket has been imported successfully by a rule import started after the implementation was completed (latest stop date of the implementation tasks); sub-managements are covered by the import of their super management; the result is recorded as a ticket comment when the ticket is moved
+  - the conditional auto-forward gets an optional error state with error conditions, which apply only when the check has not passed (a passed check always leads to the passed target); first condition is a timeout, measured from the recorded state change into the current state; the ticket comment records the timeout together with the check result, e.g. the managements still missing
+  - new conditional target "Remain in state", e.g. to repeat a check with the event "While set" until it passes
 
 
 ## 9.9.5 - 23.11.2026

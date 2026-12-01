@@ -58,6 +58,8 @@ namespace FWO.Ui.Services
         public const string kReason = "reason";
         /// <summary>Column key of the free text.</summary>
         public const string kFreeText = "free_text";
+        /// <summary>Column key of the uid of the rule changed or deleted by a rule modify or rule delete task.</summary>
+        public const string kRuleUid = "rule_uid";
 
         private const int kAccessRank = 0;
         private const int kObjectRank = 1;
@@ -86,7 +88,7 @@ namespace FWO.Ui.Services
         /// <param name="task">The request task.</param>
         public static TaskListTable TableOf(WfReqTask task)
         {
-            if (ApprovalTaskDetailsEditorService.IsAccessTask(task))
+            if (ApprovalTaskDetailsEditorService.IsAccessTask(task) || IsRuleChangeTask(task))
             {
                 return TaskListTable.Access;
             }
@@ -106,6 +108,30 @@ namespace FWO.Ui.Services
             return TaskListTable.Other;
         }
 
+        /// <summary>Returns whether a task changes or deletes an existing rule; it is listed with the access tasks.</summary>
+        /// <param name="task">The request task.</param>
+        public static bool IsRuleChangeTask(WfReqTask task) => task.TaskType is nameof(WfTaskType.rule_modify)
+            or nameof(WfTaskType.rule_delete);
+
+        /// <summary>Returns whether the rule uid column is shown in a table: if it lists a rule modify or rule delete task.</summary>
+        /// <param name="table">The table.</param>
+        /// <param name="taskGroups">All request task groups of the ticket: single tasks or bundles displayed as one.</param>
+        public static bool ShowsRuleUid(TaskListTable table, IEnumerable<List<WfReqTask>> taskGroups)
+        {
+            return table == TaskListTable.Access
+                && taskGroups.Any(taskGroup => taskGroup.Count > 0 && IsRuleChangeTask(taskGroup[0]));
+        }
+
+        /// <summary>Returns the uids of the rules changed or deleted by the tasks.</summary>
+        /// <param name="tasks">The request tasks: a single task or a bundle displayed as one.</param>
+        public static List<string> RuleUids(IEnumerable<WfReqTask> tasks)
+        {
+            return DistinctValues(tasks
+                .SelectMany(task => task.Elements)
+                .Where(element => element.Field == ElemFieldType.rule.ToString())
+                .Select(element => element.RuleUid ?? ""));
+        }
+
         /// <summary>Returns the tables containing at least one of the task groups, in display order.</summary>
         /// <param name="taskGroups">The task groups: single tasks or bundles displayed as one.</param>
         public static List<TaskListTable> UsedTables(IEnumerable<List<WfReqTask>> taskGroups)
@@ -123,11 +149,13 @@ namespace FWO.Ui.Services
         /// <param name="objectVisibility">The configured visibility of handler, assigned, management and reason of
         /// object and group tasks; null if the table is not restricted to object and group tasks (see
         /// <see cref="ObjectVisibilityFor"/>), then the columns of other tasks apply.</param>
+        /// <param name="showRuleUid">Shows the rule uid in the access table (see <see cref="ShowsRuleUid"/>).</param>
         public static List<TaskListColumn> VisibleColumns(TaskListTable table, AccessTaskFieldVisibilityConfig visibility,
-            bool showCompliance = false, ObjectTaskFieldVisibilityConfig? objectVisibility = null)
+            bool showCompliance = false, ObjectTaskFieldVisibilityConfig? objectVisibility = null, bool showRuleUid = false)
         {
             List<TaskListColumn> columns = [new(kId, "id")];
             AddIf(columns, showCompliance && table == TaskListTable.Access, new(kCompliance, "approval_list_compliance"));
+            AddIf(columns, showRuleUid && table == TaskListTable.Access, new(kRuleUid, "rule_uid"));
             // access tasks show their rule content first; title, task type and state follow just before the handler
             if (table != TaskListTable.Access)
             {
@@ -321,7 +349,29 @@ namespace FWO.Ui.Services
             }
         }
 
+        /// <summary>
+        /// Adds the rule cells of the access table. Rule modify and rule delete tasks show the uid of their rule and are
+        /// displayed read-only there, as the access task editors do not apply to them.
+        /// </summary>
         private void AddAccessCells(Dictionary<string, TaskListCell> cells, WfReqTask task, List<WfReqTask> taskGroup)
+        {
+            AddAccessContentCells(cells, task, taskGroup);
+            if (!IsRuleChangeTask(task))
+            {
+                return;
+            }
+            foreach (string key in kAccessContentKeys)
+            {
+                cells[key] = cells[key] with { Edit = null };
+            }
+            cells[kRuleUid] = new(RuleUids(taskGroup), null);
+        }
+
+        /// <summary>The cells added by <see cref="AddAccessContentCells"/>.</summary>
+        private static readonly IReadOnlyList<string> kAccessContentKeys =
+            [kOwner, kRuleAction, kTrack, kTimeRestriction, kSourceZone, kDestinationZone, kSource, kDestination, kService];
+
+        private void AddAccessContentCells(Dictionary<string, TaskListCell> cells, WfReqTask task, List<WfReqTask> taskGroup)
         {
             cells[kOwner] = Metadata(context.DisplayLogic.Owners(taskGroup), taskGroup, WorkflowEditableFieldKeys.Owner, () => context.EditOwner(task));
             cells[kRuleAction] = Metadata(context.DisplayLogic.RuleActions(taskGroup), taskGroup, WorkflowEditableFieldKeys.RuleAction, () => context.EditRuleAction(task));

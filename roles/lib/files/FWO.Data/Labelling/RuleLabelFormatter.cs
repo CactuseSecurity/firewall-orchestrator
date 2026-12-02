@@ -4,30 +4,20 @@ using Newtonsoft.Json.Linq;
 namespace FWO.Data.Labelling
 {
     /// <summary>
-    /// Formats the labels of rules for reports. The labels of a rule side are ORed AND-groups:
-    /// the labels within a group are joined by the AND symbol, the groups by the OR symbol.
+    /// Formats the labels of rules for reports and the UI. The labels of a rule side are ORed AND-groups:
+    /// the labels within a group are joined by AND, the groups by OR.
     /// </summary>
     public static class RuleLabelFormatter
     {
         /// <summary>
-        /// AND symbol for html, pdf and the UI.
+        /// Joins the labels of an AND-group.
         /// </summary>
-        public const string kHtmlAnd = " ∩ ";
+        public const string kAnd = " AND ";
 
         /// <summary>
-        /// OR symbol for html, pdf and the UI.
+        /// Joins the AND-groups of a side.
         /// </summary>
-        public const string kHtmlOr = " ∪ ";
-
-        /// <summary>
-        /// AND keyword for csv.
-        /// </summary>
-        public const string kCsvAnd = " AND ";
-
-        /// <summary>
-        /// OR keyword for csv.
-        /// </summary>
-        public const string kCsvOr = " OR ";
+        public const string kOr = " OR ";
 
         private const string kLabelSeparator = ", ";
 
@@ -36,23 +26,21 @@ namespace FWO.Data.Labelling
         private const string kLabelObjectAndSeparator = " & ";
 
         /// <summary>
-        /// Formats the labels of a rule side, e.g. "(AppRole: AR1 ∩ Stage: Prod) ∪ (AppRole: AR2)".
+        /// Formats the labels of a rule side, e.g. "(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)".
         /// A single group is not put in brackets. Returns an empty string without labels.
         /// </summary>
         /// <param name="groups">The ORed AND-groups of the side.</param>
-        /// <param name="andSeparator">Separator of the labels within a group.</param>
-        /// <param name="orSeparator">Separator of the groups.</param>
         /// <returns>The formatted labels, not encoded.</returns>
-        public static string FormatSideLabels(List<Dictionary<string, List<string>>>? groups, string andSeparator, string orSeparator)
+        public static string FormatSideLabels(List<Dictionary<string, List<string>>>? groups)
         {
             List<string> formattedGroups = [.. (groups ?? [])
-                .Select(group => string.Join(andSeparator, FormatLabels(group)))
+                .Select(group => string.Join(kAnd, FormatLabels(group)))
                 .Where(formattedGroup => formattedGroup.Length > 0)];
             if (formattedGroups.Count <= 1)
             {
                 return formattedGroups.FirstOrDefault() ?? "";
             }
-            return string.Join(orSeparator, formattedGroups.Select(formattedGroup => $"({formattedGroup})"));
+            return string.Join(kOr, formattedGroups.Select(formattedGroup => $"({formattedGroup})"));
         }
 
         /// <summary>

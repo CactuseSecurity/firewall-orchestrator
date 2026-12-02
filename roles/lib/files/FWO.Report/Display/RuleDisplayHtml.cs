@@ -98,11 +98,11 @@ namespace FWO.Ui.Display
         }
 
         /// <summary>
-        /// Encoded source labels of a rule, e.g. "(AppRole: AR1 ∩ Stage: Prod) ∪ (AppRole: AR2)".
+        /// Encoded source labels of a rule, e.g. "(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)".
         /// </summary>
         public static string DisplaySourceLabels(Rule rule)
         {
-            return HtmlOutputEncoder.EncodeText(RuleLabelFormatter.FormatSideLabels(rule.SourceLabels, RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr));
+            return HtmlOutputEncoder.EncodeText(RuleLabelFormatter.FormatSideLabels(rule.SourceLabels));
         }
 
         /// <summary>
@@ -110,7 +110,7 @@ namespace FWO.Ui.Display
         /// </summary>
         public static string DisplayDestinationLabels(Rule rule)
         {
-            return HtmlOutputEncoder.EncodeText(RuleLabelFormatter.FormatSideLabels(rule.DestinationLabels, RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr));
+            return HtmlOutputEncoder.EncodeText(RuleLabelFormatter.FormatSideLabels(rule.DestinationLabels));
         }
 
         /// <summary>

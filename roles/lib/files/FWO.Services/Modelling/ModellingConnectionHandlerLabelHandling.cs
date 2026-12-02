@@ -135,7 +135,7 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Formats AND-groups, e.g. "(Stage: Prod ∩ OS: Linux) ∪ (Stage: Test)", not encoded.
+        /// Formats AND-groups, e.g. "(Stage: Prod AND OS: Linux) OR (Stage: Test)", not encoded.
         /// </summary>
         public static string DisplayLabelGroups(List<List<ConnectionLabel>> groups)
         {

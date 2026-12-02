@@ -52,7 +52,7 @@ namespace FWO.Test
             {
                 Assert.That(handler.SrcLabelGroups, Has.Count.EqualTo(2));
                 Assert.That(handler.SrcLabelGroups[0].Select(label => label.LabelId), Is.EqualTo(kProdAndLinux));
-                Assert.That(ModellingConnectionHandler.DisplayLabelGroups(handler.SrcLabelGroups), Is.EqualTo("(Stage: Prod ∩ OS: Linux) ∪ (Stage: Test)"));
+                Assert.That(ModellingConnectionHandler.DisplayLabelGroups(handler.SrcLabelGroups), Is.EqualTo("(Stage: Prod AND OS: Linux) OR (Stage: Test)"));
                 Assert.That(handler.SrcFilledInWork(), Is.True);
                 Assert.That(handler.DstFilledInWork(), Is.False);
             });

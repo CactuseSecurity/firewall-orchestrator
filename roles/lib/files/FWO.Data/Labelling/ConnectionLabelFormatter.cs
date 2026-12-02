@@ -1,7 +1,7 @@
 namespace FWO.Data.Labelling
 {
     /// <summary>
-    /// Groups and formats the labels of a connection side: the labels of an AND-group are joined by ∩, the groups by ∪.
+    /// Groups and formats the labels of a connection side: the labels of an AND-group are joined by AND, the groups by OR.
     /// </summary>
     public static class ConnectionLabelFormatter
     {
@@ -14,11 +14,11 @@ namespace FWO.Data.Labelling
         }
 
         /// <summary>
-        /// Formats AND-groups, e.g. "(Stage: Prod ∩ OS: Linux) ∪ (Stage: Test)", not encoded.
+        /// Formats AND-groups, e.g. "(Stage: Prod AND OS: Linux) OR (Stage: Test)", not encoded.
         /// </summary>
         public static string FormatGroups(List<List<ConnectionLabel>> groups)
         {
-            return RuleLabelFormatter.FormatSideLabels(ToGroupStructure(groups), RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr);
+            return RuleLabelFormatter.FormatSideLabels(ToGroupStructure(groups));
         }
 
         /// <summary>

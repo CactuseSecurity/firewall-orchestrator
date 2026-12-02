@@ -74,7 +74,7 @@ namespace FWO.Ui.Display
         /// </summary>
         public static string FormatSideLabelsCsv(List<Dictionary<string, List<string>>>? labels)
         {
-            return RuleLabelFormatter.FormatSideLabels(labels, RuleLabelFormatter.kCsvAnd, RuleLabelFormatter.kCsvOr);
+            return RuleLabelFormatter.FormatSideLabels(labels);
         }
 
         public string DisplayNumberCsv(Rule rule)

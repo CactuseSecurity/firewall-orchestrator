@@ -40,12 +40,12 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(RuleLabelFormatter.FormatSideLabels(kTwoGroups, RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr),
-                    Is.EqualTo("(AppRole: AR1 ∩ Stage: Prod) ∪ (AppRole: AR2)"));
-                Assert.That(RuleLabelFormatter.FormatSideLabels(kOneGroup, RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr),
-                    Is.EqualTo("Stage: Prod ∩ Stage: Test"));
+                Assert.That(RuleLabelFormatter.FormatSideLabels(kTwoGroups),
+                    Is.EqualTo("(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)"));
+                Assert.That(RuleLabelFormatter.FormatSideLabels(kOneGroup),
+                    Is.EqualTo("Stage: Prod AND Stage: Test"));
                 Assert.That(RuleDisplayCsv.FormatSideLabelsCsv(kTwoGroups), Is.EqualTo("(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)"));
-                Assert.That(RuleLabelFormatter.FormatSideLabels(null, RuleLabelFormatter.kHtmlAnd, RuleLabelFormatter.kHtmlOr), Is.Empty);
+                Assert.That(RuleLabelFormatter.FormatSideLabels(null), Is.Empty);
             });
         }
 
@@ -108,8 +108,8 @@ namespace FWO.Test
             {
                 Assert.That(display.DisplaySourceLabelsHeader().Length > 0, Is.EqualTo(columns));
                 Assert.That(display.DisplayDestinationLabelsCell(rule).Contains("Stage: Prod"), Is.EqualTo(columns));
-                Assert.That(source.Contains("AppRole: AR1 ∩ Stage: Prod"), Is.EqualTo(inCell));
-                Assert.That(destination.Contains("Stage: Prod ∩ Stage: Test"), Is.EqualTo(inCell));
+                Assert.That(source.Contains("AppRole: AR1 AND Stage: Prod"), Is.EqualTo(inCell));
+                Assert.That(destination.Contains("Stage: Prod AND Stage: Test"), Is.EqualTo(inCell));
                 Assert.That(display.ShowSideLabelFields, Is.EqualTo(fields));
                 Assert.That(display.DisplayRuleLabelsHeader(), Is.Empty);
                 Assert.That(display.LabelColumnCount, Is.EqualTo(columns ? 2 : 0));
@@ -158,7 +158,7 @@ namespace FWO.Test
             {
                 Assert.That(source.Contains(kLabelMember), Is.EqualTo(membersShown));
                 Assert.That(source, Does.Contain(kPlainHost));
-                Assert.That(source, Does.Contain("AppRole: AR1 ∩ Stage: Prod"));
+                Assert.That(source, Does.Contain("AppRole: AR1 AND Stage: Prod"));
             });
         }
 
@@ -288,7 +288,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(html.DisplayLabelChange(deleted, RuleDisplayHtml.DisplaySourceLabels), Does.Contain("Stage: Prod ∩ Stage: Test").And.Not.Contain("AR2"));
+                Assert.That(html.DisplayLabelChange(deleted, RuleDisplayHtml.DisplaySourceLabels), Does.Contain("Stage: Prod AND Stage: Test").And.Not.Contain("AR2"));
                 Assert.That(html.DisplaySourceLabelsCell(changed), Does.Contain("Stage: Test").And.Contain("AppRole: AR2"));
                 Assert.That(csv.DisplaySourceLabelsCsv(changed), Does.Contain("Stage: Prod AND Stage: Test").And.Contain("(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)"));
                 Assert.That(ParseRuleObject(json.DisplaySourceLabels(changed))["source labels"]?["deleted"]?[0]?["Stage"]?.Count(), Is.EqualTo(2));
@@ -345,7 +345,7 @@ namespace FWO.Test
                 Assert.That(csv, Does.Contain("\"(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)\""));
                 Assert.That(csv, Does.Contain("\"Stage: Prod AND Stage: Test\""));
                 Assert.That(csv, Does.Contain("\"App: APP-1, App: APP-2\""));
-                Assert.That(html, Does.Contain("<td>(AppRole: AR1 ∩ Stage: Prod) ∪ (AppRole: AR2)</td>"));
+                Assert.That(html, Does.Contain("<td>(AppRole: AR1 AND Stage: Prod) OR (AppRole: AR2)</td>"));
                 Assert.That(html, Does.Contain("<td>App: APP-1, App: APP-2</td>"));
             });
         }

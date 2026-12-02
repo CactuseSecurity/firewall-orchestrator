@@ -465,7 +465,7 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Adds the labels of a connection side as one encoded entry with icon, e.g. "(Stage: Prod ∩ OS: Linux) ∪ (Stage: Test)".
+        /// Adds the labels of a connection side as one encoded entry with icon, e.g. "(Stage: Prod AND OS: Linux) OR (Stage: Test)".
         /// </summary>
         private static void AddLabelNames(List<string> names, List<ConnectionLabel> labels)
         {

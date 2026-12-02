@@ -51,7 +51,7 @@
   settings under Settings - Reporting: display of source / destination labels (own columns as default, instead of
   the label objects - the groups an importer built from the labels of the side - in their cell, together with the
   objects in one cell, or objects only) and showing the rule-level labels (labelling.rule_label, e.g. App).
-  Labels of a group are joined with ∩, groups with ∪ (csv: AND / OR), json keeps the group structure. Rule-level
+  Labels of a group are joined with AND, groups with OR, json keeps the group structure. Rule-level
   labels are those active at the report time (via the import ids of their change events), in change reports those
   before / after the change. Label columns and fields only appear if a rule of the report has such labels, so reports
   without labels stay unchanged
@@ -80,8 +80,8 @@
     owners is assigned once per owner after the upload; the whole upload shares one label change event The App key is rejected in
     the labels of imported app servers, and imported labels never close the App label
 - modelling: labels as source and destination of connections, interfaces and common services (issue #5552), while
-  label-based modelling is switched on. A side may hold objects, labels or both; labels form AND-groups (∩), the
-  groups and the objects of a side are ORed (∪). Labels of AppRole and AppZone are not offered, App labels only of
+  label-based modelling is switched on. A side may hold objects, labels or both; labels form AND-groups, the
+  groups and the objects of a side are ORed. Labels of AppRole and AppZone are not offered, App labels only of
   own apps (also enforced by Hasura via the owner of the App label value, label_value.owner_id, and the relationship
   label_key.app_label_key_configs, which restrict only labels of the key stored in config entry appLabelKey; its
   default App is now stored on install and upgrade). Changes are stored in

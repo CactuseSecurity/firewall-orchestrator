@@ -11,7 +11,7 @@ namespace FWO.Services.Modelling
     {
         /// <summary>
         /// True if the connection as edited has no labels or a side restricted to an app: the side has content, holds no
-        /// network areas and other groups, and each of its label groups contains an App label (e.g. App: APP-1001 ∩ Role: Web).
+        /// network areas and other groups, and each of its label groups contains an App label (e.g. App: APP-1001 AND Role: Web).
         /// App servers and app roles are restricted to their app. Common services (permitted per app by the administrator)
         /// and connections while label-based modelling is off are not checked.
         /// </summary>

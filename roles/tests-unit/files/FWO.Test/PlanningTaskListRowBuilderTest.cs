@@ -288,7 +288,8 @@ internal sealed class PlanningTaskListRowBuilderTest
     public void VisibleColumns_ShowImplementedRulesAfterTheDeviceOnlyIfRequested()
     {
         AccessTaskFieldVisibilityConfig visibility = new();
-        PlanningImplColumns deleteOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other,
+        // rule delete tasks are listed with the access tasks
+        PlanningImplColumns deleteOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Access,
             Singles(RequestTaskWithImplTask(6, WfTaskType.rule_delete)), kNotEditable, kNoTimeRestriction);
         PlanningImplColumns genericOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other,
             Singles(RequestTaskWithImplTask(9, WfTaskType.generic)), kNotEditable, kNoTimeRestriction);
@@ -296,10 +297,10 @@ internal sealed class PlanningTaskListRowBuilderTest
         List<string> access = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks,
             visibility, showImplementedRules: true));
         List<string> accessPlanning = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks, visibility));
-        List<string> ruleDelete = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
-            visibility, null, deleteOnly, true));
+        List<string> ruleDelete = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.ImplementationTasks,
+            visibility, null, deleteOnly, showImplementedRules: true));
         List<string> generic = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
-            visibility, null, genericOnly, true));
+            visibility, null, genericOnly, showImplementedRules: true));
 
         Assert.Multiple(() =>
         {

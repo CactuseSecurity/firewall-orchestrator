@@ -41,7 +41,7 @@ namespace FWO.Test
         private const int kEndStateId = 249;
         private const string kBundleId = "bundle-1";
 
-        private static readonly List<ProvisioningWay> kFirewallWriteThenExternal = [ProvisioningWay.FirewallWrite, ProvisioningWay.ExternalTicketSystem];
+        private static readonly List<ProvisioningWay> kWriteExternalThenWait = [ProvisioningWay.FirewallWrite, ProvisioningWay.ExternalTicketSystem, ProvisioningWay.WaitForPerson];
         private static readonly List<long> kBundleReqTaskIds = [1, 2];
         private static readonly List<long> kSecondReqTaskId = [2];
         private static readonly List<long?> kAutomaticGatewayImplTask = [kAutomaticGatewayId * 100];
@@ -160,6 +160,12 @@ namespace FWO.Test
             return new WfTicket { Id = kTicketId, Tasks = reqTasks.ToList() };
         }
 
+        /// <summary>The entries the work list writes to the firewall, without those a person implements.</summary>
+        private static List<ProvisioningWorkItem> WrittenEntries(ProvisioningWorkList workList)
+        {
+            return [.. workList.Items.Where(item => item.Way == ProvisioningWay.FirewallWrite)];
+        }
+
         private static List<string> AlertDescriptions(InMemoryDeviceSpecificSettingsApiConnection api)
         {
             return [.. api.Calls.Where(call => call.Query == MonitorQueries.addAlert)
@@ -177,7 +183,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kFirewallWriteThenExternal));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteExternalThenWait));
+                Assert.That(workList.Items[2].ImplTask?.Id, Is.EqualTo(30));
                 Assert.That(workList.Items[0].ImplTask?.Id, Is.EqualTo(10));
                 Assert.That(workList.Items[1].ExternalTicketSystem, Is.EqualTo(ExternalTicketSystemKind.TufinSecureChange));
                 Assert.That(AlertDescriptions(api), Is.Empty);
@@ -195,7 +202,7 @@ namespace FWO.Test
 
             ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
 
-            Assert.That(workList.Items, Is.Empty);
+            Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
         }
 
         [Test]
@@ -211,7 +218,7 @@ namespace FWO.Test
             List<string> descriptions = AlertDescriptions(api);
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(descriptions, Has.Count.EqualTo(1));
                 Assert.That(descriptions[0], Does.Contain($"Ticket {kTicketId}, request task 1, implementation task 10: not provisioned"));
             });
@@ -227,7 +234,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
                 Assert.That(workList.Gaps, Is.Empty);
             });
         }
@@ -242,7 +249,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(AlertDescriptions(api), Has.Some.Contains("rules are not written to the vendor of gateway 3"));
             });
         }
@@ -284,9 +291,80 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(written.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
-                Assert.That(leftToAPerson.Items, Is.Empty);
+                Assert.That(WrittenEntries(leftToAPerson), Is.Empty);
                 Assert.That(AlertDescriptions(api), Has.Some.Contains($"the rule also takes effect on gateway {kManualGatewayId}, which is set to manual"));
             });
+        }
+
+        private const int kSecondAutomaticGatewayId = 4;
+
+        /// <summary>
+        /// A new rule on two automatic gateways of the same layer, the task on the first gateway finished; the api returns
+        /// the given finished writes of the ticket.
+        /// </summary>
+        private static (WfHandler Handler, WfTicket Ticket) SharedRuleWithFinishedFirstTask(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            WfHandler handler = CreateRuleHandler(api);
+            handler.Devices.Add(new Device { Id = kSecondAutomaticGatewayId, Name = "gw-automatic-2", Management = handler.Devices[1].Management });
+            WfReqTask reqTask = AccessTask(kAutomaticGatewayId, kSecondAutomaticGatewayId);
+            reqTask.ImplementationTasks[0].StateId = kEndStateId;
+            return (handler, Ticket(reqTask));
+        }
+
+        private static ExternalRequest SharedRuleWrite(string state, string extQueryVariables = "{\"ManagementId\":[20],\"CoveredTasks\":[2]}") => new()
+        {
+            Id = 1,
+            TicketId = kTicketId,
+            ImplTaskId = kAutomaticGatewayId * 100,
+            ExtRequestState = state,
+            ExtQueryVariables = extQueryVariables
+        };
+
+        [Test]
+        public async Task BuildProvisioningWorkList_TaskThatWroteASharedRule_IsTheWriterOfTheOthers()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(ExtStates.ExtReqAcknowledged.ToString()));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule?.WriterTaskNumber), Is.All.EqualTo(1));
+        }
+
+        [TestCase(nameof(ExtStates.ExtReqDiscarded), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAckRejected), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAcknowledged), "{\"CoveredTasks\":[]}")]
+        public async Task BuildProvisioningWorkList_FinishedTaskWithoutWrittenSharedRule_DropsOut(string state, string extQueryVariables)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(state, extQueryVariables));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule), Is.All.Null, "the open task writes its rule alone");
+        }
+
+        [Test]
+        public void BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.FailingQuery = ExtRequestQueries.getSharedRuleWritesOfTicket;
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(ticket));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_NoFinishedNewRule_LoadsNoWrites()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateRuleHandler(api);
+
+            await handler.BuildProvisioningWorkList(Ticket(AccessTask(kAutomaticGatewayId)));
+
+            Assert.That(api.Calls.Select(call => call.Query), Has.None.EqualTo(ExtRequestQueries.getSharedRuleWritesOfTicket));
         }
 
         [Test]
@@ -419,7 +497,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
                 Assert.That(AlertDescriptions(api), Is.Empty);
                 Assert.That(SourceNames(result), Is.EqualTo(kAccessRoles));
                 Assert.That(result.Note, Does.Contain("NA_Users by a_testUser, AR_Sales"));
@@ -449,7 +527,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain("'NAT'"));
             }
         }
@@ -463,7 +541,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain($"'Any' is no access role imported from management {kAutomaticManagementId}"));
             }
         }
@@ -479,7 +557,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
                 Assert.That(api.ImportedObjectManagementIds.Single(), Does.Contain(kSuperManagerId));
             }
         }
@@ -503,7 +581,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain("no modelled connection"));
                 Assert.That(AlertDescriptions(api).Single(), Does.Contain("NA_Users"));
             }
@@ -530,7 +608,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain("'NAT'"));
             }
         }
@@ -556,7 +634,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain("could not be loaded"));
             }
         }

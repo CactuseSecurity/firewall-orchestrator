@@ -154,8 +154,7 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Closes a request whose implementation task no longer exists and continues the provisioning of the ticket,
-        /// keeping a release by a button the request carries.
+        /// Closes a request whose implementation task no longer exists and continues the provisioning of the ticket.
         /// </summary>
         private static async Task DiscardRequestWithoutImplTask(ExternalRequest request, ExternalRequestHandler extReqHandler)
         {

@@ -3269,10 +3269,14 @@ INSERT INTO txt VALUES ('labels',               'German',   'Labels');
 INSERT INTO txt VALUES ('labels',               'English',  'Labels');
 INSERT INTO txt VALUES ('select_label',         'German',   'Label ausw&auml;hlen');
 INSERT INTO txt VALUES ('select_label',         'English',  'Select label');
-INSERT INTO txt VALUES ('new_label_group',      'German',   'Neue Gruppe');
-INSERT INTO txt VALUES ('new_label_group',      'English',  'New group');
-INSERT INTO txt VALUES ('label_group',          'German',   'Gruppe');
-INSERT INTO txt VALUES ('label_group',          'English',  'Group');
+INSERT INTO txt VALUES ('label_and',            'German',   'und');
+INSERT INTO txt VALUES ('label_and',            'English',  'and');
+INSERT INTO txt VALUES ('label_or',             'German',   'oder');
+INSERT INTO txt VALUES ('label_or',             'English',  'or');
+INSERT INTO txt VALUES ('label_add_and',        'German',   'und ...');
+INSERT INTO txt VALUES ('label_add_and',        'English',  'and ...');
+INSERT INTO txt VALUES ('label_add_or',         'German',   'oder ...');
+INSERT INTO txt VALUES ('label_add_or',         'English',  'or ...');
 INSERT INTO txt VALUES ('remove_label',         'German',   'Label entfernen');
 INSERT INTO txt VALUES ('remove_label',         'English',  'Remove label');
 INSERT INTO txt VALUES ('overviewDisplayLines', 'German', 	'Max. Anzahl Zeilen in &Uuml;bersicht');
@@ -10375,13 +10379,13 @@ INSERT INTO txt VALUES ('H9024', 'English', 'Common Services: Can only be define
     Formally they are structured as regular connections but are not allowed to use interfaces.
 ');
 INSERT INTO txt VALUES ('H9025', 'German',  'Labels: Ist die <a href="/help/settings/modelling">Modellierung mit Labels</a> eingeschaltet, k&ouml;nnen Quelle und Ziel von Verbindungen, Schnittstellen und gemeinsamen Diensten zus&auml;tzlich oder anstelle von Objekten Labels enthalten (z.B. Stage: Prod).
-    Labels werden in Gruppen zusammengefasst: die Labels einer Gruppe m&uuml;ssen alle zutreffen (&cap;), von mehreren Gruppen und den Objekten einer Seite gen&uuml;gt eines (&cup;), z.B. (Stage: Prod &cap; OS: Linux) &cup; (Stage: Test).
-    Ein Label wird einer bestehenden oder einer neuen Gruppe hinzugef&uuml;gt; eine geleerte Gruppe entf&auml;llt. Labels der Schl&uuml;ssel AppRole und AppZone stehen nicht zur Auswahl (sie bleiben Gruppen), App-Labels nur f&uuml;r eigene Applikationen.
+    Labels werden in Gruppen zusammengefasst: die Labels einer Gruppe m&uuml;ssen alle zutreffen (und, &cap;), von mehreren Gruppen und den Objekten einer Seite gen&uuml;gt eines (oder, &cup;), z.B. (Stage: Prod &cap; OS: Linux) &cup; (Stage: Test).
+    Ein Label aus der Auswahl &quot;und ...&quot; einer Gruppe kommt zu dieser Gruppe hinzu, ein Label aus der Auswahl &quot;oder ...&quot; darunter beginnt eine neue Gruppe. Eine geleerte Gruppe entf&auml;llt. Labels der Schl&uuml;ssel AppRole und AppZone stehen nicht zur Auswahl (sie bleiben Gruppen), App-Labels nur f&uuml;r eigene Applikationen.
     Eine Verbindung oder Schnittstelle mit Labels braucht eine Seite, die auf eine Applikation beschr&auml;nkt ist: Sie enth&auml;lt nur App-Server, App-Rollen und Label-Gruppen mit dem App-Label einer Applikation (z.B. App: APP-1001 &cap; Role: Web), aber keine Netzbereiche und anderen Gruppen. So kann z.B. nicht &quot;OS: Windows&quot; zu &quot;OS: Windows&quot; f&uuml;r die Server aller Applikationen freigeschaltet werden. Gemeinsame Dienste sind ausgenommen.
     Ist die Modellierung mit Labels ausgeschaltet, werden bereits zugeordnete Labels nur angezeigt. Bei einer Verbindung, die eine Schnittstelle nutzt, kommen die Labels der Schnittstellenseite von der Schnittstelle.');
 INSERT INTO txt VALUES ('H9025', 'English', 'Labels: If <a href="/help/settings/modelling">Label-based Modelling</a> is switched on, source and destination of connections, interfaces and common services may contain labels (e.g. Stage: Prod) besides or instead of objects.
-    Labels are combined in groups: all labels of a group have to match (&cap;), of several groups and the objects of a side one is sufficient (&cup;), e.g. (Stage: Prod &cap; OS: Linux) &cup; (Stage: Test).
-    A label is added to an existing or a new group; an emptied group is dropped. Labels of the keys AppRole and AppZone are not offered (they stay groups), App labels only for own applications.
+    Labels are combined in groups: all labels of a group have to match (and, &cap;), of several groups and the objects of a side one is sufficient (or, &cup;), e.g. (Stage: Prod &cap; OS: Linux) &cup; (Stage: Test).
+    A label picked in the &quot;and ...&quot; selection of a group is added to this group, a label picked in the &quot;or ...&quot; selection below starts a new group. An emptied group is dropped. Labels of the keys AppRole and AppZone are not offered (they stay groups), App labels only for own applications.
     A connection or interface with labels needs one side restricted to an application: it contains only app servers, app roles and label groups with the App label of an application (e.g. App: APP-1001 &cap; Role: Web), but no network areas and other groups. This prevents e.g. opening &quot;OS: Windows&quot; to &quot;OS: Windows&quot; for the servers of all applications. Common services are exempt.
     If label-based modelling is switched off, labels already assigned are only shown. For a connection using an interface, the labels of the interface side come from the interface.');
 INSERT INTO txt VALUES ('H9031', 'German',  'Netzwerkobjekte werden zur Definition von Quelle und Ziel der Verbindungen ben&ouml;tigt. Es wird zwischen verschiedenen Arten von Netzwerkobjekten unterschieden:');

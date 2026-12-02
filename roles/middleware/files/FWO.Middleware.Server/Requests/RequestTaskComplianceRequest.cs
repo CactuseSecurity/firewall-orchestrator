@@ -49,9 +49,6 @@ public sealed class RequestTaskComplianceRequest : IRequestWithRootAdditionalDat
 /// </summary>
 public sealed class RequestTaskComplianceRequestOptions : IRequestWithAdditionalData
 {
-    /// <summary>Maximum and default number of task results returned per page.</summary>
-    public const int kMaxLimit = 1000;
-
     /// <summary>
     /// Gets or sets whether all access tasks are checked, ignoring stored positive results. Omitted, null or false reports
     /// tasks with a stored positive result as compliant without checking them again.
@@ -60,11 +57,12 @@ public sealed class RequestTaskComplianceRequestOptions : IRequestWithAdditional
     public bool? RecheckAll { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of returned task results, between 1 and <see cref="kMaxLimit"/>. Omitted or null
-    /// returns a page of <see cref="kMaxLimit"/> results; the <c>X-Has-More</c> response header tells whether more follow.
+    /// Gets or sets the maximum number of returned task results, between 1 and the configured
+    /// <c>maxRestResponseObjectLimit</c> (default 10000). Omitted or null returns a page of that size; the
+    /// <c>X-Has-More</c> response header tells whether more follow.
     /// </summary>
     [JsonPropertyName("limit")]
-    public int? Limit { get; set; } = kMaxLimit;
+    public int? Limit { get; set; }
 
     /// <summary>
     /// Gets or sets the number of task results skipped before the first returned one, at least 0. Omitted or null skips none.

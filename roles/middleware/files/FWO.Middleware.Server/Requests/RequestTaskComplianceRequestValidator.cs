@@ -13,8 +13,9 @@ public static class RequestTaskComplianceRequestValidator
     /// Validates the whole request without stopping at the first error.
     /// </summary>
     /// <param name="request">Request to validate, or null when no body was supplied.</param>
+    /// <param name="maxLimit">Maximum page size, see <see cref="ListPaging.GetMaxObjectLimit"/>.</param>
     /// <returns>All detected errors; empty when the request is valid.</returns>
-    public static RequestValidationErrorResponse Validate(RequestTaskComplianceRequest? request)
+    public static RequestValidationErrorResponse Validate(RequestTaskComplianceRequest? request, int maxLimit)
     {
         RequestValidationErrorResponse result = new();
         if (request == null)
@@ -26,7 +27,7 @@ public static class RequestTaskComplianceRequestValidator
         }
 
         ValidateTicketId(request, result);
-        ValidatePaging(request.Options, result);
+        ValidatePaging(request.Options, maxLimit, result);
         ValidateFilter(request.Options.Filter, result);
         AggregatedRequestKeyValidation.AddUnsupportedKeyErrors(request.AdditionalData, Schema.kRootPath, Schema.RootKeys, result);
         AggregatedRequestKeyValidation.AddUnsupportedKeyErrors(request.Options.AdditionalData, Schema.kOptionsPath, Schema.OptionsKeys, result);
@@ -58,12 +59,12 @@ public static class RequestTaskComplianceRequestValidator
         }
     }
 
-    private static void ValidatePaging(RequestTaskComplianceRequestOptions options, RequestValidationErrorResponse result)
+    private static void ValidatePaging(RequestTaskComplianceRequestOptions options, int maxLimit, RequestValidationErrorResponse result)
     {
-        if (!ListPaging.IsValidLimit(options.Limit, RequestTaskComplianceRequestOptions.kMaxLimit))
+        if (!ListPaging.IsValidLimit(options.Limit, maxLimit))
         {
             result.Errors.Add(AggregatedRequestKeyValidation.BuildError(Schema.kLimitPath,
-                $"'{Schema.kLimitPath}' is out of range. {Schema.kLimitDescription}"));
+                $"'{Schema.kLimitPath}' must be between 1 and {maxLimit} when supplied. {Schema.kLimitDescription}"));
         }
         if (!ListPaging.IsValidOffset(options.Offset))
         {

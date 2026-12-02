@@ -31,8 +31,8 @@ namespace FWO.Middleware.Server.Controllers
         /// compliance policies. Admins and auditors may check every ticket; the other workflow roles only the tickets they may
         /// act on (owner and visibility rules of the workflow actions). A ticket that does not exist or that the caller may not
         /// access answers 404. Nothing is stored. Without a configured policy check the result is empty.
-        /// Returns one page of at most <see cref="RequestTaskComplianceRequestOptions.kMaxLimit"/> results ordered by task id;
-        /// the <c>X-Has-More</c> response header is <c>true</c> when further results follow.
+        /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> results (default 10000) ordered by
+        /// task id; the <c>X-Has-More</c> response header is <c>true</c> when further results follow.
         /// </remarks>
         /// <param name="request">Ticket and options of the check.</param>
         /// <returns>The compliance results of the ticket's access tasks.</returns>
@@ -49,7 +49,8 @@ namespace FWO.Middleware.Server.Controllers
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<List<RequestTaskComplianceResponse>>> CheckRequestTaskCompliance([FromBody] RequestTaskComplianceRequest? request)
         {
-            RequestValidationErrorResponse validationErrors = RequestTaskComplianceRequestValidator.Validate(request);
+            int maxLimit = ListPaging.GetMaxObjectLimit(globalConfig);
+            RequestValidationErrorResponse validationErrors = RequestTaskComplianceRequestValidator.Validate(request, maxLimit);
             if (validationErrors.Errors.Count > 0)
             {
                 return BadRequest(validationErrors);
@@ -61,7 +62,7 @@ namespace FWO.Middleware.Server.Controllers
                 using ApiConnection checkApiConnection = new GraphQlApiConnection(ConfigFile.ApiServerUri ?? throw new ArgumentException("Missing api server url."),
                     jwtWriter.CreateJWTMiddlewareServer(tokenLifetimeProvider.GetInternalServiceTokenLifetime()));
                 return await checkApiConnection.RunWithRole(Roles.MiddlewareServer,
-                    async () => await CheckRequestTaskComplianceInMiddlewareContext(checkApiConnection, ticketId, request.Options));
+                    async () => await CheckRequestTaskComplianceInMiddlewareContext(checkApiConnection, ticketId, request.Options, maxLimit));
             }
             catch (Exception exception)
             {
@@ -71,7 +72,7 @@ namespace FWO.Middleware.Server.Controllers
         }
 
         private async Task<ActionResult<List<RequestTaskComplianceResponse>>> CheckRequestTaskComplianceInMiddlewareContext(ApiConnection checkApiConnection,
-            long ticketId, RequestTaskComplianceRequestOptions options)
+            long ticketId, RequestTaskComplianceRequestOptions options, int maxLimit)
         {
             using GlobalConfig currentGlobalConfig = await globalConfig.WithCurrentConfigItemsAsync(checkApiConnection);
             // the violation reasons are shown to the caller, so they are written in the caller's language
@@ -105,7 +106,7 @@ namespace FWO.Middleware.Server.Controllers
 
             List<RequestTaskComplianceResponse> responses = RequestTaskComplianceResponseBuilder.Build(results, options.Filter);
             ListPage<RequestTaskComplianceResponse> page = ListPage<RequestTaskComplianceResponse>.FromOrderedItems(responses,
-                ListPaging.GetPageSize(options.Limit, RequestTaskComplianceRequestOptions.kMaxLimit), options.Offset);
+                ListPaging.GetPageSize(options.Limit, maxLimit), options.Offset);
             ListPaging.SetHasMoreHeader(HttpContext, page.HasMore);
             return Ok(page.Items);
         }

@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using NUnit.Framework;
@@ -8,17 +9,19 @@ namespace FWO.Test
     [TestFixture]
     internal class RequestTaskComplianceRequestValidatorTest
     {
+        private const int kMaxLimit = GlobalConst.kDefaultMaxRestResponseObjectLimit;
+
         [Test]
         public void Validate_AcceptsOmittedOptionsWithDefaults()
         {
             RequestTaskComplianceRequest request = Deserialize("""{"ticketId": 7}""");
 
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request);
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request, kMaxLimit);
 
             Assert.Multiple(() =>
             {
                 Assert.That(result.Errors, Is.Empty);
-                Assert.That(request.Options.Limit, Is.EqualTo(RequestTaskComplianceRequestOptions.kMaxLimit));
+                Assert.That(request.Options.Limit, Is.Null);
                 Assert.That(request.Options.Offset, Is.Null);
                 Assert.That(request.Options.RecheckAll, Is.Null);
                 Assert.That(request.Options.Filter, Is.Null);
@@ -34,16 +37,16 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(RequestTaskComplianceRequestValidator.Validate(withNullOptions).Errors, Is.Empty);
+                Assert.That(RequestTaskComplianceRequestValidator.Validate(withNullOptions, kMaxLimit).Errors, Is.Empty);
                 Assert.That(withNullOptions.Options, Is.Not.Null);
-                Assert.That(RequestTaskComplianceRequestValidator.Validate(withNullFilterKeys).Errors, Is.Empty);
+                Assert.That(RequestTaskComplianceRequestValidator.Validate(withNullFilterKeys, kMaxLimit).Errors, Is.Empty);
             });
         }
 
         [Test]
         public void Validate_RequiresABody()
         {
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(null);
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(null, kMaxLimit);
 
             Assert.Multiple(() =>
             {
@@ -58,7 +61,7 @@ namespace FWO.Test
         [TestCase("""{"ticketId": -3}""", "greater than 0")]
         public void Validate_RejectsMissingOrInvalidTicketId(string json, string expectedMessage)
         {
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(Deserialize(json));
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(Deserialize(json), kMaxLimit);
 
             Assert.Multiple(() =>
             {
@@ -69,17 +72,34 @@ namespace FWO.Test
         }
 
         [TestCase(1, true)]
-        [TestCase(RequestTaskComplianceRequestOptions.kMaxLimit, true)]
+        [TestCase(kMaxLimit, true)]
         [TestCase(0, false)]
-        [TestCase(RequestTaskComplianceRequestOptions.kMaxLimit + 1, false)]
+        [TestCase(kMaxLimit + 1, false)]
         public void Validate_ChecksTheLimitBounds(int limit, bool valid)
         {
             RequestTaskComplianceRequest request = Deserialize($$$"""{"ticketId": 7, "options": {"limit": {{{limit}}}}}""");
 
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request);
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request, kMaxLimit);
 
             Assert.That(result.Errors.Select(error => error.Path),
                 valid ? Is.Empty : Is.EqualTo(new List<string> { RequestTaskComplianceValidationSchema.kLimitPath }));
+        }
+
+        [Test]
+        public void Validate_BoundsTheLimitByTheGivenMaximum()
+        {
+            int configuredMaxLimit = GlobalConst.kMinRestResponseObjectLimit;
+            RequestTaskComplianceRequest atMaximum = new() { TicketId = 7, Options = new() { Limit = configuredMaxLimit } };
+            RequestTaskComplianceRequest aboveMaximum = new() { TicketId = 7, Options = new() { Limit = configuredMaxLimit + 1 } };
+
+            RequestValidationErrorResponse aboveErrors = RequestTaskComplianceRequestValidator.Validate(aboveMaximum, configuredMaxLimit);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(RequestTaskComplianceRequestValidator.Validate(atMaximum, configuredMaxLimit).Errors, Is.Empty);
+                Assert.That(aboveErrors.Errors.Single().Path, Is.EqualTo(RequestTaskComplianceValidationSchema.kLimitPath));
+                Assert.That(aboveErrors.Errors.Single().Message, Does.Contain($"between 1 and {configuredMaxLimit}"));
+            });
         }
 
         [Test]
@@ -89,7 +109,7 @@ namespace FWO.Test
             RequestTaskComplianceRequest request = Deserialize(
                 "{\"ticketId\": 0, \"unknown\": 1, \"options\": {\"limit\": 0, \"offset\": -1, \"sort\": \"x\", \"filter\": {\"reason\": \"" + tooLongReason + "\", \"state\": 3}}}");
 
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request);
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request, kMaxLimit);
 
             Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(
             [
@@ -109,7 +129,7 @@ namespace FWO.Test
             RequestTaskComplianceRequest request = Deserialize(
                 "{\"ticketId\": 7, \"options\": {\"limit\": 0, \"filter\": {\"reason\": \"" + new string('x', RequestTaskComplianceFilter.kMaxReasonLength + 1) + "\"}}}");
 
-            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request);
+            RequestValidationErrorResponse result = RequestTaskComplianceRequestValidator.Validate(request, kMaxLimit);
 
             Assert.Multiple(() =>
             {

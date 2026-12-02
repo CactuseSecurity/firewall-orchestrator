@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data.Middleware;
 using FWO.Middleware.Server.Services;
 
@@ -42,8 +43,8 @@ public static class RequestTaskComplianceValidationSchema
 
     /// <summary>Description of the limit key, also used in its validation message.</summary>
     public static readonly string kLimitDescription =
-        $"Maximum number of task results returned, between 1 and {RequestTaskComplianceRequestOptions.kMaxLimit}; " +
-        $"omitted or null returns a page of that size. The response header '{ListPaging.kHasMoreHeader}' tells whether further results follow.";
+        $"Maximum number of task results returned, between 1 and the configured '{ListPaging.kMaxObjectLimitSetting}' " +
+        $"(default {GlobalConst.kDefaultMaxRestResponseObjectLimit}); omitted or null returns a page of that size. The response header '{ListPaging.kHasMoreHeader}' tells whether further results follow.";
 
     private static readonly List<RequestKeyDefinition> kRootKeys =
     [

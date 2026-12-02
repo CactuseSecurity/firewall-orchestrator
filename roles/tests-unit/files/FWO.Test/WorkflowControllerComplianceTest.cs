@@ -66,6 +66,20 @@ namespace FWO.Test
             ]));
         }
 
+        [Test]
+        public async Task CheckRequestTaskCompliance_BoundsTheLimitByTheConfiguredMaximum()
+        {
+            SimulatedGlobalConfig globalConfig = new() { MaxRestResponseObjectLimit = GlobalConst.kMinRestResponseObjectLimit };
+            WorkflowController controller = CreateController(Principal([Roles.Approver]), globalConfig);
+            RequestTaskComplianceRequest request = new() { TicketId = 0, Options = new() { Limit = GlobalConst.kMinRestResponseObjectLimit + 1 } };
+
+            ActionResult<List<RequestTaskComplianceResponse>> result = await controller.CheckRequestTaskCompliance(request);
+
+            RequestValidationErrorResponse errors = (RequestValidationErrorResponse)((BadRequestObjectResult)result.Result!).Value!;
+            RequestValidationError limitError = errors.Errors.Single(error => error.Path == RequestTaskComplianceValidationSchema.kLimitPath);
+            Assert.That(limitError.Message, Does.Contain($"between 1 and {GlobalConst.kMinRestResponseObjectLimit}"));
+        }
+
         [TestCase(Roles.Admin)]
         [TestCase(Roles.Auditor)]
         public async Task CallerCanReadTicketCompliance_AdminAndAuditorReadEveryTicket(string role)
@@ -149,10 +163,10 @@ namespace FWO.Test
             return new ClaimsPrincipal(identity);
         }
 
-        private static WorkflowController CreateController(ClaimsPrincipal user)
+        private static WorkflowController CreateController(ClaimsPrincipal user, SimulatedGlobalConfig? globalConfig = null)
         {
             using RSA rsa = RSA.Create(2048);
-            return new WorkflowController(new SimulatedGlobalConfig(), kNoLdaps, new JwtWriter(new RsaSecurityKey(rsa.ExportParameters(true))),
+            return new WorkflowController(globalConfig ?? new SimulatedGlobalConfig(), kNoLdaps, new JwtWriter(new RsaSecurityKey(rsa.ExportParameters(true))),
                 new TokenLifetimeProvider(), kTicketActionLocks)
             {
                 ControllerContext = new ControllerContext

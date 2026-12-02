@@ -73,6 +73,34 @@ If you do not have a local repo:
   ./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade"
 ```
 
+## Database upgrade scripts that were never applied
+
+The database records every upgrade script it received in the table `db_upgrade_history`, and
+every installer run in `installation_history`. An upgrade runs the scripts from the installed
+version up to the new version. It also finds the scripts that are older than the installed
+version but have no row in `db_upgrade_history`. This happens on test installations of feature
+branches: a branch with version 10.0.0 that later merges `develop` gets scripts such as
+`9.9.5.sql` that lie below its own version.
+
+- Test installations (`testkeys=yes`) run these scripts automatically, in version order.
+- Other installations do not run them and list them in a warning. A script that is missing on a
+  release is usually a hotfix of an older release line, which the newer line may have solved
+  differently. Check whether the installed version still needs it, then upgrade again with
+
+  ```console
+  ./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade" -e "db_upgrade_run_missed_scripts=true"
+  ```
+
+The first upgrade with this bookkeeping (9.9.8) records every script older than the installed
+version as applied (`source = 'baseline'`), the same assumption the installer made before. A
+script that an installation had already missed by then is not found. Run it once by hand,
+e.g. `sudo -u postgres psql -d fworchdb -f roles/database/files/upgrade/9.9.5.sql`, and record it with
+
+```sql
+INSERT INTO db_upgrade_history (script_version, product_version, source)
+VALUES ('9.9.5', '<installed version>', 'executed') ON CONFLICT (script_version) DO NOTHING;
+```
+
 ## After an operating system upgrade
 
 An in-place upgrade of the operating system can move PostgreSQL and python to new major or

@@ -1,0 +1,104 @@
+# Runs the database upgrade scripts an upgrade needs and records each one in db_upgrade_history (#5838).
+# The selection is done by the filter fwo_db_upgrade_plan (installer/filter_plugins/fwo_db_upgrades.py):
+# - regular: installed version <= script version <= version being installed
+# - missed: older than the installed version and never recorded; only run with db_upgrade_run_missed_scripts,
+#   which defaults to testkeys, otherwise listed in a warning
+# On the first upgrade with tracking, every script older than the installed version is recorded as baseline.
+#
+# Callable on its own (the integration tests do), so it takes everything it uses as a variable:
+# - db_upgrade_script_paths: controller paths of the available upgrade scripts (<version>.sql)
+# - db_upgrade_installed_version: version installed before this run
+# - db_upgrade_target_version: version being installed
+# - db_upgrade_remote_dir: directory on the database host the scripts are copied to
+# - db_upgrade_run_missed_scripts: whether missed scripts run
+# The tables db_upgrade_history and installation_history must exist.
+
+- name: read the upgrade scripts recorded as applied
+  community.postgresql.postgresql_query:
+    db: "{{ fworch_db_name }}"
+    query: SELECT script_version FROM public.db_upgrade_history
+  register: db_upgrade_history_rows
+  changed_when: false
+  become: true
+  become_user: postgres
+
+- name: select the upgrade scripts to run
+  set_fact:
+    db_upgrade_plan: >-
+      {{ db_upgrade_script_paths
+         | fwo_db_upgrade_plan(db_upgrade_installed_version, db_upgrade_target_version,
+                               db_upgrade_history_rows.query_result | map(attribute='script_version') | list,
+                               db_upgrade_run_missed_scripts | bool) }}
+
+- name: show the selected upgrade scripts
+  debug:
+    msg:
+      - "installed version: {{ db_upgrade_installed_version }}, version being installed: {{ db_upgrade_target_version }}"
+      - "first upgrade with tracking: {{ db_upgrade_plan.tracking_start }}"
+      - "regular upgrade scripts: {{ db_upgrade_plan.regular }}"
+      - "missed upgrade scripts: {{ db_upgrade_plan.missed }}"
+      - "upgrade scripts to run: {{ db_upgrade_plan.run }}"
+
+# Before tracking existed, the installer assumed that every script older than the installed version had run.
+# Nothing better is known, so the first upgrade with tracking records exactly that, in one statement, so that a
+# failure leaves neither the baseline nor the tracking start behind.
+- name: record the upgrade scripts assumed to be applied before tracking started
+  community.postgresql.postgresql_query:
+    db: "{{ fworch_db_name }}"
+    query: >-
+      WITH baseline AS (
+        INSERT INTO public.db_upgrade_history (script_version, product_version, source)
+        SELECT unnest(string_to_array(%(script_versions)s, ',')), %(product_version)s, 'baseline'
+        ON CONFLICT (script_version) DO NOTHING
+      )
+      INSERT INTO public.installation_history (product_version, installation_mode)
+      VALUES (%(installed_version)s, 'tracking_start')
+    named_args:
+      # a comma separated string: postgresql_query would quote the elements of a list into the array
+      script_versions: "{{ db_upgrade_plan.baseline | join(',') }}"
+      product_version: "{{ db_upgrade_target_version }}"
+      installed_version: "{{ db_upgrade_installed_version }}"
+  become: true
+  become_user: postgres
+  when: db_upgrade_plan.tracking_start | bool
+
+# In releases a missed script can be a hotfix of an older line, e.g. a 9.9.7.sql released after 10.0.0; running it
+# unreviewed could reapply a backport that the newer line solved differently.
+- name: warn about missed upgrade scripts that are not run
+  debug:
+    msg: >-
+      WARNING: the database upgrade scripts {{ db_upgrade_plan.missed_not_run | join(', ') }} are older than the
+      installed version {{ db_upgrade_installed_version }} but were never applied to this database. They are not
+      run automatically outside test installations. Check whether this version still needs them, then upgrade again
+      with -e "db_upgrade_run_missed_scripts=true", see documentation/installer/server-upgrade.md.
+  when: db_upgrade_plan.missed_not_run | length > 0
+
+- block:
+
+  - name: create the upgrade script directory
+    file:
+      path: "{{ db_upgrade_remote_dir }}"
+      state: directory
+      owner: "{{ fworch_user }}"
+      group: "{{ postgres_group }}"
+      # postgres user needs to traverse the dir regardless of system umask
+      mode: "0750"
+
+  - name: copy the upgrade scripts to run
+    copy:
+      src: "{{ db_upgrade_plan.paths[item] }}"
+      dest: "{{ db_upgrade_remote_dir }}/{{ item }}.sql"
+      owner: "{{ fworch_user }}"
+      group: "{{ postgres_group }}"
+      # postgres user needs to read the sql files regardless of system umask
+      mode: "0640"
+    loop: "{{ db_upgrade_plan.run }}"
+
+  become: true
+  when: db_upgrade_plan.run | length > 0
+
+- name: run the upgrade scripts in version order
+  include_tasks: run-upgrade-file.yml
+  loop: "{{ db_upgrade_plan.run }}"
+  loop_control:
+    loop_var: upgrade_file

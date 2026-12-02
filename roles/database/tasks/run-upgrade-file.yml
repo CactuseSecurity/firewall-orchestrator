@@ -1,6 +1,22 @@
-- name: install upgrade {{ upgrade_file }}.sql
-  community.postgresql.postgresql_script:
+- block:
+
+  - name: install upgrade {{ upgrade_file }}.sql
+    community.postgresql.postgresql_script:
       db: "{{ fworch_db_name }}"
-      path: "{{ database_install_dir }}/upgrade/{{ upgrade_file }}.sql"
+      path: "{{ db_upgrade_remote_dir }}/{{ upgrade_file }}.sql"
+
+  # recorded right after the script succeeded, so that a failed run leaves an exact record of what was applied
+  - name: record upgrade {{ upgrade_file }}.sql as applied
+    community.postgresql.postgresql_query:
+      db: "{{ fworch_db_name }}"
+      query: >-
+        INSERT INTO public.db_upgrade_history (script_version, product_version, source)
+        VALUES (%(script_version)s, %(product_version)s, 'executed')
+        ON CONFLICT (script_version) DO UPDATE
+        SET applied_at = now(), product_version = EXCLUDED.product_version, source = EXCLUDED.source
+      named_args:
+        script_version: "{{ upgrade_file }}"
+        product_version: "{{ db_upgrade_target_version }}"
+
   become: true
   become_user: postgres

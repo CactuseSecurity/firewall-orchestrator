@@ -27,7 +27,7 @@ This creates layered source SBOMs for:
 
 - .NET package references from `roles/**/*.csproj`
 - Python requirements from importer and script requirements files
-- Ansible collections from `collections/requirements.yml`
+- Ansible collections from `installer/collections/requirements.yml`
 - a merged `fwo-combined.cdx.json`
 
 Every component carries its origin in the `fwo:source` property as a path relative

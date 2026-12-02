@@ -132,12 +132,13 @@ collection_manifest_has_version() {
     [[ "$installed_version" == "$expected_version" ]]
 }
 
-# ./collections is first in ansible.cfg's path. A stale collection there shadows
+# ./installer/collections is first in ansible.cfg's path. A stale collection there shadows
 # every fallback, so it must be refreshed. When the repository copy is absent, a
 # matching collection in an effective fallback path is safe to use offline.
 ensure_collections() {
-    local requirements_file="collections/requirements.yml"
-    local collections_dir="collections/ansible_collections"
+    local collections_root="installer/collections"
+    local requirements_file="$collections_root/requirements.yml"
+    local collections_dir="$collections_root/ansible_collections"
     local collection_search_paths repository_collections_path repository_path_is_effective=0
 
     if [[ ! -f "$requirements_file" ]]; then
@@ -146,7 +147,7 @@ ensure_collections() {
     fi
 
     collection_search_paths="$(get_collection_search_paths)"
-    repository_collections_path="$(cd collections && pwd -P)"
+    repository_collections_path="$(cd "$collections_root" && pwd -P)"
 
     local fqcn version namespace name manifest collection_path expanded_path fallback_manifest needs=0
     local -a collection_path_list
@@ -201,10 +202,10 @@ ensure_collections() {
     fi
 
     echo "Refreshing required Ansible collections from $requirements_file ..."
-    if ! ansible-galaxy collection install -r "$requirements_file" -p collections --force; then
+    if ! ansible-galaxy collection install -r "$requirements_file" -p "$collections_root" --force; then
         echo "Failed to install the required Ansible collections." >&2
         echo "Install them manually before running the playbook:" >&2
-        echo "    ansible-galaxy collection install -r $requirements_file -p collections --force" >&2
+        echo "    ansible-galaxy collection install -r $requirements_file -p $collections_root --force" >&2
         exit 1
     fi
 }

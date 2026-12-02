@@ -8,8 +8,9 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
     script_version Varchar PRIMARY KEY,          -- upgrade file name without .sql, e.g. '9.9.5'
     applied_at Timestamptz NOT NULL DEFAULT now(),
     product_version Varchar NOT NULL,            -- version being installed when the row was written
+    -- skipped: a missed script the operator decided this installation does not need (only written by hand)
     source Varchar NOT NULL
-        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline'))
+        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped'))
 );
 
 -- one row per installer run (new or upgrade); the first row is the first installed version

@@ -25,6 +25,7 @@
       db_upgrade_installed_version: "{{ old_version }}"
       db_upgrade_target_version: "{{ product_version }}"
       db_upgrade_remote_dir: "{{ database_install_dir }}/upgrade"
+      db_upgrade_run_missed: "{{ db_upgrade_run_missed_scripts | bool }}"
 
 - name: record the upgrade
   community.postgresql.postgresql_query:

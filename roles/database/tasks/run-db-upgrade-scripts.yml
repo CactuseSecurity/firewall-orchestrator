@@ -10,7 +10,9 @@
 # - db_upgrade_installed_version: version installed before this run
 # - db_upgrade_target_version: version being installed
 # - db_upgrade_remote_dir: directory on the database host the scripts are copied to
-# - db_upgrade_run_missed_scripts: whether missed scripts run
+# - db_upgrade_run_missed: whether missed scripts run; upgrade-database.yml sets it from
+#   db_upgrade_run_missed_scripts. A name of its own, because an extra var of the same name would override the value
+#   a caller such as the integration test passes.
 # The tables db_upgrade_history and installation_history must exist.
 
 - name: read the upgrade scripts recorded as applied
@@ -28,7 +30,7 @@
       {{ db_upgrade_script_paths
          | fwo_db_upgrade_plan(db_upgrade_installed_version, db_upgrade_target_version,
                                db_upgrade_history_rows.query_result | map(attribute='script_version') | list,
-                               db_upgrade_run_missed_scripts | bool) }}
+                               db_upgrade_run_missed | bool) }}
 
 - name: show the selected upgrade scripts
   debug:
@@ -69,8 +71,9 @@
     msg: >-
       WARNING: the database upgrade scripts {{ db_upgrade_plan.missed_not_run | join(', ') }} are older than the
       installed version {{ db_upgrade_installed_version }} but were never applied to this database. They are not
-      run automatically outside test installations. Check whether this version still needs them, then upgrade again
-      with -e "db_upgrade_run_missed_scripts=true", see documentation/installer/server-upgrade.md.
+      run automatically outside test installations. Check whether this version still needs them: if it does, upgrade
+      again with -e "db_upgrade_run_missed_scripts=true"; if it does not, record them as skipped so that this warning
+      stops. See documentation/installer/server-upgrade.md.
   when: db_upgrade_plan.missed_not_run | length > 0
 
 - block:

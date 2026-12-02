@@ -85,10 +85,17 @@ branches: a branch with version 10.0.0 that later merges `develop` gets scripts 
 - Test installations (`testkeys=yes`) run these scripts automatically, in version order.
 - Other installations do not run them and list them in a warning. A script that is missing on a
   release is usually a hotfix of an older release line, which the newer line may have solved
-  differently. Check whether the installed version still needs it, then upgrade again with
+  differently. Check whether the installed version still needs it. If it does, upgrade again with
 
   ```console
   ./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade" -e "db_upgrade_run_missed_scripts=true"
+  ```
+
+  If it does not, record it as skipped, so that later upgrades neither run it nor warn about it again:
+
+  ```sql
+  INSERT INTO db_upgrade_history (script_version, product_version, source)
+  VALUES ('9.9.7', '<installed version>', 'skipped') ON CONFLICT (script_version) DO NOTHING;
   ```
 
 The first upgrade with this bookkeeping (9.9.8) records every script older than the installed

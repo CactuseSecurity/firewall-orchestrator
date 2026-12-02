@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
     applied_at Timestamptz NOT NULL DEFAULT now(),
     product_version Varchar NOT NULL,
     source Varchar NOT NULL
-        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline'))
+        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped'))
 );
 
 CREATE TABLE IF NOT EXISTS public.installation_history (

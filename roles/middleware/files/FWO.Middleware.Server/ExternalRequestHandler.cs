@@ -56,6 +56,15 @@ namespace FWO.Middleware.Server
         ];
 
         /// <summary>
+        /// External states that may stay without a mapping to an internal state: the request task then keeps its state
+        /// </summary>
+        private static readonly IReadOnlyCollection<string> kOptionallyMappedStates =
+        [
+            ExtStates.ExtReqRequested.ToString(),
+            ExtStates.ExtReqInProgress.ToString()
+        ];
+
+        /// <summary>
         /// constructor for object with all data necessary for request handling
         /// </summary>
         public ExternalRequestHandler(UserConfig userConfig, ApiConnection apiConnection)
@@ -96,6 +105,12 @@ namespace FWO.Middleware.Server
             {
                 Log.WriteError("External Request Update", $"Ticket not found.");
             }
+            else if (IsWaitForPersonRequest(externalRequest))
+            {
+                // checked first: it may reference an implementation task, but has written nothing
+                wfHandler.SetTicketEnv(intTicket);
+                await HandleWaitForPersonStateChange(intTicket, externalRequest);
+            }
             else if (externalRequest.ImplTaskId != null)
             {
                 wfHandler.SetTicketEnv(intTicket);
@@ -119,6 +134,28 @@ namespace FWO.Middleware.Server
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Takes over a state of a request that does not finish it, e.g. "in progress" reported by the external ticket
+        /// system, into its request tasks. Unlike HandleStateChange the request is neither acknowledged nor is the
+        /// provisioning continued. Requests of implementation tasks (firewall write) and waits for a person, whose
+        /// awaited task a person implements, are not handled here (called by scheduler after state change).
+        /// </summary>
+        public async Task HandleProgress(ExternalRequest externalRequest)
+        {
+            if (externalRequest.ImplTaskId != null || IsWaitForPersonRequest(externalRequest))
+            {
+                return;
+            }
+            WfTicket? intTicket = await InitAndResolve(externalRequest.TicketId);
+            if (intTicket == null)
+            {
+                Log.WriteError("External Request Update", $"Ticket {externalRequest.TicketId} not found.");
+                return;
+            }
+            wfHandler.SetTicketEnv(intTicket);
+            await UpdateTicket(intTicket, externalRequest);
         }
 
         /// <summary>
@@ -199,7 +236,7 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// qad heuristic: wait after a network object group change in the external system before sending
-        /// the next request (public only for unit testing).
+        /// the next request to an external ticket system (public only for unit testing). A firewall write never waits.
         /// Waits before an access request, before a rule modification or deletion implemented by Tufin SC,
         /// or before any request if the old request created new objects in the group.
         /// The new object detection only recognizes the Tufin SC request format.
@@ -309,13 +346,16 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Rejects the request tasks following a rejected one, as the ticket is not processed further, and names the
-        /// rejected request task in the history of each task whose state changes.
+        /// rejected request task in the history of each task whose state changes. Their open implementation tasks are
+        /// rejected as well, so that nothing writes them later, e.g. a reinit of the ticket or the button of an
+        /// implementation task.
         /// </summary>
         /// <param name="ticket">Ticket of the tasks.</param>
         /// <param name="lastTaskNumber">Number of the rejected request task.</param>
         /// <param name="requester">Requester written to the history entries.</param>
         private async Task RejectFollowingTasks(WfTicket ticket, int lastTaskNumber, string? requester)
         {
+            string reason = $"not processed, request task {lastTaskNumber} was rejected";
             int actTaskNumber = lastTaskNumber + 1;
             bool taskFound = true;
             while (taskFound)
@@ -326,15 +366,25 @@ namespace FWO.Middleware.Server
                     if (await UpdateTaskState(ticket, furtherTask, ExtStates.ExtReqRejected.ToString()))
                     {
                         List<WfReqTask> rejectedTasks = [furtherTask];
-                        await LogRequestTasks(rejectedTasks, requester, ModellingTypes.ChangeType.Reject,
-                            $"not processed, request task {lastTaskNumber} was rejected");
+                        await LogRequestTasks(rejectedTasks, requester, ModellingTypes.ChangeType.Reject, reason);
                     }
+                    await RejectOpenImplTasks(ticket, furtherTask, reason, requester ?? kWaitForPersonRequester);
                     actTaskNumber++;
                 }
                 else
                 {
                     taskFound = false;
                 }
+            }
+        }
+
+        /// <summary>Rejects the implementation tasks of a request task that are not finished yet, each with the reason in its history.</summary>
+        private async Task RejectOpenImplTasks(WfTicket ticket, WfReqTask reqTask, string reason, string requester)
+        {
+            List<WfImplTask> openImplTasks = [.. reqTask.ImplementationTasks.Where(implTask => !IsImplTaskFinished(implTask))];
+            foreach (WfImplTask openImplTask in openImplTasks)
+            {
+                await CompleteImplTask(ticket, reqTask, openImplTask, ExtStates.ExtReqRejected.ToString(), reason, requester);
             }
         }
 
@@ -405,7 +455,9 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Sets a request task to the internal state of an external request state.
+        /// Sets a request task to the internal state of an external request state. The state only moves forward: a
+        /// request task already beyond the mapped state, e.g. promoted to "To Implement" before it was handed to the
+        /// external ticket system, keeps its state. A rejection is always set.
         /// </summary>
         /// <returns>true if the state of the task changed.</returns>
         private async Task<bool> UpdateTaskState(WfTicket ticket, WfReqTask reqTask, string extReqState)
@@ -414,7 +466,7 @@ namespace FWO.Middleware.Server
 
             if (internalStateId == null)
             {
-                if (extReqState == ExtStates.ExtReqRequested.ToString())
+                if (kOptionallyMappedStates.Contains(extReqState))
                 {
                     return false;
                 }
@@ -424,6 +476,12 @@ namespace FWO.Middleware.Server
 
             if (reqTask.StateId == internalStateId)
             {
+                return false;
+            }
+            if (internalStateId < reqTask.StateId && extReqState != ExtStates.ExtReqRejected.ToString())
+            {
+                Log.WriteDebug("External Request Update", $"Request task {reqTask.TaskNumber} of ticket {ticket.Id} keeps state {reqTask.StateId}; " +
+                    $"external state {extReqState} maps to the lower state {internalStateId}.");
                 return false;
             }
             wfHandler.SetTicketEnv(ticket);

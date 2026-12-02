@@ -25,6 +25,8 @@ namespace FWO.Api.Client.Queries
         public static readonly string getTicketById;
         public static readonly string getTicketOverviewsByIds;
         public static readonly string getTicketStatesByIds;
+        public static readonly string getTicketIdsByStates;
+        public static readonly string getStateChangeExecution;
         public static readonly string getTicketRequesterId;
         public static readonly string getAuditProofCriticalChangesForTicket;
         public static readonly string getWorkflowTaskHistoryForTicket;
@@ -34,6 +36,10 @@ namespace FWO.Api.Client.Queries
         public static readonly string newTicket;
         public static readonly string updateTicket;
         public static readonly string updateTicketState;
+        /// <summary>
+        /// Writes the ticket state only while the ticket is still in the expected state; affected_rows tells whether it did.
+        /// </summary>
+        public static readonly string updateTicketStateIfUnchanged;
         public static readonly string subscribeTicketStateChanges;
         public static readonly string subscribeTaskChanges;
         public static readonly string newRequestTask;
@@ -88,6 +94,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string linkStateMatrixTransitionGroup;
         public static readonly string unlinkStateMatrixTransitionGroup;
         public static readonly string replaceStateMatrixTransitionGroupTransitions;
+        public static readonly string getWorkflowConfigurationPage;
         public static readonly string getWorkflowConfigurationPhaseMappings;
         public static readonly string createWorkflowConfiguration;
         public static readonly string addWorkflowConfigurationPhase;
@@ -134,6 +141,8 @@ namespace FWO.Api.Client.Queries
                 getTicketById = ticketDetailsFragment + GetQueryText("request/getTicketById.graphql");
                 getTicketOverviewsByIds = GetQueryText("request/getTicketOverviewsByIds.graphql");
                 getTicketStatesByIds = GetQueryText("request/getTicketStatesByIds.graphql");
+                getTicketIdsByStates = GetQueryText("request/getTicketIdsByStates.graphql");
+                getStateChangeExecution = GetQueryText("request/getStateChangeExecution.graphql");
                 getTicketRequesterId = GetQueryText("request/getTicketRequesterId.graphql");
                 getAuditProofCriticalChangesForTicket = GetQueryText("request/getAuditProofCriticalChangesForTicket.graphql");
                 getWorkflowTaskHistoryForTicket = GetQueryText("request/getWorkflowTaskHistoryForTicket.graphql");
@@ -141,6 +150,7 @@ namespace FWO.Api.Client.Queries
                 newTicket = GetQueryText("request/newTicket.graphql");
                 updateTicket = GetQueryText("request/updateTicket.graphql");
                 updateTicketState = GetQueryText("request/updateTicketState.graphql");
+                updateTicketStateIfUnchanged = GetQueryText("request/updateTicketStateIfUnchanged.graphql");
                 subscribeTicketStateChanges = GetQueryText("request/subscribeTicketStateChanges.graphql");
                 subscribeTaskChanges = reqElementDetailsFragment + GetQueryText("request/subscribeTaskChanges.graphql");
                 newRequestTask = GetQueryText("request/newRequestTask.graphql");
@@ -198,6 +208,7 @@ namespace FWO.Api.Client.Queries
                 linkStateMatrixTransitionGroup = GetQueryText("request/linkStateMatrixTransitionGroup.graphql");
                 unlinkStateMatrixTransitionGroup = GetQueryText("request/unlinkStateMatrixTransitionGroup.graphql");
                 replaceStateMatrixTransitionGroupTransitions = GetQueryText("request/replaceStateMatrixTransitionGroupTransitions.graphql");
+                getWorkflowConfigurationPage = GetQueryText("request/getWorkflowConfigurationPage.graphql");
                 getWorkflowConfigurationPhaseMappings = GetQueryText("request/getWorkflowConfigurationPhaseMappings.graphql");
                 createWorkflowConfiguration = GetQueryText("request/createWorkflowConfiguration.graphql");
                 addWorkflowConfigurationPhase = GetQueryText("request/addWorkflowConfigurationPhase.graphql");

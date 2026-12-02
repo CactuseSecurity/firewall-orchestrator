@@ -1,5 +1,10 @@
 # Firewall Orchestrator Revision History
 
+## 9.9.8 - 02.12.2026
+
+- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
+  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+
 ## 9.9.7 - 30.11.2026
 
 - build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md

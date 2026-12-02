@@ -102,6 +102,16 @@
   Common services are exempt. Saving (E9033 / E9032) and the Guardicore rule write check the same rule
   (ConnectionLabelRules, AppBoundLabels.IsGroupOfApp); connections that no longer fit after a switch are flagged by the
   variance status analysis (ConState LabelsNotFittingMode, shown in the connection table)
+- guardicore: FWO maintains the App labels in Guardicore (issue #5877). The importer imports every asset as group
+  "asset:<id>" with its addresses (before only assets named by rules). While label-based modelling is on, the variance
+  analysis requests the App label of the owner (configured key and value format) on every Guardicore management before
+  the rules: created if missing (also without assets, so that rules naming it can be written), changed if the addresses
+  of the assets carrying it differ from those of the assets of the app servers, renamed from a former name or format
+  (GrpType AppLabel, GrpName the external app id). The firewall write checks that the app is an owner of the request
+  task and the label is its App label, reads the app servers of the owner from the database and the assets from the
+  Guardicore asset list, and assigns the label statically to exactly the assets with an address among the app servers
+  (static criteria id EQUALS asset id), without IP criteria; criteria FWO does not manage are written back. A plain group
+  task can no longer write a label of the App key
 - settings: new page Settings - Modelling - Labels with all label settings: label-based modelling and the format of the
   group label values (before under Settings - Modelling), key and value format of the App label (before under
   Settings - App Data Import) and the display of labels in rule-based reports (before under Settings - Reporting)

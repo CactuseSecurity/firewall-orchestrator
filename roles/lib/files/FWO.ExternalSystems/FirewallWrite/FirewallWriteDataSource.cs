@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Globalization;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -119,7 +120,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             ModelledConnectionInfo connectionInfo = await LoadModelledConnection(implTask, requestTask, management);
             GuardicoreRulesetApp? app = connectionInfo.App;
             bool isGroupTask = kGroupTaskTypes.Contains(implTask.TaskType);
-            (string? labelName, string? formerLabelName) = isGroupTask ? GroupLabelNames(implTask, requestTask) : (null, null);
+            AppLabelTarget? appLabel = isGroupTask && requestTask != null && IsAppLabelTask(requestTask) ? await LoadAppLabelTarget(implTask, requestTask) : null;
+            (string? labelName, string? formerLabelName) = appLabel != null ? (appLabel.LabelName, appLabel.FormerLabelName)
+                : isGroupTask ? GroupLabelNames(implTask, requestTask) : (null, null);
             return new FirewallWriteContext
             {
                 Management = management,
@@ -127,14 +130,15 @@ namespace FWO.ExternalSystems.FirewallWrite
                 Settings = settings[0],
                 Rulebases = rulebases,
                 RuleLayerUids = ruleLayerUids,
-                GroupObjectType = isGroupTask
+                GroupObjectType = isGroupTask && appLabel == null
                     ? DynamicIpLabel.ParseObjectType(requestTask?.GetAddInfoValue(AdditionalInfoKeys.GrpType))
                     : null,
+                AppLabelAppServers = appLabel?.AppServers,
                 LabelName = labelName,
                 FormerLabelName = formerLabelName,
                 ConnectionMarker = connectionInfo.Marker,
-                ExtAppId = NonBlank(app?.ExtAppId),
-                AppName = NonBlank(app?.Name),
+                ExtAppId = NonBlank(appLabel?.ExtAppId ?? app?.ExtAppId),
+                AppName = NonBlank(appLabel?.AppName ?? app?.Name),
                 IsCommonService = app?.IsCommonService ?? false,
                 AppLabelKey = objectNaming.AppLabelKey,
                 AppLabelValueFormat = objectNaming.AppLabelValueFormat,
@@ -244,6 +248,63 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        /// <summary>The App label a group task writes, see <see cref="LoadAppLabelTarget"/>.</summary>
+        /// <param name="LabelName">Name "key: value" of the label.</param>
+        /// <param name="FormerLabelName">Name of the existing label of the app to rename, null if it keeps its name.</param>
+        /// <param name="ExtAppId">External app id of the app.</param>
+        /// <param name="AppName">Name of the app.</param>
+        /// <param name="AppServers">Addresses of the app servers of the app that are not deleted.</param>
+        private sealed record AppLabelTarget(string LabelName, string? FormerLabelName, string ExtAppId, string AppName, List<IpInterval> AppServers);
+
+        /// <summary>Whether the request task writes the App label of an app (<c>GrpType</c> <see cref="AppLabelAssets.kGroupType"/>).</summary>
+        private static bool IsAppLabelTask(WfReqTask requestTask) =>
+            string.Equals(NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.GrpType)), AppLabelAssets.kGroupType, StringComparison.Ordinal);
+
+        /// <summary>
+        /// Loads the App label a group task writes. The request task data can be changed by several roles, so the app
+        /// (<c>GrpName</c>, its external app id) has to be an owner of the request task, and the label and the label to rename
+        /// (<c>LabelName</c>, <c>FormerLabelName</c>) have to be of the configured App key with a value standing for that app.
+        /// The assets the label is assigned to follow from the app servers of the owner as stored, not from the request.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown if no App key is configured, the app is no owner of the request task
+        /// or a label does not stand for the App label of the app.</exception>
+        private async Task<AppLabelTarget> LoadAppLabelTarget(WfImplTask implTask, WfReqTask requestTask)
+        {
+            string key = objectNaming.AppLabelKey?.Trim() ?? "";
+            string extAppId = NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.GrpName)) ?? "";
+            FwoOwner? owner = requestTask.Owners.Select(taskOwner => taskOwner.Owner)
+                .FirstOrDefault(taskOwner => extAppId.Length > 0 && string.Equals(taskOwner.ExtAppId?.Trim(), extAppId, StringComparison.Ordinal));
+            if (key.Length == 0 || owner == null)
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                    $"Implementation task {implTask.Id}: the App label of '{extAppId}' is no App label of an owner of its request task, or no App label key is configured.");
+            }
+            // a missing label name is no label and fails the check
+            string labelName = NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.LabelName)) ?? "";
+            string? formerLabelName = NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName));
+            LabelValueFormat format = new(objectNaming.AppLabelValueFormat);
+            List<string?> names = [labelName, formerLabelName];
+            foreach (string name in names.OfType<string>())
+            {
+                if (DynamicIpLabel.FromName(name) is not DynamicIpLabel label || label.Key != key || !format.Matches(label.Value, extAppId))
+                {
+                    throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                        $"Implementation task {implTask.Id}: the label '{name}' of its request task is not the App label of '{extAppId}'.");
+                }
+            }
+            List<ModellingAppServer> appServers = await apiConnection.SendQueryAsync<List<ModellingAppServer>>(ModellingQueries.getAppServersForOwner,
+                new { appId = owner.Id });
+            List<IpInterval> addresses = [];
+            foreach (ModellingAppServer appServer in appServers.Where(appServer => !appServer.IsDeleted))
+            {
+                if (IpAddressSet.TryParseInterval(appServer.Ip, appServer.IpEnd, out IpInterval address))
+                {
+                    addresses.Add(address);
+                }
+            }
+            return new AppLabelTarget(labelName, formerLabelName, extAppId, owner.Name, addresses);
+        }
 
         /// <summary>
         /// Loads the layers of the existing rules a rule_modify or rule_delete task names from the imported configuration,

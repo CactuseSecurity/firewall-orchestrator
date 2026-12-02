@@ -183,6 +183,15 @@ class GcNetworkObjectCollector:
         name = group.name or f"{group.key}{gc_const.GC_LABEL_NAME_SEPARATOR}{group.value}"
         return self.add_group(group.id, name, ip_set, "Guardicore label group")
 
+    def add_asset_groups(self) -> None:
+        """
+        Add one group per Guardicore asset (uid "asset:<id>"), also for assets no rule references.
+
+        FWO assigns the App label of an app to the assets of its app servers, which it finds by these groups.
+        """
+        for asset in self.assets_by_id.values():
+            self.add_asset(asset.id)
+
     def add_asset(self, asset_id: str, asset_name: str | None = None) -> str:
         asset = self.assets_by_id.get(asset_id)
         ip_set = self.get_asset_ip_set(asset) if asset is not None else IPSet()

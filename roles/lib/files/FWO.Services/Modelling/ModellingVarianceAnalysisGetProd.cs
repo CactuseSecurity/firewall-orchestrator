@@ -1,6 +1,7 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Logging;
@@ -670,11 +671,15 @@ namespace FWO.Services.Modelling
                     aRList = [];
                     allProdAppRoles.Add(mgtId, aRList);
                 }
+                List<LabelAsset> assets = [];
                 foreach (NetworkObject objGrp in objGrpByMgt)
                 {
-                    aRList.Add(new(objGrp, namingConvention));
+                    ModellingAppRole prodGroup = new(objGrp, namingConvention);
+                    aRList.Add(prodGroup);
                     aRCount++;
+                    AddAsset(assets, objGrp, prodGroup);
                 }
+                prodAssets[mgtId] = assets;
             }
             return aRCount;
         }

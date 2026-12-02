@@ -29,8 +29,9 @@ def normalize_config(
     Normalize a Guardicore configuration.
 
     Labels become network object groups of their IP addresses (from IP criteria and from the assets carrying the
-    label) and are also written to the labelling tables. Rules are split into chained rulebases per section and
-    ruleset.
+    label) and are also written to the labelling tables. Assets become network object groups of their IP addresses
+    (uid "asset:<id>"), by which FWO assigns the App labels to them. Rules are split into chained rulebases per section
+    and ruleset.
 
     Args:
         native_config (GuardicoreConfig): The native Guardicore configuration.
@@ -45,6 +46,7 @@ def normalize_config(
     normalized_config = FwConfigNormalized()
     collector = GcNetworkObjectCollector(native_config)
     collector.add_label_groups()
+    collector.add_asset_groups()
 
     service_objects: dict[str, ServiceObject] = {}
     rulebases = normalize_rules(native_config, collector, mgm_details, service_objects, common_service_ruleset_format)

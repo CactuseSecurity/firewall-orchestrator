@@ -1,0 +1,143 @@
+using FWO.Basics;
+using FWO.Data;
+using FWO.Data.Labelling;
+using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
+using FWO.Services;
+using FWO.Services.Modelling;
+using FWO.Services.Workflow;
+using NUnit.Framework;
+
+namespace FWO.Test
+{
+    /// <summary>
+    /// Variance analysis of the App label of the owner on a Guardicore management: the label is requested with the imported
+    /// assets of the app servers of the owner, compared by address, and renamed from a former name or format.
+    /// </summary>
+    [TestFixture]
+    internal class ModellingVarianceAnalysisAppLabelTest
+    {
+        private const string kAppLabelName = "App: 4711";
+        private static readonly FwoOwner Application = new() { Id = 1, Name = "App1", ExtAppId = "4711" };
+        private static readonly ExtStateTestApiConn ExtStateApiConnection = new();
+
+        /// <summary>Assets: srv-1 on app server 1, srv-2 with one of two addresses in the app server range, other elsewhere.</summary>
+        private static readonly List<NetworkObject> Assets =
+        [
+            Group(3001, "srv-1", "asset:a-1", "1.2.3.4"),
+            Group(3002, "srv-2", "asset:a-2", "10.0.0.5", "192.0.2.5"),
+            Group(3003, "other", "asset:a-3", "9.9.9.9")
+        ];
+        private static readonly List<string> kAssetAddresses = ["1.2.3.4/32", "10.0.0.5/32", "192.0.2.5/32"];
+        private static readonly List<string> kAssetNames = ["srv-1", "srv-2", "srv-2"];
+
+        private static NetworkObject Group(long id, string name, string uid, params string[] addresses) => new()
+        {
+            Id = id,
+            Uid = uid,
+            Name = name,
+            Type = new() { Name = ObjectType.Group },
+            ObjectGroupFlats = [.. addresses.Select((address, index) => new GroupFlat<NetworkObject>
+            {
+                Object = new() { Id = (id * 10) + index, Name = address, IP = address + "/32", IpEnd = address + "/32", Type = new() { Name = ObjectType.Host } }
+            })]
+        };
+
+        /// <summary>A Guardicore management whose import shows the standard labels, the assets and the given further labels.</summary>
+        private static GuardicoreVarianceTestApiConn Api(params NetworkObject[] labels) =>
+            new() { ImportedLabels = [.. GuardicoreVarianceTestApiConn.StandardLabels, .. Assets, .. labels] };
+
+        private static Task<List<WfReqTask>> Request(GuardicoreVarianceTestApiConn api, bool labelBasedModelling = true, string appLabelValueFormat = "{id}",
+            FwoOwner? owner = null)
+        {
+            SimulatedUserConfig userConfig = new() { LabelBasedModelling = labelBasedModelling, AppLabelValueFormat = appLabelValueFormat };
+            return new ModellingVarianceAnalysis(api, new ExtStateHandler(ExtStateApiConnection), userConfig, owner ?? Application, DefaultInit.DoNothing)
+                .AnalyseModelledConnectionsForRequest([]);
+        }
+
+        private static List<WfReqTask> AppLabelTasks(List<WfReqTask> tasks) =>
+            [.. tasks.Where(task => task.GetAddInfoValue(AdditionalInfoKeys.GrpType) == AppLabelAssets.kGroupType)];
+
+        private static List<string> Addresses(WfReqTask task, RequestAction action) =>
+            [.. task.Elements.Where(element => element.RequestAction == action.ToString()).Select(element => element.IpString ?? "")];
+
+        [Test]
+        public async Task MissingAppLabel_IsCreatedWithTheAssetsOfTheAppServers()
+        {
+            WfReqTask task = AppLabelTasks(await Request(Api())).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.Title, Is.EqualTo("New App label: " + kAppLabelName));
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_create)));
+                Assert.That(task.ManagementId, Is.EqualTo(GuardicoreVarianceTestApiConn.kManagementId));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("4711"));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo(kAppLabelName));
+                Assert.That(Addresses(task, RequestAction.create), Is.EqualTo(kAssetAddresses), "all addresses of the assets of the app servers");
+                Assert.That(task.Elements.Select(element => element.Name), Is.EqualTo(kAssetNames));
+                Assert.That(task.Elements.Select(element => element.IpEnd), Is.EqualTo(kAssetAddresses), "host addresses as start and end");
+            });
+        }
+
+        [Test]
+        public async Task AppLabelOnTheAssetsOfTheAppServers_IsNotRequested()
+        {
+            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+
+            Assert.That(AppLabelTasks(await Request(Api(appLabel))), Is.Empty);
+        }
+
+        [Test]
+        public async Task AppLabelOnOtherAddresses_IsUpdated()
+        {
+            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "9.9.9.9");
+
+            WfReqTask task = AppLabelTasks(await Request(Api(appLabel))).Single();
+
+            List<string> added = ["10.0.0.5/32", "192.0.2.5/32"];
+            List<string> unchanged = ["1.2.3.4/32"];
+            List<string> removed = ["9.9.9.9/32"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.Title, Is.EqualTo("Update App label: " + kAppLabelName));
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(Addresses(task, RequestAction.create), Is.EqualTo(added));
+                Assert.That(Addresses(task, RequestAction.unchanged), Is.EqualTo(unchanged));
+                Assert.That(Addresses(task, RequestAction.delete), Is.EqualTo(removed));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AppLabelOfAFormerFormat_IsRenamed()
+        {
+            NetworkObject formerLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+            NetworkObject otherApp = Group(4002, "App: App2 (4712)", "lab-other");
+
+            WfReqTask task = AppLabelTasks(await Request(Api(otherApp, formerLabel), appLabelValueFormat: "{name} ({id})")).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo("App: App1 (4711)"));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.EqualTo(kAppLabelName), "not the App label of another app");
+                Assert.That(Addresses(task, RequestAction.unchanged), Is.EqualTo(kAssetAddresses));
+            });
+        }
+
+        [Test]
+        public async Task AppLabel_IsNotRequestedWithoutLabelBasedModellingAnAppIdOrAManagementWritingLabels()
+        {
+            GuardicoreVarianceTestApiConn checkPoint = Api();
+            checkPoint.ManagementDeviceTypeId = FirewallVendors.kCheckPointR8x;
+            checkPoint.ManagementExtMgtData = "{\"id\":\"1\",\"name\":\"CheckpointExt\"}";
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(AppLabelTasks(await Request(Api(), labelBasedModelling: false)), Is.Empty);
+                Assert.That(AppLabelTasks(await Request(Api(), owner: new() { Id = 1, Name = "App1" })), Is.Empty);
+                Assert.That(AppLabelTasks(await Request(checkPoint)), Is.Empty);
+            }
+        }
+    }
+}

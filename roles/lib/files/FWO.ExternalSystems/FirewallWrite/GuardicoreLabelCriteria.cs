@@ -42,6 +42,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Operator of address ranges.</summary>
         public const string kRangeOp = "RANGE";
 
+        /// <summary>Criterion field of the static asset assignments, compared with the asset id.</summary>
+        public const string kAssetIdField = "id";
+
         private const string kEqualsOp = "EQUALS";
         private static readonly FrozenSet<string> IpOperators = [kSubnetOp, kRangeOp, kEqualsOp];
 
@@ -185,6 +188,45 @@ namespace FWO.ExternalSystems.FirewallWrite
             }
             JsonObject update = new() { ["key"] = key, ["value"] = value, ["criteria"] = criteria };
             JsonArray body = [update];
+            return body.ToJsonString();
+        }
+
+        /// <summary>
+        /// Whether a label FWO assigns to assets (an App label) already is as requested: statically assigned to exactly the
+        /// given assets, without other static assignments and without IP criteria FWO manages.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        /// <param name="assetIds">Ids of the assets the label is to be assigned to.</param>
+        public static bool HasExactlyAssets(JsonNode label, IReadOnlyCollection<string> assetIds)
+        {
+            List<GuardicoreCriterion> assignments = [.. StaticAssignmentsOf(label).Select(ToCriterion)];
+            bool onlyAssetIds = assignments.TrueForAll(assignment => assignment.Field == kAssetIdField && assignment.Op == kEqualsOp);
+            HashSet<string> assigned = [.. assignments.Select(assignment => assignment.Argument)];
+            return onlyAssetIds && assigned.Count == assignments.Count && assigned.SetEquals(assetIds) && ManagedCriteria(ReadCriteria(label)).Count == 0;
+        }
+
+        /// <summary>
+        /// Returns the body of the bulk write that assigns a label statically to exactly the given assets: its criteria FWO
+        /// does not manage are written back unchanged, its IP criteria and former static assignments are left out, and each
+        /// asset gets a static assignment (field id EQUALS asset id).
+        /// </summary>
+        /// <param name="key">Label key.</param>
+        /// <param name="value">Label value.</param>
+        /// <param name="label">The label as read from Guardicore, null for a label to create.</param>
+        /// <param name="assetIds">Ids of the assets the label is to be assigned to.</param>
+        public static string AssetAssignmentJson(string key, string value, JsonNode? label, IEnumerable<string> assetIds)
+        {
+            JsonArray criteria = [];
+            foreach (JsonObject criterion in CriteriaOf(label).Where(criterion => !IsManaged(ToCriterion(criterion), out _)))
+            {
+                criteria.Add(Writable(criterion));
+            }
+            foreach (string assetId in assetIds)
+            {
+                criteria.Add(ToJson(new GuardicoreCriterion(kAssetIdField, kEqualsOp, assetId)));
+            }
+            JsonObject assignment = new() { ["key"] = key, ["value"] = value, ["criteria"] = criteria };
+            JsonArray body = [assignment];
             return body.ToJsonString();
         }
 

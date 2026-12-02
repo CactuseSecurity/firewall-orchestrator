@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Labelling;
@@ -49,6 +50,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <c>FormerLabelName</c>), checked to stand for the group of the task as well; null if the label keeps its name.
         /// </summary>
         public string? FormerLabelName { get; init; }
+
+        /// <summary>
+        /// Addresses of the app servers of the app whose App label a group task writes (additional info <c>GrpType</c>
+        /// <see cref="AppLabelAssets.kGroupType"/>), read from the app servers of the owner of the task: the label is assigned
+        /// to the assets with an address among them. Null for other tasks.
+        /// </summary>
+        public List<IpInterval>? AppLabelAppServers { get; init; }
 
         /// <summary>
         /// Marker of the modelled connection of a rule task of a vendor that writes labels (additional info <c>ConnMarker</c>,

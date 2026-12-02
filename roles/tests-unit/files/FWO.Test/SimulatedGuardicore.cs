@@ -9,15 +9,19 @@ namespace FWO.Test
 {
     /// <summary>
     /// A Guardicore that keeps its labels, segmentation rules and policy revisions in memory and answers the REST calls of
-    /// the Guardicore write client as the real API (v4.0) documents them: label lookup and bulk create/update, label delete,
-    /// rule list (paged by start_at and max_results only), create, replace, delete and undelete (by POST), and revisions. It also returns its state as the importer would import it: labels as
-    /// groups of their addresses and rules with label groups, subnets and services.
+    /// the Guardicore write client as the real API (v4.0) documents them: label lookup and bulk create/update (criteria of
+    /// the field id are static asset assignments, kept apart as static_criteria), label delete, asset and rule list (paged by
+    /// start_at and max_results only), rule create, replace, delete and undelete (by POST), and revisions. It also returns
+    /// its state as the importer would import it: labels as groups of their addresses (of their IP criteria and of the
+    /// assets assigned to them), assets as groups "asset:&lt;id&gt;" and rules with label groups, subnets and services.
     /// </summary>
     internal sealed class SimulatedGuardicore
     {
         private const string kAuthenticatePath = "/api/v3.0/authenticate";
         private const string kLabelsPath = "/api/v4.0/labels";
         private const string kLabelsBulkPath = "/api/v4.0/labels/bulk";
+        private const string kAssetsPath = "/api/v4.0/assets";
+        private const string kAssetIdField = "id";
         private const string kRulesPath = "/api/v4.0/visibility/policy/rules";
         private const string kRuleDeletePath = kRulesPath + "/delete/";
         private const string kRuleUndeletePath = kRulesPath + "/undelete/";
@@ -30,6 +34,9 @@ namespace FWO.Test
 
         /// <summary>Labels by id: key, value and dynamic criteria.</summary>
         public Dictionary<string, JsonObject> Labels { get; } = [];
+
+        /// <summary>Assets (agents) by id: name and the addresses of their network interfaces.</summary>
+        public Dictionary<string, JsonObject> Assets { get; } = [];
 
         /// <summary>Segmentation rules by id, as written.</summary>
         public Dictionary<string, JsonObject> Rules { get; } = [];
@@ -57,17 +64,48 @@ namespace FWO.Test
             return id;
         }
 
+        /// <summary>Adds an asset (agent) with the given addresses on one network interface.</summary>
+        public string AddAsset(string name, params string[] addresses)
+        {
+            string id = NewId("asset");
+            JsonArray nics = [new JsonObject { ["ip_addresses"] = new JsonArray([.. addresses.Select(address => (JsonNode)JsonValue.Create(address))]) }];
+            Assets[id] = new JsonObject { ["id"] = id, ["name"] = name, ["nics"] = nics };
+            return id;
+        }
+
+        /// <summary>The ids of the assets a label is statically assigned to.</summary>
+        public List<string> AssignedAssets(string key, string value)
+        {
+            JsonObject label = Labels.Values.Single(label => GuardicoreText(label["key"]) == key && GuardicoreText(label["value"]) == value);
+            return [.. StaticAssignments(label)];
+        }
+
         /// <summary>The calls that changed the policy or labels: everything but logins and reads.</summary>
         public List<RecordedFirewallRequest> Writes() =>
             [.. Simulation.Requests.Where(request => request.Method != Method.Get && request.Resource != kAuthenticatePath)];
 
-        /// <summary>The labels as the importer imports them: groups named "key: value" with one member per criterion.</summary>
+        /// <summary>
+        /// The labels as the importer imports them: groups named "key: value" with one member per criterion and per address
+        /// of the assets statically assigned to them.
+        /// </summary>
         public List<NetworkObject> ImportedLabels() => [.. Labels.Values.Select((label, index) => new NetworkObject
         {
             Id = 1000 + index,
             Name = LabelName(label),
             Type = new() { Name = ObjectType.Group },
-            ObjectGroupFlats = [.. Criteria(label).Select((address, member) => new GroupFlat<NetworkObject> { Object = AddressObject(2000 + (index * 100) + member, address) })]
+            ObjectGroupFlats = [.. Criteria(label).Concat(StaticAssignments(label).SelectMany(AssetAddresses)).Distinct()
+                .Select((address, member) => new GroupFlat<NetworkObject> { Object = AddressObject(2000 + (index * 100) + member, address) })]
+        })];
+
+        /// <summary>The assets as the importer imports them: groups with the uid "asset:&lt;id&gt;" and one member per address.</summary>
+        public List<NetworkObject> ImportedAssets() => [.. Assets.Values.Select((asset, index) => new NetworkObject
+        {
+            Id = 3000 + index,
+            Uid = "asset:" + GuardicoreText(asset["id"]),
+            Name = GuardicoreText(asset["name"]),
+            Type = new() { Name = ObjectType.Group },
+            ObjectGroupFlats = [.. AssetAddresses(GuardicoreText(asset["id"]))
+                .Select((address, member) => new GroupFlat<NetworkObject> { Object = AddressObject(4000 + (index * 100) + member, address) })]
         })];
 
         /// <summary>
@@ -99,6 +137,7 @@ namespace FWO.Test
                 (Method.Get, kLabelsPath) => FirewallWriteTestSupport.Ok(FindLabels(request).ToJsonString()),
                 (Method.Post, kLabelsBulkPath) => FirewallWriteTestSupport.Ok(WriteLabels(request.Body).ToJsonString()),
                 (Method.Delete, _) when resource.StartsWith(kLabelsPath + "/", StringComparison.Ordinal) => Delete(Labels, resource[(kLabelsPath.Length + 1)..]),
+                (Method.Get, kAssetsPath) => FirewallWriteTestSupport.Ok(Page(Assets.Values, request).ToJsonString()),
                 (Method.Get, kRulesPath) => FirewallWriteTestSupport.Ok(RulePage(request).ToJsonString()),
                 (Method.Post, kRulesPath) => FirewallWriteTestSupport.Ok(CreateRule(request.Body).ToJsonString()),
                 (Method.Post, _) when resource.StartsWith(kRuleDeletePath, StringComparison.Ordinal) => MoveRule(Rules, DeletedRules, resource[kRuleDeletePath.Length..]),
@@ -127,21 +166,32 @@ namespace FWO.Test
                 string value = GuardicoreText(item["value"]);
                 string id = Labels.FirstOrDefault(label => GuardicoreText(label.Value["key"]) == key && GuardicoreText(label.Value["value"]) == value).Key
                     ?? NewId("lab");
-                Labels[id] = new JsonObject { ["id"] = id, ["key"] = key, ["value"] = value, ["dynamic_criteria"] = item["criteria"]!.DeepClone() };
+                List<JsonNode?> criteria = [.. item["criteria"]!.AsArray().Select(criterion => criterion?.DeepClone())];
+                Labels[id] = new JsonObject
+                {
+                    ["id"] = id,
+                    ["key"] = key,
+                    ["value"] = value,
+                    ["dynamic_criteria"] = new JsonArray([.. criteria.Where(criterion => GuardicoreText(criterion?["field"]) != kAssetIdField)]),
+                    ["static_criteria"] = new JsonArray([.. criteria.Where(criterion => GuardicoreText(criterion?["field"]) == kAssetIdField)])
+                };
                 written.Add(id);
             }
             return new JsonObject { ["succeeded"] = written, ["failed"] = new JsonArray() };
         }
 
         /// <summary>A page of the rule list; like the documented API it reads start_at and max_results, not offset and limit.</summary>
-        private JsonObject RulePage(RecordedFirewallRequest request)
+        private JsonObject RulePage(RecordedFirewallRequest request) => Page(Rules.Values, request);
+
+        /// <summary>A page of a list, read by start_at and max_results.</summary>
+        private static JsonObject Page(ICollection<JsonObject> objects, RecordedFirewallRequest request)
         {
             int start = int.Parse(request.QueryParameters.GetValueOrDefault("start_at") ?? "0", CultureInfo.InvariantCulture);
             int size = int.Parse(request.QueryParameters.GetValueOrDefault("max_results") ?? "128", CultureInfo.InvariantCulture);
             return new JsonObject
             {
-                ["objects"] = new JsonArray([.. Rules.Values.Skip(start).Take(size).Select(rule => rule.DeepClone())]),
-                ["total_count"] = Rules.Count
+                ["objects"] = new JsonArray([.. objects.Skip(start).Take(size).Select(item => item.DeepClone())]),
+                ["total_count"] = objects.Count
             };
         }
 
@@ -238,6 +288,14 @@ namespace FWO.Test
 
         private static List<string> Criteria(JsonObject label) =>
             [.. (label["dynamic_criteria"]?.AsArray() ?? []).Select(criterion => GuardicoreText(criterion?["argument"]))];
+
+        private static List<string> StaticAssignments(JsonObject label) =>
+            [.. (label["static_criteria"]?.AsArray() ?? []).Select(criterion => GuardicoreText(criterion?["argument"]))];
+
+        /// <summary>The addresses of an asset as host blocks; none for an asset that does not exist.</summary>
+        private List<string> AssetAddresses(string assetId) => Assets.TryGetValue(assetId, out JsonObject? asset)
+            ? [.. (asset["nics"]?.AsArray() ?? []).SelectMany(nic => nic?["ip_addresses"]?.AsArray() ?? []).Select(address => GuardicoreText(address) + "/32")]
+            : [];
 
         private static JsonObject Criterion(string op, string argument) =>
             new() { ["field"] = "numeric_ip_addresses", ["op"] = op, ["argument"] = argument };

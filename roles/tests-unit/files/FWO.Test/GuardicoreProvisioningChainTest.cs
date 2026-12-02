@@ -120,6 +120,9 @@ namespace FWO.Test
                 Api.AddNode(3, DeviceSpecificScopeType.Management, kManagementId.ToString(), 2);
                 Api.AddNode(4, DeviceSpecificScopeType.Gateway, kGatewayId.ToString(), 3);
                 Api.SetValue(1, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
+                Api.Owners.Add(Application);
+                Api.AppServersByOwner[Application.Id] =
+                    [GuardicoreVarianceTestApiConn.AppServer1, GuardicoreVarianceTestApiConn.AppServerRange, GuardicoreVarianceTestApiConn.AppServer3];
             }
 
             /// <summary>
@@ -162,7 +165,7 @@ namespace FWO.Test
                 if (reimport)
                 {
                     analysisApi.Rules = Guardicore.ImportedRules(kManagementId, Gateway);
-                    analysisApi.ImportedLabels = Guardicore.ImportedLabels();
+                    analysisApi.ImportedLabels = [.. Guardicore.ImportedLabels(), .. Guardicore.ImportedAssets()];
                 }
                 else
                 {
@@ -366,6 +369,43 @@ namespace FWO.Test
             connection.SourceAppRoles = [];
             connection.SourceLabels = [ConnLabel(0, "App", appLabelValue), ConnLabel(0, "Stage", "Prod")];
             return connection;
+        }
+
+        /// <summary>
+        /// FWO maintains the App label of the app: it is created before the rule naming it and assigned to the assets of the
+        /// app servers of the app only; an asset added later for an app server gets it with the next request.
+        /// </summary>
+        [Test]
+        public async Task AppLabel_IsAssignedToTheAssetsOfTheAppServersAndInSyncAfterReimport()
+        {
+            Chain chain = new() { LabelBasedModelling = true, LabelModellingMode = LabelModellingMode.Standard };
+            chain.Guardicore.AddLabel("Stage", "Prod", "2.2.2.0/24");
+            string appServerAsset = chain.Guardicore.AddAsset("srv-3", "2.2.2.2");
+            string rangeAsset = chain.Guardicore.AddAsset("srv-range", "10.0.0.5", "192.0.2.5");
+            chain.Guardicore.AddAsset("other", "9.9.9.9");
+            List<ModellingConnection> connections = [LabelledConnection(kAppId)];
+
+            ChainRun first = await chain.Run(connections);
+            List<string> assignedFirst = chain.Guardicore.AssignedAssets("App", kAppId);
+            ChainRun inSync = await chain.Run(connections);
+            string newAsset = chain.Guardicore.AddAsset("srv-1", "1.2.3.4");
+            ChainRun added = await chain.Run(connections);
+            ChainRun after = await chain.Run(connections);
+
+            List<string> requestedFirst = [.. first.Requested.Select(task => task.TaskType)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(first.Failures, Is.Empty);
+                Assert.That(requestedFirst.IndexOf(nameof(WfTaskType.group_create)), Is.LessThan(requestedFirst.IndexOf(nameof(WfTaskType.access))),
+                    "the App label is written before the rule naming it");
+                Assert.That(assignedFirst, Is.EquivalentTo((List<string>)[appServerAsset, rangeAsset]));
+                Assert.That(chain.Guardicore.Rules, Is.Not.Empty);
+                Assert.That(inSync.Requested, Is.Empty, "after the re-import the App label is in sync, also with the other address of an asset");
+                Assert.That(added.Failures, Is.Empty);
+                Assert.That(added.Requested.Single().Title, Is.EqualTo("Update App label: App: " + kAppId));
+                Assert.That(chain.Guardicore.AssignedAssets("App", kAppId), Is.EquivalentTo((List<string>)[appServerAsset, rangeAsset, newAsset]));
+                Assert.That(after.Requested, Is.Empty);
+            });
         }
 
         [Test]

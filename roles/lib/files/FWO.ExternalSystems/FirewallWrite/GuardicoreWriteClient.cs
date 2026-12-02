@@ -23,6 +23,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>the static asset assignments of the labels FWO owns (app roles, app zones, network areas) are removed when the
     /// label is written, those of other labels are kept; addresses to remove that no IP criterion holds fail the task
     /// (see <see cref="GuardicoreLabelCriteria.PlanUpdate"/>),</item>
+    /// <item>the App label of an app is assigned statically to the assets of its app servers instead, see the asset part of
+    /// this class,</item>
     /// <item>a label value is deleted by the rendered <see cref="FirewallWriteOperation.LabelDelete"/> call with its looked up id;
     /// a label that does not exist any more counts as deleted. Label keys are never deleted.</item>
     /// </list>
@@ -99,6 +101,10 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private async Task<FirewallStepResult> WriteLabel(RenderedFirewallRequest request)
         {
+            if (request.Step.AssetAddresses is List<string> appServerAddresses)
+            {
+                return await WriteAppLabel(request, appServerAddresses);
+            }
             (string key, string value) = LabelOf(request);
             LabelLookup lookup = await FindOrRenameLabel(request, key, value);
             if (lookup.FailedRename != null)

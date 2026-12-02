@@ -1,5 +1,6 @@
 fragment networkObjectDetailsForVariance on firewall_nw_object {
   obj_id
+  obj_uid
   obj_name
   obj_ip
   obj_ip_end

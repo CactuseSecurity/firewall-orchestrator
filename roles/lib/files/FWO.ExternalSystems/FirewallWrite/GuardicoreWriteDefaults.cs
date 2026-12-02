@@ -23,6 +23,15 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Path of the bulk label creation.</summary>
         public const string kLabelsBulkPath = "/api/v4.0/labels/bulk";
 
+        /// <summary>Path of the asset list (paged), from which the assets of the app servers of an app get its App label.</summary>
+        public const string kAssetsPath = "/api/v4.0/assets";
+
+        /// <summary>Query parameter naming the first object of a page of the asset list, which knows no older name.</summary>
+        public const string kAssetPageStartParameter = "start_at";
+
+        /// <summary>Query parameter naming the page size of the asset list.</summary>
+        public const string kAssetPageSizeParameter = "max_results";
+
         /// <summary>Path of the login; Guardicore offers the login in REST API v3.0 only.</summary>
         public const string kAuthenticatePath = "/api/v3.0/authenticate";
 

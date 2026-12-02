@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from common import get_module, get_module_package_name
-from fw_modules.guardicoremanagementREST import fwcommon, gc_getter
+from fw_modules.guardicoremanagementREST import fwcommon, gc_const, gc_getter
 from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRESTCommon
 from fw_modules.guardicoremanagementREST.gc_models import GuardicoreConfig
 from fw_modules.guardicoremanagementREST.gc_normalizer import normalize_config
@@ -90,6 +90,9 @@ class TestNormalizeConfig:
         assert web_label.obj_member_refs == "10.0.1.5/32|10.0.1.6/32"
         assert normalized.network_objects["label-approle-empty"].obj_member_refs is None
         assert normalized.network_objects["label-os-windows"].obj_member_refs == "10.0.1.5/32|10.0.1.6/32"
+        # every asset is imported as group, also if no rule references it, so that FWO can assign App labels to it
+        asset_group = normalized.network_objects[gc_const.GC_ASSET_UID_PREFIX + "asset-web-1"]
+        assert (asset_group.obj_name, asset_group.obj_member_refs) == ("web-1", "10.0.1.5/32|10.0.1.6/32")
 
         allow_rule = normalized.rulebases[1].rules["rule-allow-web-db"]
         assert allow_rule.rule_src_refs == "label-approle-web"

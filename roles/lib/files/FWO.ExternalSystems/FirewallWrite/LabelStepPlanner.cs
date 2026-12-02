@@ -14,9 +14,14 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// criteria, a changed group gets its members to remove taken out and its other members added, and a deleted group
     /// deletes the label value. Network objects exist only as criteria of labels, so object tasks write nothing. These vendors
     /// know no service groups either: the services are part of the rules, so service group tasks write nothing.
+    /// The App label of an app is not written with IP criteria: its task assigns it to the assets of the app servers of the
+    /// app (see <see cref="FirewallWriteContext.AppLabelAppServers"/>), and a plain group task cannot write a label of the
+    /// App key.
     /// </summary>
     public static class LabelStepPlanner
     {
+        private const string kNoCriteria = "[]";
+
         private static readonly FrozenSet<string> GroupTaskTypes =
             [nameof(WfTaskType.group_create), nameof(WfTaskType.group_modify), nameof(WfTaskType.group_delete)];
 
@@ -40,6 +45,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             ArgumentNullException.ThrowIfNull(implTask);
             ArgumentNullException.ThrowIfNull(context);
+            if (context.AppLabelAppServers is List<IpInterval> appServers)
+            {
+                return PlanAppLabel(implTask, context, appServers);
+            }
             if (IsServiceGroupTask(implTask, context))
             {
                 return [];
@@ -72,10 +81,50 @@ namespace FWO.ExternalSystems.FirewallWrite
                 return RequestedLabel(implTask, context, context.LabelName);
             }
             string groupName = ImplTaskStepPlanner.GroupName(implTask);
-            return DynamicIpLabel.FromGroupName(groupName, context.GroupObjectType)
+            DynamicIpLabel label = DynamicIpLabel.FromGroupName(groupName, context.GroupObjectType)
                 ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                     $"Group '{groupName}' of implementation task {implTask.Id} stands for no label: it is neither named \"key{DynamicIpLabel.kKeyValueSeparator}value\" " +
                     "nor requested as app role, app zone or network area.");
+            string appLabelKey = context.AppLabelKey?.Trim() ?? "";
+            if (appLabelKey.Length > 0 && label.Key == appLabelKey)
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                    $"Group '{groupName}' of implementation task {implTask.Id} is an App label, which is assigned to the assets of the app servers of " +
+                    "its app by the App label task of the app only.");
+            }
+            return label;
+        }
+
+        /// <summary>
+        /// Plans the task writing the App label of an app (see <see cref="FirewallWriteContext.AppLabelAppServers"/>): the label
+        /// is assigned to exactly the assets of the app servers, which the writer reads from the firewall, and renamed from
+        /// a former name if the task names one; a group delete task deletes the label value.
+        /// </summary>
+        private static List<FirewallWriteStep> PlanAppLabel(WfImplTask implTask, FirewallWriteContext context, List<IpInterval> appServers)
+        {
+            DynamicIpLabel label = DynamicIpLabel.FromName(context.LabelName ?? "")
+                ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Implementation task {implTask.Id} names no App label.");
+            return implTask.TaskType switch
+            {
+                nameof(WfTaskType.group_create) or nameof(WfTaskType.group_modify) => [AppLabelWriteStep(implTask, context, label, appServers)],
+                nameof(WfTaskType.group_delete) =>
+                    [SetLabel(new FirewallWriteStep(FirewallWriteOperation.LabelDelete) { TargetName = label.Name }, label, implTask)],
+                _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
+                    $"Task type '{implTask.TaskType}' cannot write the App label '{label.Name}'.")
+            };
+        }
+
+        private static FirewallWriteStep AppLabelWriteStep(WfImplTask implTask, FirewallWriteContext context, DynamicIpLabel label, List<IpInterval> appServers)
+        {
+            FirewallWriteStep step = new(FirewallWriteOperation.LabelWrite)
+            {
+                TargetName = label.Name,
+                ReplacesMembers = true,
+                FormerLabelValue = FormerValue(implTask, context, label),
+                AssetAddresses = [.. appServers.Select(IpAddressSet.Format)]
+            };
+            // the assets are read from the firewall when the step is executed, so the rendered label holds no criteria
+            return SetLabel(step, label, implTask).SetJson(FirewallWritePlaceholders.LabelCriteria, kNoCriteria);
         }
 
         /// <summary>

@@ -206,5 +206,35 @@ namespace FWO.Test
                 Assert.That(GuardicoreLabelCriteria.ReadCriteria(JsonNode.Parse("{}")), Is.Empty);
             });
         }
+
+        private static readonly List<string> kAssetsA1A2 = ["a-1", "a-2"];
+
+        private static JsonNode AssetLabel(string dynamicCriteria, string staticCriteria) =>
+            JsonNode.Parse($$"""{"id":"lab-1","key":"App","value":"APP-1","dynamic_criteria":{{dynamicCriteria}},"static_criteria":{{staticCriteria}}}""")!;
+
+        [Test]
+        public void HasExactlyAssets_OnlyForTheStaticAssignmentsOfTheAssetsAndNoIpCriteria()
+        {
+            const string kA1A2 = """[{"field":"id","op":"EQUALS","argument":"a-2"},{"field":"id","op":"EQUALS","argument":"a-1"}]""";
+            const string kHost = """[{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32"}]""";
+            const string kOther = """[{"field":"name","op":"CONTAINS","argument":"srv"}]""";
+            Assert.Multiple(() =>
+            {
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel("[]", kA1A2), kAssetsA1A2), Is.True);
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel(kOther, kA1A2), kAssetsA1A2), Is.True, "criteria FWO does not manage stay");
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel(kHost, kA1A2), kAssetsA1A2), Is.False, "an IP criterion");
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel("[]", kA1A2), ["a-1"]), Is.False, "an asset too many");
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel("[]", "[]"), ["a-1"]), Is.False, "an asset missing");
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(AssetLabel("[]", kOther), []), Is.False, "another static assignment");
+                Assert.That(GuardicoreLabelCriteria.HasExactlyAssets(JsonNode.Parse("{}")!, []), Is.True, "a label without criteria and no assets");
+            });
+        }
+
+        [Test]
+        public void AssetAssignmentJson_CreatesALabelWithOneStaticAssignmentPerAsset()
+        {
+            Assert.That(GuardicoreLabelCriteria.AssetAssignmentJson("App", "APP-1", null, kAssetsA1A2), Is.EqualTo(
+                """[{"key":"App","value":"APP-1","criteria":[{"field":"id","op":"EQUALS","argument":"a-1"},{"field":"id","op":"EQUALS","argument":"a-2"}]}]"""));
+        }
     }
 }

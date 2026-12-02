@@ -18,6 +18,7 @@ For a feature-centric, thematically grouped view see
 - New **labelling** schema for generic key/value labels (e.g. Guardicore labels, app roles, stages) with a full change history; labels can be assigned to rules, connections, owner networks and access flows.
 - New Akamai Guardicore Segmentation import module (Guardicore Management / Gateway): labels become network object groups, rules are split into rulebases following the Guardicore section order, and imported rules carry their source and destination labels.
 - App data import accepts labels per app server (also via `label:<key>` csv columns); every rule and app server gets the **App label** of its owner (CMDB as master, key configurable via the global setting `appLabelKey`).
+- Guardicore: FWO maintains the App labels there and assigns each app's App label to the assets (agents) of its app servers, so rules naming it can be written.
 - Rule-based reports (rules, resolved/technical, unused, NAT, recertification, app rules and change reports) show rule labels in html, pdf, csv, json and the UI, configurable under Settings - Labels.
 - Label-based modelling: labels can be used as source and destination of connections, interfaces and common services, switched on by the new global setting "Label-based Modelling". The label modelling mode decides whether each label group needs the App label of the own app (Standard, default) or one side has to be restricted to an app.
 

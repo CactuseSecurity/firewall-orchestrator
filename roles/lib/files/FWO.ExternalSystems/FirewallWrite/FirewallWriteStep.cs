@@ -49,6 +49,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public string? FormerLabelValue { get; init; }
 
+        /// <summary>
+        /// For a label FWO assigns to assets (the App label of an app): the addresses of the app servers of the app, as
+        /// "10.0.0.1/32" or "start-end". The label is assigned statically to exactly the assets with an address among them
+        /// and holds no IP criteria. Null for labels with IP criteria.
+        /// </summary>
+        public List<string>? AssetAddresses { get; init; }
+
         /// <summary>Sets a placeholder to a text value.</summary>
         public FirewallWriteStep SetText(string placeholder, string? value)
         {

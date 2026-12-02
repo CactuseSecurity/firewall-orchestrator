@@ -100,6 +100,15 @@ class TestCollector:
         assert group.obj_member_refs == fwo_const.LIST_DELIMITER.join(["10.0.0.128/25", "10.0.1.0/24"])
         assert collector.network_objects["10.0.1.0/24"].obj_typ == "network"
 
+    def test_add_asset_groups_creates_group_per_asset(self) -> None:
+        collector = GcNetworkObjectCollector(build_config())
+        collector.add_asset_groups()
+        group = collector.network_objects[gc_const.GC_ASSET_UID_PREFIX + "a-1"]
+        assert group.obj_typ == "group"
+        assert group.obj_name == "srv-1"
+        assert group.obj_comment == "Guardicore asset"
+        assert group.obj_member_refs == fwo_const.LIST_DELIMITER.join(["192.0.2.1/32", "2001:db8::1/128"])
+
     def test_unknown_label_becomes_empty_group(self) -> None:
         collector = GcNetworkObjectCollector(build_config())
         uid = collector.add_label(GcLabelRef(id="missing"))

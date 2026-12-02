@@ -265,6 +265,7 @@ namespace FWO.Services.Modelling
             foreach (Management mgt in RelevantManagements)
             {
                 await AnalyseAppZoneForRequest(mgt);
+                await AnalyseAppLabelForRequest(mgt);
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
                     ReqElements = [];

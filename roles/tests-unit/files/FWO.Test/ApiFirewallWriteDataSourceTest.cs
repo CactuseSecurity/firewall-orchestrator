@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
@@ -214,6 +215,59 @@ namespace FWO.Test
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "the label of another group");
                 Assert.That(await LoadError(GuardicoreGroupApi("AppRole AR1", null), naming, GroupTask()),
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "no label name");
+            }
+        }
+
+        /// <summary>
+        /// A Guardicore management with group request task 11 writing the App label of the given app, owned by app 5
+        /// (APP-5), whose app servers are 10.0.0.1 and a deleted one.
+        /// </summary>
+        private static InMemoryDeviceSpecificSettingsApiConnection AppLabelApi(string extAppId, string labelName, string? formerLabelName = null)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = GuardicoreApi();
+            string former = formerLabelName == null ? "" : $",\"FormerLabelName\":\"{formerLabelName}\"";
+            api.RequestTaskAdditionalInfo[kGroupRequestTaskId] = $"{{\"GrpName\":\"{extAppId}\",\"GrpType\":\"AppLabel\",\"LabelName\":\"{labelName}\"{former}}}";
+            api.RequestTaskOwners[kGroupRequestTaskId] = [5];
+            api.Owners.Add(new() { Id = 5, Name = "App5", ExtAppId = "APP-5" });
+            api.AppServersByOwner[5] =
+            [
+                new() { Id = 1, Name = "srv-1", Ip = "10.0.0.1", IpEnd = "10.0.0.1" },
+                new() { Id = 2, Name = "srv-gone", Ip = "10.0.0.2", IpEnd = "10.0.0.2", IsDeleted = true }
+            ];
+            return api;
+        }
+
+        /// <summary>
+        /// The App label task of an app writes only the App label of an owner of its request task, in the configured key and
+        /// value format, and takes the app servers whose assets get it from the owner as stored, not from the request.
+        /// </summary>
+        [Test]
+        public async Task AppLabelTasks_WriteOnlyTheAppLabelOfAnOwnerOfTheirRequestTask()
+        {
+            ModelledObjectNaming naming = new(null, null, "App", "{name} ({id})");
+            FirewallWriteContext context = await new ApiFirewallWriteDataSource(AppLabelApi("APP-5", "App: App5 (APP-5)", "App: APP-5"), naming)
+                .LoadContext(GroupTask());
+
+            IpAddressSet.TryParseInterval("10.0.0.1", out IpInterval appServer);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(context.AppLabelAppServers, Is.EqualTo((List<IpInterval>)[appServer]), "app servers that are not deleted");
+                Assert.That(context.LabelName, Is.EqualTo("App: App5 (APP-5)"));
+                Assert.That(context.FormerLabelName, Is.EqualTo("App: APP-5"));
+                Assert.That(context.ExtAppId, Is.EqualTo("APP-5"));
+                Assert.That(context.GroupObjectType, Is.Null);
+                Assert.That(await LoadError(AppLabelApi("APP-6", "App: APP-6"), naming, GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "an app that is no owner of the task");
+                Assert.That(await LoadError(AppLabelApi("APP-5", "App: APP-6"), naming, GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "the App label of another app");
+                Assert.That(await LoadError(AppLabelApi("APP-5", "Owner: APP-5"), naming, GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "a label of another key");
+                Assert.That(await LoadError(AppLabelApi("APP-5", "App: APP-5", "App: APP-6"), naming, GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "the former label of another app");
+                Assert.That(await LoadError(AppLabelApi("APP-5", ""), naming, GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "no label");
+                Assert.That(await LoadError(AppLabelApi("APP-5", "App: APP-5"), new ModelledObjectNaming(null, null), GroupTask()),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "no App label key configured");
             }
         }
 

@@ -69,6 +69,7 @@ def execute_refresh_loop(
     failed_head_lookups: tuple[int, ...] = (),
     draft_pull_requests: tuple[int, ...] = (),
     run_ages_days: tuple[tuple[int, int], ...] = (),
+    raw_run_created_at: tuple[tuple[int, str], ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """
     Execute the refresh loop with mocked pull requests and workflow runs.
@@ -76,7 +77,8 @@ def execute_refresh_loop(
     current_heads is what GitHub reports as the head of a pull request right before the re-run;
     by default the head has not moved since the pull request list was read. run_ages_days sets
     how many days ago a run was created (default: now). Like GitHub, the mock refuses to re-run
-    a run that is at least RERUN_MAX_AGE_DAYS old.
+    a run that is at least RERUN_MAX_AGE_DAYS old. raw_run_created_at sets the created_at field
+    of a run verbatim, for values the refresh cannot read.
     """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -86,6 +88,7 @@ def execute_refresh_loop(
     run_created_at = {
         run_id: (now - timedelta(days=age_days)).strftime(TIMESTAMP_FORMAT) for run_id, age_days in run_ages_days
     }
+    run_created_at.update(raw_run_created_at)
     expired_run_ids = [run_id for run_id, age_days in run_ages_days if age_days >= RERUN_MAX_AGE_DAYS]
     write_executable(
         fake_bin / "gh",
@@ -555,6 +558,43 @@ def test_rejected_rerun_of_a_younger_run_still_fails(tmp_path: Path) -> None:
     assert "PR #68: re-running version gate run 918." in completed.stdout
     assert "PR #68: could not re-run 918." in completed.stderr
     assert "Could not refresh the version gate for 1 pull request(s)." in completed.stderr
+
+
+# jq's @tsv turns a missing created_at into an empty field, and date -d "" would read it as today.
+@pytest.mark.parametrize("created_at", ["", "not-a-date"])
+def test_unreadable_run_age_is_rerun_and_a_refusal_fails(tmp_path: Path, created_at: str) -> None:
+    """
+    Without an age the refresh cannot tell an expired run, so it takes the safe side, see #5867.
+
+    Treating the run as expired instead would leave a possibly stale green gate with a warning only.
+    """
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((71, "head-r"),),
+        workflow_runs=(("head-r", 921, "completed"),),
+        raw_run_created_at=((921, created_at),),
+        failed_run_ids=(921,),
+    )
+
+    assert completed.returncode == 1
+    assert rerun_ids == ["921"]
+    assert "::warning::" not in completed.stdout
+    assert "PR #71: could not re-run 921." in completed.stderr
+    assert "Could not refresh the version gate for 1 pull request(s)." in completed.stderr
+
+
+def test_unreadable_run_age_is_rerun(tmp_path: Path) -> None:
+    """A run whose re-run GitHub accepts is refreshed normally, whatever its created_at says."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((72, "head-s"),),
+        workflow_runs=(("head-s", 922, "completed"),),
+        raw_run_created_at=((922, "not-a-date"),),
+    )
+
+    assert completed.returncode == 0
+    assert rerun_ids == ["922"]
+    assert completed.stderr == ""
 
 
 @pytest.mark.parametrize(

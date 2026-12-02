@@ -97,11 +97,13 @@ jobs:
             exit 1
           fi
 
-          # Prints the age of a run in whole days. Fails when the creation time cannot be read,
-          # so the caller tries the re-run like for any other run.
+          # Prints the age of a run in whole days. Fails when the creation time is missing or
+          # cannot be parsed, so the caller tries the re-run like for any other run. The empty
+          # check is needed because date -d "" succeeds with today's midnight.
           run_age_days() {
             local created_at="$1"
             local created_epoch
+            [[ -n "$created_at" ]] || return 1
             created_epoch="$(date -u -d "$created_at" +%s 2>/dev/null)" || return 1
             echo $(( ($(date -u +%s) - created_epoch) / 86400 ))
           }

@@ -1,6 +1,8 @@
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using NUnit.Framework;
 
@@ -36,6 +38,95 @@ namespace FWO.Test
                 Assert.That(service.IsConfigured, Is.True);
                 Assert.That(service.IsLoading, Is.False);
                 Assert.That(service.ComplianceOf(task)!.Reasons, Is.EqualTo(kReasons));
+            });
+        }
+
+        [Test]
+        public async Task UpdateAsync_MarksAFailedCheckUntilReset()
+        {
+            WfReqTask task = ApprovalComplianceTestHelper.CheckableAccessTask(46, "access");
+            WfHandler handler = new() { ActTicket = new WfTicket { Id = 406, Tasks = [task] } };
+            FixedResultPolicyChecker checker = new(new Dictionary<long, RequestTaskComplianceResult>()) { Fail = true };
+            await ApprovalComplianceTestHelper.AttachPolicyCheck(handler, new SimulatedApiConnection(), checker);
+            ApprovalTaskComplianceService service = new();
+
+            await service.UpdateAsync(handler);
+            bool failedAfterCheck = service.CheckFailed;
+            bool loadingAfterCheck = service.IsLoading;
+            ApprovalTaskCompliance? complianceAfterCheck = service.ComplianceOf(task);
+            service.Reset();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failedAfterCheck, Is.True);
+                Assert.That(loadingAfterCheck, Is.False);
+                Assert.That(complianceAfterCheck, Is.Null);
+                Assert.That(service.CheckFailed, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RecheckAsync_ClearsTheFailedStateWhenTheCheckSucceeds()
+        {
+            WfReqTask task = ApprovalComplianceTestHelper.CheckableAccessTask(47, "access");
+            WfHandler handler = new() { ActTicket = new WfTicket { Id = 407, Tasks = [task] } };
+            FixedResultPolicyChecker checker = new(new Dictionary<long, RequestTaskComplianceResult> { [47] = new(47, true, ApprovalComplianceTestHelper.NoReasons) })
+            {
+                Fail = true
+            };
+            await ApprovalComplianceTestHelper.AttachPolicyCheck(handler, new SimulatedApiConnection(), checker);
+            handler.ReadOnlyMode = true;
+            ApprovalTaskComplianceService service = new();
+
+            await service.UpdateAsync(handler);
+            checker.Fail = false;
+            await service.RecheckAsync(handler);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(service.CheckFailed, Is.False);
+                Assert.That(service.ComplianceOf(task)!.IsCompliant, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateAsync_MarksACheckThatThrowsAsFailedAndStopsLoading()
+        {
+            ComplianceMiddlewareClient middleware = new() { Throw = true };
+            (WfHandler handler, _) = await ActionHandlerComplianceMiddlewareTest.CreateUiHandler(middleware);
+            WfReqTask task = ApprovalComplianceTestHelper.CheckableAccessTask(48, "access");
+            handler.ActTicket = new WfTicket { Id = 408, Tasks = [task] };
+            ApprovalTaskComplianceService service = new();
+
+            Assert.ThrowsAsync<HttpRequestException>(async () => await service.UpdateAsync(handler));
+            Assert.Multiple(() =>
+            {
+                Assert.That(service.IsConfigured, Is.True);
+                Assert.That(service.IsLoading, Is.False);
+                Assert.That(service.CheckFailed, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateAsync_ShowsTheMiddlewareResultForApprovers()
+        {
+            ComplianceMiddlewareClient middleware = new()
+            {
+                Results = [new RequestTaskComplianceResponse { TaskId = 49, IsCompliant = false, Reasons = [.. kReasons] }]
+            };
+            (WfHandler handler, _) = await ActionHandlerComplianceMiddlewareTest.CreateUiHandler(middleware);
+            WfReqTask task = ApprovalComplianceTestHelper.CheckableAccessTask(49, "access");
+            handler.ActTicket = new WfTicket { Id = 409, Tasks = [task] };
+            ApprovalTaskComplianceService service = new();
+
+            await service.UpdateAsync(handler);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(service.CheckFailed, Is.False);
+                Assert.That(service.ComplianceOf(task)!.IsCompliant, Is.False);
+                Assert.That(service.ComplianceOf(task)!.Reasons, Is.EqualTo(kReasons));
+                Assert.That(middleware.Requests, Has.Count.EqualTo(1));
             });
         }
 

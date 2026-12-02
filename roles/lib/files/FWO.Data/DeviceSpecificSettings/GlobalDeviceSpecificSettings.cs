@@ -15,6 +15,8 @@ public class GlobalDeviceSpecificSettings
 
     public string CheckPointLayerGuardSectionNameTemplate { get; set; } = CheckPointLayerGuardSettingDefaults.kSectionNameTemplate;
 
+    public Dictionary<string, string> CheckPointLayerGuardZoneNameReplacements { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public ProvisioningLoggingMode RuleLoggingOverride { get; set; } = ProvisioningLoggingMode.Log;
 
     public ProvisioningObjectCreationMode ServiceObjectCreation { get; set; } = ProvisioningObjectCreationMode.Supermanager;

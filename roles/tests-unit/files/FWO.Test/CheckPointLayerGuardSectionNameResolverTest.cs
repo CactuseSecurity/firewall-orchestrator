@@ -88,6 +88,27 @@ public class CheckPointLayerGuardSectionNameResolverTest
         Assert.That(value, Is.EqualTo("ZONE=[SOURCE]<"));
     }
 
+    [Test]
+    public void Resolve_ReplacesSourceAndDestinationZoneNameSubstringsBeforeRendering()
+    {
+        CreationRuleZoneInput zones = Zones(
+            [Zone(1, "CUSTOMER-DC-INTERN")],
+            [Zone(2, "services-DC-CLOUD")]);
+        Dictionary<string, string> replacements = new()
+        {
+            ["DC-INTERN"] = "DCI",
+            ["DC-CLOUD"] = "DCC",
+            ["SERVICES"] = "SVE"
+        };
+
+        string value = Resolve(
+            Parse("[@@SOURCE_ZONE@@] -> [@@DESTINATION_ZONE@@]"),
+            zones,
+            replacements);
+
+        Assert.That(value, Is.EqualTo("[CUSTOMER-DCI] -> [SVE-DCC]"));
+    }
+
     [TestCase(ZoneCoverage.Partial)]
     [TestCase(ZoneCoverage.None)]
     public void Resolve_RejectsIncompleteCoverageOnReferencedSide(ZoneCoverage coverage)
@@ -156,10 +177,13 @@ public class CheckPointLayerGuardSectionNameResolverTest
         return template!;
     }
 
-    private static string Resolve(CheckPointSectionNameTemplate template, CreationRuleZoneInput? zones)
+    private static string Resolve(
+        CheckPointSectionNameTemplate template,
+        CreationRuleZoneInput? zones,
+        IReadOnlyDictionary<string, string>? replacements = null)
     {
         PositioningResult<string, CheckPointLayerGuardSectionNameFailureCategory> result =
-            CheckPointLayerGuardSectionNameResolver.Resolve(template, zones);
+            CheckPointLayerGuardSectionNameResolver.Resolve(template, zones, replacements);
         Assert.That(result.TryGetValue(out string? value), Is.True);
         return value!;
     }

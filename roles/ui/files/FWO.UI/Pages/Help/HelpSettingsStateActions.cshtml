@@ -61,6 +61,14 @@
                 </li>
                 <li>
                     @(Html.Raw(userConfig.GetText("H5528")))
+                    <ul>
+                        <li>
+                            @(Html.Raw(userConfig.GetText("H5540a")))
+                        </li>
+                        <li>
+                            @(Html.Raw(userConfig.GetText("H5540b")))
+                        </li>
+                    </ul>
                 </li>
                 <li>
                     @(Html.Raw(userConfig.GetText("H5529")))
@@ -73,14 +81,25 @@
                 </li>
                 <li>
                     @(Html.Raw(userConfig.GetText("H5502")))
+                    <ul>
+                        <li>
+                            @(Html.Raw(userConfig.GetText("H5540")))
+                        </li>
+                    </ul>
                 </li>
                 <li>
                     @(Html.Raw(userConfig.GetText("H5503")))
+                    <ul>
+                        <li>@(Html.Raw(userConfig.GetText("H5504")))</li>
+                    </ul>
                 </li>
             </ul>
         </li>
         <li>
             @(Html.Raw(userConfig.GetText("H5538")))
+        </li>
+        <li>
+            @(Html.Raw(userConfig.GetText("H5540c")))
         </li>
     </ul>
 </div>

@@ -25,16 +25,20 @@ namespace FWO.Test
         private const int kBeingPlannedStateId = 110;
 
         private static readonly List<ProvisioningWay> kExternalTicketSystemOnly = [ProvisioningWay.ExternalTicketSystem];
-        private static readonly List<long> kExampleReqTaskIds = [1, 2, 3];
+        private static readonly List<long> kExampleReqTaskIds = [1, 1, 2, 3];
         private static readonly List<ProvisioningWay> kExampleWays =
-            [ProvisioningWay.FirewallWrite, ProvisioningWay.ExternalTicketSystem, ProvisioningWay.FirewallWrite];
-        private static readonly List<bool> kExampleFinished = [false, false, true];
+            [ProvisioningWay.FirewallWrite, ProvisioningWay.WaitForPerson, ProvisioningWay.ExternalTicketSystem, ProvisioningWay.FirewallWrite];
+        private static readonly List<bool> kExampleFinished = [false, false, false, true];
+        private static readonly List<long?> kWrittenThenWaiting = [12, 11];
+        private static readonly List<ProvisioningWay> kWriteThenWait = [ProvisioningWay.FirewallWrite, ProvisioningWay.WaitForPerson];
+        private static readonly List<ProvisioningWay> kWaitThenWrite = [ProvisioningWay.WaitForPerson, ProvisioningWay.FirewallWrite];
+        private static readonly List<long?> kReleasedThenWaiting = [11, 21];
         private static readonly List<long?> kOrderedImplTaskIds = [11, 12, 13];
         private static readonly List<long?> kFirstImplTask = [11];
-        private static readonly List<long?> kSecondImplTask = [12];
         private static readonly List<long?> kFirstAndSecondImplTask = [11, 12];
         private static readonly List<bool> kOnlyFirstReleased = [true, false];
-        private static readonly HashSet<long> kReleasedFirstReqTask = [1];
+        private static readonly HashSet<long> kReleasedFirstImplTask = [11];
+        private static readonly HashSet<long> kReleasedSecondImplTask = [12];
         private static readonly CheckPointRulePosition kPosition =
             new("layer-uid", CheckPointPositionAnchorKind.Bottom, null, ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
 
@@ -108,6 +112,14 @@ namespace FWO.Test
             {
                 return planningEndState;
             }
+
+            /// <summary>Finished implementation tasks that wrote a shared rule, by id.</summary>
+            public HashSet<long> SharedRuleWriters { get; } = [];
+
+            public bool WroteSharedRule(WfImplTask implTask)
+            {
+                return SharedRuleWriters.Contains(implTask.Id);
+            }
         }
 
         private static WfReqTask ReqTask(long id, int taskNumber, int? managementId, string taskType = nameof(WfTaskType.group_create), int stateId = kOpenStateId)
@@ -148,10 +160,10 @@ namespace FWO.Test
             return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(kPlannedStateId));
         }
 
-        /// <summary>Builds the work list with the request task 1 released by a button.</summary>
-        private static ProvisioningWorkList BuildReleasingTheFirstRequestTask(params WfReqTask[] reqTasks)
+        /// <summary>Builds the work list with the button of implementation task 11 pressed.</summary>
+        private static ProvisioningWorkList BuildReleasingTheFirstImplTask(params WfReqTask[] reqTasks)
         {
-            return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(), kReleasedFirstReqTask);
+            return ProvisioningWorkList.Build(reqTasks.ToList(), new FixedModes(), kReleasedFirstImplTask);
         }
 
         private static List<long?> ImplTaskIds(ProvisioningWorkList workList)
@@ -159,8 +171,16 @@ namespace FWO.Test
             return [.. workList.Items.Select(item => item.ImplTask?.Id)];
         }
 
+        /// <summary>Asserts that the work list only waits for a person implementing the given task (null: the request task).</summary>
+        private static void AssertOnlyWaitsFor(ProvisioningWorkList workList, long? implTaskId)
+        {
+            Assert.That(workList.Items, Has.Count.EqualTo(1));
+            Assert.That(workList.Items[0].Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
+            Assert.That(workList.Items[0].ImplTask?.Id, Is.EqualTo(implTaskId));
+        }
+
         [Test]
-        public void Build_TheExampleTicket_ProvisionsInOrderAndSkipsManualAndFinishedTasks()
+        public void Build_TheExampleTicket_ProvisionsInOrderAndWaitsForManualTasks()
         {
             WfReqTask first = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(first, 11, 1, kAutomaticManagementId);
@@ -222,7 +242,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ExternalManagementWithoutSystem_IsReportedAndNotProvisioned()
+        public void Build_ExternalManagementWithoutSystem_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kExternalWithoutSystemManagementId);
             AddImplTask(reqTask, 11, 1, kAutomaticManagementId);
@@ -231,7 +251,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, null);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].ImplTask, Is.Null);
                 Assert.That(workList.Gaps[0].ManagementId, Is.EqualTo(kExternalWithoutSystemManagementId));
@@ -264,7 +284,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ImplementationTaskOnAnExternalTarget_IsReportedAndNotProvisioned()
+        public void Build_ImplementationTaskOnAnExternalTarget_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(reqTask, 11, 1, kExternalManagementId);
@@ -273,7 +293,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].ImplTask?.Id, Is.EqualTo(11));
                 Assert.That(workList.Gaps[0].ManagementId, Is.EqualTo(kExternalManagementId));
@@ -292,7 +312,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ImplementationTaskOnAManualTarget_IsLeftToAPerson()
+        public void Build_ImplementationTaskOnAManualTarget_IsWaitedForAfterTheWrittenTasksOfItsRequestTask()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(reqTask, 11, 1, kManualManagementId);
@@ -302,7 +322,9 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(ImplTaskIds(workList), Is.EqualTo(kSecondImplTask));
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kWrittenThenWaiting));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
+                Assert.That(workList.Next?.ImplTask?.Id, Is.EqualTo(12));
                 Assert.That(workList.Gaps, Is.Empty);
             });
         }
@@ -314,7 +336,7 @@ namespace FWO.Test
             AddImplTask(reqTask, 11, 1, kManualManagementId);
             AddImplTask(reqTask, 12, 2, kAutomaticManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
@@ -326,16 +348,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ReleasedByAButton_ManualTargetOfAnotherRequestTaskIsLeftToAPerson()
+        public void Build_ReleasedByAButton_ManualTargetOfAnotherRequestTaskIsWaitedFor()
         {
             WfReqTask released = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(released, 11, 1, kManualManagementId);
             WfReqTask other = ReqTask(2, 2, kAutomaticManagementId);
             AddImplTask(other, 21, 1, kManualManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(released, other);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(released, other);
 
-            Assert.That(ImplTaskIds(workList), Is.EqualTo(kFirstImplTask));
+            Assert.Multiple(() =>
+            {
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kReleasedThenWaiting));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
+            });
         }
 
         [Test]
@@ -344,24 +370,24 @@ namespace FWO.Test
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(reqTask, 11, 1, kExternalManagementId);
 
-            ProvisioningWorkList workList = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
             });
         }
 
         [Test]
-        public void Build_ImplementationTaskWithoutManagement_IsNotProvisioned()
+        public void Build_ImplementationTaskWithoutManagement_IsWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
             AddImplTask(reqTask, 11, 1, null);
 
             ProvisioningWorkList workList = Build(reqTask);
 
-            Assert.That(workList.Items, Is.Empty);
+            AssertOnlyWaitsFor(workList, 11);
         }
 
         [Test]
@@ -381,7 +407,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_NewRuleWithoutPosition_IsReportedAndNotWritten()
+        public void Build_NewRuleWithoutPosition_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
             AddRuleImplTask(reqTask, 11, kAutomaticManagementId, false);
@@ -390,7 +416,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].Reason, Does.Contain("no rule position"));
             });
@@ -411,7 +437,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(ImplTaskIds(workList), Is.EqualTo(kSecondImplTask));
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kWrittenThenWaiting));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].ImplTask?.Id, Is.EqualTo(11));
                 Assert.That(workList.Gaps[0].Reason, Is.EqualTo(kReason));
@@ -444,7 +471,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_RuleOnAVendorWithoutRuleWrites_IsReportedAndNotWritten()
+        public void Build_RuleOnAVendorWithoutRuleWrites_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.rule_modify));
             AddRuleImplTask(reqTask, 11, kGatewayWithoutRuleWritesId);
@@ -453,7 +480,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].Reason, Does.Contain("not written to the vendor"));
             });
@@ -475,25 +502,26 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_RuleOnAManualGateway_IsWrittenOnlyWhenReleased()
+        public void Build_RuleOnAManualGateway_IsWaitedForUnlessReleased()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
             AddRuleImplTask(reqTask, 11, kManualManagementId);
 
             ProvisioningWorkList workList = Build(reqTask);
-            ProvisioningWorkList released = BuildReleasingTheFirstRequestTask(reqTask);
+            ProvisioningWorkList released = BuildReleasingTheFirstImplTask(reqTask);
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Is.Empty);
                 Assert.That(ImplTaskIds(released), Is.EqualTo(kFirstImplTask));
+                Assert.That(released.Items[0].Way, Is.EqualTo(ProvisioningWay.FirewallWrite));
                 Assert.That(released.Items[0].ReleasedByButton, Is.True);
             });
         }
 
         [Test]
-        public void Build_RuleOnAnExternalGateway_IsReported()
+        public void Build_RuleOnAnExternalGateway_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
             AddRuleImplTask(reqTask, 11, kExternalManagementId);
@@ -502,14 +530,14 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Has.Count.EqualTo(1));
                 Assert.That(workList.Gaps[0].Reason, Does.Contain("external ticket system"));
             });
         }
 
         [Test]
-        public void Build_RuleWithoutGateway_IsLeftToAPerson()
+        public void Build_RuleWithoutGateway_IsWaitedFor()
         {
             WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
             AddImplTask(reqTask, 11, 1, kAutomaticManagementId);
@@ -518,7 +546,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps, Is.Empty);
             });
         }
@@ -606,7 +634,7 @@ namespace FWO.Test
             modes.EnforcingGateways[implTask.Id] = enforcingGatewayIds;
             List<WfReqTask> reqTasks = [reqTask];
             ProvisioningWorkList workList = released
-                ? ProvisioningWorkList.Build(reqTasks, modes, kReleasedFirstReqTask)
+                ? ProvisioningWorkList.Build(reqTasks, modes, kReleasedFirstImplTask)
                 : ProvisioningWorkList.Build(reqTasks, modes);
             return (workList, implTask);
         }
@@ -627,13 +655,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ExistingRuleAlsoOnManualGateway_IsLeftToAPersonUnlessReleased()
+        public void Build_ExistingRuleAlsoOnManualGateway_IsWaitedForUnlessReleased()
         {
             (ProvisioningWorkList notReleased, _) = BuildRuleDeleteEnforcedOn(kEnforcedOnManualGateway);
             (ProvisioningWorkList released, _) = BuildRuleDeleteEnforcedOn(kEnforcedOnManualGateway, true);
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(notReleased.Items, Is.Empty);
+                AssertOnlyWaitsFor(notReleased, 11);
                 Assert.That(notReleased.Gaps.Single().Reason, Does.StartWith($"the rule also takes effect on gateway {kManualManagementId}, which is set to manual"));
                 Assert.That(released.Items.Single().ReleasedByButton, Is.True);
                 Assert.That(released.Gaps, Is.Empty);
@@ -646,7 +674,7 @@ namespace FWO.Test
             (ProvisioningWorkList workList, _) = BuildRuleDeleteEnforcedOn(kEnforcedOnExternalGateway, true);
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps.Single().Reason, Does.StartWith($"gateway {kExternalManagementId} is set to external ticket system"));
             }
         }
@@ -704,14 +732,104 @@ namespace FWO.Test
             AddRuleImplTask(reqTask, 12, kManualManagementId);
 
             ProvisioningWorkList notReleased = Build(reqTask);
-            ProvisioningWorkList released = BuildReleasingTheFirstRequestTask(reqTask);
+            List<WfReqTask> reqTasks = [reqTask];
+            ProvisioningWorkList released = ProvisioningWorkList.Build(reqTasks, new FixedModes(), kReleasedSecondImplTask);
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(notReleased.Items.Single().Rule, Is.Null);
+                Assert.That(notReleased.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
+                Assert.That(notReleased.Items.Select(item => item.Rule), Is.All.Null);
                 Assert.That(released.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleWithReleasedManualGateway));
             }
         }
+
+        [Test]
+        public void Build_ButtonOfOneManualTask_DoesNotReleaseTheOtherManualTasksOfItsRequestTask()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(reqTask, 11, 1, kManualManagementId);
+            AddImplTask(reqTask, 12, 2, kManualManagementId);
+
+            ProvisioningWorkList workList = BuildReleasingTheFirstImplTask(reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTaskIds(workList), Is.EqualTo(kFirstAndSecondImplTask));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteThenWait));
+                Assert.That(workList.Items[0].ReleasedByButton, Is.True);
+            }
+        }
+
+        /// <summary>Three new rules of one request task in the same layer; the first task is finished.</summary>
+        private static (WfReqTask ReqTask, FixedModes Modes) SharedRuleWithFinishedFirstTask(bool finishedByItsWrite)
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId, stateId: kDoneStateId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+            AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+            FixedModes modes = new();
+            if (finishedByItsWrite)
+            {
+                modes.SharedRuleWriters.Add(11);
+            }
+            return (reqTask, modes);
+        }
+
+        private static readonly List<int> kSecondAndThirdGateways = [kSecondAutomaticGatewayId, kThirdAutomaticGatewayId];
+        private static readonly List<int> kThirdTaskCovered = [3];
+        private static readonly List<int> kAllThreeGateways = [kAutomaticManagementId, kSecondAutomaticGatewayId, kThirdAutomaticGatewayId];
+
+        [Test]
+        public void Build_WriterOfASharedRuleFinishedByHand_TheOpenTasksShareARuleOfTheirOwn()
+        {
+            (WfReqTask reqTask, FixedModes modes) = SharedRuleWithFinishedFirstTask(false);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            SharedRule? sharedRule = workList.Items[1].Rule;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule, Is.Null, "the task finished by hand drops out");
+                Assert.That(sharedRule?.WriterTaskNumber, Is.EqualTo(2));
+                Assert.That(sharedRule?.InstallOnGatewayIds, Is.EqualTo(kSecondAndThirdGateways));
+                Assert.That(sharedRule?.CoveredTaskNumbers, Is.EqualTo(kThirdTaskCovered));
+                Assert.That(workList.Items[2].Rule, Is.SameAs(sharedRule));
+            }
+        }
+
+        [Test]
+        public void Build_WriterOfASharedRuleFinishedByItsWrite_TheOthersTakeOverItsResult()
+        {
+            (WfReqTask reqTask, FixedModes modes) = SharedRuleWithFinishedFirstTask(true);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items.Select(item => item.Rule?.WriterTaskNumber), Is.All.EqualTo(1));
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kAllThreeGateways));
+            }
+        }
+
+        [Test]
+        public void Build_CoveredTaskFinishedByHand_IsNotInstalledOnAgain()
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId, stateId: kDoneStateId);
+            AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kFirstAndThirdGateways));
+                Assert.That(workList.Items[0].Rule?.CoveredTaskNumbers, Is.EqualTo(kThirdTaskCovered));
+                Assert.That(workList.Items[1].Rule, Is.Null);
+            }
+        }
+
+        private static readonly List<int> kFirstAndThirdGateways = [kAutomaticManagementId, kThirdAutomaticGatewayId];
 
         [Test]
         public void Build_ChangedRulesOfOneRequestTask_AreNotShared()
@@ -726,7 +844,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_GatewayTaskWithInconsistentManagement_IsReportedAndNotWritten()
+        public void Build_GatewayTaskWithInconsistentManagement_IsReportedAndWaitedFor()
         {
             WfReqTask reqTask = NewRuleTask(1, 1);
             AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
@@ -740,7 +858,8 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(workList.Items.Select(item => item.Way), Is.All.EqualTo(ProvisioningWay.WaitForPerson));
+                Assert.That(workList.Next?.ImplTask?.Id, Is.EqualTo(11), "the finished task is not waited for");
                 Assert.That(workList.Gaps.Single().ImplTask?.Id, Is.EqualTo(11), "a finished task is not reported");
                 Assert.That(workList.Gaps.Single().Reason, Does.Contain($"does not match the management of its gateway {kAutomaticManagementId}"));
             }
@@ -800,9 +919,102 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(workList.Items, Is.Empty);
+                AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps.Single().ImplTask?.Id, Is.EqualTo(11));
             }
+        }
+
+        [TestCase(nameof(WfTaskType.access))]
+        [TestCase(nameof(WfTaskType.rule_delete))]
+        [TestCase(nameof(WfTaskType.group_create))]
+        [TestCase(nameof(WfTaskType.object_modify))]
+        public void Build_RequestTaskWithoutImplementationTasks_IsWaitedForAsAWhole(string taskType)
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kManualManagementId, taskType);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                AssertOnlyWaitsFor(workList, null);
+                Assert.That(workList.Items[0].ReqTask, Is.SameAs(reqTask));
+                Assert.That(workList.Items[0].IsFinished, Is.False);
+                Assert.That(workList.Gaps, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Build_FinishedRequestTaskWithoutImplementationTasks_IsNotWaitedFor()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kManualManagementId, nameof(WfTaskType.access), kEndStateId);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workList.Items.Single().IsFinished, Is.True);
+                Assert.That(workList.Next, Is.Null);
+            });
+        }
+
+        [TestCase(nameof(WfTaskType.new_interface))]
+        [TestCase(nameof(WfTaskType.generic))]
+        public void Build_TaskTypeWithoutTargetAndWithoutImplementationTasks_IsNotWaitedFor(string taskType)
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kManualManagementId, taskType);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            Assert.That(workList.Items, Is.Empty);
+        }
+
+        [Test]
+        public void Build_TaskOfAPerson_HoldsBackTheFollowingRequestTasks()
+        {
+            WfReqTask manual = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(manual, 11, 1, kManualManagementId);
+            WfReqTask automatic = ReqTask(2, 2, kAutomaticManagementId);
+            AddImplTask(automatic, 21, 1, kAutomaticManagementId);
+
+            ProvisioningWorkList workList = Build(automatic, manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWaitThenWrite));
+                Assert.That(workList.Next?.ImplTask?.Id, Is.EqualTo(11));
+                Assert.That(workList.Next?.Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
+            });
+        }
+
+        [Test]
+        public void Build_FinishedTaskOfAPerson_NoLongerHoldsBackTheFollowingRequestTasks()
+        {
+            WfReqTask manual = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(manual, 11, 1, kManualManagementId, kEndStateId);
+            WfReqTask automatic = ReqTask(2, 2, kAutomaticManagementId);
+            AddImplTask(automatic, 21, 1, kAutomaticManagementId);
+
+            ProvisioningWorkList workList = Build(manual, automatic);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workList.Items[0].IsFinished, Is.True);
+                Assert.That(workList.Next?.ImplTask?.Id, Is.EqualTo(21));
+            });
+        }
+
+        [Test]
+        public void Build_ExternalManagementWithoutSystemThatIsFinished_IsNotWaitedFor()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kExternalWithoutSystemManagementId, stateId: kDoneStateId);
+
+            ProvisioningWorkList workList = Build(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
+                Assert.That(workList.Next, Is.Null);
+            });
         }
 
         [Test]

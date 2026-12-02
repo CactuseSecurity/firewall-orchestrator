@@ -169,7 +169,11 @@ namespace FWO.Test
                 {
                     return Task.FromResult((T)(object)new List<UiUser>());
                 }
-                if (query == RequestQueries.updateTicketState || query == RequestQueries.updateRequestTaskState)
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateRequestTaskState)
                 {
                     long id = GetVariable<long>(variables, "id");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
@@ -1263,6 +1267,36 @@ namespace FWO.Test
 
             Assert.That(actions, Has.Count.EqualTo(1));
             Assert.That(actions[0].Event, Is.EqualTo(StateActionEvents.OfferButton.ToString()));
+        }
+
+        [Test]
+        public async Task GetOfferedActions_OffersBundleTasksOnlyOnTicketLevel()
+        {
+            ActionHandlerTestApiConn apiConn = new();
+            apiConn.States =
+            [
+                new WfState
+                {
+                    Id = 1,
+                    Actions =
+                    [
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.BundleTasks.ToString(), WfObjectScopes.Ticket.ToString()),
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.BundleTasks.ToString(), WfObjectScopes.RequestTask.ToString()),
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.DoNothing.ToString(), WfObjectScopes.RequestTask.ToString())
+                    ]
+                }
+            ];
+            ActionHandler handler = new(apiConn, new WfHandler());
+            await handler.Init();
+
+            List<WfStateAction> ticketActions = handler.GetOfferedActions(new WfTicket { StateId = 1 }, WfObjectScopes.Ticket, WorkflowPhases.approval);
+            List<WfStateAction> taskActions = handler.GetOfferedActions(new WfReqTask { StateId = 1 }, WfObjectScopes.RequestTask, WorkflowPhases.approval);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticketActions.Select(action => action.ActionType), Is.EqualTo(new[] { StateActionTypes.BundleTasks.ToString() }));
+                Assert.That(taskActions.Select(action => action.ActionType), Is.EqualTo(new[] { StateActionTypes.DoNothing.ToString() }));
+            });
         }
 
         [Test]
@@ -2867,35 +2901,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_ReturnsConfiguredFixedState()
+        public async Task GetAutoPromoteDecision_ReturnsConfiguredFixedState()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = ["5", new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.EqualTo(5));
+            Assert.That(decision.ToStateId, Is.EqualTo(5));
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_MapsAutomaticSentinelToFallback()
+        public async Task GetAutoPromoteDecision_MapsAutomaticSentinelToFallback()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = [WfStateAction.AutomaticStateId.ToString(), new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.Null);
+            Assert.That(decision.ToStateId, Is.Null);
         }
 
         [Test]
-        public void GetAutoPromoteTargetState_ThrowsForInvalidExternalParams()
+        public void GetAutoPromoteDecision_ThrowsForInvalidExternalParams()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
 
             Assert.ThrowsAsync<JsonException>(async () => await task);
         }
@@ -2909,10 +2943,10 @@ namespace FWO.Test
                 ToBeCalled = (ToBeCalled)999
             };
 
-            Task<bool> task = (Task<bool>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
-            bool result = await task;
+            Task<ConditionalCheckResult> task = (Task<ConditionalCheckResult>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
+            ConditionalCheckResult result = await task;
 
-            Assert.That(result, Is.False);
+            Assert.That(result.Passed, Is.False);
         }
 
         private static readonly int[] kConditionalPolicyIds = [5, 7, 9];

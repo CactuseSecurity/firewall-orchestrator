@@ -1,0 +1,15 @@
+query getSharedRuleWritesOfTicket($ticketId: bigint!) {
+  ext_request(
+    where: {
+      ticket_id: { _eq: $ticketId }
+      impltask_id: { _is_null: false }
+      finish_date: { _is_null: false }
+      ext_query_variables: { _like: "%CoveredTasks%" }
+    }
+  ) {
+    id
+    impltask_id
+    ext_request_state
+    ext_query_variables
+  }
+}

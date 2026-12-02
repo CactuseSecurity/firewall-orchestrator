@@ -115,7 +115,6 @@ namespace FWO.Services.Modelling
                     await RefreshObjects();
                     InterfaceName = await ExtractUsedInterface(ActConn);
                     AllApps = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwnersWithConn);
-                    RequestableApps = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getActiveOwnersWithIps);
                     AppRoleHandler = new(apiConnection, userConfig, new(), [], new(), [], [], false, DisplayMessageInUi);
                     DummyAppRole = await AppRoleHandler.GetDummyAppRole();
                     await RefreshInterfaceData();
@@ -172,6 +171,22 @@ namespace FWO.Services.Modelling
             await InitAvailableNWObjects();
             await InitAvailableSvcObjects();
             RefreshSelectableNwObjects();
+        }
+
+        /// <summary>
+        /// Loads the active apps with IP data that can be asked for a new interface.
+        /// Only called when the request interface popup is opened, so read-only handlers skip the query.
+        /// </summary>
+        public async Task LoadRequestableApps()
+        {
+            try
+            {
+                RequestableApps = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getActiveOwnersWithIps);
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
         }
 
         public async Task RefreshActConn()

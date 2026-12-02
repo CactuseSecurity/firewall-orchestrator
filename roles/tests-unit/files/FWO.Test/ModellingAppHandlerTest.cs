@@ -467,7 +467,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task EditConn_LoadsRequestableAppsSeparatelyFromAllApps()
+        public async Task EditConn_LoadsRequestableAppsOnlyOnDemand()
         {
             ModellingConnection connection = new() { Id = 1, Name = "Conn1" };
             FwoOwner appWithIps = new() { Id = 2, Name = "WithIps" };
@@ -481,11 +481,13 @@ namespace FWO.Test
             ModellingAppHandler handler = CreateHandler(connections, isOwner: true, apiConnection: apiConn);
 
             await handler.EditConn(connection);
+            bool queriedOnInit = apiConn.Queries.Contains(OwnerQueries.getActiveOwnersWithIps);
+            await handler.ConnHandler!.LoadRequestableApps();
 
             Assert.Multiple(() =>
             {
-                Assert.That(handler.ConnHandler, Is.Not.Null);
-                Assert.That(handler.ConnHandler!.AllApps, Is.EqualTo(apiConn.OwnersWithConn));
+                Assert.That(queriedOnInit, Is.False);
+                Assert.That(handler.ConnHandler.AllApps, Is.EqualTo(apiConn.OwnersWithConn));
                 Assert.That(handler.ConnHandler.RequestableApps, Is.EqualTo(apiConn.ActiveOwnersWithIps));
             });
         }

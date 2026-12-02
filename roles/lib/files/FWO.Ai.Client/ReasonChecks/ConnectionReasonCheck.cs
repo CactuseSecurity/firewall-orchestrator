@@ -260,16 +260,53 @@ public static class ReasonVerdictParser
     /// <param name="answer">Answer of the reason check, may be partial or null</param>
     public static ReasonVerdict Parse(string? answer)
     {
+        ReasonVerdict lineVerdict = ParseVerdictLine(answer);
+        if (lineVerdict != ReasonVerdict.Unknown || string.IsNullOrEmpty(answer))
+        {
+            return lineVerdict;
+        }
+        Match wordMatch = ReasonCheckPatterns.VerdictWordRegex().Match(answer);
+        return wordMatch.Success ? ToVerdict(wordMatch.Groups[ReasonCheckPatterns.kVerdictGroup].Value) : ReasonVerdict.Unknown;
+    }
+
+    /// <summary>
+    /// Returns the verdict of the verdict line of the answer ("Verdict: GENUINE"), or <see cref="ReasonVerdict.Unknown"/>
+    /// if it has none; unlike <see cref="Parse"/>, verdict words outside a verdict line are not read.
+    /// </summary>
+    /// <param name="answer">Answer of the reason check, may be partial or null</param>
+    public static ReasonVerdict ParseVerdictLine(string? answer)
+    {
         if (string.IsNullOrEmpty(answer))
         {
             return ReasonVerdict.Unknown;
         }
-        Match verdictMatch = ReasonCheckPatterns.VerdictLineRegex().Match(answer);
+        Match lineMatch = ReasonCheckPatterns.VerdictLineRegex().Match(answer);
+        return lineMatch.Success ? ToVerdict(lineMatch.Groups[ReasonCheckPatterns.kVerdictGroup].Value) : ReasonVerdict.Unknown;
+    }
+
+    /// <summary>
+    /// Returns the answer without its verdict line, which is in English whatever the language of the answer, so that a
+    /// client can show the verdict in the language of its user instead. The first verdict line, the one
+    /// <see cref="Parse"/> reads, is removed with the blank lines after it, and with the blank lines before it if it
+    /// starts the answer. A text following the verdict on the line stays. An answer without verdict line is returned
+    /// unchanged.
+    /// </summary>
+    /// <param name="answer">Answer of the reason check, may be partial or null</param>
+    /// <returns>The answer without its verdict line; empty if there is no answer.</returns>
+    public static string RemoveVerdictLine(string? answer)
+    {
+        if (string.IsNullOrEmpty(answer))
+        {
+            return "";
+        }
+        Match verdictMatch = ReasonCheckPatterns.VerdictOfLineRegex().Match(answer);
         if (!verdictMatch.Success)
         {
-            verdictMatch = ReasonCheckPatterns.VerdictWordRegex().Match(answer);
+            return answer;
         }
-        return verdictMatch.Success ? ToVerdict(verdictMatch.Groups[ReasonCheckPatterns.kVerdictGroup].Value) : ReasonVerdict.Unknown;
+        string textBefore = answer[..verdictMatch.Index];
+        string textAfter = answer[(verdictMatch.Index + verdictMatch.Length)..];
+        return string.IsNullOrWhiteSpace(textBefore) ? textAfter : textBefore + textAfter;
     }
 
     /// <summary>

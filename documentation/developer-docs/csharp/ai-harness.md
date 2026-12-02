@@ -447,7 +447,11 @@ its own default:
 | Google | `thinkingConfig: {thinkingBudget: 0}` | `thinkingConfig: {thinkingLevel: LOW}`, `MEDIUM`, `HIGH` | as `High` |
 | Ollama | `think: false` | `think: low`, `medium`, `high` | as `High` |
 
-A model that cannot reason may refuse a value other than `ProviderDefault`. Some models behind an OpenAI compatible
+Not every model accepts every value: a model that cannot reason may refuse any value other than `ProviderDefault`, and
+a reasoning model may support only some of the values, e.g. many OpenAI models refuse `none` or `xhigh`. As the value
+applies to every request, a value the model does not support makes every request fail; the UI shows E9034, and the
+warning of `ProviderErrorLog` names the reason of the provider (see [Errors of the provider](#errors-of-the-provider)).
+Then choose another value or `ProviderDefault`. Some models behind an OpenAI compatible
 endpoint refuse function tools together with reasoning on `/v1/chat/completions`, e.g. an API gateway answering
 `Function tools with reasoning_effort are not supported for <model> in /v1/chat/completions` in an event of the stream.
 The chat then fails with E9045 (see [Errors of the provider](#errors-of-the-provider)), while the reason check, which
@@ -477,6 +481,10 @@ error, so the run would end without answer and without a trace in the log (the G
     providers too.
   - Responses API, event `response.failed`: an update without content whose raw update holds the failed response with
     its error.
+  - Responses API, event `response.incomplete`: the model stopped before the end of its answer, e.g. at
+    `aiMaxOutputTokens` (`max_output_tokens`) or at a content filter (`content_filter`). Microsoft.Extensions.AI turns it
+    into an update without content and, unlike the answer that is not streamed, without finish reason, so the reason
+    would be lost; `ProviderStreamError` reads it as `the response is incomplete: <reason>`.
 - `StreamAnswerGuardChatClient`, which `ChatClientFactory.Create` puts around the client of every provider, fails a
   streamed answer with `AiProviderInvalidAnswerException` (FWO.Basics) if an update holds such an error (the
   exception names its text, at most 500 characters on one line), or if the stream ends without any content and without

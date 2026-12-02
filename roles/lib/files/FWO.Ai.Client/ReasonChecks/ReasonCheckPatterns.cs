@@ -25,6 +25,14 @@ internal static partial class ReasonCheckPatterns
         @"^[^\p{L}\r\n]*verdict[^\p{L}\r\n]*(?<verdict>NOT[ _\-]?GENUINE|INSUFFICIENT|GENUINE)\b";
 
     /// <summary>
+    /// Pattern of the verdict of a verdict line, see <see cref="kVerdictLinePattern"/>, with the markup, punctuation and
+    /// blanks after the verdict word; if nothing else follows on the line, also with its line break and the blank lines
+    /// after it. Opening brackets and quotes stay with a text following on the line.
+    /// </summary>
+    private const string kVerdictOfLinePattern =
+        kVerdictLinePattern + @"[^\p{L}\p{N}\p{Ps}\p{Pi}""'\r\n]*(?:(?:\r?\n|\z)(?:[ \t]*\r?\n)*)?";
+
+    /// <summary>
     /// Pattern of a standalone verdict word in upper case. \b treats _ as a word character, so GENUINE is not found
     /// inside NOT_GENUINE; NOT_GENUINE is tried first, so that "NOT GENUINE" is not read as GENUINE.
     /// </summary>
@@ -41,6 +49,11 @@ internal static partial class ReasonCheckPatterns
     [GeneratedRegex(kVerdictLinePattern, RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant,
         kMatchTimeoutMilliseconds)]
     internal static partial Regex VerdictLineRegex();
+
+    /// <summary>Matches the verdict of a verdict line, see <see cref="kVerdictOfLinePattern"/>.</summary>
+    [GeneratedRegex(kVerdictOfLinePattern, RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant,
+        kMatchTimeoutMilliseconds)]
+    internal static partial Regex VerdictOfLineRegex();
 
     /// <summary>Matches a standalone verdict word, see <see cref="kVerdictWordPattern"/>.</summary>
     [GeneratedRegex(kVerdictWordPattern, RegexOptions.CultureInvariant, kMatchTimeoutMilliseconds)]

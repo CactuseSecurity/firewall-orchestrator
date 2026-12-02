@@ -89,6 +89,11 @@ internal class HarnessProviderErrorLoggingTest
         "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":0,\"response\":{\"id\":\"resp_failed\",\"object\":\"response\","
         + "\"created_at\":1700000000,\"status\":\"failed\",\"model\":\"test-model\",\"output\":[],\"error\":{\"code\":\"server_error\",\"message\":\""
         + kServerErrorContent + "\"}}}\n\n";
+    private const string kResponsesIncompleteEventStream =
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_incomplete\",\"object\":\"response\","
+        + "\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"test-model\",\"output\":[]}}\n\n"
+        + "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"sequence_number\":1,\"response\":{\"id\":\"resp_incomplete\",\"object\":\"response\","
+        + "\"created_at\":1700000000,\"status\":\"incomplete\",\"model\":\"test-model\",\"output\":[],\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n";
     private const string kAnthropicResponse = """
         {
           "id": "msg_stub",
@@ -249,11 +254,13 @@ internal class HarnessProviderErrorLoggingTest
 
     /// <summary>
     /// Verifies that an error the Responses API reports in its event stream, as event error or as failed response, fails
-    /// the streamed answer with the code and the text of the error, while the policy logs nothing, as the answer is an
-    /// event stream.
+    /// the streamed answer with the code and the text of the error, and an incomplete response without content with the
+    /// reason why the model stopped instead of as answer of an API gateway, while the policy logs nothing, as the answer
+    /// is an event stream.
     /// </summary>
     [TestCase(kResponsesErrorEventStream, "invalid_request_error: " + kReasoningEffortError)]
     [TestCase(kResponsesFailedEventStream, "server_error: " + kServerErrorContent)]
+    [TestCase(kResponsesIncompleteEventStream, "the response is incomplete: max_output_tokens")]
     public async Task Create_OpenAiResponsesEventStreamWithError_FailsWithItsText(string eventStream, string expectedError)
     {
         ProviderStub stub = new(_ => Results.Text(eventStream, kEventStreamContentType));

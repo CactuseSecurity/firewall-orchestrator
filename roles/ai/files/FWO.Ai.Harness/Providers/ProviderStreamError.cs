@@ -20,7 +20,10 @@ namespace FWO.Ai.Harness.Providers;
 /// not supported ...", "object": "error"}</c>, which the OpenAI SDK reads as update without content, keeping the error
 /// object as additional property of its update;</item>
 /// <item>the event response.failed of the OpenAI Responses API, an update without content holding the failed response
-/// with its error.</item>
+/// with its error;</item>
+/// <item>the event response.incomplete of the OpenAI Responses API, an update without content and, unlike the answer that
+/// is not streamed, without finish reason, holding the reason why the model stopped, e.g. max_output_tokens or
+/// content_filter.</item>
 /// </list>
 /// </summary>
 internal static class ProviderStreamError
@@ -28,6 +31,8 @@ internal static class ProviderStreamError
     private const string kErrorProperty = "error";
     private const string kMessageProperty = "message";
     private const string kFailedWithoutError = "the response failed without error";
+    private const string kIncomplete = "the response is incomplete";
+    private const string kIncompleteWithoutReason = "the response is incomplete without reason";
 
     /// <summary>
     /// Returns the error text of an update that holds an error, on one line and cut like the content of an error answer
@@ -43,6 +48,7 @@ internal static class ProviderStreamError
         {
             StreamingChatCompletionUpdate chatUpdate when !StreamAnswerGuardChatClient.IsPartOfAnswer(update) => GetChatCompletionErrorText(chatUpdate),
             StreamingResponseFailedUpdate failedUpdate => GetFailedResponseText(failedUpdate),
+            StreamingResponseIncompleteUpdate incompleteUpdate => GetIncompleteResponseText(incompleteUpdate),
             _ => null
         };
         message = errorText == null ? null : ProviderErrorLog.DescribeContent(errorText);
@@ -80,6 +86,15 @@ internal static class ProviderStreamError
     {
         ResponseError? error = failedUpdate.Response?.Error;
         return error == null ? kFailedWithoutError : WithCode(error.Code.ToString(), error.Message);
+    }
+
+    /// <summary>
+    /// Returns the text of an incomplete response of the Responses API, with the reason why the model stopped.
+    /// </summary>
+    private static string GetIncompleteResponseText(StreamingResponseIncompleteUpdate incompleteUpdate)
+    {
+        ResponseIncompleteStatusReason? reason = incompleteUpdate.Response?.IncompleteStatusDetails?.Reason;
+        return reason == null ? kIncompleteWithoutReason : $"{kIncomplete}: {reason}";
     }
 
     /// <summary>

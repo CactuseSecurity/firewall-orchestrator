@@ -7,8 +7,8 @@ using FWO.Data.Ai;
 namespace FWO.Ui.Services
 {
     /// <summary>
-    /// Texts, styles and availability of the AI reason check (<c>AiReasonCheck</c> component): verdict badges and the
-    /// messages shown when a check cannot be done.
+    /// Texts, styles and availability of the AI reason check (<c>AiReasonCheck</c> component): verdict badges, the answer
+    /// as shown below them and the messages shown when a check cannot be done.
     /// </summary>
     public static class AiReasonCheckDisplay
     {
@@ -104,6 +104,48 @@ namespace FWO.Ui.Services
         public static bool IsAvailable(UserConfig userConfig)
         {
             return userConfig.MayUseAiReasonCheck(userConfig.User.Roles) && userConfig.AiProvider != AiProvider.None;
+        }
+
+        /// <summary>
+        /// Returns the verdict shown as badge above the answer: the verdict of the completed answer, see
+        /// <see cref="ReasonVerdictParser.Parse"/>; while the answer is streamed, the verdict of its verdict line as soon as
+        /// its first line is complete, else null, so that no badge is shown yet.
+        /// </summary>
+        /// <param name="answer">Answer received so far</param>
+        /// <param name="completed">Whether the run has completed</param>
+        public static ReasonVerdict? ShownVerdict(string answer, bool completed)
+        {
+            if (completed)
+            {
+                return ReasonVerdictParser.Parse(answer);
+            }
+            ReasonVerdict lineVerdict = IsFirstLineComplete(answer) ? ReasonVerdictParser.ParseVerdictLine(answer) : ReasonVerdict.Unknown;
+            return lineVerdict == ReasonVerdict.Unknown ? null : lineVerdict;
+        }
+
+        /// <summary>
+        /// Returns the answer as shown below the badge: without its verdict line, which the model writes in English
+        /// whatever the language of the answer, while the badge shows the verdict in the language of the user. While the
+        /// answer is streamed, its first line is held back until it is complete, so that the verdict line does not show
+        /// up while it is being written.
+        /// </summary>
+        /// <param name="answer">Answer received so far</param>
+        /// <param name="completed">Whether the run has completed</param>
+        public static string ShownAnswer(string answer, bool completed)
+        {
+            if (!completed && !IsFirstLineComplete(answer))
+            {
+                return "";
+            }
+            return ReasonVerdictParser.RemoveVerdictLine(answer);
+        }
+
+        /// <summary>
+        /// Tells whether the first line of the answer that is not blank has ended with a line break.
+        /// </summary>
+        private static bool IsFirstLineComplete(string answer)
+        {
+            return answer.AsSpan().TrimStart().Contains('\n');
         }
 
         /// <summary>

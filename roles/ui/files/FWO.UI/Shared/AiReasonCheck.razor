@@ -27,12 +27,14 @@
     }
     @if (answerVisible)
     {
+        string answerText = GetAnswer();
+        ReasonVerdict? shownVerdict = AiReasonCheckDisplay.ShownVerdict(answerText, !running);
         <div class="border rounded mt-2 p-2 ai-check-result">
-            @if (!running)
+            @if (shownVerdict is ReasonVerdict verdict)
             {
                 <span class="badge @(AiReasonCheckDisplay.VerdictCssClass(verdict)) ai-check-verdict">@(userConfig.GetText(AiReasonCheckDisplay.VerdictTextKey(verdict)))</span>
             }
-            <div class="ai-answer mt-1">@GetAnswer()</div>
+            <div class="ai-answer mt-1">@(AiReasonCheckDisplay.ShownAnswer(answerText, !running))</div>
             @if (!running)
             {
                 <div class="text-secondary small mt-2">@(userConfig.GetText(AiReasonCheckDisplay.kDisclaimerTextKey))</div>
@@ -71,7 +73,6 @@
     private bool running;
     private bool answerVisible;
     private bool disposed;
-    private ReasonVerdict verdict = ReasonVerdict.Unknown;
     private string message = "";
     private string messageClass = AiReasonCheckDisplay.kWarningAlertClass;
 
@@ -220,7 +221,7 @@
     }
 
     /// <summary>
-    /// Shows the answer of the run together with its verdict.
+    /// Shows the answer of the run together with its verdict (see <see cref="AiReasonCheckDisplay.ShownVerdict"/>).
     /// </summary>
     private void ShowAnswer()
     {
@@ -232,7 +233,6 @@
             ShowMessage(userConfig.GetText(AiReasonCheckDisplay.kFailedTextKey), AiReasonCheckDisplay.kErrorAlertClass);
             return;
         }
-        verdict = ReasonVerdictParser.Parse(answerText);
         answerVisible = true;
     }
 
@@ -277,7 +277,7 @@
     }
 
     /// <summary>
-    /// Clears the answer, the verdict and the message.
+    /// Clears the answer, with it the verdict, and the message.
     /// </summary>
     private void ResetResult()
     {
@@ -286,7 +286,6 @@
             answer.Clear();
             lastRenderMilliseconds = 0;
         }
-        verdict = ReasonVerdict.Unknown;
         answerVisible = false;
         message = "";
     }

@@ -10,8 +10,9 @@ namespace FWO.Ai.Harness.Providers;
 /// end without error, so that the run would end without an answer and without a trace in the log:
 /// <list type="bullet">
 /// <item>an update holding an error instead of the answer, e.g. of an API gateway in front of the model refusing an
-/// option of the request, or a failed response of the OpenAI Responses API (see <see cref="ProviderStreamError"/>); its
-/// error text becomes part of the message,</item>
+/// option of the request, or a failed or incomplete response of the OpenAI Responses API (see
+/// <see cref="ProviderStreamError"/>); its error text, for an incomplete response the reason why the model stopped,
+/// becomes part of the message,</item>
 /// <item>a stream ending without any content (text, tool call, usage, reasoning) and without a finish reason, e.g. a page
 /// or a JSON document a gateway sent with HTTP 200 instead of server-sent events. A model always sends content or a
 /// finish reason, even for an empty answer.</item>

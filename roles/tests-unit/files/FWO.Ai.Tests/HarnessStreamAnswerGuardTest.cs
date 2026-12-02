@@ -15,7 +15,7 @@ namespace FWO.Ai.Tests;
 
 /// <summary>
 /// Tests <see cref="StreamAnswerGuardChatClient"/> and <see cref="ProviderStreamError"/>: a streamed answer holding an error
-/// of the provider (error content, error object of Chat Completions, failed response of the Responses API), or ending
+/// of the provider (error content, error object of Chat Completions, failed or incomplete response of the Responses API), or ending
 /// without content and without finish reason, fails with
 /// <see cref="AiProviderInvalidAnswerException"/>, naming provider and model on one line and the error text, while answers,
 /// answers that are not streamed and cancelled requests pass unchanged.
@@ -46,6 +46,19 @@ internal class HarnessStreamAnswerGuardTest
         {"type": "response.failed", "sequence_number": 3, "response": {"id": "resp_1", "object": "response", "created_at": 1,
          "status": "failed", "model": "m", "output": []}}
         """;
+    private const string kIncompleteResponseEvent = """
+        {"type": "response.incomplete", "sequence_number": 3, "response": {"id": "resp_1", "object": "response", "created_at": 1,
+         "status": "incomplete", "model": "m", "output": [], "incomplete_details": {"reason": "max_output_tokens"}}}
+        """;
+    private const string kContentFilterResponseEvent = """
+        {"type": "response.incomplete", "sequence_number": 3, "response": {"id": "resp_1", "object": "response", "created_at": 1,
+         "status": "incomplete", "model": "m", "output": [], "incomplete_details": {"reason": "content_filter"}}}
+        """;
+    private const string kIncompleteResponseWithoutReasonEvent = """
+        {"type": "response.incomplete", "sequence_number": 3, "response": {"id": "resp_1", "object": "response", "created_at": 1,
+         "status": "incomplete", "model": "m", "output": []}}
+        """;
+    private const string kIncompleteText = "the response is incomplete: max_output_tokens";
 
     private static readonly List<ChatResponseUpdate> kNoUpdates = [];
 
@@ -211,6 +224,55 @@ internal class HarnessStreamAnswerGuardTest
             Assert.That(errorMessage, Is.EqualTo($"server_error: {kGatewayError}"));
             Assert.That(withoutError, Is.True);
             Assert.That(noteMessage, Is.EqualTo("the response failed without error"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an incomplete response of the Responses API is read with the reason why the model stopped, and with
+    /// a note if it has no reason.
+    /// </summary>
+    [Test]
+    public void TryGetMessage_ReadsIncompleteResponse()
+    {
+        bool maxOutputTokens = ProviderStreamError.TryGetMessage(CreateResponsesUpdate(kIncompleteResponseEvent), out string? lengthMessage);
+        bool contentFilter = ProviderStreamError.TryGetMessage(CreateResponsesUpdate(kContentFilterResponseEvent), out string? filterMessage);
+        bool withoutReason = ProviderStreamError.TryGetMessage(CreateResponsesUpdate(kIncompleteResponseWithoutReasonEvent), out string? noteMessage);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(maxOutputTokens, Is.True);
+            Assert.That(lengthMessage, Is.EqualTo(kIncompleteText));
+            Assert.That(contentFilter, Is.True);
+            Assert.That(filterMessage, Is.EqualTo("the response is incomplete: content_filter"));
+            Assert.That(withoutReason, Is.True);
+            Assert.That(noteMessage, Is.EqualTo("the response is incomplete without reason"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an incomplete response after a part of the answer fails the stream with the reason why the model
+    /// stopped, after the part was passed on, instead of ending the answer cut off without a trace.
+    /// </summary>
+    [Test]
+    public void Stream_WithIncompleteResponseAfterText_FailsWithItsReason()
+    {
+        List<ChatResponseUpdate> updates = [new ChatResponseUpdate(ChatRole.Assistant, kFirstText), CreateResponsesUpdate(kIncompleteResponseEvent)];
+        using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAiResponses, kModel);
+        List<ChatResponseUpdate> received = [];
+
+        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(async () =>
+        {
+            await foreach (ChatResponseUpdate update in guard.GetStreamingResponseAsync(kPrompt))
+            {
+                received.Add(update);
+            }
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception!.Message, Is.EqualTo(
+                $"The AI provider {AiProvider.OpenAiResponses} sent an error instead of its streamed answer for the model {kModel}: {kIncompleteText}"));
+            Assert.That(received, Has.Count.EqualTo(1));
         });
     }
 

@@ -92,7 +92,8 @@ show it as it is:
 
 - The first line is `Verdict: GENUINE`, `Verdict: INSUFFICIENT` or `Verdict: NOT_GENUINE`. The heading and the verdict
   word are in English whatever the language of the answer, so that clients can read the verdict
-  (`ReasonVerdictParser` of the AI client).
+  (`ReasonVerdictParser` of the AI client). The FWO UI shows the verdict as badge in the language of the user instead
+  of this line (see [AI client](ai-client.md)).
 - Then the sections Criteria (one line per criterion), Questions to the requester and Improved justification, each
   starting with its heading on a line of its own. The questions and the improved justification are left out for
   `GENUINE`.

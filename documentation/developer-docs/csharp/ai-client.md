@@ -215,8 +215,15 @@ check that sends a conversation along and offers the reason check no tools (see
 `ReasonVerdictParser.Parse` reads the verdict from the answer: the word of the verdict line (also with markup or
 numbering, e.g. `1. **Verdict:** NOT_GENUINE`), else the first standalone verdict word in upper case (`NOT_GENUINE` and
 `NOT GENUINE` are never read as `GENUINE`), else `ReasonVerdict.Unknown`. It works on partial answers while they are
-streamed: the verdict stays unknown until its word is complete. The patterns are source-generated regular expressions
-with a match timeout.
+streamed: the verdict stays unknown until its word is complete. `ReasonVerdictParser.ParseVerdictLine` reads only the
+verdict line, without the fallback to a verdict word. `ReasonVerdictParser.RemoveVerdictLine` returns the answer without
+its first verdict line and the blank lines around it; a text following the verdict on its line stays, an answer without
+verdict line is returned unchanged. The patterns are source-generated regular expressions with a match timeout.
+
+The UI component `AiReasonCheck` shows the verdict only as badge in the language of the user and the answer without the
+English verdict line (`AiReasonCheckDisplay.ShownVerdict` and `ShownAnswer`). While the answer is streamed, its first
+line is held back until it is complete, so that the verdict line never shows up, and the badge appears as soon as the
+verdict line is complete; the completed answer gets the badge of `Parse`, `Unknown` included.
 
 The prompt name, the argument names, the kinds, the limits and the language pattern must stay in step with
 `RequestApplicationPrompts` of the MCP server, the AG-UI path with `HarnessServerSetup.kAgUiPath` of the harness and

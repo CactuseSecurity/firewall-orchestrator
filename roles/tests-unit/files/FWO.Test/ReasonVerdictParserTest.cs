@@ -95,4 +95,57 @@ internal class ReasonVerdictParserTest
     {
         Assert.That(ReasonVerdictParser.Parse(null), Is.EqualTo(ReasonVerdict.Unknown));
     }
+
+    /// <summary>
+    /// Verifies that only the verdict line is read, not verdict words outside of it, and a partial verdict line not
+    /// before its word is complete.
+    /// </summary>
+    [TestCase("Verdict: INSUFFICIENT\nGENUINE", ReasonVerdict.Insufficient)]
+    [TestCase("1. **Verdict:** NOT_GENUINE", ReasonVerdict.NotGenuine)]
+    [TestCase("Urteil: NOT_GENUINE, da kein Zweck erkennbar ist.", ReasonVerdict.Unknown)]
+    [TestCase("Verdict: NOT_GEN", ReasonVerdict.Unknown)]
+    [TestCase("", ReasonVerdict.Unknown)]
+    [TestCase(null, ReasonVerdict.Unknown)]
+    public void ParseVerdictLine_ReadsOnlyTheVerdictLine(string? answer, ReasonVerdict expectedVerdict)
+    {
+        Assert.That(ReasonVerdictParser.ParseVerdictLine(answer), Is.EqualTo(expectedVerdict));
+    }
+
+    /// <summary>
+    /// Verifies that the verdict line is removed with the blank lines around it, keeping the indentation of the next
+    /// line, a text following the verdict on its line, with an opening bracket, and the text before a verdict line that
+    /// does not start the answer.
+    /// </summary>
+    [TestCase("Verdict: NOT_GENUINE\n\nKriterien:\nZweck: nicht erfüllt", "Kriterien:\nZweck: nicht erfüllt")]
+    [TestCase("Verdict: GENUINE\r\n\r\nKriterien:", "Kriterien:")]
+    [TestCase("1. **Verdict:** INSUFFICIENT\n  Kriterien:", "  Kriterien:")]
+    [TestCase("\n \nVerdict: GENUINE\nKriterien:", "Kriterien:")]
+    [TestCase("Verdict: GENUINE", "")]
+    [TestCase("Verdict: INSUFFICIENT – Zweck unklar\nKriterien:", "Zweck unklar\nKriterien:")]
+    [TestCase("Verdict: INSUFFICIENT („Zweck“ fehlt)", "(„Zweck“ fehlt)")]
+    [TestCase("Einleitung\nVerdict: NOT_GENUINE\n\nKriterien:", "Einleitung\nKriterien:")]
+    [TestCase("Verdict: GENUINE\nVerdict: NOT_GENUINE", "Verdict: NOT_GENUINE")]
+    public void RemoveVerdictLine_RemovesTheFirstVerdictLine(string answer, string expectedAnswer)
+    {
+        Assert.That(ReasonVerdictParser.RemoveVerdictLine(answer), Is.EqualTo(expectedAnswer));
+    }
+
+    /// <summary>
+    /// Verifies that an answer without a verdict line is kept unchanged, also one with a verdict word outside a verdict
+    /// line or with a partial verdict line, and that no answer gives an empty text.
+    /// </summary>
+    [TestCase("Urteil: NOT_GENUINE, da kein Zweck erkennbar ist.")]
+    [TestCase("Verdict (overall): GENUINE")]
+    [TestCase("Verdict: NOT_GEN")]
+    [TestCase("Verdict: GENUINELY")]
+    [TestCase("Kriterien:\nZweck: erfüllt")]
+    public void RemoveVerdictLine_WithoutVerdictLine_KeepsTheAnswer(string answer)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(ReasonVerdictParser.RemoveVerdictLine(answer), Is.EqualTo(answer));
+            Assert.That(ReasonVerdictParser.RemoveVerdictLine(null), Is.Empty);
+            Assert.That(ReasonVerdictParser.RemoveVerdictLine(""), Is.Empty);
+        });
+    }
 }

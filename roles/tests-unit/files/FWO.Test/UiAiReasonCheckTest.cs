@@ -31,6 +31,7 @@ namespace FWO.Test
         private const string kVerdictBadge = ".ai-check-verdict";
         private const string kAnswer = ".ai-answer";
         private const string kGenuineAnswer = "Verdict: GENUINE\nCriteria: all met";
+        private const string kGenuineAnswerShown = "Criteria: all met";
         private const string kRetryText = "retry in @@SECONDS@@ s";
         private const string kInvalidReasonText = "at most @@MAX_LENGTH@@ characters";
         private const string kDisabledAttribute = "disabled";
@@ -58,10 +59,23 @@ namespace FWO.Test
 
         private static readonly List<TestCaseData> kVerdictCases =
         [
-            new TestCaseData("Verdict: GENUINE\nCriteria: met", "bg-success", "ai_verdict_genuine").SetName("Verdict_Genuine"),
-            new TestCaseData("Verdict: INSUFFICIENT\nQuestions: which data?", "bg-warning", "ai_verdict_insufficient").SetName("Verdict_Insufficient"),
-            new TestCaseData("Verdict: NOT_GENUINE\nNo purpose", "bg-danger", "ai_verdict_not_genuine").SetName("Verdict_NotGenuine"),
-            new TestCaseData("The answer names no verdict.", "bg-secondary", "ai_verdict_unknown").SetName("Verdict_Unknown")
+            new TestCaseData("Verdict: GENUINE\nCriteria: met", "bg-success", "ai_verdict_genuine", "Criteria: met").SetName("Verdict_Genuine"),
+            new TestCaseData("Verdict: INSUFFICIENT\nQuestions: which data?", "bg-warning", "ai_verdict_insufficient", "Questions: which data?")
+                .SetName("Verdict_Insufficient"),
+            new TestCaseData("Verdict: NOT_GENUINE\nNo purpose", "bg-danger", "ai_verdict_not_genuine", "No purpose").SetName("Verdict_NotGenuine"),
+            new TestCaseData("The answer names no verdict.", "bg-secondary", "ai_verdict_unknown", "The answer names no verdict.").SetName("Verdict_Unknown")
+        ];
+
+        private static readonly List<TestCaseData> kShownAnswerCases =
+        [
+            new TestCaseData("Verdict: GEN", false, null, "").SetName("ShownAnswer_StreamedPartialVerdictLine"),
+            new TestCaseData("\n Verdict: GENUINE", false, null, "").SetName("ShownAnswer_StreamedVerdictLineWithoutLineBreak"),
+            new TestCaseData("Verdict: GENUINE\nKrit", false, ReasonVerdict.Genuine, "Krit").SetName("ShownAnswer_StreamedCompleteVerdictLine"),
+            new TestCaseData("Kriterien:\nZweck", false, null, "Kriterien:\nZweck").SetName("ShownAnswer_StreamedWithoutVerdictLine"),
+            new TestCaseData("Urteil: NOT_GENUINE\nZweck", false, null, "Urteil: NOT_GENUINE\nZweck").SetName("ShownAnswer_StreamedVerdictWordOnly"),
+            new TestCaseData("Verdict: NOT_GENUINE", true, ReasonVerdict.NotGenuine, "").SetName("ShownAnswer_CompletedVerdictLineOnly"),
+            new TestCaseData("Urteil: NOT_GENUINE\nZweck", true, ReasonVerdict.NotGenuine, "Urteil: NOT_GENUINE\nZweck").SetName("ShownAnswer_CompletedVerdictWordOnly"),
+            new TestCaseData("Kriterien: ok", true, ReasonVerdict.Unknown, "Kriterien: ok").SetName("ShownAnswer_CompletedWithoutVerdict")
         ];
 
         private static readonly List<TestCaseData> kAvailabilityCases =
@@ -132,33 +146,38 @@ namespace FWO.Test
             context.Dispose();
         }
 
+        /// <summary>
+        /// Verifies that the streamed answer is shown without its verdict line, the verdict being shown as badge as soon as
+        /// the verdict line is complete, and that the completed answer shows the disclaimer.
+        /// </summary>
         [Test]
-        public void RunCheck_StreamsTheAnswerAndShowsTheVerdictWhenCompleted()
+        public void RunCheck_StreamsTheAnswerWithTheBadgeOfTheVerdictLine()
         {
             Channel<ChatResponseUpdate> updates = Channel.CreateUnbounded<ChatResponseUpdate>();
             chatClient = ScriptedChatClient.Streaming(updates);
             IRenderedComponent<AiReasonCheck> check = RenderCheck();
 
             check.Find(kCheckButton).Click();
-            updates.Writer.TryWrite(ScriptedChatClient.Text("Verdict: GEN"));
+            updates.Writer.TryWrite(ScriptedChatClient.Text("Verdict: GENUINE\nCriteria: "));
 
-            WaitUntil(check, () => HasAnswer(check, "Verdict: GEN"));
+            WaitUntil(check, () => HasAnswer(check, "Criteria: "));
             Assert.Multiple(() =>
             {
                 Assert.That(check.FindAll(kSpinner), Has.Count.EqualTo(1));
                 Assert.That(check.Markup, Does.Contain(AiReasonCheckDisplay.kRunningTextKey));
                 Assert.That(check.Find(kCheckButton).HasAttribute(kDisabledAttribute), Is.True);
                 Assert.That(check.FindAll(kCancelButton), Has.Count.EqualTo(1));
-                Assert.That(check.FindAll(kVerdictBadge), Is.Empty);
+                Assert.That(check.Find(kVerdictBadge).ClassList, Does.Contain("bg-success"));
+                Assert.That(check.Markup, Does.Not.Contain(AiReasonCheckDisplay.kDisclaimerTextKey));
             });
 
-            updates.Writer.TryWrite(ScriptedChatClient.Text("UINE\nCriteria: all met"));
+            updates.Writer.TryWrite(ScriptedChatClient.Text("all met"));
             updates.Writer.TryComplete();
 
-            WaitUntil(check, () => check.FindAll(kVerdictBadge).Count == 1);
+            WaitUntil(check, () => check.FindAll(kCloseButton).Count == 1);
             Assert.Multiple(() =>
             {
-                Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(kGenuineAnswer));
+                Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(kGenuineAnswerShown));
                 Assert.That(check.Find(kVerdictBadge).ClassList, Does.Contain("bg-success"));
                 Assert.That(check.Markup, Does.Contain(AiReasonCheckDisplay.kDisclaimerTextKey));
                 Assert.That(check.FindAll(kSpinner), Is.Empty);
@@ -188,31 +207,31 @@ namespace FWO.Test
         [Test]
         public void RunCheck_SeparatesTheTextsOfSeveralMessages()
         {
-            chatClient = ScriptedChatClient.Returning(ScriptedChatClient.Text("Verdict: GENUINE", "message-1"),
-                ScriptedChatClient.Text("Criteria: all met", "message-2"));
+            chatClient = ScriptedChatClient.Returning(ScriptedChatClient.Text(kGenuineAnswer, "message-1"),
+                ScriptedChatClient.Text("Questions: none", "message-2"));
             IRenderedComponent<AiReasonCheck> check = RenderCheck();
 
             check.Find(kCheckButton).Click();
 
-            WaitUntil(check, () => check.FindAll(kVerdictBadge).Count == 1);
-            Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo("Verdict: GENUINE" + AiReasonCheckRun.kMessageSeparator + "Criteria: all met"));
+            WaitUntil(check, () => check.FindAll(kCloseButton).Count == 1);
+            Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(kGenuineAnswerShown + AiReasonCheckRun.kMessageSeparator + "Questions: none"));
         }
 
         [TestCaseSource(nameof(kVerdictCases))]
-        public void RunCheck_ShowsTheBadgeOfTheVerdict(string answer, string expectedClass, string expectedTextKey)
+        public void RunCheck_ShowsTheBadgeOfTheVerdict(string answer, string expectedClass, string expectedTextKey, string expectedAnswer)
         {
             chatClient = ScriptedChatClient.Returning(ScriptedChatClient.Text(answer));
             IRenderedComponent<AiReasonCheck> check = RenderCheck();
 
             check.Find(kCheckButton).Click();
 
-            WaitUntil(check, () => check.FindAll(kVerdictBadge).Count == 1);
+            WaitUntil(check, () => check.FindAll(kCloseButton).Count == 1);
             IElement badge = check.Find(kVerdictBadge);
             Assert.Multiple(() =>
             {
                 Assert.That(badge.ClassList, Does.Contain(expectedClass));
                 Assert.That(badge.TextContent, Is.EqualTo(expectedTextKey));
-                Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(answer));
+                Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(expectedAnswer));
             });
         }
 
@@ -226,12 +245,12 @@ namespace FWO.Test
 
             check.Find(kCheckButton).Click();
             updates.Writer.TryWrite(ScriptedChatClient.Text(answer));
-            WaitUntil(check, () => HasAnswer(check, answer));
+            WaitUntil(check, () => HasAnswer(check, payload));
             AssertNoInjectedMarkup(check);
 
             updates.Writer.TryComplete();
-            WaitUntil(check, () => check.FindAll(kVerdictBadge).Count == 1);
-            Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(answer));
+            WaitUntil(check, () => check.FindAll(kCloseButton).Count == 1);
+            Assert.That(check.Find(kAnswer).TextContent, Is.EqualTo(payload));
             AssertNoInjectedMarkup(check);
         }
 
@@ -468,6 +487,21 @@ namespace FWO.Test
             userConfig.User.Roles = [userRole];
 
             Assert.That(AiReasonCheckDisplay.IsAvailable(userConfig), Is.EqualTo(expected));
+        }
+
+        /// <summary>
+        /// Verifies the badge and the text shown for an answer: without the verdict line, which is in English; while the
+        /// answer is streamed, with the badge of the verdict line once the first line is complete, and without text before.
+        /// </summary>
+        [TestCaseSource(nameof(kShownAnswerCases))]
+        public void AiReasonCheckDisplay_ShowsTheAnswerWithoutItsVerdictLine(string answer, bool completed, ReasonVerdict? expectedVerdict,
+            string expectedAnswer)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(AiReasonCheckDisplay.ShownVerdict(answer, completed), Is.EqualTo(expectedVerdict));
+                Assert.That(AiReasonCheckDisplay.ShownAnswer(answer, completed), Is.EqualTo(expectedAnswer));
+            });
         }
 
         [Test]

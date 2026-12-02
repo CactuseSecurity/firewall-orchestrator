@@ -52,31 +52,20 @@ internal sealed class ApprovalTaskDetailsLookupService
         }
     }
 
+    /// <summary>
+    /// Returns the displayed request tasks, grouped into single tasks and bundles displayed as one. Rule modify and rule
+    /// delete tasks are shown read-only with the access tasks.
+    /// </summary>
     internal IEnumerable<List<WfReqTask>> GetTaskGroups()
     {
         IEnumerable<WfReqTask> tasks = context.WfHandler.ActTicket.Tasks
             .Where(task => task.TaskType == WfTaskType.access.ToString()
                 || task.TaskType == WfTaskType.generic.ToString()
                 || task.TaskType == WfTaskType.new_interface.ToString()
-                || WfObjectTaskHelper.IsManagementObjectTask(task.TaskType));
+                || WfObjectTaskHelper.IsManagementObjectTask(task.TaskType)
+                || ApprovalTaskListRowBuilder.IsRuleChangeTask(task));
 
-        if (!context.UserConfig.ReqDisplayBundledTasksAsOne || !context.UserConfig.ReqConsiderBundling)
-        {
-            return tasks.Select(task => new List<WfReqTask> { task });
-        }
-
-        return tasks.GroupBy(task =>
-        {
-            if (WfObjectTaskHelper.IsManagementObjectTask(task.TaskType))
-            {
-                return $"task:{task.Id}";
-            }
-
-            string bundleId = task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
-            return string.IsNullOrWhiteSpace(bundleId)
-                ? $"task:{task.Id}"
-                : $"bundle:{bundleId}:state:{task.StateId}";
-        }).Select(group => group.OrderBy(task => task.Id).ToList());
+        return TaskBundleHelper.GroupTasks(tasks, context.UserConfig);
     }
 
     internal List<FlowTimeObject> GetTicketTimeObjects()

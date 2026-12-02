@@ -290,3 +290,8 @@ For a feature-centric, thematically grouped view see
 - Workflow configurations can be listed, exported and imported (as new configuration or merged into an existing one) through the middleware REST API under `/api/WorkflowConfiguration`, with the same packages as on the workflow settings page.
 - New state action event "While set": the middleware performs the auto-forward (scope ticket) periodically (configurable interval, default 10 minutes) as long as a ticket is in the state.
 - The conditional auto-forward offers a "Rollout check" (all involved managements imported after the implementation), an optional error state that a timeout sets only if the check has not passed, and the target "Remain in state".
+
+### 9.9.8 - 01.12.2026
+- The state action **"Create external requests"** waits for tasks a person implements (mode manual, not writable, without implementation tasks) instead of skipping them, so that no later task overtakes them; it continues once they are done, a rejection rejects the following tasks. The wait is visible as an external request marked with "WaitForPerson".
+- A manual task is written to the firewall only by a button: on that implementation task, or on the ticket or request task if the action is set to "Also write implementation tasks on targets set to manual"; otherwise such a button starts the implementation like the state does.
+- "Create implementation tasks" raises an alert for each target set to manual of a request task whose other targets get implementation tasks.

@@ -2,7 +2,6 @@
 @using FWO.Api.Client.Queries
 @using FWO.Basics
 @using FWO.Data
-@using FWO.Data.Labelling
 @using FWO.Data.Middleware
 @using FWO.Middleware.Client
 @using FWO.Services
@@ -42,14 +41,6 @@
             <div class="form-check form-switch">
                 <input id="cbx_allow_service_in_conn" type="checkbox" role="switch" class="form-check-input" @bind="configData!.AllowServiceInConn">
             </div>
-        </SettingsRow>
-        <SettingsRow LabelKey="labelBasedModelling" TooltipKey="H5604a" LabelFor="cbx_label_based_modelling">
-            <div class="form-check form-switch">
-                <input id="cbx_label_based_modelling" type="checkbox" role="switch" class="form-check-input" @bind="configData!.LabelBasedModelling">
-            </div>
-        </SettingsRow>
-        <SettingsRow LabelKey="groupLabelValueFormat" TooltipKey="H5604b" LabelFor="groupLabelValueFormat">
-            <input id="groupLabelValueFormat" type="text" maxlength="@LabelValueFormat.kMaxFormatLength" class="form-control form-control-sm settings-input-md" @bind="configData!.GroupLabelValueFormat" />
         </SettingsRow>
         <hr />
         <SettingsRow LabelKey="overviewDisplayLines" TooltipKey="H5605" Marked="true" LabelFor="overviewDisplayLines">
@@ -488,11 +479,6 @@ else
             }
             if (configData != null)
             {
-                if (!LabelValueFormat.IsValid(configData.GroupLabelValueFormat))
-                {
-                    DisplayMessageInUi(null, userConfig.GetText("modelling_settings"), userConfig.GetText(LabelValueFormat.kInvalidFormatTextKey), true);
-                    return;
-                }
                 PrepareConfigData();
                 await globalConfig.WriteToDatabase(configData, apiConnection);
 
@@ -542,7 +528,6 @@ else
         configData!.ModComSvcExcludedAreas = PrepareAreas(ComSvcExcludedAreas, ComSvcExcludedAreasToDelete);
         configData!.VarianceAnalysisStartAt = varAnalysisDate.Date.Add(varAnalysisTime.TimeOfDay);
         configData!.RuleRecognitionOption = JsonSerializer.Serialize(ruleRecognitionOption);
-        configData!.GroupLabelValueFormat = configData.GroupLabelValueFormat.Trim();
     }
 
     private string PrepareAreas(List<CommonArea> areas, List<CommonArea> areasToDelete)

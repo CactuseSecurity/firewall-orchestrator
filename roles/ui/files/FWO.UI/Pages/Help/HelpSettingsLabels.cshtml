@@ -1,0 +1,32 @@
+@page "/help/settings/labels"
+@model FWO.Ui.Pages.Help.MainModel
+@{
+    Layout = "HelpLayout";
+}
+@section sidebar{
+    @{
+        await Html.RenderPartialAsync("HelpSettingsSidebar.cshtml");
+    }
+}
+@using FWO.Config.Api
+@inject UserConfig userConfig
+
+<div class="p-2">
+    <h3>@(userConfig.GetText("labels"))</h3>
+    @(Html.Raw(userConfig.GetText("H5680")))
+    <h4>@(userConfig.GetText("modelling"))</h4>
+    <ul>
+        <li>@(Html.Raw(userConfig.GetText("H5604a")))</li>
+        <li>@(Html.Raw(userConfig.GetText("H5604b")))</li>
+    </ul>
+    <h4>@(userConfig.GetText("app_labels"))</h4>
+    <ul>
+        <li>@(Html.Raw(userConfig.GetText("H5676a")))</li>
+        <li>@(Html.Raw(userConfig.GetText("H5676b")))</li>
+    </ul>
+    <h4>@(userConfig.GetText("reporting"))</h4>
+    <ul>
+        <li>@(Html.Raw(userConfig.GetText("H5464")))</li>
+        <li>@(Html.Raw(userConfig.GetText("H5465")))</li>
+    </ul>
+</div>

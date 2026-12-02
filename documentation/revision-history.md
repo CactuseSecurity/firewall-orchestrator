@@ -48,7 +48,7 @@
 - scripts: the app data csv helpers read app server labels from csv columns named "label:<key>"
 - reporting: rule-based reports (rules, resolved / technical rules, unused rules, NAT rules, recertification, app rules
   and all change reports) show the labels of the rules in html, pdf, csv, json and the UI (issue #5550). Global
-  settings under Settings - Reporting: display of source / destination labels (own columns as default, instead of
+  settings under Settings - Labels: display of source / destination labels (own columns as default, instead of
   the label objects - the groups an importer built from the labels of the side - in their cell, together with the
   objects in one cell, or objects only) and showing the rule-level labels (labelling.rule_label, e.g. App).
   Labels of a group are joined with AND, groups with OR, json keeps the group structure. Rule-level
@@ -57,7 +57,7 @@
   without labels stay unchanged
 - labelling: App label (issue #5551). The CMDB is the master: every rule and every app server gets the App label of
   its owner, the value being the external app id (app_id_external); Guardicore has to use the same key and values.
-  The key name is a global setting (appLabelKey, default App, under Settings - App Data Import; empty switches App
+  The key name is a global setting (appLabelKey, default App, under Settings - Labels; empty switches App
   labels off). The key is kept imported, global and multi-valued, also if it was created before by an importer
   - rules: the rule owner mapping keeps labelling.rule_label in line with the active rule_owner rows of the
     configured mapping source, in full and incremental runs. The changes are stamped with the current relevant import
@@ -94,7 +94,10 @@
   recertifier may read connection labels. Hasura presets actor_id of a modeller's change event from the session, and a
   modeller adds and closes label assignments only with an own change event from the UI, closes only active ones, adds
   no AppRole / AppZone labels and adds labels only while label-based modelling is switched on
-- modelling: global setting labelBasedModelling ("Label-based Modelling" under Settings - Modelling, default off,
+- settings: new page Settings - Modelling - Labels with all label settings: label-based modelling and the format of the
+  group label values (before under Settings - Modelling), key and value format of the App label (before under
+  Settings - App Data Import) and the display of labels in rule-based reports (before under Settings - Reporting)
+- modelling: global setting labelBasedModelling ("Label-based Modelling" under Settings - Labels, default off,
   issue #5553). It switches the selection of labels as source and destination in modelling (#5552) on; when off,
   labels already assigned to connections stay stored and are shown read-only, and reports keep showing imported
   labels. Which firewalls get label-based configurations is set by the device specific setting labelCreation
@@ -163,8 +166,8 @@
   @@RULE_ID@@; new shipped Guardicore operations RuleCreate, RuleDelete and Publish. Guardicore rules need no rule
   position (new vendor property NewRulesNeedPosition). If a task fails, the client undoes its rule changes before
   anything is published (created rules are deleted, replaced ones restored, deleted ones undeleted with their ids)
-- labelling: configurable label values (issue #5821). New global settings appLabelValueFormat (Settings - App Data
-  Import) and groupLabelValueFormat (Settings - Modelling) with the placeholders {name} and {id}, e.g. "{name} ({id})"
+- labelling: configurable label values (issue #5821). New global settings appLabelValueFormat and
+  groupLabelValueFormat (Settings - Labels) with the placeholders {name} and {id}, e.g. "{name} ({id})"
   for "App: Billing (APP-4711)" or "AppRole: FWO-Produktion (AR5003080-005)"; the default {id} keeps the bare id.
   {id} has to occur once, {name} at most once, and {id} must be delimited: not directly next to {name}, a letter, a
   digit, "-", "_" or "." (E5603), so that the id can be read back; a value longer than 250 characters gets a shortened

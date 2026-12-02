@@ -111,7 +111,9 @@
   task and the label is its App label, reads the app servers of the owner from the database and the assets from the
   Guardicore asset list, and assigns the label statically to exactly the assets with an address among the app servers
   (static criteria id EQUALS asset id), without IP criteria; criteria FWO does not manage are written back. A plain group
-  task can no longer write a label of the App key
+  task can no longer write a label of the App key. For a deactivated app without remaining connections and interfaces
+  the variance analysis requests deleting its App label after the rule deletions, if the firewall write may delete
+  objects; the firewall write deletes the App label of deactivated apps only
 - settings: new page Settings - Modelling - Labels with all label settings: label-based modelling and the format of the
   group label values (before under Settings - Modelling), key and value format of the App label (before under
   Settings - App Data Import) and the display of labels in rule-based reports (before under Settings - Reporting)

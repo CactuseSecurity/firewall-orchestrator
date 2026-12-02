@@ -1,6 +1,8 @@
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Labelling;
+using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Services;
@@ -123,6 +125,59 @@ namespace FWO.Test
                 Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.EqualTo(kAppLabelName), "not the App label of another app");
                 Assert.That(Addresses(task, RequestAction.unchanged), Is.EqualTo(kAssetAddresses));
             });
+        }
+
+        private static readonly FwoOwner DeactivatedApplication = new() { Id = 1, Name = "App1", ExtAppId = "4711", Active = false };
+
+        /// <summary>A Guardicore management showing the App label of the owner, on which the firewall writer may delete objects or not.</summary>
+        private static GuardicoreVarianceTestApiConn DeletionApi(bool deleteObjects = true)
+        {
+            GuardicoreVarianceTestApiConn api = Api(Group(4001, kAppLabelName, "lab-app", "1.2.3.4"));
+            api.Settings.SetValue(1, FirewallWriteSettingKeys.DeleteObjects, deleteObjects);
+            return api;
+        }
+
+        private static Task<List<WfReqTask>> RequestDeactivated(GuardicoreVarianceTestApiConn api, List<ModellingConnection> connections)
+        {
+            SimulatedUserConfig userConfig = new() { LabelBasedModelling = true, AppLabelValueFormat = "{id}" };
+            return new ModellingVarianceAnalysis(api, new ExtStateHandler(ExtStateApiConnection), userConfig, DeactivatedApplication, DefaultInit.DoNothing)
+                .AnalyseModelledConnectionsForRequest(connections);
+        }
+
+        [Test]
+        public async Task AppLabelOfADeactivatedAppWithoutConnections_IsDeleted()
+        {
+            ModellingConnection documentationOnly = new() { Id = 1, Name = "Doku", ExtraConfigs = [new() { ExtraConfigType = GlobalConst.kDoku_ + "1" }] };
+
+            List<WfReqTask> tasks = await RequestDeactivated(DeletionApi(), [documentationOnly]);
+            WfReqTask task = AppLabelTasks(tasks).Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(task.Title, Is.EqualTo("Delete App label: " + kAppLabelName));
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_delete)));
+                Assert.That(task.RequestAction, Is.EqualTo(nameof(RequestAction.delete)));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("4711"));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo(kAppLabelName));
+                Assert.That(task.Elements.Select(element => element.RequestAction), Is.EqualTo((List<string>)[nameof(RequestAction.delete)]));
+                Assert.That(tasks.SkipWhile(other => other != task).Select(other => other.TaskType), Is.All.EqualTo(nameof(WfTaskType.group_delete)),
+                    "among the object deletions, after the rule tasks");
+            }
+        }
+
+        [Test]
+        public async Task AppLabelOfADeactivatedApp_StaysWhileConnectionsAreLeftOrObjectsAreNotDeleted()
+        {
+            ModellingConnection connection = new() { Id = 1, Name = "Conn1", IsRequested = true };
+            ModellingConnection unchangedInterface = new() { Id = 2, Name = "Interface1", IsInterface = true, IsRequested = true };
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(AppLabelTasks(await RequestDeactivated(DeletionApi(), [connection])), Is.Empty, "a connection is left");
+                Assert.That(AppLabelTasks(await RequestDeactivated(DeletionApi(), [unchangedInterface])), Is.Empty, "an interface is left");
+                Assert.That(AppLabelTasks(await RequestDeactivated(DeletionApi(deleteObjects: false), [])), Is.Empty, "objects are not deleted");
+                Assert.That(AppLabelTasks(await RequestDeactivated(Api(), [])), Is.Empty, "no App label exists");
+            }
         }
 
         [Test]

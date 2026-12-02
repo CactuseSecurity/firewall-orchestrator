@@ -265,10 +265,11 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// Loads the App label a group task writes. The request task data can be changed by several roles, so the app
         /// (<c>GrpName</c>, its external app id) has to be an owner of the request task, and the label and the label to rename
         /// (<c>LabelName</c>, <c>FormerLabelName</c>) have to be of the configured App key with a value standing for that app.
-        /// The assets the label is assigned to follow from the app servers of the owner as stored, not from the request.
+        /// The assets the label is assigned to follow from the app servers of the owner as stored, not from the request. Only
+        /// the App label of a deactivated app is deleted, as the rules of an active app name it.
         /// </summary>
-        /// <exception cref="FirewallWriteException">Thrown if no App key is configured, the app is no owner of the request task
-        /// or a label does not stand for the App label of the app.</exception>
+        /// <exception cref="FirewallWriteException">Thrown if no App key is configured, the app is no owner of the request task,
+        /// a label does not stand for the App label of the app, or the App label of an active app is to be deleted.</exception>
         private async Task<AppLabelTarget> LoadAppLabelTarget(WfImplTask implTask, WfReqTask requestTask)
         {
             string key = objectNaming.AppLabelKey?.Trim() ?? "";
@@ -279,6 +280,11 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                     $"Implementation task {implTask.Id}: the App label of '{extAppId}' is no App label of an owner of its request task, or no App label key is configured.");
+            }
+            if (owner.Active && implTask.TaskType == nameof(WfTaskType.group_delete))
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                    $"Implementation task {implTask.Id}: the App label of '{extAppId}' is not deleted, as the app is active.");
             }
             // a missing label name is no label and fails the check
             string labelName = NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.LabelName)) ?? "";

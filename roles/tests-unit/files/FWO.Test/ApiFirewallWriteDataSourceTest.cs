@@ -271,6 +271,30 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Only the App label of a deactivated app is deleted: the rules of an active app name its App label, so a request
+        /// task changed to delete it is refused.
+        /// </summary>
+        [Test]
+        public async Task AppLabelDeleteTasks_DeleteOnlyTheAppLabelOfADeactivatedApp()
+        {
+            ModelledObjectNaming naming = new(null, null, "App", "{id}");
+            WfImplTask deleteTask = Task(WfTaskType.group_delete);
+            deleteTask.ReqTaskId = kGroupRequestTaskId;
+            InMemoryDeviceSpecificSettingsApiConnection deactivatedApi = AppLabelApi("APP-5", "App: APP-5");
+            deactivatedApi.Owners[0].Active = false;
+
+            FirewallWriteContext context = await new ApiFirewallWriteDataSource(deactivatedApi, naming).LoadContext(deleteTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(context.LabelName, Is.EqualTo("App: APP-5"));
+                Assert.That(context.AppLabelAppServers, Is.Not.Null);
+                Assert.That(await LoadError(AppLabelApi("APP-5", "App: APP-5"), naming, deleteTask),
+                    Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "the App label of an active app");
+            }
+        }
+
         [Test]
         public async Task RuleTasksOfOtherVendors_LoadNoConnection()
         {

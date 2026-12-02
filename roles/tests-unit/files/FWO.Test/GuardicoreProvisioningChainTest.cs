@@ -101,6 +101,12 @@ namespace FWO.Test
             /// <summary>External management data of the analysed management, needed for managements that write no labels.</summary>
             public string? AnalysedExtMgtData { get; init; }
 
+            /// <summary>The owner requesting the connections, a copy of the application, which a test may deactivate.</summary>
+            public FwoOwner Owner { get; } = new(Application);
+
+            /// <summary>Whether the firewall write may delete objects; the variance analysis then requests deleting labels.</summary>
+            public bool DeleteObjects { get; init; }
+
             public Chain()
             {
                 Management = new()
@@ -120,8 +126,8 @@ namespace FWO.Test
                 Api.AddNode(3, DeviceSpecificScopeType.Management, kManagementId.ToString(), 2);
                 Api.AddNode(4, DeviceSpecificScopeType.Gateway, kGatewayId.ToString(), 3);
                 Api.SetValue(1, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
-                Api.Owners.Add(Application);
-                Api.AppServersByOwner[Application.Id] =
+                Api.Owners.Add(Owner);
+                Api.AppServersByOwner[Owner.Id] =
                     [GuardicoreVarianceTestApiConn.AppServer1, GuardicoreVarianceTestApiConn.AppServerRange, GuardicoreVarianceTestApiConn.AppServer3];
             }
 
@@ -131,6 +137,7 @@ namespace FWO.Test
             /// </summary>
             public async Task<ChainRun> Run(List<ModellingConnection> connections, bool reimport = true)
             {
+                Api.SetValue(1, FirewallWriteSettingKeys.DeleteObjects, DeleteObjects);
                 List<WfReqTask> requested = await Request(connections, reimport);
                 WfTicket ticket = new() { Id = kTicketId, Tasks = requested };
                 Api.Connections.RemoveAll(stored => connections.Exists(connection => connection.Id == stored.Id));
@@ -162,6 +169,7 @@ namespace FWO.Test
                     ManagementDeviceTypeId = AnalysedDeviceTypeId,
                     ManagementExtMgtData = AnalysedExtMgtData
                 };
+                analysisApi.Settings.SetValue(1, FirewallWriteSettingKeys.DeleteObjects, DeleteObjects);
                 if (reimport)
                 {
                     analysisApi.Rules = Guardicore.ImportedRules(kManagementId, Gateway);
@@ -179,7 +187,7 @@ namespace FWO.Test
                     ModRolloutNatHeuristic = false,
                     LabelBasedModelling = LabelBasedModelling
                 };
-                ModellingVarianceAnalysis analysis = new(analysisApi, new ExtStateHandler(ExtStateApiConnection), userConfig, Application, DefaultInit.DoNothing);
+                ModellingVarianceAnalysis analysis = new(analysisApi, new ExtStateHandler(ExtStateApiConnection), userConfig, Owner, DefaultInit.DoNothing);
                 return await analysis.AnalyseModelledConnectionsForRequest(connections);
             }
 
@@ -404,6 +412,38 @@ namespace FWO.Test
                 Assert.That(added.Failures, Is.Empty);
                 Assert.That(added.Requested.Single().Title, Is.EqualTo("Update App label: App: " + kAppId));
                 Assert.That(chain.Guardicore.AssignedAssets("App", kAppId), Is.EquivalentTo((List<string>)[appServerAsset, rangeAsset, newAsset]));
+                Assert.That(after.Requested, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// The App label of a deactivated app is deleted once its connections are gone: the request deletes the rules of the
+        /// documentation-only connection first, then the label, which also takes it from the assets.
+        /// </summary>
+        [Test]
+        public async Task AppLabelOfADeactivatedApp_IsDeletedAfterItsRules()
+        {
+            Chain chain = new() { LabelBasedModelling = true, LabelModellingMode = LabelModellingMode.Standard, DeleteObjects = true };
+            chain.Guardicore.AddLabel("Stage", "Prod", "2.2.2.0/24");
+            chain.Guardicore.AddAsset("srv-3", "2.2.2.2");
+            ModellingConnection connection = LabelledConnection(kAppId);
+            ChainRun first = await chain.Run([connection]);
+            chain.Owner.Active = false;
+            ChainRun stillUsed = await chain.Run([connection]);
+            connection.ExtraConfigs = [new() { ExtraConfigType = GlobalConst.kDoku_ + "Deleted" }];
+
+            ChainRun deactivated = await chain.Run([connection]);
+            ChainRun after = await chain.Run([connection]);
+
+            List<string> requested = [.. deactivated.Requested.Select(task => task.Title)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(first.Failures, Is.Empty);
+                Assert.That(stillUsed.Requested, Is.Empty, "the label stays while the connection is left");
+                Assert.That(deactivated.Failures, Is.Empty);
+                Assert.That(requested[^1], Is.EqualTo("Delete App label: App: " + kAppId), string.Join(" | ", requested));
+                Assert.That(chain.Guardicore.Rules, Is.Empty, "the rule naming the label is deleted");
+                Assert.That(chain.Guardicore.Labels.Values.Any(label => label["key"]!.GetValue<string>() == "App"), Is.False);
                 Assert.That(after.Requested, Is.Empty);
             });
         }

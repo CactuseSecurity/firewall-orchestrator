@@ -35,14 +35,28 @@ namespace FWO.Services.Modelling
         /// the owner has an external app id: a missing label is created with the assets of the app servers of the owner (also
         /// without any, so that the rules naming it can be written), a label on other addresses than these assets is changed,
         /// and a label of a former name or format is renamed. The task names the assets of the import; the firewall writer
-        /// assigns the label to the assets it finds on the firewall for the app servers of the owner.
+        /// assigns the label to the assets it finds on the firewall for the app servers of the owner. The label of a
+        /// deactivated owner is deleted instead, see <see cref="AnalyseDeactivatedAppLabel"/>.
         /// </summary>
-        private async Task AnalyseAppLabelForRequest(Management mgt)
+        /// <param name="mgt">Management to analyse.</param>
+        /// <param name="connections">Connections of the owner, whose rules may name its App label.</param>
+        private async Task AnalyseAppLabelForRequest(Management mgt, List<ModellingConnection> connections)
         {
             string key = userConfig.AppLabelKey?.Trim() ?? "";
             string extAppId = owner.ExtAppId?.Trim() ?? "";
-            if (!WritesLabels(mgt) || !userConfig.LabelBasedModelling || key.Length == 0 || extAppId.Length == 0
-                || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
+            if (!WritesLabels(mgt) || !userConfig.LabelBasedModelling || key.Length == 0 || extAppId.Length == 0)
+            {
+                return;
+            }
+            LabelValueFormat valueFormat = new(userConfig.AppLabelValueFormat);
+            DynamicIpLabel label = new(key, valueFormat.Value(owner.Name, extAppId));
+            ModellingAppRole? prodLabel = FindProdAppLabel(mgt, label, valueFormat, extAppId);
+            if (!owner.Active)
+            {
+                AnalyseDeactivatedAppLabel(mgt, prodLabel, extAppId, connections);
+                return;
+            }
+            if (!prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
             {
                 return;
             }
@@ -52,9 +66,6 @@ namespace FWO.Services.Modelling
                 .Select(appServer => new ModellingAppServerWrapper { Content = appServer }));
             List<ModellingAppServerWrapper> assetMembers = AssetMembers(AppLabelAssets.OfApp(assets, appServerAddresses));
 
-            LabelValueFormat valueFormat = new(userConfig.AppLabelValueFormat);
-            DynamicIpLabel label = new(key, valueFormat.Value(owner.Name, extAppId));
-            ModellingAppRole? prodLabel = FindProdAppLabel(mgt, label, valueFormat, extAppId);
             if (prodLabel == null)
             {
                 newAppServers = assetMembers;
@@ -66,6 +77,47 @@ namespace FWO.Services.Modelling
             {
                 TaskList.Add(AppLabelTask(label, prodLabel, mgt, extAppId));
             }
+        }
+
+        /// <summary>
+        /// Requests deleting the existing App label of a deactivated owner, which also takes it from its assets. The label stays
+        /// while the owner has connections left (also interfaces, which connections of other owners may use), as their rules
+        /// name it; documentation-only connections do not count, their rules are deleted before by the same request. Nothing is requested
+        /// while the settings do not let the firewall writer delete objects: the writer would skip the deletion and every run
+        /// would request it again.
+        /// </summary>
+        private void AnalyseDeactivatedAppLabel(Management mgt, ModellingAppRole? prodLabel, string extAppId, List<ModellingConnection> connections)
+        {
+            bool labelInUse = connections.Exists(conn => !conn.IsDocumentationOnly());
+            if (prodLabel != null && !labelInUse && SettingsOf(mgt).FwWriteDeleteObjects)
+            {
+                DeleteObjectTasksList.Add(AppLabelDeleteTask(prodLabel, mgt, extAppId));
+            }
+        }
+
+        /// <summary>The task deleting the App label of a deactivated owner.</summary>
+        private WfReqTask AppLabelDeleteTask(ModellingAppRole prodLabel, Management mgt, string extAppId)
+        {
+            List<WfReqElement> elements =
+            [
+                new() { RequestAction = RequestAction.delete.ToString(), Field = ElemFieldType.source.ToString(), Name = prodLabel.Name, GroupName = extAppId }
+            ];
+            Dictionary<string, string> addInfo = new()
+            {
+                { AdditionalInfoKeys.GrpName, extAppId },
+                { AdditionalInfoKeys.GrpType, AppLabelAssets.kGroupType },
+                { AdditionalInfoKeys.LabelName, prodLabel.Name }
+            };
+            return new()
+            {
+                Title = userConfig.GetText("delete_app_label") + prodLabel.Name,
+                TaskType = WfTaskType.group_delete.ToString(),
+                RequestAction = RequestAction.delete.ToString(),
+                ManagementId = mgt.Id,
+                OnManagement = mgt,
+                Elements = elements,
+                AdditionalInfo = JsonSerializer.Serialize(addInfo)
+            };
         }
 
         /// <summary>The addresses of assets as members of the App label, named by their asset.</summary>

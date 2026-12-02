@@ -285,6 +285,7 @@ namespace FWO.Test
             {"update_nw_area_label", "Update NetworkArea: " },
             {"new_app_label", "New App label: " },
             {"update_app_label", "Update App label: " },
+            {"delete_app_label", "Delete App label: " },
             {"delete_obsolete_label", "Delete obsolete label: " },
             {"rename_label", "Rename label: " },
             { "E9301", "Template File not found!" },

@@ -28,7 +28,8 @@ namespace FWO.Services.Modelling
         public List<List<ConnectionLabel>> DstLabelGroups { get; private set; } = [];
 
         /// <summary>
-        /// The labels the user may assign: all labels except those of AppRole and AppZone, App labels only of own apps.
+        /// The labels the user may assign: all labels except those of AppRole and AppZone, App labels only of own apps
+        /// (for admins of all apps), never one without owner.
         /// </summary>
         public List<LabelValue> SelectableLabels { get; private set; } = [];
 
@@ -84,7 +85,8 @@ namespace FWO.Services.Modelling
 
         /// <summary>
         /// True if the user may assign the label: not of a key that stays a group, and an App label only of an own app,
-        /// i.e. a value FWO wrote for an owner the user may edit, as the API checks it.
+        /// i.e. a value FWO wrote for an owner the user may edit, as the API checks it. Admins may assign the App label
+        /// of any app, but none without owner: such a value is left over from a deleted app or was never written by FWO.
         /// </summary>
         public bool IsSelectable(LabelValue label)
         {
@@ -93,8 +95,15 @@ namespace FWO.Services.Modelling
                 return false;
             }
             bool isAppLabel = string.Equals(label.Key.Name, userConfig.AppLabelKey.Trim(), StringComparison.OrdinalIgnoreCase);
-            bool isOwnAppLabel = label.OwnerId is int ownerId && userConfig.User.Ownerships.Contains(ownerId);
-            return !isAppLabel || userConfig.User.Roles.Contains(Roles.Admin) || isOwnAppLabel;
+            if (!isAppLabel)
+            {
+                return true;
+            }
+            if (label.OwnerId is not int ownerId)
+            {
+                return false;
+            }
+            return userConfig.User.Roles.Contains(Roles.Admin) || userConfig.User.Ownerships.Contains(ownerId);
         }
 
         /// <summary>

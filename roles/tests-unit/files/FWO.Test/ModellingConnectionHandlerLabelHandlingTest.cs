@@ -30,9 +30,10 @@ namespace FWO.Test
             kProd, Label(4, "approle", "AR1"), Label(5, "AppZone", "AZ1"), AppLabel(6, "App1 (APP-1)", 1), AppLabel(7, "APP-2", 2),
             Label(8, "App", "APP-1")
         ];
-        // App labels by their owner, whatever their value: not an App label FWO did not write for an own app (8)
+        // App labels by their owner, whatever their value: not an App label FWO did not write for an own app (8);
+        // admins get the App labels of all apps, but none without owner (8)
         private static readonly List<long> kSelectableForModeller = [1, 6];
-        private static readonly List<long> kSelectableForAdmin = [1, 6, 7, 8];
+        private static readonly List<long> kSelectableForAdmin = [1, 6, 7];
         private static readonly List<int> kOwnershipOfApp1 = [1];
         private static readonly List<string> kAdminRoles = [Roles.Admin];
         private static readonly List<(long, int)> kClosedProdGroup = [(1, 0)];

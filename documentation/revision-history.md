@@ -84,7 +84,8 @@
   groups and the objects of a side are ORed. Labels of AppRole and AppZone are not offered, App labels only of
   own apps (also enforced by Hasura via the owner of the App label value, label_value.owner_id, and the relationship
   label_key.app_label_key_configs, which restrict only labels of the key stored in config entry appLabelKey; its
-  default App is now stored on install and upgrade). Changes are stored in
+  default App is now stored on install and upgrade); App labels without owner (e.g. of a deleted app) are not offered,
+  not even to admins. Changes are stored in
   labelling.connection_source_label / connection_destination_label with the AND-group number and recorded as
   label_change_event (origin UI, actor, actor_id of the uiuser, connection) and in the connection history. Connections using an interface
   show the labels of the interface side; while label-based modelling is off, assigned labels are shown read-only.

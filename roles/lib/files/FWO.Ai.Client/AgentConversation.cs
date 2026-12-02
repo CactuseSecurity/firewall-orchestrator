@@ -1,6 +1,7 @@
 using AGUI.Abstractions;
 using Microsoft.Extensions.AI;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 namespace FWO.Ai.Client;
 
@@ -34,19 +35,24 @@ public static class AgentConversation
 
     /// <summary>
     /// Returns the chat options of one run on the given thread with the given run id (AG-UI runId), which
-    /// <see cref="IFwoAgentChatClientFactory.StopRunAsync"/> names to stop the run. The options are for this run only.
+    /// <see cref="IFwoAgentChatClientFactory.StopRunAsync"/> names to stop the run, and the page of the FWO UI the user
+    /// is on (see <see cref="AgentUiPage"/>), which the harness appends as a note to the new user message of the run.
+    /// The options are for this run only.
     /// </summary>
     /// <param name="threadId">Thread (AG-UI threadId) of the conversation; a new thread if null or blank</param>
     /// <param name="runId">Run id of the run, e.g. of <see cref="CreateRunId"/>; unique among the runs of the user</param>
-    /// <exception cref="ArgumentException">The run id is blank.</exception>
-    public static ChatOptions CreateRunOptions(string? threadId, string runId)
+    /// <param name="uiPage">Path of the page of the FWO UI the user is on, see <see cref="AgentUiPage.IsValid"/>; no
+    /// page is sent if null</param>
+    /// <exception cref="ArgumentException">The run id is blank or the page path is not valid.</exception>
+    public static ChatOptions CreateRunOptions(string? threadId, string runId, string? uiPage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        JsonElement? forwardedProperties = uiPage == null ? null : AgentUiPage.CreateForwardedProperties(uiPage);
         return new ChatOptions
         {
             ConversationId = string.IsNullOrWhiteSpace(threadId) ? null : threadId,
-            // the AG-UI chat client takes over the run id of the input this factory returns
-            RawRepresentationFactory = _ => new RunAgentInput { RunId = runId }
+            // the AG-UI chat client takes over the run id and the forwarded properties of the input this factory returns
+            RawRepresentationFactory = _ => new RunAgentInput { RunId = runId, ForwardedProperties = forwardedProperties }
         };
     }
 

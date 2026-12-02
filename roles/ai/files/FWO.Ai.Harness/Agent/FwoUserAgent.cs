@@ -74,12 +74,13 @@ public sealed class FwoUserAgent : DelegatingAIAgent
 
     /// <summary>
     /// Runs a streaming turn with the tools of the user. The run options are not passed on: the agent only takes the
-    /// conversation and the prompt from them and offers the user's tools, so neither the AG-UI input nor options of the
-    /// client reach the AI provider. The last update holds the snapshot of the conversation. A failed run is logged, as
-    /// the AG-UI hosting reports it to the client without details.
+    /// conversation, the prompt and the page of the FWO UI from them and offers the user's tools, so neither the AG-UI
+    /// input nor options of the client reach the AI provider, except the checked page path in a note of the harness on
+    /// the new user message (see <see cref="UiPage"/>). The last update holds the snapshot of the conversation. A failed
+    /// run is logged, as the AG-UI hosting reports it to the client without details.
     /// </summary>
-    /// <exception cref="ArgumentException">The run has no valid new user input, see <see cref="TurnInput.Read"/>, or
-    /// a run of the reason check sends messages besides its prompt.</exception>
+    /// <exception cref="ArgumentException">The run has no valid new user input, see <see cref="TurnInput.Read"/>, a
+    /// malformed page, or a run of the reason check sends messages besides its prompt.</exception>
     /// <exception cref="NotSupportedException">The AG-UI input declares client tools.</exception>
     /// <exception cref="AgentFeatureDisabledException">The AI function of the run is switched off.</exception>
     /// <exception cref="AgentFeatureNotPermittedException">The AI function of the run is not allowed for the roles of the user.</exception>

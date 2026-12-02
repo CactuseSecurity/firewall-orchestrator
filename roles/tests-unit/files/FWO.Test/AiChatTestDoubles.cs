@@ -6,6 +6,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data.Ai;
 using FWO.Ui.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.AI;
 using NSubstitute;
@@ -87,6 +88,38 @@ internal sealed class AiChatUserConfig : SimulatedUserConfig
 }
 
 /// <summary>
+/// Navigation of a UI session in the tests of the AI chat: the page the user is on can be changed by navigating.
+/// </summary>
+internal sealed class AiChatNavigationManager : NavigationManager
+{
+    internal const string kBaseUri = "http://localhost/";
+
+    /// <summary>
+    /// Creates the navigation on the given page; an uninitialized navigation, whose page is not known, if null.
+    /// </summary>
+    /// <param name="startPage">Address of the page relative to <see cref="kBaseUri"/>, or null</param>
+    internal AiChatNavigationManager(string? startPage)
+    {
+        if (startPage != null)
+        {
+            Initialize(kBaseUri, kBaseUri + startPage);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void NavigateToCore(string uri, bool forceLoad)
+    {
+        Uri = ToAbsoluteUri(uri).ToString();
+    }
+
+    /// <inheritdoc/>
+    protected override void NavigateToCore(string uri, NavigationOptions options)
+    {
+        Uri = ToAbsoluteUri(uri).ToString();
+    }
+}
+
+/// <summary>
 /// The AI chat session of a test with the chat client factory, token source and authentication state it uses.
 /// </summary>
 internal sealed class AiChatTestSession : IDisposable
@@ -94,11 +127,24 @@ internal sealed class AiChatTestSession : IDisposable
     internal const string kAccessToken = "user.access.token";
     internal const string kUserDn = "uid=tester,ou=tenant0,ou=operator,ou=user,dc=fworch,dc=internal";
 
+    /// <summary>The page the user is on when the session starts.</summary>
+    internal const string kStartPage = "report/generation";
+
     /// <summary>
-    /// Creates the session; every run is answered by <see cref="ChatClient"/> as it is when the run starts.
+    /// Creates the session on <see cref="kStartPage"/>; every run is answered by <see cref="ChatClient"/> as it is when
+    /// the run starts.
     /// </summary>
-    internal AiChatTestSession(ScriptedChatClient chatClient)
+    internal AiChatTestSession(ScriptedChatClient chatClient) : this(chatClient, new AiChatNavigationManager(kStartPage))
     {
+    }
+
+    /// <summary>
+    /// Creates the session with the given navigation; every run is answered by <see cref="ChatClient"/> as it is when
+    /// the run starts.
+    /// </summary>
+    internal AiChatTestSession(ScriptedChatClient chatClient, AiChatNavigationManager navigation)
+    {
+        Navigation = navigation;
         ChatClient = chatClient;
         Factory = Substitute.For<IFwoAgentChatClientFactory>();
         Factory.CreateChatClient(Arg.Any<Func<CancellationToken, Task<string?>>>()).Returns(callInfo =>
@@ -109,8 +155,11 @@ internal sealed class AiChatTestSession : IDisposable
         IAccessTokenSource accessTokenSource = Substitute.For<IAccessTokenSource>();
         accessTokenSource.GetAccessToken().Returns(kAccessToken);
         Authentication = new AiChatAuthenticationStateProvider(kUserDn);
-        Session = new AiChatSession(Factory, accessTokenSource, Authentication);
+        Session = new AiChatSession(Factory, accessTokenSource, Authentication, navigation);
     }
+
+    /// <summary>Navigation of the session, telling the page the user is on.</summary>
+    internal AiChatNavigationManager Navigation { get; }
 
     /// <summary>Answers the runs; may be replaced between runs.</summary>
     internal ScriptedChatClient ChatClient { get; set; }
@@ -170,6 +219,20 @@ internal static class AiChatTestUpdates
     internal static string? GetRunId(ChatOptions? options)
     {
         return (options?.RawRepresentationFactory?.Invoke(null!) as RunAgentInput)?.RunId;
+    }
+
+    /// <summary>
+    /// Returns the page the chat options of a run name in the forwarded properties (<c>forwardedProps.page</c>), see
+    /// <see cref="AgentConversation.CreateRunOptions"/>; null if they name none.
+    /// </summary>
+    internal static string? GetPage(ChatOptions? options)
+    {
+        JsonElement? forwardedProperties = (options?.RawRepresentationFactory?.Invoke(null!) as RunAgentInput)?.ForwardedProperties;
+        if (forwardedProperties is not { ValueKind: JsonValueKind.Object } properties || !properties.TryGetProperty("page", out JsonElement page))
+        {
+            return null;
+        }
+        return page.GetString();
     }
 
     /// <summary>

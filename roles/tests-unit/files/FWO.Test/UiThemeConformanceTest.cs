@@ -1,0 +1,432 @@
+using NUnit.Framework;
+using System.Text.RegularExpressions;
+
+namespace FWO.Test
+{
+    /// <summary>
+    /// Checks that the UI takes its colours from the central theme stylesheet: the theme is loaded right after
+    /// Bootstrap, every button variant in use is mapped onto theme values, and no stylesheet or Razor file sets
+    /// colours, gradients or static inline styles of its own.
+    /// </summary>
+    [TestFixture]
+    public partial class UiThemeConformanceTest
+    {
+        private const string kThemeFile = "wwwroot/css/fwo-theme.css";
+        private const string kThemeFileName = "fwo-theme.css";
+        private const string kBootstrapFileName = "bootstrap.min.css";
+        private const string kUiOutOfReach = "The UI sources are not deployed next to the tests.";
+        private const string kThemeValueReference = "var(--fwo-";
+        private const int kRegexTimeoutMilliseconds = 1000;
+
+        private static readonly Lazy<DirectoryInfo?> kUiRoot = new(() => LocateSourceDirectory("ui", "FWO.UI"));
+        private static readonly Lazy<DirectoryInfo?> kLibRoot = new(() => LocateSourceDirectory("lib", null));
+
+        private static readonly List<string> kExcludedDirectories =
+        [
+            "wwwroot/css/bootstrap/",
+            "wwwroot/css/bootstrap-icons/",
+            "bin/",
+            "obj/"
+        ];
+
+        private static readonly List<string> kColorProperties =
+        [
+            "color",
+            "background",
+            "background-color",
+            "border",
+            "border-color",
+            "border-top",
+            "border-bottom",
+            "border-left",
+            "border-right",
+            "outline",
+            "fill",
+            "stroke"
+        ];
+
+        /// <summary>
+        /// Stylesheets that draw a pattern (not a colour fill) with a gradient; the resize grip of the dialogs
+        /// is drawn as diagonal stripes.
+        /// </summary>
+        private static readonly List<string> kGradientPatternFiles =
+        [
+            "Shared/PopUp.razor.css"
+        ];
+
+        /// <summary>
+        /// The theme must be the stylesheet loaded directly after Bootstrap, so it overrides Bootstrap and
+        /// everything after it can use the theme values.
+        /// </summary>
+        [TestCase("Pages/_Host.cshtml")]
+        [TestCase("Pages/Help/HelpLayout.cshtml")]
+        public void ThemeStylesheetFollowsBootstrap(string layoutPath)
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+            List<string> stylesheets = ReadStylesheetLinks(File.ReadAllText(Path.Combine(uiRoot.FullName, layoutPath)));
+
+            int bootstrapIndex = stylesheets.FindIndex(href => href.EndsWith(kBootstrapFileName, StringComparison.OrdinalIgnoreCase));
+
+            Assert.That(bootstrapIndex, Is.GreaterThanOrEqualTo(0), $"{layoutPath} does not load Bootstrap.");
+            Assert.That(stylesheets.ElementAtOrDefault(bootstrapIndex + 1), Does.EndWith(kThemeFileName),
+                $"{layoutPath} must load {kThemeFileName} directly after {kBootstrapFileName}.");
+        }
+
+        /// <summary>
+        /// Bootstrap bakes its colours into each button variant, so every variant the UI uses needs its own
+        /// mapping onto the theme values.
+        /// </summary>
+        [Test]
+        public void EveryButtonVariantIsRemappedInTheme()
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+            string theme = ReadTheme(uiRoot);
+            SortedSet<string> variants = CollectButtonVariants(uiRoot);
+
+            List<string> unmapped = variants.Where(variant => !IsRemapped(theme, variant)).ToList();
+
+            Assert.That(unmapped, Is.Empty, $"Button variants without a theme mapping in {kThemeFile}.");
+        }
+
+        /// <summary>
+        /// Colours belong to the theme: no stylesheet and no Razor style may set a colour literal.
+        /// </summary>
+        [Test]
+        public void NoColorLiteralsOutsideTheme()
+        {
+            List<string> offenders = FindFiles(RequireUiRoot(), HasColorLiteral);
+
+            Assert.That(offenders, Is.Empty, "Files setting colour literals outside the theme.");
+        }
+
+        /// <summary>
+        /// Static inline styles bypass the theme; styles that only carry runtime values stay allowed.
+        /// </summary>
+        [Test]
+        public void NoStaticInlineStyles()
+        {
+            List<string> offenders = FindFiles(RequireUiRoot(), HasStaticInlineStyle);
+
+            Assert.That(offenders, Is.Empty, "Razor files with static inline styles.");
+        }
+
+        /// <summary>
+        /// The refreshed look is flat; gradients are gone from every stylesheet.
+        /// </summary>
+        [Test]
+        public void NoGradientsInUiStylesheets()
+        {
+            List<string> offenders = FindFiles(RequireUiRoot(), HasGradient)
+                .Where(file => !kGradientPatternFiles.Contains(file)).ToList();
+
+            Assert.That(offenders, Is.Empty, "Stylesheets still using gradients.");
+        }
+
+        /// <summary>
+        /// Red means delete or another destructive step; saving and adding keep their own colours.
+        /// </summary>
+        [Test]
+        public void SaveAndAddButtonsAreNotRed()
+        {
+            List<string> offenders = FindFiles(RequireUiRoot(), HasRedSaveOrAddButton);
+
+            Assert.That(offenders, Is.Empty, "Razor files with a red save or add button.");
+        }
+
+        /// <summary>
+        /// Bootstrap paints .bg-secondary from --bs-secondary-rgb with !important; the panels using it must stay light.
+        /// </summary>
+        [Test]
+        public void SecondaryBackgroundUtilityStaysLight()
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), ".bg-secondary", "--bs-secondary-rgb", "227, 233, 240"), Is.True,
+                ".bg-secondary must remap --bs-secondary-rgb to the light panel tone.");
+        }
+
+        /// <summary>
+        /// Inputs, cards, dropdowns and popovers fill with --bs-body-bg; only the page itself is tinted.
+        /// </summary>
+        [Test]
+        public void InputsAndCardsKeepTheSurfaceColour()
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+
+            Assert.That(ThemeSets(uiRoot, ":root", "--bs-body-bg", "var(--fwo-surface)"), Is.True);
+            Assert.That(ThemeSets(uiRoot, "body", "background-color", "var(--fwo-page-bg)"), Is.True);
+        }
+
+        /// <summary>
+        /// Stripes and hover are painted over the cell background; opaque tones would hide highlighted cells.
+        /// </summary>
+        [TestCase("--bs-table-striped-bg")]
+        [TestCase("--bs-table-hover-bg")]
+        public void TableStateTonesAreTranslucent(string property)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), ".table", property, "transparent"), Is.True,
+                $"{property} must mix in transparent.");
+        }
+
+        /// <summary>
+        /// Bootstrap bakes its own blue into these states; they have to follow the brand colour.
+        /// </summary>
+        [TestCase(".form-check-input:checked")]
+        [TestCase(".form-control:focus")]
+        [TestCase(".form-select:focus")]
+        [TestCase(".dropdown-menu")]
+        [TestCase(".pagination")]
+        [TestCase(".nav-pills")]
+        [TestCase(".list-group")]
+        [TestCase(".progress")]
+        public void BrandStatesUseTheTheme(string selector)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, null, kThemeValueReference), Is.True,
+                $"{selector} needs a theme rule using {kThemeValueReference}.");
+        }
+
+        /// <summary>
+        /// Collapse headers use btn-secondary as a panel bar, not as a cancel button, and keep a tinted bar.
+        /// </summary>
+        [Test]
+        public void CollapseHeadersKeepTheirPanelColour()
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+
+            Assert.That(File.ReadAllText(Path.Combine(uiRoot.FullName, "Shared/Collapse.razor")), Does.Contain("fwo-collapse"));
+            Assert.That(ThemeSets(uiRoot, ".fwo-collapse .btn-secondary", "--bs-btn-bg", "var(--fwo-table-head-bg)"), Is.True);
+        }
+
+        /// <summary>
+        /// Primary buttons on the brand-blue sidebars would vanish in their own colour; they use a lighter tone there.
+        /// </summary>
+        [TestCase(".bg-blue .btn-primary", "--fwo-btn-base")]
+        [TestCase(".bg-blue .form-check-input:checked", "background-color")]
+        public void BrandControlsStandOutOnTheSidebars(string selector, string property)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, property, "--fwo-brand-on-dark"), Is.True);
+        }
+
+        /// <summary>
+        /// An exception for a file that no longer draws a gradient would hide a later regression in that file.
+        /// </summary>
+        [Test]
+        public void GradientPatternListOnlyNamesFilesWithGradients()
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+
+            Assert.That(kGradientPatternFiles.Where(file => !HasGradient(uiRoot, file)), Is.Empty,
+                "Files without a gradient still listed in kGradientPatternFiles.");
+        }
+
+        /// <summary>Returns the hrefs of all stylesheet links in document order.</summary>
+        private static List<string> ReadStylesheetLinks(string layout)
+        {
+            return LinkTagRegex().Matches(layout)
+                .Where(link => StylesheetRelRegex().IsMatch(link.Value))
+                .Select(link => HrefRegex().Match(link.Value).Groups[1].Value)
+                .ToList();
+        }
+
+        /// <summary>Collects the Bootstrap button variants used by the UI and the libraries rendering into it.</summary>
+        private static SortedSet<string> CollectButtonVariants(DirectoryInfo uiRoot)
+        {
+            List<DirectoryInfo> roots = [uiRoot];
+            if (kLibRoot.Value is not null)
+            {
+                roots.Add(kLibRoot.Value);
+            }
+            SortedSet<string> variants = [];
+            foreach (DirectoryInfo root in roots)
+            {
+                foreach (FileInfo file in EnumerateSources(root, "*.razor").Concat(EnumerateSources(root, "*.cs")))
+                {
+                    foreach (Match match in ButtonVariantRegex().Matches(File.ReadAllText(file.FullName)))
+                    {
+                        variants.Add(match.Groups[1].Value);
+                    }
+                }
+            }
+            return variants;
+        }
+
+        /// <summary>True when a theme rule for the variant sets the button colour from a theme value.</summary>
+        private static bool IsRemapped(string theme, string variant)
+        {
+            Regex selector = new($@"\.btn-{Regex.Escape(variant)}(?![\w-])", RegexOptions.None, TimeSpan.FromMilliseconds(kRegexTimeoutMilliseconds));
+            return CssRuleRegex().Matches(StripComments(theme)).Any(rule =>
+                selector.IsMatch(rule.Groups[1].Value)
+                && DeclarationRegex().Matches(rule.Groups[2].Value).Any(declaration =>
+                    declaration.Groups[1].Value is "--bs-btn-bg" or "--bs-btn-color"
+                    && declaration.Groups[2].Value.Contains(kThemeValueReference)));
+        }
+
+        /// <summary>
+        /// True when a theme rule whose selector list contains the selector sets the property (any property when
+        /// null) to a value containing the expected text.
+        /// </summary>
+        private static bool ThemeSets(DirectoryInfo uiRoot, string selector, string? property, string expectedValuePart)
+        {
+            return CssRuleRegex().Matches(StripComments(ReadTheme(uiRoot))).Any(rule =>
+                rule.Groups[1].Value.Split(',').Any(part => part.Trim() == selector)
+                && DeclarationRegex().Matches(rule.Groups[2].Value).Any(declaration =>
+                    (property is null || declaration.Groups[1].Value == property)
+                    && declaration.Groups[2].Value.Contains(expectedValuePart)));
+        }
+
+        /// <summary>True when the file sets a colour literal in a declaration.</summary>
+        private static bool HasColorLiteral(DirectoryInfo uiRoot, string relativePath)
+        {
+            return ReadDeclarations(uiRoot, relativePath).Any(declaration =>
+                HexColorRegex().IsMatch(declaration.Value)
+                || ColorFunctionRegex().IsMatch(declaration.Value)
+                || (kColorProperties.Contains(declaration.Property) && NamedColorRegex().IsMatch(declaration.Value)));
+        }
+
+        /// <summary>True when the file uses a gradient in a declaration.</summary>
+        private static bool HasGradient(DirectoryInfo uiRoot, string relativePath)
+        {
+            return ReadDeclarations(uiRoot, relativePath)
+                .Any(declaration => declaration.Value.Contains("gradient(", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>True when a Razor file has a style attribute without any runtime value.</summary>
+        private static bool HasStaticInlineStyle(DirectoryInfo uiRoot, string relativePath)
+        {
+            return relativePath.EndsWith(".razor", StringComparison.Ordinal)
+                && StaticStyleAttributeRegex().IsMatch(File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath)));
+        }
+
+        /// <summary>True when a Razor file has a btn-danger button labelled save or add.</summary>
+        private static bool HasRedSaveOrAddButton(DirectoryInfo uiRoot, string relativePath)
+        {
+            return relativePath.EndsWith(".razor", StringComparison.Ordinal)
+                && DangerButtonRegex().Matches(File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath)))
+                    .Any(button => SaveOrAddLabelRegex().IsMatch(button.Groups[1].Value));
+        }
+
+        /// <summary>
+        /// Reads the CSS declarations of a file: whole stylesheets, and in Razor files only style attributes
+        /// and style blocks, so ordinary text such as issue numbers is never mistaken for a colour.
+        /// </summary>
+        private static List<(string Property, string Value)> ReadDeclarations(DirectoryInfo uiRoot, string relativePath)
+        {
+            string content = File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath));
+            IEnumerable<string> cssParts = relativePath.EndsWith(".css", StringComparison.Ordinal)
+                ? Enumerable.Repeat(content, 1)
+                : StyleAttributeRegex().Matches(content).Select(match => match.Groups[1].Value)
+                    .Concat(StyleBlockRegex().Matches(content).Select(match => match.Groups[1].Value));
+            return cssParts
+                .SelectMany(part => DeclarationRegex().Matches(StripComments(part)))
+                .Select(match => (match.Groups[1].Value.ToLowerInvariant(), match.Groups[2].Value))
+                .ToList();
+        }
+
+        /// <summary>Lists the UI's stylesheets and Razor files (theme and vendored files excluded) matching the check.</summary>
+        private static List<string> FindFiles(DirectoryInfo uiRoot, Func<DirectoryInfo, string, bool> check)
+        {
+            return EnumerateSources(uiRoot, "*.css").Concat(EnumerateSources(uiRoot, "*.razor"))
+                .Select(file => ToRelativePath(uiRoot, file))
+                .Where(path => path != kThemeFile && check(uiRoot, path))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        /// <summary>Enumerates source files below the root, skipping build output and vendored stylesheets.</summary>
+        private static IEnumerable<FileInfo> EnumerateSources(DirectoryInfo root, string pattern)
+        {
+            return root.EnumerateFiles(pattern, SearchOption.AllDirectories)
+                .Where(file => !kExcludedDirectories.Any(excluded => ToRelativePath(root, file).StartsWith(excluded, StringComparison.Ordinal)));
+        }
+
+        private static string ToRelativePath(DirectoryInfo root, FileInfo file)
+        {
+            return Path.GetRelativePath(root.FullName, file.FullName).Replace(Path.DirectorySeparatorChar, '/');
+        }
+
+        private static string StripComments(string css)
+        {
+            return CssCommentRegex().Replace(css, "");
+        }
+
+        private static string ReadTheme(DirectoryInfo uiRoot)
+        {
+            FileInfo theme = new(Path.Combine(uiRoot.FullName, kThemeFile));
+            Assert.That(theme.Exists, Is.True, $"{kThemeFile} is missing.");
+            return File.ReadAllText(theme.FullName);
+        }
+
+        /// <summary>Returns the UI project directory or skips the test where the sources are not deployed.</summary>
+        private static DirectoryInfo RequireUiRoot()
+        {
+            if (kUiRoot.Value is null)
+            {
+                Assert.Ignore(kUiOutOfReach);
+            }
+            return kUiRoot.Value!;
+        }
+
+        /// <summary>
+        /// Walks from the test assembly up to the root and returns the first matching source directory under
+        /// roles/&lt;role&gt;/files.
+        /// </summary>
+        private static DirectoryInfo? LocateSourceDirectory(string role, string? project)
+        {
+            DirectoryInfo? directory = new(AppContext.BaseDirectory);
+            while (directory is not null)
+            {
+                string files = Path.Combine(directory.FullName, "roles", role, "files");
+                DirectoryInfo candidate = new(project is null ? files : Path.Combine(files, project));
+                if (candidate.Exists)
+                {
+                    return candidate;
+                }
+                directory = directory.Parent;
+            }
+            return null;
+        }
+
+        [GeneratedRegex(@"<link\b[^>]*>", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex LinkTagRegex();
+
+        [GeneratedRegex(@"href\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex HrefRegex();
+
+        [GeneratedRegex(@"rel\s*=\s*""stylesheet""", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex StylesheetRelRegex();
+
+        [GeneratedRegex(@"\bbtn-(primary|secondary|success|warning|danger|info|dark|light|outline-[a-z]+)\b", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex ButtonVariantRegex();
+
+        [GeneratedRegex(@"([^{}]+)\{([^{}]*)\}", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex CssRuleRegex();
+
+        [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline, kRegexTimeoutMilliseconds)]
+        private static partial Regex CssCommentRegex();
+
+        [GeneratedRegex(@"([a-zA-Z-]+)\s*:\s*([^;{}]+)(?=[;}]|$)", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex DeclarationRegex();
+
+        [GeneratedRegex(@"#[0-9a-fA-F]{3,8}\b", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex HexColorRegex();
+
+        [GeneratedRegex(@"\b(rgba?|hsla?)\((?!\s*var\()", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex ColorFunctionRegex();
+
+        [GeneratedRegex(@"\b(red|green|blue|yellow|orange|black|white|gray|grey)\b", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex NamedColorRegex();
+
+        [GeneratedRegex(@"\bstyle=""([^""]*)""", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex StyleAttributeRegex();
+
+        [GeneratedRegex(@"\bstyle=""[^""@]*""", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex StaticStyleAttributeRegex();
+
+        [GeneratedRegex(@"<style[^>]*>(.*?)</style>", RegexOptions.Singleline | RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
+        private static partial Regex StyleBlockRegex();
+
+        [GeneratedRegex(@"<button\b[^>]*\bbtn-danger\b[^>]*>(.*?)</button>", RegexOptions.Singleline, kRegexTimeoutMilliseconds)]
+        private static partial Regex DangerButtonRegex();
+
+        [GeneratedRegex(@"""(save|add)""", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex SaveOrAddLabelRegex();
+    }
+}

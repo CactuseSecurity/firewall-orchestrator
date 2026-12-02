@@ -8,7 +8,7 @@
 {
     <Table SelectedItems="SelectedRules"
         RowClickAction="@(async rule => { if (!SelectedRules.Remove(rule)) SelectedRules.Add(rule); await SelectedRulesChanged.InvokeAsync(SelectedRules); })"
-        style="font-size:small" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="Rule" 
+        TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small" TableItem="Rule" 
         Items="Rules" ShowSearchBar="false" PageSize="RulesPerPage" ColumnReorder="true" TableRowClass="@(rule => getTableRowClasses(rule))"
         @ref="reportTable">
 

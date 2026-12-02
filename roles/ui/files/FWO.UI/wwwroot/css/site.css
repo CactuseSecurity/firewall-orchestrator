@@ -5,18 +5,13 @@
     all configs in this file are related to this base config
 */
 
-html,
-body {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-}
-
 .stdtext {
-    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-family: var(--fwo-font-sans);
 }
 
 a,
 .btn-link {
-    color: #0366d6;
+    color: var(--bs-link-color);
 }
 
 app {
@@ -26,7 +21,7 @@ app {
 }
 
 header {
-    background-image: linear-gradient(#e4e8ec, #9b9797);
+    background-color: var(--fwo-table-head-bg);
 }
 
 .w-content {
@@ -68,7 +63,7 @@ header {
     padding-top: 3px;
     padding-bottom: 3px;
     margin-left: 10px;
-    border-color: rgba(0, 0, 255, 0.527);
+    border-color: var(--fwo-brand);
     border-radius: 0.1rem;
     border-style: hidden;
     border-width: 1px;
@@ -92,30 +87,26 @@ header {
 }
 
 .bg-white {
-    background-color: white;
+    background-color: var(--fwo-surface);
 }
 
 .bg-blue {
     z-index: 10;
-    background-image: linear-gradient(var(--bg-color, #054B8C), var(--bg-color-2, #03335E));
+    background-color: var(--bg-color, var(--fwo-brand));
 }
 
 .bg-gray {
     z-index: 10;
-    color: black;
-    background-image: linear-gradient(#e4e8ec, #9b9797);
-}
-
-.bg-secondary {
-    background-image: linear-gradient(#e4e8ec, #e4e8ef);
+    color: var(--fwo-text);
+    background-color: var(--fwo-table-head-bg);
 }
 
 .td-bg-light-grey td {
-    background-image: linear-gradient(#e4e8ec, #b6b2b2);
+    background-color: var(--fwo-table-head-bg);
 }
 
 .th-bg-secondary th {
-    background-image: linear-gradient(#e4e8ec, #9b9797);
+    background-color: var(--fwo-table-head-bg);
 }
 
 .navbar-nav .active {
@@ -133,16 +124,20 @@ header {
     width: 40px;
 }
 
+.btn-width-60 {
+    width: 60px;
+}
+
 /* gray-out background when using pop-ups*/
 .popup-outer {
-    background-color: rgba(0, 0, 0, 0.25);
+    background-color: color-mix(in srgb, var(--fwo-text) 25%, transparent);
 }
 
 .popup {
     padding: 2em;
     min-width: 11cm;
     margin-top: 2cm;
-    background-color: rgba(255, 255, 255, 1);
+    background-color: var(--fwo-surface);
     overflow-x: hidden;
 }
 
@@ -150,7 +145,7 @@ h2,
 h3,
 h4,
 h5 {
-    color: #2fa5ed;
+    color: var(--fwo-heading);
     font-weight: bold;
 }
 
@@ -172,6 +167,52 @@ h5 {
     padding: 10px 20px;
     margin: 5px;
     cursor: pointer;
+}
+
+.collapse-header-title {
+    width: calc(100% - 50px);
+    opacity: 0.65;
+    cursor: default;
+    pointer-events: none;
+}
+
+.font-small {
+    font-size: small;
+}
+
+.rotate-180 {
+    transform: rotate(180deg);
+}
+
+.sidebar-min-max-symbol {
+    vertical-align: top;
+    margin-left: -5px;
+    margin-top: -3px;
+}
+
+/* report filter: the input is see-through so the syntax feedback layer below shows its error marks */
+.filter-input,
+.filter-input:focus {
+    z-index: 1;
+    background-color: transparent;
+}
+
+.filter-feedback {
+    color: transparent;
+}
+
+/* stays above the sticky group markers it sits among */
+.sticky-group-60 .sticky-marker-60.report-toolbar,
+.report-toolbar {
+    z-index: 16;
+}
+
+.checkbox-cell {
+    padding-top: calc(0.25rem + 1px);
+}
+
+.checkbox-compact {
+    max-height: 22px;
 }
 
 .btn.three-state-button {
@@ -209,8 +250,8 @@ h5 {
 }
 
 .main .top-row {
-    background-image: linear-gradient(#e4e8ec, #9b9797);
-    border-bottom: 1px solid #d6d5d5;
+    background-color: var(--fwo-table-head-bg);
+    border-bottom: 1px solid var(--fwo-border);
     justify-content: flex-end;
 }
 
@@ -240,7 +281,7 @@ h5 {
     height: 95%;
     z-index: 10;
     color-scheme: dark;
-    background-image: linear-gradient(#e4e8ec, #9b9797);
+    background-color: var(--fwo-table-head-bg);
     overflow: auto;
 }
 
@@ -253,7 +294,7 @@ h5 {
 .sidebar-sizer {
     height: 100%;
     width: 4px;
-    background-color: black;
+    background-color: var(--fwo-dark);
     border-style: double;
     cursor: ew-resize;
 }
@@ -276,21 +317,21 @@ h5 {
 }
 
 .valid.modified:not([type="checkbox"]) {
-    outline: 1px solid #26b050;
+    outline: 1px solid var(--fwo-success);
 }
 
 .invalid {
-    outline: 1px solid red;
+    outline: 1px solid var(--fwo-danger);
 }
 
 .validation-message {
-    color: red;
+    color: var(--fwo-danger);
 }
 
 .alert-warning-override {
-    color: #732d00;
-    background-color: #ffe494;
-    border-color: #f5d0b8;
+    color: color-mix(in srgb, var(--fwo-warning) 35%, var(--fwo-text));
+    background-color: color-mix(in srgb, var(--fwo-warning) 35%, var(--fwo-surface));
+    border-color: color-mix(in srgb, var(--fwo-warning) 50%, var(--fwo-surface));
 }
 
 .col-form-label-marg7 {
@@ -298,9 +339,9 @@ h5 {
 }
 
 #blazor-error-ui {
-    background: lightyellow;
+    background: var(--fwo-highlight-bg);
     bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 -1px 2px color-mix(in srgb, var(--fwo-text) 20%, transparent);
     display: none;
     left: 0;
     padding: 0.6rem 1.25rem 0.7rem 1.25rem;
@@ -343,7 +384,7 @@ h5 {
 .error-underline {
     text-decoration-line: underline;
     text-decoration-style: double;
-    text-decoration-color: red;
+    text-decoration-color: var(--fwo-danger);
     text-underline-position: under;
 }
 
@@ -353,7 +394,7 @@ h5 {
 }
 
 thead {
-    background-image: linear-gradient(#e4e8ec, #e4e8ef);
+    background-color: var(--fwo-table-head-bg);
 }
 
 .sticky-header thead {
@@ -403,16 +444,22 @@ thead {
     min-height: 100px;
 }
 
+/* table cells take their background from --bs-table-bg */
+.highlight-cell {
+    --bs-table-bg: var(--fwo-highlight-bg);
+    background-color: var(--fwo-highlight-bg);
+}
+
 .background-upcoming {
-    background-color: rgba(255, 255, 0, 0.25);
+    background-color: color-mix(in srgb, var(--fwo-warning) 25%, transparent);
 }
 
 .background-overdue {
-    background-color: rgba(255, 0, 0, 0.25);
+    background-color: color-mix(in srgb, var(--fwo-danger) 25%, transparent);
 }
 
 .background-disabled {
-    background-color: rgba(108, 117, 125, 0.18);
+    background-color: color-mix(in srgb, var(--fwo-neutral) 18%, transparent);
 }
 
 .fly-in-animation {
@@ -435,8 +482,8 @@ thead {
 }
 
 .draggable-selected {
-    color: black;
-    background-color: #a4d7f5;
+    color: var(--fwo-text);
+    background-color: color-mix(in srgb, var(--fwo-info) 35%, var(--fwo-surface));
 }
 
 .table-responsive:has(.connectiontable) {
@@ -487,7 +534,7 @@ div.modal-content .sticky-header thead {
 }
 
 .small-helptext {
-    color: hsl(39, 100%, 50%);
+    color: var(--fwo-warning);
     font-weight: bold;
     font-size: medium;
     padding-left: 12px;
@@ -495,7 +542,7 @@ div.modal-content .sticky-header thead {
 }
 
 .small-subheader-warn {
-    color: hsl(19, 91%, 45%);
+    color: color-mix(in srgb, var(--fwo-warning) 40%, var(--fwo-danger));
     font-weight: normal;
     font-size: 12pt;
     padding-left: 8px;
@@ -536,17 +583,17 @@ div.modal-content .sticky-header thead {
 }
 
 .usage-sparkline-primary {
-    stroke: hsl(211, 100%, 43%);
-    fill: hsl(211, 100%, 43%);
+    stroke: var(--fwo-brand);
+    fill: var(--fwo-brand);
 }
 
 .usage-sparkline-secondary {
-    stroke: hsl(145, 63%, 33%);
-    fill: hsl(145, 63%, 33%);
+    stroke: var(--fwo-success);
+    fill: var(--fwo-success);
 }
 
 .usage-sparkline-empty {
-    color: hsl(0, 0%, 45%);
+    color: var(--fwo-text-muted);
     font-size: small;
     padding-top: 20px;
 }

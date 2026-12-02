@@ -12,7 +12,7 @@
             <Table SelectedItems="SelectedRuleChanges"
                 RowClickAction="@(async rule =>{rule.RulebaseName = management.Name ?? ""; if (!SelectedRuleChanges.Remove(rule)) SelectedRuleChanges.Add(rule); await SelectedRuleChangesChanged.InvokeAsync(SelectedRuleChanges);})"
                 Items="management.RuleChanges" TableItem="RuleChange"
-                style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">                                
+                PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small">                                
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("change_time"))" Field="@(rChange => rChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("change_type"))" Hideable="true">
                                 <Template>
@@ -142,7 +142,7 @@
                 {
                     <Table 
                     Items="management.ObjectChanges" TableItem="ObjectChange"
-                    style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">
+                    PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small">
                         <Column TableItem="ObjectChange" Title="@(userConfig.GetText("change_time"))" Field="@(oChange => oChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />
                         <Column TableItem="ObjectChange" Title="@(userConfig.GetText("change_type"))" Hideable="true">
                             <Template>
@@ -199,7 +199,7 @@
             @if (IncludeObjects && management.ServiceChanges != null && management.ServiceChanges.Any())
                 {
                     <Table Items="management.ServiceChanges" TableItem="ServiceChange"
-                    style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">
+                    PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small">
                         <Column TableItem="ServiceChange" Title="@(userConfig.GetText("change_time"))" Field="@(oChange => oChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />
                         <Column TableItem="ServiceChange" Title="@(userConfig.GetText("change_type"))" Hideable="true">
                                 <Template>
@@ -263,7 +263,7 @@
             @if (IncludeObjects && management.UserChanges != null && management.UserChanges.Any())
             {
                 <Table Items="management.UserChanges" TableItem="UserChange"
-                       style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">
+                       PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small">
                     <Column TableItem="UserChange" Title="@(userConfig.GetText("change_time"))" Field="@(oChange => oChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />
                     <Column TableItem="UserChange" Title="@(userConfig.GetText("change_type"))" Hideable="true">
                         <Template>

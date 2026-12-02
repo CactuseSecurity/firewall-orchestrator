@@ -22,6 +22,11 @@ For a feature-centric, thematically grouped view see
 - Rule-based reports (rules, resolved/technical, unused, NAT, recertification, app rules and change reports) show rule labels in html, pdf, csv, json and the UI, configurable under Settings - Labels.
 - Label-based modelling: labels can be used as source and destination of connections, interfaces and common services, switched on by the new global setting "Label-based Modelling". The label modelling mode decides whether each label group needs the App label of the own app (Standard, default) or one side has to be restricted to an app.
 
+### 9.9.8 - 01.12.2026
+- The state action **"Create external requests"** waits for tasks a person implements (mode manual, not writable, without implementation tasks) instead of skipping them, so that no later task overtakes them; it continues once they are done, a rejection rejects the following tasks. The wait is visible as an external request marked with "WaitForPerson".
+- A manual task is written to the firewall only by a button: on that implementation task, or on the ticket or request task if the action is set to "Also write implementation tasks on targets set to manual"; otherwise such a button starts the implementation like the state does.
+- "Create implementation tasks" raises an alert for each target set to manual of a request task whose other targets get implementation tasks.
+
 ### 9.9.6 - 30.11.2026
 - The provisioning only starts by the state action "Create external requests", no longer directly by the modelling rollout; the action "Create implementation tasks" promotes approved request tasks of an external ticket system to a configurable state (recommended: the state "Create external requests" is attached to), so Tufin can no longer overtake earlier tasks written to the firewall.
 - Device specific settings can be exported as file, imported into another installation and stored as named snapshots. Levels are addressed by name instead of database IDs, credentials by name, secrets are never exported; the import validates the whole file, previews the changes per level and writes them in one transaction (merge or replace). The same functions are available through the middleware REST API under `/api/DeviceSpecificSettings`.

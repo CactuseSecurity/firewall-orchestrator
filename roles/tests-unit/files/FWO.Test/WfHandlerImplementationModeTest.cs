@@ -198,6 +198,78 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AccessTask_ManualGatewayBesideAnAutomaticOne_RaisesAnAlertForIt()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.Manual);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            List<string> alerts = AlertDescriptions(api);
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSecondGatewayTask));
+                Assert.That(alerts, Has.Count.EqualTo(1));
+                Assert.That(alerts[0], Does.Contain($"gateway {kFirstGatewayId} is set to manual, while other gateways of the request task get implementation tasks"));
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_ManualGatewaysOnly_RaisesNoAlert()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.Manual);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(AlertDescriptions(api), Is.Empty, "the request task stays open and is waited for as a whole");
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_ManualGatewayByButton_GetsATaskAndRaisesNoAlert()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.Manual);
+            WfHandler handler = CreateHandler(api);
+            WfTicket ticket = new() { Id = 5, Tasks = [CreateAccessTask(8, kManagementId, kInternalGateways)] };
+
+            await handler.CreateMissingImplTasksForTicket(ticket, null, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(handler.ActTicket.Tasks.Single()), Is.EquivalentTo(kInternalGatewayTasks));
+                Assert.That(AlertDescriptions(api), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task GroupTaskWithoutManagement_ManualTargetBesideAutomaticOnes_RaisesAnAlertForIt()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ImplementationMode, ProvisioningImplementationMode.Manual);
+            WfHandler handler = CreateHandler(api);
+            WfTicket ticket = new() { Id = 5, Tasks = [CreateGroupTask(7, null)] };
+
+            await handler.CreateMissingImplTasksForTicket(ticket);
+
+            List<string> alerts = AlertDescriptions(api);
+            Assert.Multiple(() =>
+            {
+                Assert.That(ManagementIds(handler.ActTicket.Tasks.Single()), Is.Not.Empty.And.Not.Contain(kManagementId));
+                Assert.That(alerts, Has.Count.EqualTo(1));
+                Assert.That(alerts[0], Does.Contain($"target management {kManagementId} is set to manual"));
+            });
+        }
+
+        [Test]
         public async Task AccessTask_ObjectModeDoesNotApplyToRules()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();

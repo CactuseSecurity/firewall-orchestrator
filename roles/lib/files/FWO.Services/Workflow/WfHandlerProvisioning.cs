@@ -1,8 +1,11 @@
+using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Logging;
+using System.Collections.Frozen;
+using System.Text.Json;
 
 namespace FWO.Services.Workflow
 {
@@ -17,6 +20,12 @@ namespace FWO.Services.Workflow
         /// <summary>Gateways the rules of each rule_modify and rule_delete task take effect on, by implementation task id.</summary>
         private Dictionary<long, List<int>> ruleEnforcingGatewayIds = [];
 
+        /// <summary>Finished implementation tasks whose done firewall write wrote a new rule shared with other tasks.</summary>
+        private HashSet<long> sharedRuleWriterIds = [];
+
+        /// <summary>States of a firewall write that wrote its rule.</summary>
+        private static readonly FrozenSet<string> kWrittenRequestStates = [ExtStates.ExtReqDone.ToString(), ExtStates.ExtReqAcknowledged.ToString()];
+
         /// <summary>
         /// Builds the provisioning work list of a ticket with the device specific settings in effect now. Tasks nobody
         /// implements are reported with an alert. If the settings cannot be resolved, nothing is provisioned, as the
@@ -26,18 +35,24 @@ namespace FWO.Services.Workflow
         /// <param name="scopeTask">Request task in the request task scope: only this task, a bundled task together with
         /// its bundle once every member has reached the state of this task. Null in the ticket scope, where every
         /// request task of the ticket is provisioned.</param>
-        /// <param name="release">Scope released by a button, whose implementation tasks on Manual targets are written as
-        /// well; null without release.</param>
+        /// <param name="release">Scope released by a button that writes manual targets as well, whose implementation tasks
+        /// on Manual targets are written; null without release.</param>
+        /// <param name="reportGaps">False to build the work list only, e.g. to check in every cycle whether a ticket still
+        /// waits for a person: the gaps were reported when the provisioning reached them.</param>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved.</exception>
-        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, ProvisioningRelease? release = null)
+        public async Task<ProvisioningWorkList> BuildProvisioningWorkList(WfTicket ticket, WfReqTask? scopeTask = null, ProvisioningRelease? release = null,
+            bool reportGaps = true)
         {
             SetTicketEnv(ticket);
             List<WfReqTask> ticketTasks = [.. ActTicket.Tasks];
             List<WfReqTask> reqTasks = scopeTask == null ? ticketTasks : TasksOfRequestTaskScope(ticketTasks, scopeTask);
-            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, ReleasedReqTaskIds(ticketTasks, release));
-            foreach (ProvisioningGap gap in workList.Gaps)
+            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, ReleasedImplTaskIds(ticketTasks, release));
+            if (reportGaps)
             {
-                await ReportProvisioningGap(gap);
+                foreach (ProvisioningGap gap in workList.Gaps)
+                {
+                    await ReportProvisioningGap(gap);
+                }
             }
             return workList;
         }
@@ -48,7 +63,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         /// <param name="ticket">Ticket with its request and implementation tasks.</param>
         /// <param name="implTaskId">Implementation task to write.</param>
-        /// <param name="byButton">True if a person pressed a button: the task is written on a Manual target as well.</param>
+        /// <param name="byButton">True if a person pressed the button of the task: it is written on a Manual target as well.</param>
         /// <returns>The entry; null if the task is not in the ticket or not written by FWO.</returns>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved.</exception>
         public async Task<ProvisioningWorkItem?> BuildProvisioningOfImplTask(WfTicket ticket, long implTaskId, bool byButton = false)
@@ -60,8 +75,8 @@ namespace FWO.Services.Workflow
                 return null;
             }
             List<WfReqTask> reqTasks = [reqTask];
-            HashSet<long> releasedReqTaskIds = byButton ? [reqTask.Id] : [];
-            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, releasedReqTaskIds);
+            HashSet<long> releasedImplTaskIds = byButton ? [implTaskId] : [];
+            ProvisioningWorkList workList = await BuildWorkList(ticket, reqTasks, releasedImplTaskIds);
             foreach (ProvisioningGap gap in workList.Gaps.Where(gap => gap.ImplTask?.Id == implTaskId))
             {
                 await ReportProvisioningGap(gap);
@@ -70,19 +85,20 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>Builds the work list of the request tasks with the settings, gateways and rule gateways resolved for this run.</summary>
-        private async Task<ProvisioningWorkList> BuildWorkList(WfTicket ticket, List<WfReqTask> reqTasks, HashSet<long> releasedReqTaskIds)
+        private async Task<ProvisioningWorkList> BuildWorkList(WfTicket ticket, List<WfReqTask> reqTasks, IReadOnlySet<long> releasedImplTaskIds)
         {
             ResetAutoPlanCache();
             await EnsureDevicesLoaded();
             await LoadRuleEnforcingGateways(ticket, reqTasks);
             await LoadPlaceholderReasons(reqTasks);
+            await LoadSharedRuleWriters(ticket, reqTasks);
             List<int> gatewayIds = [.. ProvisioningGatewayIds(reqTasks).Concat(ruleEnforcingGatewayIds.Values.SelectMany(ids => ids)).Distinct()];
             await EnsureAutoPlanSettings(gatewayIds, ProvisioningManagementIds(reqTasks));
             if (AutoPlanSettingsOverride == null && (autoPlanResolveFailed || !autoPlanCache.ContainsKey((DeviceSpecificScopeType.Global, null))))
             {
                 throw new InvalidOperationException($"The device specific settings could not be resolved; nothing of ticket {ticket.Id} is provisioned.");
             }
-            return ProvisioningWorkList.Build(reqTasks, new ResolvedProvisioningModes(this), releasedReqTaskIds);
+            return ProvisioningWorkList.Build(reqTasks, new ResolvedProvisioningModes(this), releasedImplTaskIds);
         }
 
         /// <summary>
@@ -98,21 +114,22 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// The request tasks a release by a button covers: the whole ticket, or the request task it was pressed on with
-        /// its bundle. Empty without release or if the request task no longer exists.
+        /// The implementation tasks a release by a button covers: those of the whole ticket, or of the request task it was
+        /// pressed on with its bundle. Empty without release or if the request task no longer exists.
         /// </summary>
-        private HashSet<long> ReleasedReqTaskIds(List<WfReqTask> ticketTasks, ProvisioningRelease? release)
+        private HashSet<long> ReleasedImplTaskIds(List<WfReqTask> ticketTasks, ProvisioningRelease? release)
         {
             if (release == null)
             {
                 return [];
             }
-            if (release.ScopeTaskNumber == null)
+            List<WfReqTask> releasedReqTasks = ticketTasks;
+            if (release.ScopeTaskNumber != null)
             {
-                return [.. ticketTasks.Select(task => task.Id)];
+                WfReqTask? scopeTask = ticketTasks.FirstOrDefault(task => task.TaskNumber == release.ScopeTaskNumber);
+                releasedReqTasks = scopeTask == null ? [] : TasksOfRequestTaskScope(ticketTasks, scopeTask);
             }
-            WfReqTask? scopeTask = ticketTasks.FirstOrDefault(task => task.TaskNumber == release.ScopeTaskNumber);
-            return scopeTask == null ? [] : [.. TasksOfRequestTaskScope(ticketTasks, scopeTask).Select(task => task.Id)];
+            return releasedReqTasks.SelectMany(task => task.ImplementationTasks).Select(implTask => implTask.Id).ToHashSet();
         }
 
         /// <summary>The gateways of the rule implementation tasks, whose implementation mode for rules applies.</summary>
@@ -156,6 +173,45 @@ namespace FWO.Services.Workflow
         }
 
         private int ManagementOfRuleTask(WfImplTask implTask) => ImplTaskManagementId(null, implTask) ?? 0;
+
+        /// <summary>
+        /// Loads which finished new-rule tasks wrote a rule shared with other tasks, see
+        /// <see cref="IProvisioningModeSource.WroteSharedRule"/>; only needed if such a finished task exists. Without them
+        /// a rule already written could be written a second time, so the work list is not built if they cannot be loaded.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The requests of the ticket could not be loaded.</exception>
+        private async Task LoadSharedRuleWriters(WfTicket ticket, List<WfReqTask> reqTasks)
+        {
+            sharedRuleWriterIds = [];
+            bool hasFinishedNewRuleTask = reqTasks.SelectMany(task => task.ImplementationTasks)
+                .Any(implTask => implTask.TaskType == nameof(WfTaskType.access) && implTask.DeviceId is > 0
+                    && implTask.StateId >= StateMatrix(implTask.TaskType).ImplementationLowestEndState);
+            if (!hasFinishedNewRuleTask || apiConnection == null)
+            {
+                return;
+            }
+            try
+            {
+                List<ExternalRequest> writes = await apiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getSharedRuleWritesOfTicket, new { ticketId = ticket.Id });
+                sharedRuleWriterIds = [.. writes.Where(request => kWrittenRequestStates.Contains(request.ExtRequestState) && CoversOtherTasks(request))
+                    .Select(request => request.ImplTaskId).OfType<long>()];
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException($"The firewall writes of ticket {ticket.Id} could not be loaded; nothing of ticket {ticket.Id} is provisioned.", exception);
+            }
+        }
+
+        /// <summary>Whether a firewall write covered other tasks with the rule it wrote, see <see cref="ExternalVarKeys.CoveredTasks"/>.</summary>
+        private static bool CoversOtherTasks(ExternalRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.ExtQueryVariables))
+            {
+                return false;
+            }
+            Dictionary<string, List<int>>? variables = JsonSerializer.Deserialize<Dictionary<string, List<int>>>(request.ExtQueryVariables);
+            return variables != null && variables.TryGetValue(ExternalVarKeys.CoveredTasks, out List<int>? coveredTasks) && coveredTasks.Count > 0;
+        }
 
         /// <summary>The gateways the given rules take effect on, each once.</summary>
         private static List<int> GatewayIdsOfRules(List<string> ruleUids, Dictionary<string, List<Device>> gatewaysByRuleUid)
@@ -264,6 +320,12 @@ namespace FWO.Services.Workflow
             public int GetImplementationEndState(string taskType)
             {
                 return handler.StateMatrix(taskType).ImplementationLowestEndState;
+            }
+
+            /// <inheritdoc/>
+            public bool WroteSharedRule(WfImplTask implTask)
+            {
+                return handler.sharedRuleWriterIds.Contains(implTask.Id);
             }
 
             /// <inheritdoc/>

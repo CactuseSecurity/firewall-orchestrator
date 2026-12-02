@@ -86,6 +86,9 @@ namespace FWO.Services.Workflow
         /// one implementation task without gateway and follows the global settings. A gateway set to external ticket
         /// system is left to that system when the ticket hands a rule task of the gateway's management to it;
         /// otherwise nobody implements it yet, see <see cref="HandleExternalTicketSystemGatewayWithoutRequestTask"/>.
+        /// A gateway set to manual gets none either; if other gateways of the rule task get one, it is reported with an
+        /// alert, as the request task is finished once those are and nobody would notice the manual gateway. A rule task
+        /// with manual gateways only is not reported: it stays open and is waited for as a whole.
         /// </summary>
         /// <param name="reqTask">Rule task the gateways were determined for.</param>
         /// <param name="targets">Gateways determined for the rule task.</param>
@@ -100,6 +103,7 @@ namespace FWO.Services.Workflow
             await EnsureAutoPlanSettings(deviceIds, gatewayManagementIds);
             bool isNewRule = IsNewRuleTaskType(reqTask.TaskType);
             List<int?> automaticTargets = [];
+            List<int?> manualTargets = [];
             foreach (int? deviceId in targets)
             {
                 ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetRuleImplementationMode(isNewRule);
@@ -114,6 +118,16 @@ namespace FWO.Services.Workflow
                 else
                 {
                     Log.WriteDebug(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id} on gateway {deviceId}: implementation mode manual.");
+                    manualTargets.Add(deviceId);
+                }
+            }
+            if (automaticTargets.Count > 0)
+            {
+                foreach (int? deviceId in manualTargets)
+                {
+                    await ReportUnimplementedTarget(reqTask, deviceId is int id ? GetManagementIdOfDevice(id) : null, deviceId,
+                        $"gateway {deviceId?.ToString() ?? "(none)"} is set to manual, while other gateways of the request task get implementation tasks; " +
+                        "implement the rule on it by hand.");
                 }
             }
             return automaticTargets;
@@ -122,7 +136,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Keeps the target managements of an object task whose implementation mode is Automatic. A target set to
         /// external ticket system is left to that system when the ticket hands an object task of that management to
-        /// it; otherwise nobody implements it, which is reported with an alert like for gateways.
+        /// it; otherwise nobody implements it, which is reported with an alert like for gateways. A target set to manual
+        /// gets none either; if other targets of the object task get one, it is reported with an alert, as for gateways.
         /// </summary>
         /// <param name="reqTask">Object task the targets were determined for.</param>
         /// <param name="targets">Target managements of the object task.</param>
@@ -131,6 +146,7 @@ namespace FWO.Services.Workflow
             List<int> targetManagementIds = [.. targets.Select(target => target.Id)];
             await EnsureAutoPlanSettings(kNoIds, targetManagementIds);
             List<Management> automaticTargets = [];
+            List<Management> manualTargets = [];
             foreach (Management target in targets)
             {
                 ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Management, target.Id).GetImplementationMode(false);
@@ -147,6 +163,19 @@ namespace FWO.Services.Workflow
                 {
                     Log.WriteDebug(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id} on management {target.Id}: " +
                         "implementation mode manual or handed to an external ticket system.");
+                    if (mode == ProvisioningImplementationMode.Manual)
+                    {
+                        manualTargets.Add(target);
+                    }
+                }
+            }
+            if (automaticTargets.Count > 0)
+            {
+                foreach (Management target in manualTargets)
+                {
+                    await ReportUnimplementedTarget(reqTask, target.Id, null,
+                        $"target management {target.Id} is set to manual, while other target managements of the request task get implementation tasks; " +
+                        "implement it there by hand.");
                 }
             }
             return automaticTargets;

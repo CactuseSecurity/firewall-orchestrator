@@ -63,8 +63,7 @@ public static class RequestTaskComplianceRequestValidator
     {
         if (!ListPaging.IsValidLimit(options.Limit, maxLimit))
         {
-            result.Errors.Add(AggregatedRequestKeyValidation.BuildError(Schema.kLimitPath,
-                $"'{Schema.kLimitPath}' must be between 1 and {maxLimit} when supplied. {Schema.kLimitDescription}"));
+            result.Errors.Add(AggregatedRequestKeyValidation.BuildError(Schema.kLimitPath, ListPaging.BuildLimitError(Schema.kLimitPath, maxLimit)));
         }
         if (!ListPaging.IsValidOffset(options.Offset))
         {

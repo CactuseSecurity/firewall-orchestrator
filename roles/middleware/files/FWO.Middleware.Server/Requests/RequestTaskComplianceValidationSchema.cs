@@ -1,4 +1,3 @@
-using FWO.Basics;
 using FWO.Data.Middleware;
 using FWO.Middleware.Server.Services;
 
@@ -41,11 +40,6 @@ public static class RequestTaskComplianceValidationSchema
         $"Optional reason filter: only tasks with a returned reason equal to it, case-insensitive, " +
         $"at most {RequestTaskComplianceFilter.kMaxReasonLength} characters. {kNoRestriction}";
 
-    /// <summary>Description of the limit key, also used in its validation message.</summary>
-    public static readonly string kLimitDescription =
-        $"Maximum number of task results returned, between 1 and the configured '{ListPaging.kMaxObjectLimitSetting}' " +
-        $"(default {GlobalConst.kDefaultMaxRestResponseObjectLimit}); omitted or null returns a page of that size. The response header '{ListPaging.kHasMoreHeader}' tells whether further results follow.";
-
     private static readonly List<RequestKeyDefinition> kRootKeys =
     [
         new RequestKeyDefinition("ticketId", "Database id of the workflow ticket whose access tasks are checked. Required and greater than 0."),
@@ -56,7 +50,7 @@ public static class RequestTaskComplianceValidationSchema
     [
         new RequestKeyDefinition("recheckAll", "Checks all access tasks, ignoring stored positive results. " +
             "Omitted, null or false reports tasks with a stored positive result as compliant without checking them again."),
-        new RequestKeyDefinition("limit", kLimitDescription),
+        new RequestKeyDefinition("limit", $"Optional page size of the task results, which are ordered by task id. {ListPaging.kLimitDescription}"),
         new RequestKeyDefinition("offset", ListPaging.kOffsetDescription),
         new RequestKeyDefinition("filter", "Optional filter on the task results. Omitted or null returns the results of all access tasks.")
     ];

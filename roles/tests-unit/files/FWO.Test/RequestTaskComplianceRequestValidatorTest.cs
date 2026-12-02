@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
+using FWO.Middleware.Server.Services;
 using NUnit.Framework;
 using System.Text.Json;
 
@@ -134,11 +135,11 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result.Errors.Single(error => error.Path == RequestTaskComplianceValidationSchema.kLimitPath).Message,
-                    Does.Contain(RequestTaskComplianceValidationSchema.kLimitDescription));
+                    Is.EqualTo(ListPaging.BuildLimitError(RequestTaskComplianceValidationSchema.kLimitPath, kMaxLimit)));
                 Assert.That(result.Errors.Single(error => error.Path == RequestTaskComplianceValidationSchema.kReasonFilterPath).Message,
                     Does.Contain(RequestTaskComplianceValidationSchema.kReasonFilterDescription));
                 Assert.That(RequestTaskComplianceValidationSchema.OptionsKeys.Single(key => key.JsonName == "limit").Description,
-                    Is.EqualTo(RequestTaskComplianceValidationSchema.kLimitDescription));
+                    Does.EndWith(ListPaging.kLimitDescription));
                 Assert.That(RequestTaskComplianceValidationSchema.FilterKeys.Single(key => key.JsonName == "reason").Description,
                     Is.EqualTo(RequestTaskComplianceValidationSchema.kReasonFilterDescription));
             });

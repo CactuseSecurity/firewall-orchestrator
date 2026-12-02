@@ -184,7 +184,7 @@ namespace FWO.Test
         private JsonObject RulePage(RecordedFirewallRequest request) => Page(Rules.Values, request);
 
         /// <summary>A page of a list, read by start_at and max_results.</summary>
-        private static JsonObject Page(ICollection<JsonObject> objects, RecordedFirewallRequest request)
+        private static JsonObject Page(Dictionary<string, JsonObject>.ValueCollection objects, RecordedFirewallRequest request)
         {
             int start = int.Parse(request.QueryParameters.GetValueOrDefault("start_at") ?? "0", CultureInfo.InvariantCulture);
             int size = int.Parse(request.QueryParameters.GetValueOrDefault("max_results") ?? "128", CultureInfo.InvariantCulture);

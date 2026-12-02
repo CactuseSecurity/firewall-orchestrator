@@ -41,12 +41,13 @@ namespace FWO.Test
             return new JsonObject { ["id"] = id, ["name"] = name, ["nics"] = nics };
         }
 
-        private static List<IpInterval> AppServers()
+        private static IpInterval Interval(string notation, string? end = null)
         {
-            IpAddressSet.TryParseInterval("10.0.0.1", out IpInterval host);
-            IpAddressSet.TryParseInterval("10.1.0.0", "10.1.0.255", out IpInterval range);
-            return [host, range];
+            Assert.That(IpAddressSet.TryParseInterval(notation, end, out IpInterval interval), Is.True, notation);
+            return interval;
         }
+
+        private static List<IpInterval> AppServers() => [Interval("10.0.0.1"), Interval("10.1.0.0", "10.1.0.255")];
 
         /// <summary>The context of the App label task of app APP-1, as the data source loads it.</summary>
         private static FirewallWriteContext AppLabelContext() =>

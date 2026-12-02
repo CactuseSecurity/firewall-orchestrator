@@ -121,8 +121,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             GuardicoreRulesetApp? app = connectionInfo.App;
             bool isGroupTask = kGroupTaskTypes.Contains(implTask.TaskType);
             AppLabelTarget? appLabel = isGroupTask && requestTask != null && IsAppLabelTask(requestTask) ? await LoadAppLabelTarget(implTask, requestTask) : null;
-            (string? labelName, string? formerLabelName) = appLabel != null ? (appLabel.LabelName, appLabel.FormerLabelName)
-                : isGroupTask ? GroupLabelNames(implTask, requestTask) : (null, null);
+            (string? labelName, string? formerLabelName) = LabelNames(implTask, requestTask, isGroupTask, appLabel);
             return new FirewallWriteContext
             {
                 Management = management,
@@ -220,6 +219,19 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>The modelled connection of a rule task: its marker, its app and the sides it takes over from a used interface.</summary>
         private sealed record ModelledConnectionInfo(string? Marker, GuardicoreRulesetApp? App, bool SourceFromInterface, bool DestinationFromInterface);
+
+        /// <summary>
+        /// The label a task writes and the label it renames: those of the App label of an app, else those of the group of a
+        /// group task (see <see cref="GroupLabelNames"/>); none for other tasks.
+        /// </summary>
+        private (string? LabelName, string? FormerLabelName) LabelNames(WfImplTask implTask, WfReqTask? requestTask, bool isGroupTask, AppLabelTarget? appLabel)
+        {
+            if (appLabel != null)
+            {
+                return (appLabel.LabelName, appLabel.FormerLabelName);
+            }
+            return isGroupTask ? GroupLabelNames(implTask, requestTask) : (null, null);
+        }
 
         /// <summary>
         /// The label a group task writes (<c>LabelName</c>) and the label it renames (<c>FormerLabelName</c>). The request task

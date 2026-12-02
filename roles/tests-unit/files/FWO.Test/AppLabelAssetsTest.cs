@@ -11,12 +11,18 @@ namespace FWO.Test
     [TestFixture]
     internal class AppLabelAssetsTest
     {
+        private static IpInterval Interval(string notation, string? end = null)
+        {
+            Assert.That(IpAddressSet.TryParseInterval(notation, end, out IpInterval interval), Is.True, notation);
+            return interval;
+        }
+
         [Test]
         public void OfApp_AreTheAssetsWithAnAddressAmongTheAppServers()
         {
-            IpAddressSet.TryParseInterval("10.0.0.0", "10.0.0.17", out IpInterval range);
-            IpAddressSet.TryParseInterval("10.0.0.5", out IpInterval inRange);
-            IpAddressSet.TryParseInterval("10.0.0.0/24", out IpInterval wider);
+            IpInterval range = Interval("10.0.0.0", "10.0.0.17");
+            IpInterval inRange = Interval("10.0.0.5");
+            IpInterval wider = Interval("10.0.0.0/24");
             LabelAsset host = new("b", "host", [inRange]);
             LabelAsset network = new("a", "network", [wider]);
             LabelAsset none = new("c", "none", []);

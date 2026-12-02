@@ -237,6 +237,12 @@ namespace FWO.Test
             return api;
         }
 
+        private static IpInterval Interval(string notation, string? end = null)
+        {
+            Assert.That(IpAddressSet.TryParseInterval(notation, end, out IpInterval interval), Is.True, notation);
+            return interval;
+        }
+
         /// <summary>
         /// The App label task of an app writes only the App label of an owner of its request task, in the configured key and
         /// value format, and takes the app servers whose assets get it from the owner as stored, not from the request.
@@ -248,7 +254,7 @@ namespace FWO.Test
             FirewallWriteContext context = await new ApiFirewallWriteDataSource(AppLabelApi("APP-5", "App: App5 (APP-5)", "App: APP-5"), naming)
                 .LoadContext(GroupTask());
 
-            IpAddressSet.TryParseInterval("10.0.0.1", out IpInterval appServer);
+            IpInterval appServer = Interval("10.0.0.1");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(context.AppLabelAppServers, Is.EqualTo((List<IpInterval>)[appServer]), "app servers that are not deleted");

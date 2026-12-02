@@ -60,7 +60,7 @@ Because [`roles/Directory.Build.props`](../../../roles/Directory.Build.props) se
 | Build rule | SonarCloud rule | Checks |
 | --- | --- | --- |
 | CA1822 | (imported) | members that can be `static` (private and internal members only) |
-| CA1825, CA1829, CA1854, CA1860, CA1861, CA2263, SYSLIB1045 | (imported) | performance and modernization rules of the .NET analyzers |
+| CA1825, CA1829, CA1835, CA1854, CA1860, CA1861, CA2263, SYSLIB1045 | (imported) | performance and modernization rules of the .NET analyzers |
 | CA1052 | S1118 | classes with only static members are `static` or `sealed` |
 | CA2201 | S112 | no `throw new Exception(...)` |
 | CA2208 | S3928 | argument exceptions name a real parameter |

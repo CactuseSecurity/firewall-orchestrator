@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using NUnit.Framework;
 using System.ClientModel.Primitives;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text;
 
@@ -288,6 +289,8 @@ internal class HarnessResponsesTimestampTest
     /// <summary>
     /// Reads the stream to its end three bytes at a time and returns it as text.
     /// </summary>
+    [SuppressMessage("Performance", "CA1835:Prefer the 'Memory'-based overloads for 'ReadAsync' and 'WriteAsync'",
+        Justification = "Calls the array overload of ReadAsync on purpose, as the stream overrides it.")]
     private static async Task<string> ReadInSmallParts(Stream stream, bool useAsync)
     {
         const int partSize = 3;

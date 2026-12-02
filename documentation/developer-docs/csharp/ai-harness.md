@@ -364,6 +364,15 @@ headers, request timeout and error log (`ChatClientFactory.CreateOpenAiClient`):
     it back with the tool results of the same turn, so the model keeps its reasoning between the tool calls although
     nothing is stored. Without encrypted content, the client leaves the reasoning out of the history.
 
+  Some OpenAI compatible gateways send the timestamps of an answer (`created_at`, `completed_at`) with fractional
+  seconds, e.g. `1764665604.512`; the OpenAI SDK reads them as integers and fails with a `FormatException` on the first
+  event (`response.created`). SDK 2.14 reads `created_at` this way, later versions `completed_at` too. The maintainers
+  of `openai/openai-dotnet` keep this strict on purpose (issues #864, #1006, #1513: only the OpenAI service is supported,
+  which sends integers). `ResponsesTimestampPolicy`, a pipeline policy only of this provider, therefore rounds such
+  timestamps down to whole seconds before the SDK reads the answer (`ResponsesTimestampNormalizer`): in a buffered answer
+  and in the events of a streamed answer, which `TimestampNormalizingEventStream` passes on line by line without
+  delaying them. Error answers and answers with whole seconds reach the SDK unchanged.
+
 The Responses API is experimental in the OpenAI SDK 2.14 (`OPENAI001`), so the warning is suppressed only where it is
 used (`ChatClientFactory`, `StatelessResponsesChatClient`, `ProviderStreamError`); a change of the API in a later SDK
 version shows up when building. The stored value `OpenAi` keeps meaning the Chat Completions API; `OpenAiResponses` is
@@ -581,7 +590,8 @@ the providers do (`ProviderHistoryRules`).
 without event stream against a provider stub, `HarnessStreamAnswerGuardTest` the failure of a stream holding an error or
 without content and finish reason, and `HarnessRunErrorCodeTest` its `RUN_ERROR` code, also through the server pipeline.
 `HarnessChatClientFactoryTest` tests the request defaults, the reasoning effort among them, and the requests of both
-OpenAI APIs against a provider stub; `HarnessStatelessResponsesTest` tests the options of the Responses API.
+OpenAI APIs against a provider stub; `HarnessStatelessResponsesTest` tests the options of the Responses API, and
+`HarnessResponsesTimestampTest` its answers with timestamps in fractional seconds.
 `HarnessRunStopTest`, `HarnessStoppableModelClientTest`, `HarnessStoppableToolTest` and `HarnessRunRegistryTest` test
 the parts of a stop; `HarnessFwoUserAgentStopTest` stops runs during the model answer, before the start, during a tool
 call that finishes within the grace period or is cancelled on the MCP server after it, during parallel tool calls and

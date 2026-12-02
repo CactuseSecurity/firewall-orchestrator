@@ -307,9 +307,10 @@ public static class ChatClientFactory
 
     /// <summary>
     /// Returns the options of the OpenAI client: the request timeout instead of the default of 100 seconds (per attempt,
-    /// for a streamed answer per read of the stream), the custom endpoint if one is given, the additional headers, and
-    /// with an error log the policy logging the error answers of the server and the answers to a streamed request that
-    /// are no event stream.
+    /// for a streamed answer per read of the stream), the custom endpoint if one is given, the additional headers, for
+    /// the Responses API the policy accepting timestamps with fractional seconds (see
+    /// <see cref="ResponsesTimestampPolicy"/>), and with an error log the policy logging the error answers of the
+    /// server and the answers to a streamed request that are no event stream.
     /// </summary>
     internal static OpenAIClientOptions CreateOpenAiClientOptions(AiProviderSettings settings, ProviderErrorLog? errorLog = null)
     {
@@ -321,6 +322,10 @@ public static class ChatClientFactory
         if (settings.CustomHeaders.Count > 0)
         {
             clientOptions.AddPolicy(new CustomHeadersPolicy(settings.CustomHeaders), PipelinePosition.PerCall);
+        }
+        if (settings.Provider == AiProvider.OpenAiResponses)
+        {
+            clientOptions.AddPolicy(new ResponsesTimestampPolicy(), PipelinePosition.PerTry);
         }
         if (errorLog != null)
         {

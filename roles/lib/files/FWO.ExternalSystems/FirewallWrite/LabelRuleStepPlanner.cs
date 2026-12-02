@@ -144,22 +144,43 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// A rule of an app (not a common service) needs a side restricted to the hosts of an app, so that labels cannot open
-        /// flows between the hosts of all apps (e.g. "OS: Windows" to "OS: Windows"): each label group of the side contains
-        /// the App label or the label of an app role or app zone (see <see cref="AppBoundLabels"/>). Addresses are not
-        /// checked against the app here, a side of addresses only counts as restricted. Modelling checks the same when the
-        /// connection is saved; this check also covers request data that did not pass the modelling UI.
+        /// The labels of a rule of an app (not a common service) have to fit the label modelling mode, as modelling checks
+        /// them when the connection is saved (see <see cref="ConnectionLabelRules"/>); this check also covers request data
+        /// that did not pass the modelling UI. Rule sides here hold app roles, app zones and network areas as labels too.
+        /// <list type="bullet">
+        /// <item>Standard: each label group of a side the connection does not take over from an interface contains the App
+        /// label of the app of the connection, or only labels of app roles, app zones and network areas.</item>
+        /// <item>App-bound side: one side is restricted to the hosts of an app, i.e. each of its label groups contains the
+        /// App label or the label of an app role or app zone (see <see cref="AppBoundLabels"/>). Addresses are not checked
+        /// against the app here, a side of addresses only counts as restricted.</item>
+        /// </list>
         /// </summary>
-        /// <exception cref="FirewallWriteException">Thrown if neither side is restricted to an app.</exception>
+        /// <exception cref="FirewallWriteException">Thrown if the labels do not fit the mode.</exception>
         private static void CheckAppBound(RuleSide sourceSide, RuleSide destinationSide, FirewallWriteContext context, WfImplTask implTask)
         {
-            if (context.IsCommonService || sourceSide.IsAppBound(context.AppLabelKey) || destinationSide.IsAppBound(context.AppLabelKey))
+            if (context.IsCommonService)
             {
                 return;
             }
-            string appLabel = string.IsNullOrWhiteSpace(context.AppLabelKey) ? "" : $"the {context.AppLabelKey.Trim()} label, ";
+            string appLabelKey = context.AppLabelKey?.Trim() ?? "";
+            if (context.LabelModellingMode == LabelModellingMode.Standard)
+            {
+                AppLabelOfApp appLabel = new(context.AppLabelKey, context.AppLabelValueFormat, context.ExtAppId);
+                if ((context.SourceFromInterface || sourceSide.IsOfApp(appLabel)) && (context.DestinationFromInterface || destinationSide.IsOfApp(appLabel)))
+                {
+                    return;
+                }
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Implementation task {implTask.Id}: a label group " +
+                    $"lacks the {appLabelKey} label of the app {context.ExtAppId}; in the standard label modelling mode each label group " +
+                    "of the connection needs it, so that the rule only narrows down the hosts of the own app.");
+            }
+            if (sourceSide.IsAppBound(context.AppLabelKey) || destinationSide.IsAppBound(context.AppLabelKey))
+            {
+                return;
+            }
+            string appLabelText = appLabelKey.Length == 0 ? "" : $"the {appLabelKey} label, ";
             throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Implementation task {implTask.Id}: neither source nor " +
-                $"destination is restricted to an app; each label group of one side needs {appLabel}an {DynamicIpLabel.kAppRoleKey} or an " +
+                $"destination is restricted to an app; each label group of one side needs {appLabelText}an {DynamicIpLabel.kAppRoleKey} or an " +
                 $"{DynamicIpLabel.kAppZoneKey} label, so that the rule does not open flows between the hosts of all apps.");
         }
 
@@ -188,6 +209,9 @@ namespace FWO.ExternalSystems.FirewallWrite
 
             /// <summary>The labels of each AND-group in group order.</summary>
             public IEnumerable<List<string>> GroupLabels => GroupOrder.Select(group => LabelsOfGroup(group, LabelGroups[group]));
+
+            /// <summary>True if each label group contains the App label of the app or only labels of modelled objects, see <see cref="AppBoundLabels.IsGroupOfApp"/>.</summary>
+            public bool IsOfApp(AppLabelOfApp appLabel) => GroupLabels.All(labels => AppBoundLabels.IsGroupOfApp(labels, appLabel));
 
             /// <summary>True if each label group contains a label that restricts it to an app.</summary>
             public bool IsAppBound(string? appLabelKey) =>

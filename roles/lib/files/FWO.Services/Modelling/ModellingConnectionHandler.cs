@@ -4,6 +4,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Middleware.Client;
 using Microsoft.AspNetCore.Components;
@@ -414,7 +415,8 @@ namespace FWO.Services.Modelling
             }
             if (!IsAppBoundIfLabelled())
             {
-                DisplayMessageInUi(null, userConfig.GetText(EditConnection), userConfig.GetText("E9032"), true);
+                string errorKey = userConfig.LabelModellingMode == LabelModellingMode.Standard ? "E9033" : "E9032";
+                DisplayMessageInUi(null, userConfig.GetText(EditConnection), userConfig.GetText(errorKey), true);
                 return false;
             }
             return true;

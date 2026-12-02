@@ -92,6 +92,9 @@ namespace FWO.Test
             public Device Gateway { get; }
             public bool LabelBasedModelling { get; init; }
 
+            /// <summary>Label modelling mode the firewall write checks the rules against; app-bound side unless a test sets another.</summary>
+            public LabelModellingMode LabelModellingMode { get; init; } = LabelModellingMode.AppBoundSide;
+
             /// <summary>Device type of the management the variance analysis requests for; Guardicore unless a test sets another.</summary>
             public int AnalysedDeviceTypeId { get; init; } = FirewallVendors.kGuardicoreManagement;
 
@@ -139,7 +142,8 @@ namespace FWO.Test
                 }
                 await Handler().CreateMissingImplTasksForTicket(ticket);
                 List<(WfImplTask Task, ModifyFirewallResult Result)> written = [];
-                FirewallWriter writer = new(new ApiFirewallWriteDataSource(Api), new SimulatedFirewallWriteClientFactory(Guardicore.Simulation));
+                ModelledObjectNaming naming = new(null, null, "App", null, LabelModellingMode);
+                FirewallWriter writer = new(new ApiFirewallWriteDataSource(Api, naming), new SimulatedFirewallWriteClientFactory(Guardicore.Simulation));
                 foreach (WfImplTask implTask in requested.SelectMany(reqTask => reqTask.ImplementationTasks))
                 {
                     implTask.Id = nextImplTaskId++;
@@ -322,6 +326,46 @@ namespace FWO.Test
                 Assert.That(Texts(RuleOf(chain.Guardicore, "TCP")["source"]!["labels"]!["or_labels"]![0]!["and_labels"]), Is.EquivalentTo((List<string>)[prod, linux]));
                 Assert.That(second.Requested, Is.Empty);
             });
+        }
+
+        /// <summary>
+        /// In the standard label modelling mode the firewall write only writes a label group with the App label of the app
+        /// of the connection, as modelling does on saving.
+        /// </summary>
+        [Test]
+        public async Task StandardMode_WritesOnlyLabelGroupsWithTheAppLabelOfTheApp()
+        {
+            Chain ownAppChain = StandardModeChain();
+            Chain otherAppChain = StandardModeChain();
+
+            ChainRun written = await ownAppChain.Run([LabelledConnection(kAppId)]);
+            ChainRun refused = await otherAppChain.Run([LabelledConnection("APP-OTHER")]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(written.Failures, Is.Empty);
+                Assert.That(ownAppChain.Guardicore.Rules, Is.Not.Empty);
+                Assert.That(refused.Failures, Does.Contain("App label of the app"));
+                Assert.That(otherAppChain.Guardicore.Rules, Is.Empty);
+            });
+        }
+
+        private static Chain StandardModeChain()
+        {
+            Chain chain = new() { LabelBasedModelling = true, LabelModellingMode = LabelModellingMode.Standard };
+            chain.Guardicore.AddLabel("Stage", "Prod", "2.2.2.0/24");
+            chain.Guardicore.AddLabel("App", kAppId, "2.2.0.0/16");
+            chain.Guardicore.AddLabel("App", "APP-OTHER", "3.3.0.0/16");
+            return chain;
+        }
+
+        /// <summary>The connection with a source of one label group: the App label of the given app and Stage: Prod.</summary>
+        private static ModellingConnection LabelledConnection(string appLabelValue)
+        {
+            ModellingConnection connection = Connection();
+            connection.SourceAppRoles = [];
+            connection.SourceLabels = [ConnLabel(0, "App", appLabelValue), ConnLabel(0, "Stage", "Prod")];
+            return connection;
         }
 
         [Test]

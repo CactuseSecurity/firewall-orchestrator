@@ -23,6 +23,8 @@ namespace FWO.Data.Modelling
         EmptySvcGrps = 23,
         DocumentationOnly = 24,
         ForeignNonProdObjects = 25,
+        // labels that do not fit the label modelling mode, e.g. after it was changed (see ConnectionLabelRules)
+        LabelsNotFittingMode = 26,
 
         VarianceChecked = 31,
         NotImplemented = 32,

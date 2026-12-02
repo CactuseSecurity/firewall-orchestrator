@@ -20,7 +20,12 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// (groupLabelValueFormat); empty or invalid for the default.</param>
     /// <param name="AppLabelKey">Configured key of the App labels (appLabelKey), which restricts a rule side of labels to an
     /// app; null or empty if App labels are not used.</param>
-    public sealed record ModelledObjectNaming(string? ConnectionMarker, string? GroupLabelValueFormat, string? AppLabelKey = null)
+    /// <param name="AppLabelValueFormat">Configured format of the App label values (appLabelValueFormat), by which the App
+    /// label of the app of a connection is recognized; null or empty for the default.</param>
+    /// <param name="LabelModellingMode">Configured label modelling mode (labelModellingMode), which the labels of the rules
+    /// of modelled connections have to fit.</param>
+    public sealed record ModelledObjectNaming(string? ConnectionMarker, string? GroupLabelValueFormat, string? AppLabelKey = null,
+        string? AppLabelValueFormat = null, LabelModellingMode LabelModellingMode = LabelModellingMode.Standard)
     {
         /// <summary>Default marker of modelled connections, as in the default configuration.</summary>
         public const string kDefaultConnectionMarker = "FWOC";
@@ -111,7 +116,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallGatewayRulebases rulebases = gateway == null ? FirewallGatewayRulebases.None : await LoadRulebases(gateway);
             Dictionary<string, string> ruleLayerUids = await LoadRuleLayers(implTask, management);
             WfReqTask? requestTask = await LoadRequestTaskInfo(implTask);
-            (string? connectionMarker, GuardicoreRulesetApp? app) = await LoadModelledConnection(implTask, requestTask, management);
+            ModelledConnectionInfo connectionInfo = await LoadModelledConnection(implTask, requestTask, management);
+            GuardicoreRulesetApp? app = connectionInfo.App;
             bool isGroupTask = kGroupTaskTypes.Contains(implTask.TaskType);
             (string? labelName, string? formerLabelName) = isGroupTask ? GroupLabelNames(implTask, requestTask) : (null, null);
             return new FirewallWriteContext
@@ -126,11 +132,15 @@ namespace FWO.ExternalSystems.FirewallWrite
                     : null,
                 LabelName = labelName,
                 FormerLabelName = formerLabelName,
-                ConnectionMarker = connectionMarker,
+                ConnectionMarker = connectionInfo.Marker,
                 ExtAppId = NonBlank(app?.ExtAppId),
                 AppName = NonBlank(app?.Name),
                 IsCommonService = app?.IsCommonService ?? false,
-                AppLabelKey = objectNaming.AppLabelKey
+                AppLabelKey = objectNaming.AppLabelKey,
+                AppLabelValueFormat = objectNaming.AppLabelValueFormat,
+                LabelModellingMode = objectNaming.LabelModellingMode,
+                SourceFromInterface = connectionInfo.SourceFromInterface,
+                DestinationFromInterface = connectionInfo.DestinationFromInterface
             };
         }
 
@@ -157,16 +167,16 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// its rules (see <see cref="GuardicoreRulesets"/>). The request task data can be changed by
         /// several roles, so the marker has to be exactly the configured marker followed by the connection of the request task
         /// (<c>ConnId</c>), and the connection has to belong to an owner of the request task. Other tasks and tasks without
-        /// marker have none.
+        /// marker have none. The sides the connection takes over from a used interface are read from the stored interface.
         /// </summary>
         /// <exception cref="FirewallWriteException">Thrown if the marker names another connection or the connection does not
         /// exist or belongs to none of the owners of the request task.</exception>
-        private async Task<(string? Marker, GuardicoreRulesetApp? App)> LoadModelledConnection(WfImplTask implTask, WfReqTask? requestTask, Management management)
+        private async Task<ModelledConnectionInfo> LoadModelledConnection(WfImplTask implTask, WfReqTask? requestTask, Management management)
         {
             string? marker = NonBlank(requestTask?.GetAddInfoValue(AdditionalInfoKeys.ConnMarker));
             if (requestTask == null || marker == null || !kRuleTaskTypes.Contains(implTask.TaskType) || !FirewallVendors.WritesLabels(management.DeviceType.Id))
             {
-                return (null, null);
+                return new(null, null, false, false);
             }
             string connectionIdText = NonBlank(requestTask.GetAddInfoValue(AdditionalInfoKeys.ConnId)) ?? "";
             string expectedMarker = $"{objectNaming.EffectiveConnectionMarker}{connectionIdText}".Trim();
@@ -186,8 +196,26 @@ namespace FWO.ExternalSystems.FirewallWrite
                 throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                     $"Implementation task {implTask.Id}: the connection {connectionId} belongs to none of the owners of its request task.");
             }
-            return (marker, new GuardicoreRulesetApp(connection.App.Name, connection.App.ExtAppId, connection.IsCommonService));
+            GuardicoreRulesetApp app = new(connection.App.Name, connection.App.ExtAppId, connection.IsCommonService);
+            (bool sourceFromInterface, bool destinationFromInterface) = await LoadInterfaceSides(connection);
+            return new(marker, app, sourceFromInterface, destinationFromInterface);
         }
+
+        /// <summary>The sides a connection takes over from its used interface: those the interface fills; none without interface.</summary>
+        private async Task<(bool Source, bool Destination)> LoadInterfaceSides(ModellingConnection connection)
+        {
+            if (connection.UsedInterfaceId == null)
+            {
+                return (false, false);
+            }
+            List<ModellingConnection> interfaces = await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getConnectionById,
+                new { id = connection.UsedInterfaceId });
+            ModellingConnection? usedInterface = interfaces.FirstOrDefault();
+            return usedInterface == null ? (false, false) : (usedInterface.SourceFilledOrLabelled(), usedInterface.DestinationFilledOrLabelled());
+        }
+
+        /// <summary>The modelled connection of a rule task: its marker, its app and the sides it takes over from a used interface.</summary>
+        private sealed record ModelledConnectionInfo(string? Marker, GuardicoreRulesetApp? App, bool SourceFromInterface, bool DestinationFromInterface);
 
         /// <summary>
         /// The label a group task writes (<c>LabelName</c>) and the label it renames (<c>FormerLabelName</c>). The request task

@@ -1,5 +1,6 @@
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 
 namespace FWO.ExternalSystems.FirewallWrite
@@ -70,6 +71,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <see cref="FWO.Data.Labelling.AppBoundLabels"/>); null or empty if App labels are not used.
         /// </summary>
         public string? AppLabelKey { get; init; }
+
+        /// <summary>Configured format of the App label values (appLabelValueFormat), by which the App label of the app is recognized.</summary>
+        public string? AppLabelValueFormat { get; init; }
+
+        /// <summary>Configured label modelling mode, which the labels of a rule of a modelled connection have to fit.</summary>
+        public LabelModellingMode LabelModellingMode { get; init; } = LabelModellingMode.Standard;
+
+        /// <summary>True if the modelled connection of a rule task takes its source over from a used interface of another app.</summary>
+        public bool SourceFromInterface { get; init; }
+
+        /// <summary>True if the modelled connection of a rule task takes its destination over from a used interface of another app.</summary>
+        public bool DestinationFromInterface { get; init; }
 
         /// <summary>Layer uid of each existing rule of the task by rule uid, from the imported configuration.</summary>
         public IReadOnlyDictionary<string, string> RuleLayerUids { get; init; } = new Dictionary<string, string>();

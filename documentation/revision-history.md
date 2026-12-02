@@ -94,6 +94,14 @@
   recertifier may read connection labels. Hasura presets actor_id of a modeller's change event from the session, and a
   modeller adds and closes label assignments only with an own change event from the UI, closes only active ones, adds
   no AppRole / AppZone labels and adds labels only while label-based modelling is switched on
+- modelling: configurable label modelling mode (labelModellingMode, issue #5857, Settings - Labels). Standard (default):
+  each label group of the own sides of a connection or interface contains the App label of the current app (recognized
+  by its external app id in the configured value format), so labels only narrow down the hosts of the own app; a new
+  group starts with that App label, which cannot be removed while the group holds other labels, and the side of a used
+  interface belongs to the app of the interface. AppBoundSide: one side restricted to an app (the behaviour before).
+  Common services are exempt. Saving (E9033 / E9032) and the Guardicore rule write check the same rule
+  (ConnectionLabelRules, AppBoundLabels.IsGroupOfApp); connections that no longer fit after a switch are flagged by the
+  variance status analysis (ConState LabelsNotFittingMode, shown in the connection table)
 - settings: new page Settings - Modelling - Labels with all label settings: label-based modelling and the format of the
   group label values (before under Settings - Modelling), key and value format of the App label (before under
   Settings - App Data Import) and the display of labels in rule-based reports (before under Settings - Reporting)

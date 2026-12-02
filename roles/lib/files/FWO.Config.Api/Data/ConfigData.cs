@@ -68,6 +68,9 @@ namespace FWO.Config.Api.Data
         [JsonProperty("labelBasedModelling"), JsonPropertyName("labelBasedModelling")]
         public bool LabelBasedModelling { get; set; } = false;
 
+        [JsonProperty("labelModellingMode"), JsonPropertyName("labelModellingMode")]
+        public LabelModellingMode LabelModellingMode { get; set; } = LabelModellingMode.Standard;
+
         [JsonProperty("maxInitialFetchesRightSidebar"), JsonPropertyName("maxInitialFetchesRightSidebar")]
         public int MaxInitialFetchesRightSidebar { get; set; } = 10;
 

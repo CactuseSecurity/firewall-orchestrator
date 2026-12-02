@@ -27,7 +27,7 @@
                     }
                     <span class="badge rounded-pill text-bg-secondary label-chip">
                         @label.Display()
-                        @if (!ReadOnly)
+                        @if (!ReadOnly && ConnHandler.IsRemovable(IsSource, index, label))
                         {
                             <button type="button" class="btn btn-sm btn-link label-chip-remove" title="@(userConfig.GetText("remove_label"))"
                                     @onclick="() => RemoveLabel(index, label)">

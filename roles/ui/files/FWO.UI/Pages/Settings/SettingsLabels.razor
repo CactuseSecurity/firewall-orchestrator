@@ -26,6 +26,17 @@
                 <input id="cbx_label_based_modelling" type="checkbox" role="switch" class="form-check-input" @bind="configData.LabelBasedModelling">
             </div>
         </SettingsRow>
+        <SettingsRow LabelKey="labelModellingMode" TooltipKey="H5604c" LabelFor="dropdown-input-labelModellingMode">
+            <div class="settings-input-md">
+                <Dropdown Id="labelModellingMode" ElementType="LabelModellingMode" @bind-SelectedElement="configData.LabelModellingMode"
+                          ElementToString="@(mode => userConfig.GetText("label_modelling_mode_" + mode.ToString()))"
+                          Elements="Enum.GetValues<LabelModellingMode>()">
+                    <ElementTemplate Context="mode">
+                        @(userConfig.GetText("label_modelling_mode_" + mode.ToString()))
+                    </ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
         <SettingsRow LabelKey="groupLabelValueFormat" TooltipKey="H5604b" LabelFor="groupLabelValueFormat">
             <input id="groupLabelValueFormat" type="text" maxlength="@LabelValueFormat.kMaxFormatLength" class="form-control form-control-sm settings-input-md" @bind="configData.GroupLabelValueFormat" />
         </SettingsRow>

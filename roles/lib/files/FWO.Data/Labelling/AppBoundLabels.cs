@@ -22,6 +22,29 @@ namespace FWO.Data.Labelling
             return labelKeys.Any(key => IsAppBoundKey(key.Trim(), appKey));
         }
 
+        /// <summary>
+        /// True if an AND-group of labels is restricted to the hosts of the given app in the standard label modelling mode
+        /// (see <see cref="LabelModellingMode.Standard"/>): it contains the App label of the app, or no label a user assigns,
+        /// i.e. only labels of app roles, app zones and network areas, which stand for these objects (e.g. an app role written
+        /// as "AppRole: AR4711-001"). Without App label key or app, a group with an assigned label is never restricted.
+        /// </summary>
+        /// <param name="labelNames">Names "key: value" of the labels of the group.</param>
+        /// <param name="appLabel">The App label settings and the app.</param>
+        public static bool IsGroupOfApp(IEnumerable<string> labelNames, AppLabelOfApp appLabel)
+        {
+            ArgumentNullException.ThrowIfNull(labelNames);
+            ArgumentNullException.ThrowIfNull(appLabel);
+            List<DynamicIpLabel?> labels = [.. labelNames.Select(DynamicIpLabel.FromName)];
+            bool hasAssignedLabel = labels.Exists(label => label == null || !IsObjectKey(label.Key));
+            return !hasAssignedLabel || labels.Exists(label => label != null && appLabel.IsAppLabel(label));
+        }
+
+        /// <summary>True if the key is one FWO writes for a modelled object: AppRole, AppZone or NetworkArea.</summary>
+        private static bool IsObjectKey(string key) =>
+            string.Equals(key, DynamicIpLabel.kAppRoleKey, StringComparison.Ordinal)
+            || string.Equals(key, DynamicIpLabel.kAppZoneKey, StringComparison.Ordinal)
+            || string.Equals(key, DynamicIpLabel.kNetworkAreaKey, StringComparison.Ordinal);
+
         private static bool IsAppBoundKey(string key, string appKey)
         {
             bool isAppKey = appKey.Length > 0 && string.Equals(key, appKey, StringComparison.Ordinal);

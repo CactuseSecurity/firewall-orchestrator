@@ -19,7 +19,7 @@ For a feature-centric, thematically grouped view see
 - New Akamai Guardicore Segmentation import module (Guardicore Management / Gateway): labels become network object groups, rules are split into rulebases following the Guardicore section order, and imported rules carry their source and destination labels.
 - App data import accepts labels per app server (also via `label:<key>` csv columns); every rule and app server gets the **App label** of its owner (CMDB as master, key configurable via the global setting `appLabelKey`).
 - Rule-based reports (rules, resolved/technical, unused, NAT, recertification, app rules and change reports) show rule labels in html, pdf, csv, json and the UI, configurable under Settings - Labels.
-- Label-based modelling: labels can be used as source and destination of connections, interfaces and common services, switched on by the new global setting "Label-based Modelling".
+- Label-based modelling: labels can be used as source and destination of connections, interfaces and common services, switched on by the new global setting "Label-based Modelling". The label modelling mode decides whether each label group needs the App label of the own app (Standard, default) or one side has to be restricted to an app.
 
 ### 9.9.6 - 30.11.2026
 - The provisioning only starts by the state action "Create external requests", no longer directly by the modelling rollout; the action "Create implementation tasks" promotes approved request tasks of an external ticket system to a configurable state (recommended: the state "Create external requests" is attached to), so Tufin can no longer overtake earlier tasks written to the firewall.

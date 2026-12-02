@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
@@ -97,6 +98,7 @@ namespace FWO.Services.Modelling
             foreach (var conn in connections)
             {
                 conn.UpdateProperty(ConState.ForeignNonProdObjects.ToString(), HasForeignNonProdObjects(conn));
+                conn.UpdateProperty(ConState.LabelsNotFittingMode.ToString(), !FitsLabelModellingMode(conn, dummyAppRoleId));
                 if (selection.IsExcluded(conn))
                 {
                     conn.CleanUpVarianceResults();
@@ -117,6 +119,17 @@ namespace FWO.Services.Modelling
             conn.AddProperty(ConState.VarianceChecked.ToString());
             conn.UpdateProperty(ConState.NotImplemented.ToString(), varianceResult.ConnsNotImplemented.Any(c => c.Id == conn.Id));
             conn.UpdateProperty(ConState.VarianceFound.ToString(), varianceResult.RuleDifferences.Any(c => c.ModelledConnection.Id == conn.Id));
+        }
+
+        /// <summary>
+        /// True if the labels of the connection fit the configured label modelling mode, as checked on saving; false flags a
+        /// connection whose owner has to adapt it, e.g. after the mode was changed, as it can neither be saved nor rolled out
+        /// as it is. Not checked while label-based modelling is off.
+        /// </summary>
+        private bool FitsLabelModellingMode(ModellingConnection conn, long dummyAppRoleId)
+        {
+            AppLabelOfApp appLabel = new(userConfig.AppLabelKey, userConfig.AppLabelValueFormat, owner.ExtAppId);
+            return !userConfig.LabelBasedModelling || ModellingConnectionHandler.FitsLabelModellingMode(conn, appLabel, userConfig.LabelModellingMode, dummyAppRoleId);
         }
 
         private bool HasForeignNonProdObjects(ModellingConnection conn)

@@ -26,7 +26,7 @@ namespace FWO.Test
         private const string kSaveButton = "button.btn-primary:not([disabled])";
         private static readonly List<string> kSettingIds =
         [
-            "cbx_label_based_modelling", "groupLabelValueFormat", "appLabelKey", "appLabelValueFormat", "dropdown-input-ruleLabelDisplay",
+            "cbx_label_based_modelling", "dropdown-input-labelModellingMode", "groupLabelValueFormat", "appLabelKey", "appLabelValueFormat", "dropdown-input-ruleLabelDisplay",
             "cbx_showRuleLevelLabels"
         ];
         private static readonly List<string> kSections = ["modelling", "app_labels", "reporting"];

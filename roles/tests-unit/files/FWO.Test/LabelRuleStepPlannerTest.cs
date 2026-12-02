@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using FWO.Basics;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Labelling;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
@@ -28,8 +29,16 @@ namespace FWO.Test
         private static readonly List<string> kHostBlock = ["10.0.0.5/32"];
         private static readonly List<string> kIpv6Blocks = ["2001:db8::/127", "2001:db8::2/128"];
 
+        /// <summary>A rule task context in the app-bound side mode; the standard mode tests set it explicitly.</summary>
         private static FirewallWriteContext Context(string? marker = kMarker, string? appId = kAppId) =>
-            FirewallWriteTestSupport.Context(FirewallVendors.kGuardicoreManagement) with { ConnectionMarker = marker, ExtAppId = appId };
+            FirewallWriteTestSupport.Context(FirewallVendors.kGuardicoreManagement) with
+            {
+                ConnectionMarker = marker,
+                ExtAppId = appId,
+                LabelModellingMode = LabelModellingMode.AppBoundSide
+            };
+
+        private static FirewallWriteContext StandardContext() => Context() with { LabelModellingMode = LabelModellingMode.Standard, AppLabelKey = "App" };
 
         private static WfImplElement Label(string name, ElemFieldType field) => new() { GroupName = name, Field = field.ToString(), ImplAction = nameof(RequestAction.create) };
 
@@ -248,6 +257,65 @@ namespace FWO.Test
             FirewallWriteException exception = Assert.Throws<FirewallWriteException>(() => Plan(allWindows, Context() with { AppLabelKey = " App " }))!;
 
             Assert.That(exception.Message, Does.Contain("restricted to an app").And.Contain("the App label").And.Contain("AppRole").And.Contain("AppZone"));
+        }
+
+        /// <summary>
+        /// In the standard mode each label group of both sides needs the App label of the app of the connection; groups of
+        /// app roles, app zones and network areas and sides of addresses are no assigned labels and need none.
+        /// </summary>
+        [Test]
+        public void StandardMode_EachLabelGroupNeedsTheAppLabelOfTheApp()
+        {
+            WfImplTask ownApp = LabelOnlyTask(GroupLabel("App: APP-1234 & Role: Web", "App: APP-1234", ElemFieldType.source),
+                GroupLabel("App: APP-1234 & Role: Web", "Role: Web", ElemFieldType.source), Label("App: APP-1234", ElemFieldType.destination));
+            WfImplTask otherApp = LabelOnlyTask(GroupLabel("App: APP-9999 & Role: Web", "App: APP-9999", ElemFieldType.source),
+                GroupLabel("App: APP-9999 & Role: Web", "Role: Web", ElemFieldType.source), Label("App: APP-1234", ElemFieldType.destination));
+            WfImplTask freeDestination = LabelOnlyTask(Label("App: APP-1234", ElemFieldType.source), Label("OS: Windows", ElemFieldType.destination));
+            WfImplTask objectLabels = LabelOnlyTask(Label("AppRole: AR1234-001", ElemFieldType.source), Label("NetworkArea: NA10", ElemFieldType.destination));
+            WfImplTask addresses = LabelOnlyTask(Label("App: APP-1234", ElemFieldType.source),
+                FirewallWriteTestSupport.Network("host", "10.0.0.5", "10.0.0.5", ElemFieldType.destination));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Kind(() => Plan(ownApp, StandardContext())), Is.Null);
+                Assert.That(Kind(() => Plan(otherApp, StandardContext())), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(Kind(() => Plan(freeDestination, StandardContext())), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData), "both sides");
+                Assert.That(Kind(() => Plan(freeDestination, Context() with { AppLabelKey = "App" })), Is.Null, "free in the app-bound side mode");
+                Assert.That(Kind(() => Plan(objectLabels, StandardContext())), Is.Null);
+                Assert.That(Kind(() => Plan(addresses, StandardContext())), Is.Null);
+                Assert.That(Kind(() => Plan(ownApp, StandardContext() with { AppLabelKey = null })), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData),
+                    "without App label key no group can hold it");
+            });
+        }
+
+        [Test]
+        public void StandardMode_InterfaceSidesAndCommonServicesAreExempt()
+        {
+            WfImplTask interfaceSource = LabelOnlyTask(Label("App: APP-9999", ElemFieldType.source), Label("App: APP-1234", ElemFieldType.destination));
+
+            FirewallWriteException exception = Assert.Throws<FirewallWriteException>(() => Plan(interfaceSource, StandardContext()))!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception.Message, Does.Contain("App label of the app APP-1234"));
+                Assert.That(Kind(() => Plan(interfaceSource, StandardContext() with { SourceFromInterface = true })), Is.Null);
+                Assert.That(Kind(() => Plan(interfaceSource, StandardContext() with { DestinationFromInterface = true })), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(Kind(() => Plan(interfaceSource, StandardContext() with { IsCommonService = true })), Is.Null);
+            });
+        }
+
+        [Test]
+        public void StandardMode_RecognizesTheAppLabelInTheConfiguredValueFormat()
+        {
+            WfImplTask formatted = LabelOnlyTask(Label("App: Renamed (APP-1234)", ElemFieldType.source), Label("App: Billing (APP-1234)", ElemFieldType.destination));
+            WfImplTask otherFormat = LabelOnlyTask(Label("App: Renamed (APP-1234)", ElemFieldType.source), Label("App: APP-1234 Billing", ElemFieldType.destination));
+            FirewallWriteContext context = StandardContext() with { AppLabelValueFormat = "{name} ({id})" };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Kind(() => Plan(formatted, context)), Is.Null, "the id in the format, whatever the name");
+                Assert.That(Kind(() => Plan(otherFormat, context)), Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+            });
         }
 
         /// <summary>A side of addresses only is not checked against the app and counts as restricted.</summary>

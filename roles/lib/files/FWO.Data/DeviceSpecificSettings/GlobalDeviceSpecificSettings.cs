@@ -22,6 +22,7 @@ public class GlobalDeviceSpecificSettings
 
     /// <summary>Format of the ruleset of the rules of a common service, e.g. "ComSvc {id}"; see <see cref="RulesetNameFormats"/>.</summary>
     public string CommonServiceRulesetNameFormat { get; set; } = RulesetNameFormats.kDefaultCommonService;
+    public Dictionary<string, string> CheckPointLayerGuardZoneNameReplacements { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public ProvisioningLoggingMode RuleLoggingOverride { get; set; } = ProvisioningLoggingMode.Log;
 

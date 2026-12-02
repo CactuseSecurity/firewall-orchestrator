@@ -17,6 +17,7 @@ namespace FWO.Ui.Pages.Settings
         Text,
         TemplateText,
         StringList,
+        CheckPointLayerGuardZoneNameReplacements,
         Credential,
         FirewallEndpoint,
         FirewallTemplate,
@@ -223,6 +224,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_cp_layer_guard_section_name_template", "H5199y" },
             { "dss_ruleset_name_format", "H5200e" },
             { "dss_common_service_ruleset_name_format", "H5200f" },
+            { "dss_cp_layer_guard_zone_name_replacements", "H5199ya" },
             { "dss_common_service_separation", "H5196" },
             { "dss_zone_from", "H5198" },
             { "dss_sc_url", "H5198a" },
@@ -314,6 +316,7 @@ namespace FWO.Ui.Pages.Settings
             RulesetNameFormatField(DeviceSpecificSettingKeys.RulesetNameFormat, "dss_ruleset_name_format", s => s.RulesetNameFormat),
             RulesetNameFormatField(DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "dss_common_service_ruleset_name_format",
                 s => s.CommonServiceRulesetNameFormat),
+            CheckPointLayerGuardZoneNameReplacementsField(),
             EnumField(DeviceSpecificSettingKeys.RuleLoggingOverride, "dss_logging", s => s.RuleLoggingOverride,
                 EnumOptions(
                     (ProvisioningLoggingMode.Log, "dss_opt_log"),
@@ -768,6 +771,19 @@ namespace FWO.Ui.Pages.Settings
                 Read = get,
                 SetOverride = (changes, value) => changes.Set(key, (string)DeviceSpecificSettingValueRules.Normalize(key, value))
             };
+        /// <summary>Creates the LayerGuard zone-name substring replacement field.</summary>
+        private static DeviceSpecificFieldDefinition CheckPointLayerGuardZoneNameReplacementsField() => new()
+        {
+            Key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            LabelTextKey = "dss_cp_layer_guard_zone_name_replacements",
+            HelpTextKey = HelpKey("dss_cp_layer_guard_zone_name_replacements"),
+            Kind = DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements,
+            Read = settings => CheckPointLayerGuardZoneNameReplacementsEditorValue.Serialize(
+                settings.CheckPointLayerGuardZoneNameReplacements),
+            SetOverride = (changes, value) => changes.Set(
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+                CheckPointLayerGuardZoneNameReplacementsEditorValue.ToDictionary(value))
+        };
 
         /// <summary>Checks the template with the value rules shared with the import.</summary>
         private static string ValidateCheckPointLayerGuardSectionNameTemplate(string value) =>

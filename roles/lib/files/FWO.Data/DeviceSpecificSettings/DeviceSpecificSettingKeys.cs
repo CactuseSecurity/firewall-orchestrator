@@ -29,6 +29,8 @@ public static class DeviceSpecificSettingKeys
     /// <summary>Format of the ruleset of the rules of a common service, see <see cref="RulesetNameFormats"/>.</summary>
     public static readonly DeviceSpecificSettingKey<string> CommonServiceRulesetNameFormat =
         new("commonServiceRulesetNameFormat", ManagerScopeTypes);
+    public static readonly DeviceSpecificSettingKey<Dictionary<string, string>> CheckPointLayerGuardZoneNameReplacements =
+        new("checkPointLayerGuardZoneNameReplacements", AllScopeTypes);
 
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
@@ -166,6 +168,7 @@ public static class DeviceSpecificSettingKeys
         CheckPointLayerGuardSectionNameTemplate,
         RulesetNameFormat,
         CommonServiceRulesetNameFormat,
+        CheckPointLayerGuardZoneNameReplacements,
         RuleLoggingOverride,
         ServiceObjectCreation,
         AddressObjectCreation,

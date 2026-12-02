@@ -477,6 +477,85 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         });
     }
 
+    [Test]
+    public async Task ApprovalTaskDetailsView_ListViewShowsRuleTasksInAccessTable()
+    {
+        await using BunitContext context = CreateListContext();
+        WfHandler handler = CreateHandler();
+        handler.ActTicket.Tasks.Add(new WfReqTask
+        {
+            Id = 73,
+            StateId = 2,
+            Title = "list rule delete",
+            TaskType = WfTaskType.rule_delete.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-73" }]
+        });
+        handler.ActTicket.Tasks.Add(new WfReqTask { Id = 74, StateId = 2, Title = "list rule modify", TaskType = WfTaskType.rule_modify.ToString() });
+
+        IRenderedComponent<ApprovalTaskDetailsView> listView = RenderListView(context, handler);
+        string accessTable = listView.Find(".approval-task-list[data-table=\"Access\"]").OuterHtml;
+        string otherTable = listView.Find(".approval-task-list[data-table=\"Other\"]").OuterHtml;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(listView.FindAll(".approval-task-list[data-table=\"Access\"] tbody tr"), Has.Count.EqualTo(3));
+            Assert.That(accessTable, Does.Contain("list rule delete"));
+            Assert.That(accessTable, Does.Contain("list rule modify"));
+            Assert.That(accessTable, Does.Contain("rule-73"));
+            Assert.That(ColumnPosition(accessTable, FWO.Ui.Services.ApprovalTaskListRowBuilder.kRuleUid), Is.GreaterThanOrEqualTo(0));
+            Assert.That(otherTable, Does.Not.Contain("list rule"));
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_CardViewShowsRuleTasksReadOnlyWithRuleUidAndDevice()
+    {
+        await using BunitContext context = CreateListContext();
+        WfReqTask ruleDelete = new()
+        {
+            Id = 81,
+            StateId = 2,
+            Title = "card rule delete",
+            TaskType = WfTaskType.rule_delete.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-81", DeviceId = 5 }]
+        };
+        WfReqTask ruleModify = new()
+        {
+            Id = 82,
+            StateId = 2,
+            Title = "card rule modify",
+            TaskType = WfTaskType.rule_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-82", DeviceId = 6 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "modified-client", IpString = "10.0.0.8" }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 800, Tasks = [ruleDelete, ruleModify] } };
+        handler.Devices.Add(new Device { Id = 5, Name = "fw-five" });
+
+        IRenderedComponent<ApprovalTaskDetailsView> cardView = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.WfHandler, handler)
+            .Add(p => p.States, new WfStateDict { Name = { [2] = "Approval" } }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cardView.Markup, Does.Contain("card rule delete"));
+            Assert.That(cardView.Markup, Does.Contain("card rule modify"));
+            Assert.That(cardView.FindAll(".approval-task-rule-row"), Has.Count.EqualTo(2));
+            Assert.That(cardView.Markup, Does.Contain("rule-81"));
+            Assert.That(cardView.Markup, Does.Contain("rule-82"));
+            // the device name if known, otherwise its id
+            Assert.That(cardView.Markup, Does.Contain("fw-five"));
+            Assert.That(cardView.FindAll(".approval-task-rule-row")[1].TextContent, Does.Contain("6"));
+            // only the rule modify task shows rule content: its source and destination tables
+            Assert.That(cardView.FindAll("table.approval-task-network-table"), Has.Count.EqualTo(2));
+            Assert.That(cardView.Markup, Does.Contain("modified-client"));
+            Assert.That(cardView.FindAll("button.approval-task-display-toggle"), Has.Count.EqualTo(1));
+        });
+    }
+
     private static int ColumnPosition(string markup, string columnKey)
     {
         return markup.IndexOf($"data-column-key=\"{columnKey}\"", StringComparison.Ordinal);

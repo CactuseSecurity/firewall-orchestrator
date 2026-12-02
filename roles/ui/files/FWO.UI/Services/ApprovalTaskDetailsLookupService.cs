@@ -52,13 +52,18 @@ internal sealed class ApprovalTaskDetailsLookupService
         }
     }
 
+    /// <summary>
+    /// Returns the displayed request tasks, grouped into single tasks and bundles displayed as one. Rule modify and rule
+    /// delete tasks are shown read-only with the access tasks.
+    /// </summary>
     internal IEnumerable<List<WfReqTask>> GetTaskGroups()
     {
         IEnumerable<WfReqTask> tasks = context.WfHandler.ActTicket.Tasks
             .Where(task => task.TaskType == WfTaskType.access.ToString()
                 || task.TaskType == WfTaskType.generic.ToString()
                 || task.TaskType == WfTaskType.new_interface.ToString()
-                || WfObjectTaskHelper.IsManagementObjectTask(task.TaskType));
+                || WfObjectTaskHelper.IsManagementObjectTask(task.TaskType)
+                || ApprovalTaskListRowBuilder.IsRuleChangeTask(task));
 
         return TaskBundleHelper.GroupTasks(tasks, context.UserConfig);
     }

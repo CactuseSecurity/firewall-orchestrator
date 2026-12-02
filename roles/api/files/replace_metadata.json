@@ -1700,6 +1700,42 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -1715,6 +1751,42 @@
                   "comment": ""
                 },
                 {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -1726,6 +1798,114 @@
                       "removed_date"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "nwgrp_hash",
+                      "state",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 }
@@ -1780,6 +1960,68 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "nwgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "nwobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -1791,6 +2033,68 @@
                   "comment": ""
                 },
                 {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "nwgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "nwobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -1798,6 +2102,192 @@
                       "nwobj_id"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "nwgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "nwobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "nwgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "nwobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "nwgrp_id",
+                      "nwobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "nwgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "nwobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 }
@@ -2205,6 +2695,42 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -2220,6 +2746,42 @@
                   "comment": ""
                 },
                 {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -2231,6 +2793,114 @@
                       "removed_date"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "show_in_request_module",
+                      "name",
+                      "state",
+                      "svcgrp_hash",
+                      "removed_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "show_in_request_module": {
+                            "_eq": true
+                          }
+                        },
+                        {
+                          "removed_date": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "state": {
+                            "_in": [
+                              "requested",
+                              "implemented"
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 }
@@ -2285,6 +2955,68 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "svcgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "svcobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -2296,6 +3028,68 @@
                   "comment": ""
                 },
                 {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "svcgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "svcobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
@@ -2303,6 +3097,192 @@
                       "svcobj_id"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "svcgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "svcobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "svcgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "svcobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "svcgrp_id",
+                      "svcobj_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "svcgroup": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "svcobject": {
+                            "_and": [
+                              {
+                                "show_in_request_module": {
+                                  "_eq": true
+                                }
+                              },
+                              {
+                                "removed_date": {
+                                  "_is_null": true
+                                }
+                              },
+                              {
+                                "state": {
+                                  "_in": [
+                                    "requested",
+                                    "implemented"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 }
@@ -2665,7 +3645,7 @@
                       "column": "flow_timeobj_id",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -12949,7 +13929,7 @@
                       "column": "removed",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -12961,7 +13941,7 @@
                       "column": "created",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -14952,7 +15932,7 @@
                       "column": "mgm_id",
                       "table": {
                         "name": "time_object",
-                        "schema": "public"
+                        "schema": "firewall"
                       }
                     }
                   }
@@ -30261,7 +31241,13 @@
             {
               "table": {
                 "name": "time_object",
-                "schema": "public"
+                "schema": "firewall"
+              },
+              "configuration": {
+                "column_config": {},
+                "custom_column_names": {},
+                "custom_name": "time_object",
+                "custom_root_fields": {}
               },
               "object_relationships": [
                 {

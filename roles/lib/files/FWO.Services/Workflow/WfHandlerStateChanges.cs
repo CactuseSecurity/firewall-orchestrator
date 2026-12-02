@@ -80,6 +80,7 @@ namespace FWO.Services.Workflow
                 emailBundleStarted = true;
 
                 await UpdateRequestTasksFromTicket(approvalComment: promotionComment);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 // In the request phase, task actions execute in middleware and
                 // may promote the task and ticket further. The UI still holds
                 // the pre-action task state here, so deriving the ticket from
@@ -117,6 +118,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Promotes lower request tasks and approvals before persisting the requested ticket state.
+        /// In the planning phase, the implementation tasks are raised to their request task state as well.
         /// </summary>
         /// <remarks>
         /// The request tasks are written before the ticket, so the ticket is first checked to be still in the state this
@@ -143,6 +145,7 @@ namespace FWO.Services.Workflow
 
                 await UpdateRequestTasksFromTicket(targetTicketStateId: targetTicketStateId,
                     approvalComment: promotionComment, storedTicket: storedTicket);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 ActTicket.StateId = targetTicketStateId;
                 bool promoted = await UpdateActTicketState();
 
@@ -408,6 +411,7 @@ namespace FWO.Services.Workflow
             StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             await UpdateReqTaskAndApprovalStatesFromTicket(ActReqTask, reqTaskMatrix, ActReqTask.StateId);
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler);
+            await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
         }
 
@@ -945,22 +949,6 @@ namespace FWO.Services.Workflow
             {
                 // due to actions the impl task may not be assigned
                 ActReqTask.ImplementationTasks.Add(ActImplTask);
-            }
-        }
-
-        private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
-        {
-            if (dbAcc != null)
-            {
-                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
-                // only read the stored ticket when there is something to write, and then only once
-                WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
-                foreach (WfImplTask impltask in tasksToUpgrade)
-                {
-                    impltask.StateId = reqTask.StateId;
-                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
-                }
             }
         }
 

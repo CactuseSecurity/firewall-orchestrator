@@ -272,12 +272,14 @@
       (app_ip_test_mapping_source.query_result | map(attribute='config_value') | first | default('0'))
       in app_ip_test_processing_mapping_sources
 
-  # owner deletion cascades to the app servers, responsibles and owner change log of the test app.
+  # owner deletion cascades to the app servers, responsibles and owner change log of the test app. Its App label
+  # value is deleted with it (found through label_value.owner_id, which the owner deletion would set to null), which
+  # cascades to the assignments of the label; the label change events of the owner imports go with these imports.
   # The owner import controls are only deleted if no mapping of another owner refers to them - deleting them
   # would cascade to that mapping, so the cleanup deletes nothing instead and fails.
   # Single statement: the owner imports are found through the owner change log, which the owner deletion removes.
   # Log entries are matched by the unique names of the test only, never by its ips.
-  - name: delete the test app with its app servers, owner imports and log entries
+  - name: delete the test app with its app servers, App label, owner imports and log entries
     postgresql_query:
       db: "{{ fworch_db_name }}"
       query: >
@@ -293,6 +295,10 @@
         ), deleted_history AS (
           DELETE FROM change_history
           WHERE app_id IN (SELECT id FROM test_owners) AND (SELECT refs FROM foreign_mappings) = 0
+          RETURNING 1
+        ), deleted_app_labels AS (
+          DELETE FROM labelling.label_value
+          WHERE owner_id IN (SELECT id FROM test_owners) AND (SELECT refs FROM foreign_mappings) = 0
           RETURNING 1
         ), deleted_owners AS (
           DELETE FROM owner
@@ -312,6 +318,7 @@
         )
         SELECT (SELECT refs FROM foreign_mappings) AS foreign_mapping_refs,
           (SELECT count(*) FROM deleted_history) AS deleted_history_entries,
+          (SELECT count(*) FROM deleted_app_labels) AS deleted_app_labels,
           (SELECT count(*) FROM deleted_owners) AS deleted_owners,
           (SELECT count(*) FROM deleted_owner_imports) AS deleted_owner_imports,
           (SELECT count(*) FROM deleted_log_entries) AS deleted_log_entries;
@@ -391,12 +398,14 @@
           (SELECT count(*) FROM owner WHERE app_id_external = %s OR import_source = %s) AS owners,
           (SELECT count(*) FROM owner_network WHERE import_source = %s) AS app_servers,
           (SELECT count(*) FROM management WHERE mgm_name = %s) AS managements,
+          (SELECT count(*) FROM labelling.label_value WHERE strpos(value, %s) > 0) AS app_labels,
           (SELECT count(*) FROM credential WHERE credential_name = %s) AS credentials;
       positional_args:
         - "{{ app_ip_test_ext_app_id }}"
         - "{{ app_ip_test_import_source }}"
         - "{{ app_ip_test_import_source }}"
         - "{{ app_ip_test_mgm_name }}"
+        - "{{ app_ip_test_ext_app_id }}"
         - "{{ app_ip_test_credential_name }}"
     become_user: postgres
     register: app_ip_test_leftovers
@@ -410,6 +419,7 @@
         - app_ip_test_leftovers.query_result.0.owners == 0
         - app_ip_test_leftovers.query_result.0.app_servers == 0
         - app_ip_test_leftovers.query_result.0.managements == 0
+        - app_ip_test_leftovers.query_result.0.app_labels == 0
         - app_ip_test_leftovers.query_result.0.credentials == 0
       fail_msg: >
         The app server ip change test left data behind.

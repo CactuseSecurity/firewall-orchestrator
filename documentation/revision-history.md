@@ -16,6 +16,7 @@
 - installer: the database records which upgrade scripts were applied (table `db_upgrade_history`) and each installer run (table `installation_history`), both internal and not exposed through the API (#5838)
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
   - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+- dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
 
 ## 9.9.7 - 30.11.2026
 

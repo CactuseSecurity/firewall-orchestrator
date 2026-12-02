@@ -47,6 +47,12 @@ namespace FWO.Services.Workflow
         public int ApprovalLowestEndState;
 
         /// <summary>
+        /// Outcomes of the approval phase: the states of the approval phase matrix from its lowest end state on (e.g. 99
+        /// "approved" and 610 "rejected"). An approval ends in one of these states.
+        /// </summary>
+        public HashSet<int> ApprovalEndStates = [];
+
+        /// <summary>
         /// Lowest end state of the implementation phase: a task in this state or above is implemented or finished
         /// otherwise, e.g. rejected, so it is not written to a firewall or handed to an external ticket system again.
         /// </summary>
@@ -88,6 +94,7 @@ namespace FWO.Services.Workflow
             ExclusiveVisibilityGroupIds = [.. glbStateMatrix.GlobalMatrix[phase].ExclusiveVisibilityGroupIds];
             AutomaticOnlyStates = preloadedStates.Where(state => state.AutomaticOnly).Select(state => state.Id).ToHashSet();
             ApprovalLowestEndState = glbStateMatrix.GlobalMatrix[WorkflowPhases.approval].LowestEndState;
+            ApprovalEndStates = GetApprovalEndStates(glbStateMatrix.GlobalMatrix[WorkflowPhases.approval]);
             foreach (var phas in glbStateMatrix.GlobalMatrix)
             {
                 PhaseActive.Add(phas.Key, glbStateMatrix.GlobalMatrix[phas.Key].Active);
@@ -111,6 +118,17 @@ namespace FWO.Services.Workflow
                 ? planningMatrix.LowestEndState
                 : null;
             ImplementationReadyState = GetImplementationReadyState(glbStateMatrix.GlobalMatrix, MinImplTasksNeeded);
+        }
+
+        /// <summary>
+        /// Returns the states of the approval phase matrix (sources and targets of its transitions) from its lowest end state on.
+        /// </summary>
+        /// <param name="approvalMatrix">Matrix of the approval phase.</param>
+        public static HashSet<int> GetApprovalEndStates(StateMatrix approvalMatrix)
+        {
+            return [.. approvalMatrix.Matrix.Keys
+                .Concat(approvalMatrix.Matrix.Values.SelectMany(targetStates => targetStates))
+                .Where(state => state >= approvalMatrix.LowestEndState)];
         }
 
         /// <summary>

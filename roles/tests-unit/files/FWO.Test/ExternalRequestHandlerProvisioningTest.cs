@@ -146,7 +146,7 @@ namespace FWO.Test
             return new GlobalDeviceSpecificSettings { ImplementationMode = ProvisioningImplementationMode.Manual };
         }
 
-        /// <summary>A finished firewall write of the first request task released by a button.</summary>
+        /// <summary>A finished firewall write of the first request task released by a button writing manual targets.</summary>
         private static ExternalRequest FinishedRequestReleasingTheFirstRequestTask()
         {
             return new ExternalRequest
@@ -160,12 +160,27 @@ namespace FWO.Test
             };
         }
 
-        private static ExternalRequestHandler CreateHandler(ProvisioningApiConn apiConnection, GlobalDeviceSpecificSettings settings)
+        /// <summary>A finished request that created a group with new objects, after which the next request may wait some cycles.</summary>
+        private static ExternalRequest FinishedGroupCreationWithNewObjects()
+        {
+            return new ExternalRequest
+            {
+                Id = 3,
+                TicketId = kTicketId,
+                TaskNumber = 1,
+                ExtRequestType = WfTaskType.group_create.ToString(),
+                ExtRequestState = ExtStates.ExtReqDone.ToString(),
+                ExtRequestContent = "{\"object_updated_status\":\"NEW\"}"
+            };
+        }
+
+        private static ExternalRequestHandler CreateHandler(ProvisioningApiConn apiConnection, GlobalDeviceSpecificSettings settings, int waitCycles = 0)
         {
             SimulatedUserConfig userConfig = new()
             {
                 ReqPriorities = ExtTicketHandlerTest.reqPrios,
-                ModNamingConvention = ExtTicketHandlerTest.namingConvention
+                ModNamingConvention = ExtTicketHandlerTest.namingConvention,
+                ExternalRequestWaitCycles = waitCycles
             };
             return new ExternalRequestHandler(userConfig, apiConnection, null)
             {
@@ -327,7 +342,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task StartProvisioning_ManualTarget_CreatesNothing()
+        public async Task StartProvisioning_ManualTarget_WritesNothingAndWaitsForAPerson()
         {
             ProvisioningApiConn apiConnection = new(Ticket());
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
@@ -337,12 +352,14 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result, Is.True);
-                Assert.That(apiConnection.CreatedRequests, Is.Empty);
+                Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables")?.ToString(), Does.Contain("\"WaitForPerson\":[1]"));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kImplTaskId));
             });
         }
 
         [Test]
-        public async Task StartProvisioning_ManualTargetByButton_WritesItAndRemembersTheRelease()
+        public async Task StartProvisioning_ButtonWritingManualTargets_WritesTheManualTargetAndRemembersTheRelease()
         {
             ProvisioningApiConn apiConnection = new(Ticket());
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
@@ -359,7 +376,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task StartProvisioning_ScopeTaskByButton_RemembersItsNumber()
+        public async Task StartProvisioning_RequestTaskButtonWritingManualTargets_RemembersItsNumber()
         {
             ProvisioningApiConn apiConnection = new(Ticket());
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
@@ -387,17 +404,19 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task StartProvisioning_AfterAReleasedRequest_LeavesManualTargetsOfOtherRequestTasksToAPerson()
+        public async Task StartProvisioning_AfterAReleasedRequest_WaitsForManualTargetsOfOtherRequestTasksKeepingTheRelease()
         {
             ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks(kDoneStateId));
             using ExternalRequestHandler handler = CreateHandler(apiConnection, ManualSettings());
 
-            bool result = await handler.StartProvisioning(kTicketId, null, FinishedRequestReleasingTheFirstRequestTask());
+            await handler.StartProvisioning(kTicketId, null, FinishedRequestReleasingTheFirstRequestTask());
 
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
             Assert.Multiple(() =>
             {
-                Assert.That(result, Is.True);
-                Assert.That(apiConnection.CreatedRequests, Is.Empty);
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kOtherReqTaskImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "extQueryVariables"), Is.EqualTo("{\"WaitForPerson\":[1],\"ManagementId\":[1],\"ButtonRelease\":[1]}"),
+                    "the release is kept for the provisioning after the wait");
             });
         }
 
@@ -507,6 +526,40 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.False);
                 Assert.That(apiConnection.CreatedRequests, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_FirewallWriteAfterGroupChange_HasNoWaitCycles()
+        {
+            ProvisioningApiConn apiConnection = new(TicketWithTwoManualRequestTasks());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, new GlobalDeviceSpecificSettings(), 3);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, FinishedGroupCreationWithNewObjects());
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.EqualTo(kSecondImplTaskId));
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "waitCycles"), Is.EqualTo(0));
+            });
+        }
+
+        [Test]
+        public async Task StartProvisioning_ExternalTicketSystemAfterGroupChange_KeepsTheWaitCycles()
+        {
+            ProvisioningApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection, ExternalTicketSystemSettings(), 3);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, FinishedGroupCreationWithNewObjects());
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.CreatedRequests, Has.Count.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "implTaskId"), Is.Null);
+                Assert.That(Variable(apiConnection.CreatedRequests[0], "waitCycles"), Is.EqualTo(3));
             });
         }
 

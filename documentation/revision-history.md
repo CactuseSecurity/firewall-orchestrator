@@ -1,6 +1,38 @@
 # Firewall Orchestrator Revision History
 
-## 9.9.6 - 29.11.2026
+## 9.9.8 - 01.12.2026
+
+- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
+  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
+  - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
+  - buttons: offered on a ticket or request task, "Create external requests" writes implementation tasks on targets set to manual only if its new action setting "Also write implementation tasks on targets set to manual" is set (default: no, the button starts the implementation like the state does); the button on a single implementation task always writes its task. While the ticket waits, such a button ends the wait, and the implementation continues afterwards; if such a write is rejected, the following tasks are rejected as in the order. The button on an implementation task only releases this task (before: its whole request task)
+  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
+  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the query variables and lock
+- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
+- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
+  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
+  - a covered task finished by hand no longer gets the rule installed on its gateway
+- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
+
+## 9.9.7 - 30.11.2026
+
+- build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md
+- workflow: the provisioning no longer writes the same implementation task again after a finished firewall write whose task is still not finished, e.g. because the external state ExtReqDone is mapped to an internal state below the end state of the implementation phase; it stops with a workflow alert naming the external state mapping
+- workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
+  - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
+  - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
+- database: the table `time_object` moves from the `public` to the `firewall` schema, like the other firewall configuration tables in 9.2.1 (#5493)
+  - the GraphQL names (`time_object`, `time_objects`) stay unchanged, API clients are not affected
+  - direct SQL access needs `firewall.time_object` instead of `public.time_object`; unqualified references still work through the search path of the database
+- workflow fix: the approval task details no longer fail for workflow roles when loading the flow group lookup (since 9.9.1, #5864)
+  - API: the workflow roles (requester, approver, planner, implementer, reviewer) can read `flow.nwgroup`, `flow.svcgroup` and their member tables, limited to offered, not retired, live entries like the flow objects; a member is visible only when its group and its object are
+  - a failing catalog lookup in the elements editor is now reported, and the editor stays usable with the data loaded so far
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
+
+## 9.9.6 - 30.11.2026
 
 - CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
 - dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
@@ -20,6 +52,13 @@
   - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
   - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
   - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+- request workflow: start of the provisioning, so Tufin SecureChange no longer overtakes earlier tasks written to the firewall (#5750)
+  - behaviour change: the provisioning only starts by the state action "Create external requests", the rollout of the modelling no longer starts it directly; after the upgrade an administrator has to attach the action, recommended at the end state of the last active phase before the implementation ("Approved" by default, "Planned" with planning phase; "To Implement" only works once transitions to it are added to the state matrices), otherwise nothing is handed to Tufin SecureChange or written to firewalls
+  - the state action "Create implementation tasks" also promotes approved request tasks handed to an external ticket system to a configurable state (default: the lowest input state of the implementation, recommended: the state "Create external requests" is attached to; parameter `external_ticket_system_target_state_id`), as that system plans them itself, so they no longer hold the ticket in the planning; the editor refuses a state below the lowest input state of the implementation or the end state of an active planning or verification phase, and points out a missing state whose default would stay inside such a phase
+  - responses of Tufin SecureChange only move the state of a request task forward, except for a rejection
+  - the state "in progress" reported by Tufin SecureChange is taken over into the request tasks again (mapping of the external state `ExtReqInProgress`, optional); only a change of the state updates the ticket, a request staying in progress does not
+  - middleware REST API: `POST ExternalRequest` (reinit of the external requests of a ticket) is restricted to admins; modellers no longer start the provisioning directly
+  - with "Consider visibility" switched on, the state actions of a ticket (e.g. "Create implementation tasks", "Create external requests") act on the whole ticket, including request tasks hidden from the user who triggers them; before, such tasks (e.g. object tasks hidden from a member of an exclusive visibility group) got no implementation tasks and were not provisioned, and the actions were refused when the ticket state itself was hidden from the user. The user still has to see at least one task of the ticket or be assigned to one of its tasks or approvals, also through a group
 - workflow UI: access task view, list view and planning view offer the configured task actions per task (card header, actions column; in the planning view also for implementation tasks), applied to all tasks of a bundle displayed as one; the action "Bundle tasks" is only offered on ticket level
 - workflow UI: new planning edit mode "List view" showing request and implementation tasks as table rows in the tables of the approval list view (without compliance); a header button switches between all tasks and only implementation tasks, adapting the columns; bundles displayed as one form one row (list view) or card (planning view) together with the implementation tasks of all their tasks
 - UI fix: the All tab of the right sidebar no longer lists several versions of the same object, service or user in rule reports (#4730)
@@ -37,6 +76,11 @@
   - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
   - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
   - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
+- workflow: new state action event "While set" and rollout check of implemented tickets (#5717)
+  - state actions with event "While set" are performed by a middleware job in a configurable interval (new setting on the state actions page, default 10 minutes, 0 disables) for every ticket in the state; only the auto-forward with scope ticket can use this event, other action types would send emails or write data on every run
+  - the conditional auto-forward offers the new check "Rollout check": it passes when every management involved in the ticket has been imported successfully by a rule import started after the implementation was completed (latest stop date of the implementation tasks); sub-managements are covered by the import of their super management; the result is recorded as a ticket comment when the ticket is moved
+  - the conditional auto-forward gets an optional error state with error conditions, which apply only when the check has not passed (a passed check always leads to the passed target); first condition is a timeout, measured from the recorded state change into the current state; the ticket comment records the timeout together with the check result, e.g. the managements still missing
+  - new conditional target "Remain in state", e.g. to repeat a check with the event "While set" until it passes
 
 
 ## 9.9.5 - 23.11.2026

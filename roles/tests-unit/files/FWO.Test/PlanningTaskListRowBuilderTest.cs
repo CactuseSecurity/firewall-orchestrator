@@ -102,40 +102,34 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
-    public void VisibleColumns_OtherTableShowsTheRuleColumnsOfItsImplementationTasks()
+    public void VisibleColumns_RuleTasksAreListedWithTheAccessTasks()
     {
         WfReqTask ruleDelete = RequestTaskWithImplTask(6, WfTaskType.rule_delete);
         WfReqTask ruleModify = RequestTaskWithImplTask(7, WfTaskType.rule_modify);
         WfReqTask generic = RequestTaskWithImplTask(9, WfTaskType.generic);
         AccessTaskFieldVisibilityConfig visibility = new() { ShowTracking = false };
 
-        PlanningImplColumns deleteOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(ruleDelete, generic), kEditable, kNoTimeRestriction);
-        PlanningImplColumns withModify = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(generic, ruleModify, ruleDelete), kEditable, kNoTimeRestriction);
-        List<string> deleteColumns = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
-            visibility, null, deleteOnly));
-        List<string> modifyColumns = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
-            visibility, null, withModify));
-        List<string> modifyColumnsWithoutValidity = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
-            new AccessTaskFieldVisibilityConfig { ShowValidFrom = false, ShowValidTo = false }, null, withModify));
+        PlanningImplColumns accessColumns = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Access, Singles(generic, ruleModify, ruleDelete), kEditable, kNoTimeRestriction);
+        List<string> withRuleUid = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks,
+            visibility, null, accessColumns, ApprovalTaskListRowBuilder.ShowsRuleUid(TaskListTable.Access, Singles(ruleDelete))));
+        List<string> withoutRuleUid = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks,
+            visibility, null, accessColumns, ApprovalTaskListRowBuilder.ShowsRuleUid(TaskListTable.Access, Singles(generic))));
 
         Assert.Multiple(() =>
         {
-            Assert.That(PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(generic), kEditable, kNoTimeRestriction).RuleColumns, Is.EqualTo(PlanningRuleColumns.None));
-            // the rule tasks are in the other table, not in the access table
-            Assert.That(PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Access, Singles(ruleModify), kEditable, kNoTimeRestriction), Is.EqualTo(PlanningImplColumns.None));
-            Assert.That(deleteOnly.RuleColumns, Is.EqualTo(PlanningRuleColumns.Device));
-            Assert.That(withModify.RuleColumns, Is.EqualTo(PlanningRuleColumns.All));
-            Assert.That(deleteColumns, Does.Contain(PlanningTaskListRowBuilder.kDevice));
-            Assert.That(deleteColumns, Does.Not.Contain(PlanningTaskListRowBuilder.kRulePosition));
-            Assert.That(deleteColumns, Does.Not.Contain(ApprovalTaskListRowBuilder.kSource));
-            Assert.That(deleteColumns, Does.Not.Contain(ApprovalTaskListRowBuilder.kTimeRestriction));
-            // like the access table, the validity of rule tasks follows the configured visibility of valid from and to
-            Assert.That(modifyColumns, Does.Contain(ApprovalTaskListRowBuilder.kTimeRestriction));
-            Assert.That(modifyColumnsWithoutValidity, Does.Not.Contain(ApprovalTaskListRowBuilder.kTimeRestriction));
-            Assert.That(modifyColumns, Is.SupersetOf(kRuleContentColumns));
-            Assert.That(modifyColumns, Does.Not.Contain(ApprovalTaskListRowBuilder.kTrack));
-            Assert.That(modifyColumns.IndexOf(ApprovalTaskListRowBuilder.kManagement), Is.LessThan(modifyColumns.IndexOf(PlanningTaskListRowBuilder.kDevice)));
-            Assert.That(modifyColumns.IndexOf(PlanningTaskListRowBuilder.kDevice), Is.LessThan(modifyColumns.IndexOf(PlanningTaskListRowBuilder.kRulePosition)));
+            Assert.That(ApprovalTaskListRowBuilder.TableOf(ruleDelete), Is.EqualTo(TaskListTable.Access));
+            Assert.That(ApprovalTaskListRowBuilder.TableOf(ruleModify), Is.EqualTo(TaskListTable.Access));
+            Assert.That(ApprovalTaskListRowBuilder.TableOf(generic), Is.EqualTo(TaskListTable.Other));
+            // the other table no longer holds rule tasks, so it needs no rule columns
+            Assert.That(PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(ruleDelete, ruleModify, generic), kEditable, kNoTimeRestriction).RuleColumns,
+                Is.EqualTo(PlanningRuleColumns.None));
+            Assert.That(accessColumns.RuleColumns, Is.EqualTo(PlanningRuleColumns.All));
+            // the rule uid directly follows id and level, and only if the table lists a rule modify or rule delete task
+            Assert.That(withRuleUid.IndexOf(ApprovalTaskListRowBuilder.kRuleUid), Is.EqualTo(2));
+            Assert.That(withoutRuleUid, Does.Not.Contain(ApprovalTaskListRowBuilder.kRuleUid));
+            Assert.That(withRuleUid, Does.Contain(PlanningTaskListRowBuilder.kDevice));
+            Assert.That(withRuleUid, Is.SupersetOf(kRuleContentColumns));
+            Assert.That(withRuleUid, Does.Not.Contain(ApprovalTaskListRowBuilder.kTrack));
         });
     }
 
@@ -172,7 +166,7 @@ internal sealed class PlanningTaskListRowBuilderTest
         PlanningImplColumns genericOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(generic),
             kEditable, TimeRestriction);
         // with hidden dates, the time restriction of a rule task is the name of its time element
-        PlanningImplColumns ruleTaskWithTimeName = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other, Singles(ruleModify),
+        PlanningImplColumns ruleTaskWithTimeName = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Access, Singles(ruleModify),
             kEditable, (_, _) => "maintenance");
         List<string> accessWithTimeName = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.ImplementationTasks,
             noValidity, null, new PlanningImplColumns(PlanningRuleColumns.None, false, true)));
@@ -468,9 +462,13 @@ internal sealed class PlanningTaskListRowBuilderTest
         WfReqTask requestTask = new() { Id = 6, TaskType = WfTaskType.rule_delete.ToString(), ImplementationTasks = [ruleDelete] };
 
         PlanningTaskListRow row = CreateBuilder([requestTask], false)
-            .Build(Singles(requestTask), TaskListTable.Other, PlanningTaskListMode.ImplementationTasks).Single();
+            .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks).Single();
 
-        Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("rule-1"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kRuleUid).Text, Is.EqualTo("rule-1"));
+            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("rule-1"));
+        });
     }
 
     private static List<string> Keys(List<TaskListColumn> columns) => [.. columns.Select(column => column.Key)];

@@ -36,7 +36,8 @@ namespace FWO.Ui.Services
             ApprovalTaskListRowBuilder.kSourceZone, ApprovalTaskListRowBuilder.kDestinationZone, ApprovalTaskListRowBuilder.kSource,
             ApprovalTaskListRowBuilder.kDestination, ApprovalTaskListRowBuilder.kService, ApprovalTaskListRowBuilder.kTimeRestriction,
             ApprovalTaskListRowBuilder.kOwner, ApprovalTaskListRowBuilder.kRuleAction, ApprovalTaskListRowBuilder.kTrack,
-            ApprovalTaskListRowBuilder.kObject, ApprovalTaskListRowBuilder.kContent, ApprovalTaskListRowBuilder.kZone
+            ApprovalTaskListRowBuilder.kObject, ApprovalTaskListRowBuilder.kContent, ApprovalTaskListRowBuilder.kZone,
+            ApprovalTaskListRowBuilder.kRuleUid
         ];
 
         private readonly ApprovalTaskViewContext context;
@@ -69,10 +70,11 @@ namespace FWO.Ui.Services
         /// (see <see cref="ApprovalTaskListRowBuilder.ObjectVisibilityFor"/>), otherwise null.</param>
         /// <param name="implColumns">The columns needed by the implementation tasks of the table (see
         /// <see cref="ImplementationColumnsFor"/>); null for a table without implementation tasks.</param>
+        /// <param name="showRuleUid">Shows the rule uid in the access table (see <see cref="ApprovalTaskListRowBuilder.ShowsRuleUid"/>).</param>
         /// <param name="showImplementedRules">Whether the uids of the implemented rules are shown next to the rule columns (review phase).</param>
         public static List<TaskListColumn> VisibleColumns(TaskListTable table, PlanningTaskListMode mode,
             AccessTaskFieldVisibilityConfig visibility, ObjectTaskFieldVisibilityConfig? objectVisibility = null,
-            PlanningImplColumns? implColumns = null, bool showImplementedRules = false)
+            PlanningImplColumns? implColumns = null, bool showRuleUid = false, bool showImplementedRules = false)
         {
             bool allTasks = mode == PlanningTaskListMode.AllTasks;
             implColumns ??= PlanningImplColumns.None;
@@ -81,6 +83,7 @@ namespace FWO.Ui.Services
                 new(ApprovalTaskListRowBuilder.kId, "id"),
                 allTasks ? new(kLevel, "planning_list_level") : new(kRequestTask, "RequestTask")
             ];
+            AddIf(columns, showRuleUid && table == TaskListTable.Access, new(ApprovalTaskListRowBuilder.kRuleUid, "rule_uid"));
             ObjectTaskFieldVisibilityConfig metadataVisibility = MetadataVisibility(table, visibility, objectVisibility);
             if (table == TaskListTable.Access)
             {
@@ -325,6 +328,7 @@ namespace FWO.Ui.Services
             {
                 cells[kDevice] = Cell(implLogic.DeviceName(implementationTask, requestTask),
                     canEdit ? () => implActions.EditDevice(implementationTask, requestTask) : null);
+                cells[ApprovalTaskListRowBuilder.kRuleUid] = ReadOnly(PlanningImplTaskDisplayLogic.RuleUid(implementationTask));
                 cells[kImplementedRuleUids] = new([.. implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid))], null);
             }
             if (!PlanningImplTaskDisplayLogic.IsRuleTask(implementationTask))

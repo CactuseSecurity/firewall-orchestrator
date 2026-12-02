@@ -24,6 +24,7 @@ internal sealed class UiApprovalTaskEditorsTest
         public List<FlowSvcObject> ServiceObjects { get; } = [];
         public List<FlowNwGroup> NetworkGroups { get; } = [];
         public List<FlowSvcGroup> ServiceGroups { get; } = [];
+        public bool FailGroupQueries { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
             string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
@@ -35,6 +36,10 @@ internal sealed class UiApprovalTaskEditorsTest
             if (typeof(QueryResponseType) == typeof(List<FlowSvcObject>))
             {
                 return Task.FromResult((QueryResponseType)(object)ServiceObjects);
+            }
+            if (FailGroupQueries && (query == FlowQueries.getFlowAddressGroups || query == FlowQueries.getFlowServiceGroups))
+            {
+                throw new InvalidOperationException("field 'flow_nwgroup' not found in type: 'query_root'");
             }
             if (typeof(QueryResponseType) == typeof(List<FlowNwGroup>))
             {
@@ -279,6 +284,41 @@ internal sealed class UiApprovalTaskEditorsTest
             Assert.That(additions[0].TaskId, Is.EqualTo(currentTask.Id));
             Assert.That(additions[0].Name, Is.EqualTo("ticket-source"));
             Assert.That(cut.Markup, Does.Contain("ticket-source (192.0.2.11)"));
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskElementsEditor_InitializesAndReportsErrorWhenGroupQueriesFail()
+    {
+        EditorApiConnection apiConnection = new() { FailGroupQueries = true };
+        apiConnection.NetworkObjects.Add(new FlowNwObject
+        {
+            Id = 16,
+            Name = "flow-source",
+            IpStart = "198.51.100.16",
+            ShowInRequestModule = true,
+            State = FlowState.Requested
+        });
+        List<(Exception? Exception, string Title, bool IsError)> messages = [];
+        Action<Exception?, string, string, bool> displayMessage = (exception, title, _, isError) => messages.Add((exception, title, isError));
+        WfReqTask currentTask = new() { Id = 12 };
+
+        await using BunitContext context = CreateContext(apiConnection);
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .AddCascadingValue(displayMessage)
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "InitComplete"), Is.True);
+            Assert.That(messages, Has.Count.EqualTo(1));
+            Assert.That(messages[0].Exception, Is.TypeOf<InvalidOperationException>());
+            Assert.That(messages[0].IsError, Is.True);
+            Assert.That(cut.FindAll("button.dropdown-item").Single().TextContent, Does.Contain("flow-source (198.51.100.16)"));
         });
     }
 

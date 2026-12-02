@@ -145,6 +145,8 @@
     /// configured actions stay available.
     /// </summary>
     [Parameter] public bool ReviewMode { get; set; }
+    /// <summary>How the sources, destinations and services are displayed, as toggled in the planning view.</summary>
+    [Parameter] public ApprovalTaskElementDisplayMode ElementDisplayMode { get; set; } = ApprovalTaskElementDisplayMode.Resolved;
 
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
@@ -158,7 +160,8 @@
     /// The display logic, kept until the parameters or the loaded lists change, so that the values it caches (like the time
     /// precision) are reused for all implementation tasks of a render.
     /// </summary>
-    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols);
+    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
+        ElementDisplayMode);
 
     /// <summary>
     /// The configured field visibility of access tasks, parsed once for the time restrictions of all implementation tasks.

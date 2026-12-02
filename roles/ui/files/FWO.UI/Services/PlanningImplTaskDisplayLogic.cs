@@ -34,15 +34,21 @@ namespace FWO.Ui.Services
         /// <param name="ruleActions">The available rule actions.</param>
         /// <param name="trackings">The available trackings.</param>
         /// <param name="ipProtocols">The protocols used to display services.</param>
+        /// <param name="displayMode">How the sources, destinations and services are displayed, as toggled in the task views.</param>
         public PlanningImplTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig, List<RuleAction> ruleActions,
-            List<Tracking> trackings, List<IpProtocol> ipProtocols)
+            List<Tracking> trackings, List<IpProtocol> ipProtocols,
+            ApprovalTaskElementDisplayMode displayMode = ApprovalTaskElementDisplayMode.Resolved)
         {
             this.wfHandler = wfHandler;
             this.userConfig = userConfig;
             this.ruleActions = ruleActions;
             this.trackings = trackings;
             this.ipProtocols = ipProtocols;
+            DisplayMode = displayMode;
         }
+
+        /// <summary>How the sources, destinations and services are displayed.</summary>
+        public ApprovalTaskElementDisplayMode DisplayMode { get; }
 
         /// <summary>Returns whether the task creates, changes or deletes a rule.</summary>
         /// <param name="implementationTask">The implementation task.</param>
@@ -229,7 +235,10 @@ namespace FWO.Ui.Services
                     element.ImplAction))];
         }
 
-        /// <summary>Returns the network elements of a field; referenced groups of the ticket show their (truncated) members.</summary>
+        /// <summary>
+        /// Returns the network elements of a field in the display mode; in the resolved and technical mode, referenced groups
+        /// of the ticket show their (truncated) members.
+        /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="field">The element field (source or destination).</param>
         public List<PlanningImplElementRow> NetworkDisplayRows(WfImplTask implementationTask, ElemFieldType field)
@@ -239,13 +248,16 @@ namespace FWO.Ui.Services
             {
                 List<WfReqElement> members = FindGroupMembers(element, field);
                 rows.Add(members.Count > 0
-                    ? new(element.GroupName ?? element.Name ?? "", TruncatedGroupContent(members.Select(NetworkMemberContent)))
-                    : new(element.Name ?? element.GroupName ?? "", NetworkContent(element)));
+                    ? ApplyDisplayMode(element.GroupName ?? element.Name ?? "", TruncatedGroupContent(members.Select(NetworkMemberContent)))
+                    : ApplyDisplayMode(element.Name ?? element.GroupName ?? "", NetworkContent(element)));
             }
             return rows;
         }
 
-        /// <summary>Returns the service elements; referenced groups of the ticket show their (truncated) members.</summary>
+        /// <summary>
+        /// Returns the service elements in the display mode; in the resolved and technical mode, referenced groups of the
+        /// ticket show their (truncated) members.
+        /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         public List<PlanningImplElementRow> ServiceDisplayRows(WfImplTask implementationTask)
         {
@@ -254,11 +266,27 @@ namespace FWO.Ui.Services
             {
                 List<WfReqElement> members = FindGroupMembers(element, ElemFieldType.service);
                 rows.Add(members.Count > 0
-                    ? new(element.GroupName ?? element.Name ?? "",
+                    ? ApplyDisplayMode(element.GroupName ?? element.Name ?? "",
                         TruncatedGroupContent(members.Select(member => DisplayBase.DisplayService(ToServiceElement(member), ipProtocols))))
-                    : new(element.Name ?? element.GroupName ?? "", DisplayBase.DisplayService(ToServiceElement(element), ipProtocols)));
+                    : ApplyDisplayMode(element.Name ?? element.GroupName ?? "", DisplayBase.DisplayService(ToServiceElement(element), ipProtocols)));
             }
             return rows;
+        }
+
+        /// <summary>
+        /// Reduces a displayed element to the display mode, as in the request task view: resolved shows name and content,
+        /// technical only the content, unresolved groups only the name (the content if there is no name).
+        /// </summary>
+        /// <param name="name">The name of the object or group.</param>
+        /// <param name="content">The ip address, service definition or (truncated) group content.</param>
+        private PlanningImplElementRow ApplyDisplayMode(string name, string content)
+        {
+            return DisplayMode switch
+            {
+                ApprovalTaskElementDisplayMode.Technical => new("", content),
+                ApprovalTaskElementDisplayMode.UnresolvedGroups => string.IsNullOrWhiteSpace(name) ? new("", content) : new(name, ""),
+                _ => new(name, content)
+            };
         }
 
         /// <summary>

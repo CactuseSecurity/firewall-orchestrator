@@ -16,7 +16,7 @@
         Rows="rowBuilder.Build(taskGroups, table, mode)"
         Columns="VisibleColumns(table, taskGroups)"
         HasActions="HasActions" RowActions="RowActions"
-        HeaderButtons="@(table == tables[0] ? ModeButton : null)" />
+        HeaderButtons="@TableHeaderButtons(table, table == tables[0])" />
 }
 
 <PlanningImplTaskEditors Editor="Editor" />
@@ -42,6 +42,8 @@
     /// the uids of the implemented rules are shown; the configured actions stay available.
     /// </summary>
     [Parameter] public bool ReviewMode { get; set; }
+    /// <summary>Buttons for the access tasks (e.g. the element display toggle), shown in the top bar of the access table.</summary>
+    [Parameter] public RenderFragment? AccessTaskButtons { get; set; }
 
     private PlanningTaskListMode mode = PlanningTaskListMode.AllTasks;
     private List<RuleAction> ruleActions = [];
@@ -50,7 +52,8 @@
 
     private PlanningImplTaskEditor? editor;
 
-    private PlanningImplTaskDisplayLogic ImplLogic => new(WfHandler, userConfig, ruleActions, trackings, ipProtocols);
+    private PlanningImplTaskDisplayLogic ImplLogic => new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
+        Context.DisplayLogic.DisplayMode);
 
     /// <summary>Editor of management, device, free text and name of implementation tasks, opened by a click on their cell.</summary>
     private PlanningImplTaskEditor Editor => editor ??= new(new PlanningImplTaskEditorCallbacks
@@ -95,7 +98,7 @@
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(table, taskGroups, Context.ObjectVisibility),
             PlanningTaskListRowBuilder.ImplementationColumnsFor(table, taskGroups, CanEditImplementationTask,
                 (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)),
-            ReviewMode);
+            ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups), ReviewMode);
     }
 
     /// <summary>Creates the row builder; editable cells of implementation tasks open the editors of this view.</summary>
@@ -114,9 +117,25 @@
 
     /// <summary>Switches between all tasks and only implementation tasks; the button shows the mode it switches to.</summary>
     private RenderFragment ModeButton =>
-        @<button type="button" class="btn btn-sm btn-primary planning-task-list-mode-toggle" @onclick="ToggleMode">
+        @<button type="button" class="btn btn-sm btn-secondary planning-task-list-mode-toggle" @onclick="ToggleMode">
             @(DisplayService.DisplayButton(userConfig, NextModeTextKey, Icons.Swap))
         </button>;
+
+    /// <summary>
+    /// The buttons in the top bar of a table: the access task buttons on the access table, and the mode button on the
+    /// first table; null if the table has none.
+    /// </summary>
+    /// <param name="table">The table.</param>
+    /// <param name="isFirstTable">Whether the table is the first one shown.</param>
+    private RenderFragment? TableHeaderButtons(TaskListTable table, bool isFirstTable)
+    {
+        RenderFragment? accessButtons = table == TaskListTable.Access ? AccessTaskButtons : null;
+        if (!isFirstTable)
+        {
+            return accessButtons;
+        }
+        return accessButtons == null ? ModeButton : @<text>@accessButtons @ModeButton</text>;
+    }
 
     private string NextModeTextKey => mode == PlanningTaskListMode.AllTasks
         ? "planning_list_show_impl_tasks"

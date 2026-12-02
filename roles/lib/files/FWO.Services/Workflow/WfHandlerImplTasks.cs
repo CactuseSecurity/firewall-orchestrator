@@ -319,6 +319,42 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// In the planning phase, raises the implementation tasks of the given request tasks to their
+        /// request task state. Outside planning the implementation tasks are left untouched.
+        /// </summary>
+        private async Task UpgradeImplTaskStatesToReqTasksInPlanning(List<WfReqTask> reqTasks)
+        {
+            if (Phase != WorkflowPhases.planning)
+            {
+                return;
+            }
+            foreach (WfReqTask reqTask in reqTasks)
+            {
+                await UpgradeImplTaskStatesToReqTask(reqTask);
+            }
+        }
+
+        /// <summary>
+        /// Raises the implementation tasks of a request task that lag behind to the request task state; implementation
+        /// tasks already further along keep their state.
+        /// </summary>
+        private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
+        {
+            if (dbAcc != null)
+            {
+                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
+                // only read the stored ticket when there is something to write, and then only once
+                WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
+                foreach (WfImplTask impltask in tasksToUpgrade)
+                {
+                    impltask.StateId = reqTask.StateId;
+                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
+                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
+                }
+            }
+        }
+
+        /// <summary>
         /// Returns the request tasks that should receive initially generated implementation tasks.
         /// </summary>
         private async Task<List<WfReqTask>> RequestTasksForInitialImplCreation(

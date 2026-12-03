@@ -6,8 +6,9 @@ using FWO.Logging;
 namespace FWO.Services.Workflow
 {
     /// <summary>
-    /// Applies the device specific settings implementationMode (objects) and implementationModeForRules
-    /// (rules) to the creation of implementation tasks: only targets with implementation mode Automatic get one.
+    /// Applies the device specific settings implementationMode (objects), implementationModeForRules (rules) and
+    /// implementationModeForNewRules (access tasks) to the creation of implementation tasks: only targets with
+    /// implementation mode Automatic get one.
     /// Manual gets none. External ticket system gets none either, the request task is handed to that system instead.
     /// </summary>
     public partial class WfHandler
@@ -43,6 +44,14 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Returns whether a task type orders a new rule, so that the implementation mode for new rules applies to it.
+        /// </summary>
+        public static bool IsNewRuleTaskType(string taskType)
+        {
+            return taskType == nameof(WfTaskType.access);
+        }
+
+        /// <summary>
         /// Returns whether a request task is handed to an external ticket system that is selected for its management,
         /// see <see cref="IsHandedToExternalTicketSystem"/>; nothing is reported.
         /// </summary>
@@ -72,7 +81,8 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Keeps the gateways of a rule task whose implementation mode for rules is Automatic. A null entry stands for
+        /// Keeps the gateways of a rule task whose implementation mode for rules, for an access task the implementation
+        /// mode for new rules, is Automatic. A null entry stands for
         /// one implementation task without gateway and follows the global settings. A gateway set to external ticket
         /// system is left to that system when the ticket hands a rule task of the gateway's management to it;
         /// otherwise nobody implements it yet, see <see cref="HandleExternalTicketSystemGatewayWithoutRequestTask"/>.
@@ -91,11 +101,12 @@ namespace FWO.Services.Workflow
             }
             List<int> gatewayManagementIds = [.. deviceIds.Select(GetManagementIdOfDevice).OfType<int>().Distinct()];
             await EnsureAutoPlanSettings(deviceIds, gatewayManagementIds);
+            bool isNewRule = IsNewRuleTaskType(reqTask.TaskType);
             List<int?> automaticTargets = [];
             List<int?> manualTargets = [];
             foreach (int? deviceId in targets)
             {
-                ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetImplementationMode(true);
+                ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetRuleImplementationMode(isNewRule);
                 if (IsImplementedByFwo(mode))
                 {
                     automaticTargets.Add(deviceId);

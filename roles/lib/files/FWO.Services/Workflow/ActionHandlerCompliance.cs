@@ -1,5 +1,7 @@
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using RestSharp;
 
 namespace FWO.Services.Workflow
 {
@@ -38,12 +40,15 @@ namespace FWO.Services.Workflow
         /// <param name="recheckAll">Checks all access tasks, ignoring stored results and the last check.</param>
         /// <param name="storeResults">Stores the result in the additional info of each checked task whose stored result differs.</param>
         /// <returns>The results per access task, or null if no policy check is configured, no checker is available or the check failed.</returns>
+        /// <remarks>
+        /// In the UI the check of a stored ticket runs in the middleware with the rights of the middleware server, as the users of
+        /// the workflow phases may not read the compliance policies. The middleware checks the stored state of the ticket.
+        /// </remarks>
         public async Task<IReadOnlyDictionary<long, RequestTaskComplianceResult>?> CheckRequestTaskCompliance(WfTicket ticket,
             bool recheckAll = false, bool storeResults = false)
         {
             List<int> policyIds = GetConditionalPolicyCheckIds();
-            IRequestedRulePolicyChecker? checker = policyIds.Count > 0 ? ResolvePolicyChecker() : null;
-            if (checker == null)
+            if (policyIds.Count == 0)
             {
                 return null;
             }
@@ -52,6 +57,72 @@ namespace FWO.Services.Workflow
             if (!recheckAll && complianceKey == lastComplianceKey && lastComplianceResults != null)
             {
                 return lastComplianceResults;
+            }
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = ChecksInMiddleware(ticket)
+                ? await CheckRequestTaskComplianceInMiddleware(ticket, recheckAll, storeResults)
+                : await CheckRequestTaskComplianceLocally(ticket, policyIds, recheckAll, storeResults);
+            if (results == null)
+            {
+                return null;
+            }
+
+            lastComplianceKey = complianceKey;
+            lastComplianceResults = results;
+            return results;
+        }
+
+        /// <summary>
+        /// Whether the compliance check of the ticket is delegated to the middleware: only in the UI and only for stored tickets.
+        /// </summary>
+        private bool ChecksInMiddleware(WfTicket ticket)
+        {
+            return !useInMwServer && wfHandler.MiddlewareClient != null && ticket.Id > 0;
+        }
+
+        /// <summary>
+        /// Lets the middleware check the access tasks of the stored ticket and, if requested, stores the results that changed.
+        /// If the check fails while storing, the stored results of the access tasks are removed, as they may be outdated.
+        /// </summary>
+        /// <returns>The results per access task, or null if the check failed.</returns>
+        private async Task<IReadOnlyDictionary<long, RequestTaskComplianceResult>?> CheckRequestTaskComplianceInMiddleware(WfTicket ticket,
+            bool recheckAll, bool storeResults)
+        {
+            List<WfReqTask> checkedTasks = [.. ticket.Tasks.Where(RequestTaskCompliance.IsCheckedTask)];
+            RestResponse<List<RequestTaskComplianceResponse>> response = await wfHandler.MiddlewareClient!.CheckRequestTaskCompliance(ticket.Id, recheckAll);
+            if (!response.IsSuccessful || response.Data == null)
+            {
+                Log.WriteError("Policy Check", $"Compliance check of the request tasks of ticket {ticket.Id} failed in the middleware: " +
+                    $"{(int)response.StatusCode} {response.ErrorMessage ?? response.Content}");
+                if (storeResults)
+                {
+                    await RemoveStoredComplianceResults(checkedTasks);
+                }
+                return null;
+            }
+
+            Dictionary<long, RequestTaskComplianceResult> results = response.Data
+                .DistinctBy(taskResult => taskResult.TaskId)
+                .ToDictionary(taskResult => taskResult.TaskId,
+                    taskResult => new RequestTaskComplianceResult(taskResult.TaskId, taskResult.IsCompliant, taskResult.Reasons));
+            if (storeResults)
+            {
+                await StoreComplianceResults(checkedTasks, results);
+            }
+            return results;
+        }
+
+        /// <summary>
+        /// Checks the access tasks of the ticket with the policy checker of the action handler.
+        /// </summary>
+        /// <returns>The results per access task, or null if no checker is available or the check failed.</returns>
+        private async Task<IReadOnlyDictionary<long, RequestTaskComplianceResult>?> CheckRequestTaskComplianceLocally(WfTicket ticket,
+            List<int> policyIds, bool recheckAll, bool storeResults)
+        {
+            IRequestedRulePolicyChecker? checker = ResolvePolicyChecker();
+            if (checker == null)
+            {
+                return null;
             }
 
             List<WfReqTask> checkedTasks = [.. ticket.Tasks.Where(RequestTaskCompliance.IsCheckedTask)];
@@ -78,9 +149,6 @@ namespace FWO.Services.Workflow
                     results[task.Id] = checkResults[task.Id];
                 }
             }
-
-            lastComplianceKey = complianceKey;
-            lastComplianceResults = results;
             return results;
         }
 

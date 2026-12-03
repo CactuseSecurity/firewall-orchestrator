@@ -2,6 +2,10 @@
 
 ## 9.9.8 - 01.12.2026
 
+- workflow fix: the compliance status of access tasks is shown to approvers and the other workflow roles again (#5873)
+  - the UI lets the middleware check the stored ticket with the rights of the middleware server, as the workflow roles may not read the compliance policies
+  - API: new middleware endpoint `POST /api/Workflow/RequestTaskCompliance` (roles admin, auditor and the workflow roles; expensive rate limit; paged with `options.limit`/`options.offset` and `X-Has-More`); callers other than admin and auditor need the same access to the ticket as for its workflow actions
+  - a check that cannot be performed is shown as "check failed" instead of hiding the status
 - workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
   - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
   - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
@@ -13,6 +17,11 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
+  - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
+  - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)
+  - the pager shows the total number of matching tickets; the count is cached and only queried again when the task type/state dropdowns or a column filter changes
+  - the state column shows an icon for each default workflow state
 - dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
 
 ## 9.9.7 - 30.11.2026

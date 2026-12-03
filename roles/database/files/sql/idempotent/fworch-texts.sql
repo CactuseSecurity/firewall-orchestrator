@@ -471,10 +471,10 @@ INSERT INTO txt VALUES ('added',                'German', 	'hinzugef&uuml;gt');
 INSERT INTO txt VALUES ('added',                'English', 	'added');
 INSERT INTO txt VALUES ('deleted',		        'German', 	'gel&ouml;scht');
 INSERT INTO txt VALUES ('deleted',		        'English', 	'deleted');
-INSERT INTO txt VALUES ('surplus',              'German', 	'zuviel');
-INSERT INTO txt VALUES ('surplus',              'English', 	'surplus');
-INSERT INTO txt VALUES ('missing',		        'German', 	'fehlend');
-INSERT INTO txt VALUES ('missing',		        'English', 	'missing');
+INSERT INTO txt VALUES ('surplus_in_fw_rule',   'German', 	'zu viel in Firewall-Regel');
+INSERT INTO txt VALUES ('surplus_in_fw_rule',   'English', 	'surplus in firewall rule');
+INSERT INTO txt VALUES ('missing_in_fw_rule',   'German', 	'fehlend in Firewall-Regel');
+INSERT INTO txt VALUES ('missing_in_fw_rule',   'English', 	'missing in firewall rule');
 INSERT INTO txt VALUES ('modified',		        'German', 	'ge&auml;ndert');
 INSERT INTO txt VALUES ('modified',		        'English', 	'modified');
 INSERT INTO txt VALUES ('id',		            'German', 	'Id');
@@ -1888,6 +1888,8 @@ INSERT INTO txt VALUES ('rejections',           'German', 	'Ablehnungen');
 INSERT INTO txt VALUES ('rejections',           'English', 	'Rejections');
 INSERT INTO txt VALUES ('ext_ticket_number',    'German', 	'Externe Ticket-Nummer');
 INSERT INTO txt VALUES ('ext_ticket_number',    'English', 	'External ticket number');
+INSERT INTO txt VALUES ('ticket_task_ids',      'German', 	'Ticket-/Aufgaben-Ids');
+INSERT INTO txt VALUES ('ticket_task_ids',      'English', 	'Ticket/task IDs');
 INSERT INTO txt VALUES ('changed_by',		    'German', 	'Ge&auml;ndert von');
 INSERT INTO txt VALUES ('changed_by',		    'English', 	'Changed by');
 INSERT INTO txt VALUES ('object_id',            'German', 	'Objekt-Id');
@@ -5882,11 +5884,15 @@ INSERT INTO txt VALUES ('H1163', 'German',  'Modell: Soll-Ist - Darstellung alle
     Optional k&ouml;nnen zus&auml;tzlich die noch nicht modellierten Regeln in Form des App-Regel-Reports aufgelistet werden.
     Verbindungen mit Modellierungsproblemen (z.B. leere App-Rollen, gel&ouml;schte Objekte, leere Dienstgruppen oder nicht nutzbare Schnittstellen) werden nicht analysiert, sondern mit Grund unter "Nicht analysierte Verbindungen" aufgef&uuml;hrt.
     Der Report, der Verbindungsstatus auf der Modellierungsseite und die Beantragung analysieren immer dieselben Verbindungen auf dieselbe Weise.
+    Bei abweichenden Regeln werden in Quelle, Dienst und Ziel die &uuml;bereinstimmenden Objekte ohne Hervorhebung angezeigt,
+    in der Firewall-Regel fehlende Objekte rot unter &quot;fehlend in Firewall-Regel&quot; und in der Firewall-Regel zus&auml;tzlich vorhandene Objekte orange unter &quot;zu viel in Firewall-Regel&quot;.
 ');
 INSERT INTO txt VALUES ('H1163', 'English', 'Model: Variances - display all differences between modelled connections and the objects and rules found on the firewalls.
     Optionally, not yet modelled rules can also be listed in the form of the App Rules report.
     Connections with modelling issues (e.g. empty app roles, deleted objects, empty service groups or unusable interfaces) are not analysed but listed with their reason under "Connections not analysed".
     The report, the connection state on the modelling page and the request always analyse the same connections in the same way.
+    For differing rules, source, service and destination show matching objects without highlighting,
+    objects missing in the firewall rule in red under &quot;missing in firewall rule&quot; and objects additionally present in the firewall rule in orange under &quot;surplus in firewall rule&quot;.
 ');
 INSERT INTO txt VALUES ('H1164', 'German',  'Zert: Regel-&Uuml;bersicht - Anzeige aller Regeln mit anstehenden Rezertifizierungen. Der Default-Report-Zeitraum kann in den Einstellungen gesetzt werden.');
 INSERT INTO txt VALUES ('H1164', 'English', 'Cert: Rule Overview - display all rules with upcoming recertifications. The default report interval can be configured in settings.');
@@ -10405,7 +10411,8 @@ INSERT INTO txt VALUES ('H9080', 'German',  'F&uuml;r das Kommunikationsprofil k
     </ul>
     Bei Best&auml;tigung wird ein interner Auftrag angelegt und hieraus die einzelnen Aufgaben automatisch nacheinander beauftragt.
     Dabei k&ouml;nnen bei entsprechender Konfiguration mehrere Aufgaben (zur Zeit nur Access Requests) in einem externen Ticket geb&uuml;ndelt werden.
-    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
+    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden.
+    W&auml;hrend der Verarbeitung wird die Id des internen Tickets angezeigt; die Spalte &quot;Ticket-/Aufgaben-Ids&quot; zeigt die Id jeder Aufgabe im internen Ticket und, sobald vorhanden, die Nummer des externen Tickets. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
     Je nach Konfiguration wird nach Beendigung des Auftrags eine Email an den Antragsteller verschickt.
     Solange die Verarbeitung nicht abgeschlossen ist, kann keine weitere Ausrollung f&uuml;r diese Applikation beantragt werden.
 ');
@@ -10425,7 +10432,8 @@ INSERT INTO txt VALUES ('H9080', 'English', 'For the Communication Profile the r
     </ul>
     If submitted, an internal ticket is created, from where the tasks are processed automatically step by step.
     Several tasks can be bundled in one single external ticket, if configured (currently only Access Requests).
-    The actual state of the processing can be determined by redisplaying the request list. In case of an error a respective message is displayed in the Ui.
+    The actual state of the processing can be determined by redisplaying the request list.
+    During the processing the id of the internal ticket is displayed; the column &quot;Ticket/task IDs&quot; shows the id of each task in the internal ticket and, once available, the number of the external ticket. In case of an error a respective message is displayed in the Ui.
     After finishing all tasks an email is sent to the requester, if configured.
     As long as the processing is not finished, no further rollout can be requested for this application.
 ');

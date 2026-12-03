@@ -24,6 +24,13 @@
                 <div class="col-sm-2">@(userConfig.GetText("state")): </div>
                 <div class="col-sm-10">@(UserConfig.PureLineStat(ChangeStatus))</div>
             </div>
+            @if (ActTicketId > 0)
+            {
+                <div class="form-group row">
+                    <div class="col-sm-2">@(userConfig.GetText("ticket_id")): </div>
+                    <div class="col-sm-10">@(ActTicketId)</div>
+                </div>
+            }
             @if (TaskList.Count == 0)
             {
                 <br>
@@ -54,9 +61,19 @@
                                 @(RequestInProcess ? states.Name[context.StateId] : "")
                             </Template>
                         </Column>
-                        <Column TableItem="WfReqTask" Title="@(userConfig.GetText("ext_ticket_number"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Column TableItem="WfReqTask" Title="@(userConfig.GetText("ticket_task_ids"))" Field="@(x => x.Id)" Sortable="true" Filterable="false">
                             <Template>
-                                @(context.GetAddInfoValue(AdditionalInfoKeys.ExtIcketId) ?? "")
+                                @{
+                                    string extTicketId = context.GetAddInfoValue(AdditionalInfoKeys.ExtIcketId);
+                                }
+                                @if (context.Id > 0)
+                                {
+                                    <div>@(userConfig.GetText("task")): @(context.Id)</div>
+                                }
+                                @if (!string.IsNullOrEmpty(extTicketId))
+                                {
+                                    <div>@(userConfig.GetText("ext_ticket_number")): @(extTicketId)</div>
+                                }
                             </Template>
                         </Column>
                         <DetailTemplate TableItem="WfReqTask">
@@ -129,6 +146,8 @@
     private bool WorkInProgress = false;
     private bool FirstTry = true;
     private bool RequestInProcess = false;
+    // internal ticket holding the listed tasks, 0 as long as the tasks are only planned
+    private long ActTicketId = 0;
     private bool SubscriptionsSetupComplete = false;
     private DateTime? LastRequestStartedAt = null;
     private readonly WfStateDict states = new();
@@ -213,6 +232,7 @@
     private async Task<bool> GetActTicketStatus()
     {
         LastRequestStartedAt = null;
+        ActTicketId = 0;
         WfTicket? intTicket = await ModellingAppHandler.GetLatestFWRequestTicket(SelectedApp, apiConnection);
         if (intTicket != null)
         {
@@ -220,6 +240,7 @@
             SetActTicketStatus(intTicket);
             if (RequestInProcess)
             {
+                ActTicketId = intTicket.Id;
                 await SubscribeTaskChanges();
             }
         }
@@ -434,6 +455,7 @@
             if (intTicket.Id > 0)
             {
                 RequestInProcess = true;
+                ActTicketId = intTicket.Id;
                 TaskList = intTicket.Tasks;
                 await MarkConnectionsAsRequested(Connections);
                 await SaveTicketId(intTicket.Id);

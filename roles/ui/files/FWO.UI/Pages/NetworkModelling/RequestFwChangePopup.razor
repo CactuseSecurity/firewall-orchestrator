@@ -41,11 +41,6 @@
                 <div class="m-2">
                     <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfReqTask" Items="TaskListSnapshot" PageSize="0" ColumnReorder="true">
                         <Column TableItem="WfReqTask" Title="@(userConfig.GetText("number"))" Field="@(x => x.TaskNumber)" Sortable="true" Filterable="false" />
-                        <Column TableItem="WfReqTask" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="false">
-                            <Template>
-                                @(context.Id > 0 ? context.Id.ToString() : "")
-                            </Template>
-                        </Column>
                         <Column TableItem="WfReqTask" Title="@(userConfig.GetText("type"))" Field="@(x => x.Id)" Sortable="true" Filterable="false">
                             <Template>
                                 @(userConfig.GetText(context.TaskType))
@@ -66,9 +61,19 @@
                                 @(RequestInProcess ? states.Name[context.StateId] : "")
                             </Template>
                         </Column>
-                        <Column TableItem="WfReqTask" Title="@(userConfig.GetText("ext_ticket_number"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Column TableItem="WfReqTask" Title="@(userConfig.GetText("ticket_task_ids"))" Field="@(x => x.Id)" Sortable="true" Filterable="false">
                             <Template>
-                                @(context.GetAddInfoValue(AdditionalInfoKeys.ExtIcketId) ?? "")
+                                @{
+                                    string extTicketId = context.GetAddInfoValue(AdditionalInfoKeys.ExtIcketId);
+                                }
+                                @if (context.Id > 0)
+                                {
+                                    <div>@(userConfig.GetText("task")): @(context.Id)</div>
+                                }
+                                @if (!string.IsNullOrEmpty(extTicketId))
+                                {
+                                    <div>@(userConfig.GetText("ext_ticket_number")): @(extTicketId)</div>
+                                }
                             </Template>
                         </Column>
                         <DetailTemplate TableItem="WfReqTask">
@@ -141,7 +146,7 @@
     private bool WorkInProgress = false;
     private bool FirstTry = true;
     private bool RequestInProcess = false;
-    /// <summary>Id of the ticket whose tasks are shown; 0 while the tasks are only proposed by the variance analysis.</summary>
+    // internal ticket holding the listed tasks, 0 as long as the tasks are only planned
     private long ActTicketId = 0;
     private bool SubscriptionsSetupComplete = false;
     private DateTime? LastRequestStartedAt = null;
@@ -235,6 +240,7 @@
             SetActTicketStatus(intTicket);
             if (RequestInProcess)
             {
+                ActTicketId = intTicket.Id;
                 await SubscribeTaskChanges();
             }
         }
@@ -252,7 +258,6 @@
             intTicket.UpdateCidrsInTaskElements();
             TaskList = [.. intTicket.Tasks];
             RequestInProcess = extStateHandler.IsInProgress(intTicket.StateId) && (TaskList.FirstOrDefault(t => extStateHandler.IsInProgress(t.StateId)) != null);
-            ActTicketId = RequestInProcess ? intTicket.Id : 0;
         }
     }
 

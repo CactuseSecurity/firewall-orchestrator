@@ -283,6 +283,11 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
+  - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
+  - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)
+  - the pager shows the total number of matching tickets; the count is cached and only queried again when the task type/state dropdowns or a column filter changes
+  - the state column shows an icon for each default workflow state
 - dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
 
 ## 9.9.7 - 30.11.2026

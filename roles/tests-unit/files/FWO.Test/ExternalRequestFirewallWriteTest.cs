@@ -874,7 +874,10 @@ namespace FWO.Test
                 Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kOpenStateId));
                 Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: not written").And.Contain("'NAT'"));
                 Assert.That(alerts, Has.None.Contain("external state mapping"));
-                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kSecondReqTaskImplTaskId }), "the provisioning continues with the next task");
+                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kImplTaskId }),
+                    "the provisioning waits for a person implementing the rule, so that the next task does not overtake it");
+                Assert.That(Variable(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Single(), "extQueryVariables")?.ToString(),
+                    Does.Contain("\"WaitForPerson\":[1]"));
             }
         }
     }

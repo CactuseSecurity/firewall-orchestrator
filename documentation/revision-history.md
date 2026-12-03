@@ -1,5 +1,20 @@
 # Firewall Orchestrator Revision History
 
+## 9.9.8 - 01.12.2026
+
+- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
+  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
+  - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
+  - buttons: offered on a ticket or request task, "Create external requests" writes implementation tasks on targets set to manual only if its new action setting "Also write implementation tasks on targets set to manual" is set (default: no, the button starts the implementation like the state does); the button on a single implementation task always writes its task. While the ticket waits, such a button ends the wait, and the implementation continues afterwards; if such a write is rejected, the following tasks are rejected as in the order. The button on an implementation task only releases this task (before: its whole request task)
+  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
+  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the query variables and lock
+- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
+- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
+  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
+  - a covered task finished by hand no longer gets the rule installed on its gateway
+- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
+
 ## 9.9.7 - 30.11.2026
 
 - build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md
@@ -15,6 +30,15 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+- database: the table `time_object` moves from the `public` to the `firewall` schema, like the other firewall configuration tables in 9.2.1 (#5493)
+  - the GraphQL names (`time_object`, `time_objects`) stay unchanged, API clients are not affected
+  - direct SQL access needs `firewall.time_object` instead of `public.time_object`; unqualified references still work through the search path of the database
+- workflow fix: the approval task details no longer fail for workflow roles when loading the flow group lookup (since 9.9.1, #5864)
+  - API: the workflow roles (requester, approver, planner, implementer, reviewer) can read `flow.nwgroup`, `flow.svcgroup` and their member tables, limited to offered, not retired, live entries like the flow objects; a member is visible only when its group and its object are
+  - a failing catalog lookup in the elements editor is now reported, and the editor stays usable with the data loaded so far
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
 
 ## 9.9.6 - 30.11.2026
 

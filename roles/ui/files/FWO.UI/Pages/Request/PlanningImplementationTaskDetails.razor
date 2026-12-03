@@ -136,6 +136,8 @@
     [Parameter] public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
     [Parameter] public bool CreationMode { get; set; }
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
+    /// <summary>How the sources, destinations and services are displayed, as toggled in the planning view.</summary>
+    [Parameter] public ApprovalTaskElementDisplayMode ElementDisplayMode { get; set; } = ApprovalTaskElementDisplayMode.Resolved;
 
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
@@ -149,7 +151,8 @@
     /// The display logic, kept until the parameters or the loaded lists change, so that the values it caches (like the time
     /// precision) are reused for all implementation tasks of a render.
     /// </summary>
-    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols);
+    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
+        ElementDisplayMode);
 
     /// <summary>
     /// The configured field visibility of access tasks, parsed once for the time restrictions of all implementation tasks.

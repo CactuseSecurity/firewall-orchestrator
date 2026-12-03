@@ -125,6 +125,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckRequestTaskCompliance_InUiWithoutLocalCheckerCannotCheckUnsavedTicket()
+        {
+            ComplianceMiddlewareClient middleware = new();
+            (_, ActionHandler handler) = await CreateUiHandler(middleware);
+            WfTicket ticket = Ticket(0, ApprovalComplianceTestHelper.CheckableAccessTask(69, "a"));
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results, Is.Null);
+                Assert.That(middleware.Requests, Is.Empty);
+                Assert.That(handler.MatchesLastComplianceCheck(ticket), Is.Null);
+            });
+        }
+
+        [Test]
         public async Task CheckRequestTaskCompliance_InUiWithoutPolicyCheckAsksNothing()
         {
             ComplianceMiddlewareClient middleware = new();

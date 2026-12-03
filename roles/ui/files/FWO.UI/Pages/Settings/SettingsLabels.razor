@@ -130,7 +130,7 @@ else
             configData.AppLabelValueFormat = configData.AppLabelValueFormat.Trim();
             configData.GroupLabelValueFormat = configData.GroupLabelValueFormat.Trim();
             await globalConfig.WriteToDatabase(configData, apiConnection);
-            await new AppLabelKeyChange(apiConnection).Apply(oldAppLabels, new(configData.AppLabelKey, configData.AppLabelValueFormat), LogRejectedAppLabel);
+            await new AppLabelKeyChange(apiConnection, userConfig.User.Dn).Apply(oldAppLabels, new(configData.AppLabelKey, configData.AppLabelValueFormat), LogRejectedAppLabel);
             DisplayMessageInUi(null, userConfig.GetText("labels"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)

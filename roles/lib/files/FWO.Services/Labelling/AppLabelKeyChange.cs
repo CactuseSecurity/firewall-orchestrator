@@ -30,7 +30,8 @@ namespace FWO.Services.Labelling
     /// of the rule owner mapping (see <see cref="RuleAppLabelSync"/>), whose changes the rule reports place in time.
     /// </remarks>
     /// <param name="apiConnection">Api connection with write access to the labelling tables.</param>
-    public class AppLabelKeyChange(ApiConnection apiConnection)
+    /// <param name="actor">Distinguished name of the user who changed the settings, recorded with the label change events.</param>
+    public class AppLabelKeyChange(ApiConnection apiConnection, string? actor = null)
     {
         /// <summary>
         /// Moves the App labels of the app servers from the former to the new App key or value format; nothing happens if
@@ -56,12 +57,12 @@ namespace FWO.Services.Labelling
             }
             if (keyChanged && formerKey.Length > 0)
             {
-                long removedEventId = await new AppLabelHandler(apiConnection, formerKey).CreateChangeEvent(null, true);
+                long removedEventId = await new AppLabelHandler(apiConnection, formerKey).CreateChangeEvent(null, true, actor);
                 await apiConnection.SendQueryAsync<ReturnId>(LabellingQueries.closeOwnerNetworkLabelsOfKey, new { keyName = formerKey, removedEventId });
             }
             if (key.Length > 0)
             {
-                AppServerLabelImport labelImport = new(apiConnection, () => Task.FromResult<long?>(null), true, addLogEntry, key, current.ValueFormat);
+                AppServerLabelImport labelImport = new(apiConnection, () => Task.FromResult<long?>(null), true, addLogEntry, key, current.ValueFormat, actor);
                 await labelImport.SyncOtherOwners(new HashSet<int>(), cancellationToken);
             }
             return true;

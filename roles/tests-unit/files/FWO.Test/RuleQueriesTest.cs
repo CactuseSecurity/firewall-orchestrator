@@ -61,6 +61,34 @@ namespace FWO.Test
             });
         }
 
+        private static readonly List<string> kImportIdBounds = ["end", "start"];
+
+        private static readonly List<(string name, string query)> kCompleteQueriesWithReportLabels =
+        [
+            (nameof(RuleQueries.getRuleOverview), RuleQueries.getRuleOverview),
+            (nameof(RuleQueries.getModelledRulesByManagementName), RuleQueries.getModelledRulesByManagementName),
+            (nameof(RuleQueries.getModelledRulesByManagementComment), RuleQueries.getModelledRulesByManagementComment),
+            (nameof(RuleQueries.getModelledRulesByRuleOwnerNameField), RuleQueries.getModelledRulesByRuleOwnerNameField)
+        ];
+
+        /// <summary>
+        /// A complete query that spreads a fragment with the labels at report time declares the import ids the fragment
+        /// filters by, else the API rejects the query.
+        /// </summary>
+        [Test]
+        public void CompleteQueriesWithReportLabels_DeclareTheImportIds()
+        {
+            Assert.Multiple(() =>
+            {
+                foreach ((string name, string query) in kCompleteQueriesWithReportLabels)
+                {
+                    Assert.That(query, Does.Contain("...ruleLabelsAtReportTime"), name);
+                    List<string> declaredBounds = [.. ImportIdDeclarationRegex().Matches(query).Select(match => match.Groups[1].Value).Distinct().Order()];
+                    Assert.That(declaredBounds, Is.EqualTo(kImportIdBounds), name);
+                }
+            });
+        }
+
         /// <summary>
         /// Rule-level labels are filtered by the import ids of their change events, like the other time dependent rule data.
         /// </summary>
@@ -143,5 +171,7 @@ namespace FWO.Test
 
         [GeneratedRegex(@"\$(\w+)(?!\w|\s*:)")]
         private static partial Regex UsedVariableRegex();
+        [GeneratedRegex(@"\$import_id_(start|end)\s*:\s*bigint")]
+        private static partial Regex ImportIdDeclarationRegex();
     }
 }

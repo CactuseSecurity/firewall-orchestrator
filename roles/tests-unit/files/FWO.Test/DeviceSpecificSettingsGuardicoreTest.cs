@@ -188,7 +188,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         long nodeId = scope == DeviceSpecificScopeType.Global ? 1 : 2;
         string editorValue = field.Kind switch
         {
-            DeviceSpecificFieldKind.SingleSelect => field.Options.Last().Value,
+            DeviceSpecificFieldKind.SingleSelect => field.Options[^1].Value,
             DeviceSpecificFieldKind.Credential => "7",
             DeviceSpecificFieldKind.StringList => field.Key == DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes ? "AppRole,NetworkArea" : "profile1,profile2",
             DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements =>

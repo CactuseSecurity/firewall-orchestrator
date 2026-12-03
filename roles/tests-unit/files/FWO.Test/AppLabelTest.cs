@@ -19,6 +19,7 @@ namespace FWO.Test
     internal class AppLabelTest
     {
         private const long kImportControlId = 4711;
+        private const string kAdminDn = "uid=admin,ou=tenant0,ou=operator,ou=user,dc=fworch,dc=internal";
         private static readonly List<AppLabelOwner> kOwnersWithGaps =
             [new(1, "One", "APP-1"), new(1, "One", " APP-1 "), new(3, "Three", ""), new(4, "Four", null), new(2, "Two", "APP-2")];
         private static readonly List<int> kOwnersOneAndTwo = [1, 2];
@@ -278,6 +279,33 @@ namespace FWO.Test
             {
                 Assert.That(api.AddedServerLabels, Has.Count.EqualTo(2));
                 Assert.That(api.ChangeEvents, Is.EqualTo(kUiEvent));
+            });
+        }
+
+        /// <summary>
+        /// The App label changes made in the UI record the user who made them: admins write without a role permission that
+        /// presets the actor, so the client sends it. Imports record no actor.
+        /// </summary>
+        [Test]
+        public async Task AppLabelChangesFromTheUi_RecordTheUser()
+        {
+            AppLabelTestApiConnection api = new();
+            api.Owners.Add(new OwnerAppServerAppLabels { AppIdExternal = "APP-1", AppServers = [new() { Id = 1 }] });
+            api.OwnersWithNetworks.Add(new FwoOwner { Id = 5, Name = "Owner", Active = true, OwnerNetworks = [new()] });
+            SimulatedUserConfig userConfig = new() { AppLabelKey = "App" };
+            userConfig.User.Dn = kAdminDn;
+
+            await AppServerHelper.AssignOwnerAppLabel(api, userConfig, 5);
+            await new AppLabelKeyChange(api, kAdminDn).Apply(new("App", null), new("Application", null), NoLog);
+            int uiEvents = api.ChangeEventActors.Count;
+            api.ActiveRuleOwnerApps.Add(Mapping(1, "APP-1"));
+            await new RuleAppLabelSync(api, new GlobalConfig { AppLabelKey = "App" }).SyncAll(kImportControlId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(uiEvents, Is.EqualTo(3), "owner App label, closing of the former key, labels of the new key");
+                Assert.That(api.ChangeEventActors.Take(uiEvents), Is.All.EqualTo(kAdminDn));
+                Assert.That(api.ChangeEventActors.Skip(uiEvents), Is.Not.Empty.And.All.Null, "imports record no actor");
             });
         }
 

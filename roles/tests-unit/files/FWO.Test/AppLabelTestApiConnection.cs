@@ -38,6 +38,8 @@ namespace FWO.Test
         /// <summary>The owners recorded with the upserted App label values, in order.</summary>
         public List<int> UpsertedOwnerIds { get; } = [];
         public List<(long? importControlId, bool originIsUi)> ChangeEvents { get; } = [];
+        /// <summary>The actor sent with each label change event, in order.</summary>
+        public List<string?> ChangeEventActors { get; } = [];
         public List<(long ruleId, long labelId, long eventId)> AddedRuleLabels { get; } = [];
         public List<(long ruleId, long labelId, long eventId)> ClosedRuleLabels { get; } = [];
         public List<(long ownerNetworkId, long labelId, long eventId)> AddedServerLabels { get; } = [];
@@ -123,6 +125,7 @@ namespace FWO.Test
             if (query == LabellingQueries.addLabelChangeEvent)
             {
                 ChangeEvents.Add(((long?)Value(variables, "importControlId"), (bool)Value(variables, "originIsUi")!));
+                ChangeEventActors.Add((string?)Value(variables, "actor"));
                 return new ReturnId { Id = kEventId };
             }
             RecordAssignments(query, variables);

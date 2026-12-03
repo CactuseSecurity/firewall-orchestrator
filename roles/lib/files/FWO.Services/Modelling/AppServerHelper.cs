@@ -231,7 +231,7 @@ namespace FWO.Services.Modelling
             {
                 AppLabelHandler appLabels = new(apiConnection, userConfig.AppLabelKey, userConfig.AppLabelValueFormat);
                 long? changeEventId = null;
-                await appLabels.SyncAppServers(ownerId.Value, async () => changeEventId ??= await appLabels.CreateChangeEvent(null, true));
+                await appLabels.SyncAppServers(ownerId.Value, async () => changeEventId ??= await appLabels.CreateChangeEvent(null, true, userConfig.User.Dn));
             }
             catch (Exception exception)
             {

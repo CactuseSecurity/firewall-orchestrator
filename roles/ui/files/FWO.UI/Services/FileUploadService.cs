@@ -5,6 +5,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Modelling;
+using FWO.Logging;
 using FWO.Middleware.Client;
 using FWO.Services;
 using FWO.Services.EventMediator.Events;
@@ -285,16 +286,33 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
+        /// Writes the labels of the uploaded app servers, see <see cref="WriteLabels"/>. The app servers are already saved
+        /// then, so a failure is reported as an error of the upload, which still shows its result.
+        /// </summary>
+        private async Task ImportLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        {
+            try
+            {
+                await WriteLabels(uploadedAppServers, errors);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(UserConfig.GetText("E5425"), "The labels of the uploaded app servers could not be written.", exception);
+                errors.Add(new() { Message = UserConfig.GetText("E5425"), InternalException = exception, MessageType = MessageType.Error });
+            }
+        }
+
+        /// <summary>
         /// Writes the labels of the uploaded app servers: the labels of the optional label columns and the App label of
         /// their owners, with one label change event for the whole upload. Rejected labels are reported as warnings.
         /// </summary>
-        private async Task ImportLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        private async Task WriteLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
         {
             AppServerLabelImport labelImport = new(ApiConnection, () => Task.FromResult<long?>(null), true, (_, _, description) =>
             {
                 errors.Add(new() { EntryData = description, Message = description, MessageType = MessageType.Warning });
                 return Task.CompletedTask;
-            }, UserConfig.AppLabelKey, UserConfig.AppLabelValueFormat);
+            }, UserConfig.AppLabelKey, UserConfig.AppLabelValueFormat, UserConfig.User.Dn);
             List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> withLabels = [.. uploadedAppServers.Where(uploaded => uploaded.appServer.Labels != null)];
             await labelImport.LoadActiveLabels(withLabels.Select(uploaded => uploaded.appServerId));
             foreach ((long appServerId, _, CSVAppServerImportModel appServer) in withLabels)

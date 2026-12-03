@@ -47,6 +47,7 @@ namespace FWO.Services.Labelling
         private readonly ApiConnection apiConnection;
         private readonly Func<Task<long?>> getImportControlId;
         private readonly bool originIsUi;
+        private readonly string? actor;
         private readonly Func<int, string, string, Task> addLogEntry;
         private readonly Dictionary<(string key, string value), long> labelIds = [];
         private Dictionary<string, LabelKey>? keysByName;
@@ -74,12 +75,14 @@ namespace FWO.Services.Labelling
         /// <param name="addLogEntry">Writes a data import log entry (severity, level, description).</param>
         /// <param name="appLabelKey">Configured name of the App key, empty to switch App labels off.</param>
         /// <param name="appLabelValueFormat">Configured format of the App label values, empty for the bare app id.</param>
+        /// <param name="actor">Distinguished name of the user of a UI upload, recorded with the label change event; null for imports.</param>
         public AppServerLabelImport(ApiConnection apiConnection, Func<Task<long?>> getImportControlId, bool originIsUi, Func<int, string, string, Task> addLogEntry,
-            string? appLabelKey = null, string? appLabelValueFormat = null)
+            string? appLabelKey = null, string? appLabelValueFormat = null, string? actor = null)
         {
             this.apiConnection = apiConnection;
             this.getImportControlId = getImportControlId;
             this.originIsUi = originIsUi;
+            this.actor = actor;
             this.addLogEntry = addLogEntry;
             appLabels = new(apiConnection, appLabelKey, appLabelValueFormat);
         }
@@ -360,7 +363,7 @@ namespace FWO.Services.Labelling
 
         private async Task<long> GetChangeEventId()
         {
-            changeEventId ??= await appLabels.CreateChangeEvent(await getImportControlId(), originIsUi);
+            changeEventId ??= await appLabels.CreateChangeEvent(await getImportControlId(), originIsUi, actor);
             return changeEventId.Value;
         }
 

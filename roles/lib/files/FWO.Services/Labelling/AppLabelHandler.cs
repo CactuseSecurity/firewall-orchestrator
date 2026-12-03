@@ -153,10 +153,12 @@ namespace FWO.Services.Labelling
         /// </summary>
         /// <param name="importControlId">Import control the change belongs to, null for changes from the UI.</param>
         /// <param name="originIsUi">True if the change stems from the UI.</param>
+        /// <param name="actor">Distinguished name of the user who made a change in the UI, null for imports; it is the only
+        /// record of the user for UI roles whose API permissions preset no actor (e.g. admin).</param>
         /// <returns>The id of the event.</returns>
-        public async Task<long> CreateChangeEvent(long? importControlId, bool originIsUi)
+        public async Task<long> CreateChangeEvent(long? importControlId, bool originIsUi, string? actor = null)
         {
-            ReturnId changeEvent = await apiConnection.SendQueryAsync<ReturnId>(LabellingQueries.addLabelChangeEvent, new { importControlId, originIsUi });
+            ReturnId changeEvent = await apiConnection.SendQueryAsync<ReturnId>(LabellingQueries.addLabelChangeEvent, new { importControlId, originIsUi, actor });
             return changeEvent.Id ?? throw new InvalidOperationException("No label change event id returned.");
         }
 

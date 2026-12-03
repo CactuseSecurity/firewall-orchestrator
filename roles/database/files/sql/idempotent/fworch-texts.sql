@@ -5457,6 +5457,8 @@ INSERT INTO txt VALUES ('E5423', 'German',  'IP-Adresse/IP-Bereich ist fehlerhaf
 INSERT INTO txt VALUES ('E5423', 'English', 'IP Address/IP Range malformed');
 INSERT INTO txt VALUES ('E5424', 'German',  'Unbekannte Spalten werden ignoriert (erlaubt sind zus&auml;tzlich nur Spalten label:&lt;Schl&uuml;ssel&gt;)');
 INSERT INTO txt VALUES ('E5424', 'English', 'Unknown columns are ignored (only columns label:&lt;key&gt; are allowed additionally)');
+INSERT INTO txt VALUES ('E5425', 'German',  'Die App-Server wurden gespeichert, ihre Labels konnten aber nicht geschrieben werden');
+INSERT INTO txt VALUES ('E5425', 'English', 'The app servers were saved, but their labels could not be written');
 INSERT INTO txt VALUES ('E5430', 'German',  'Hochgeladener Dateityp ist nicht erlaubt');
 INSERT INTO txt VALUES ('E5430', 'English', 'Uploaded Filetype is not allowed');
 INSERT INTO txt VALUES ('E5431', 'German',  'Hochgeladene Datei &uuml;berschreitet Maximum');

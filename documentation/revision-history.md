@@ -2,6 +2,10 @@
 
 ## 9.9.8 - 01.12.2026
 
+- workflow fix: the compliance status of access tasks is shown to approvers and the other workflow roles again (#5873)
+  - the UI lets the middleware check the stored ticket with the rights of the middleware server, as the workflow roles may not read the compliance policies
+  - API: new middleware endpoint `POST /api/Workflow/RequestTaskCompliance` (roles admin, auditor and the workflow roles; expensive rate limit; paged with `options.limit`/`options.offset` and `X-Has-More`); callers other than admin and auditor need the same access to the ticket as for its workflow actions
+  - a check that cannot be performed is shown as "check failed" instead of hiding the status
 - workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
   - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
   - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned

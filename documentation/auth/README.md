@@ -220,7 +220,7 @@ that cannot be refilled exactly within such a period is rounded by at most 3 req
 whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners`, `getAvailableInterfacesForApp`,
 `getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
 `getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
-`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
+`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Workflow/RequestTaskCompliance`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
 `Compliance/designatedZoneMatrix/zones`, the device specific settings export, import and snapshot endpoints
 (`GET DeviceSpecificSettings`, `DeviceSpecificSettings/Import`, `DeviceSpecificSettings/Snapshots`, `Snapshots/List`,
 `GET DeviceSpecificSettings/Snapshots/{id}`), the workflow configuration list, export and import (`WorkflowConfiguration/List`,
@@ -256,6 +256,7 @@ are ordered:
 | `modelling/getAvailableInterfacesForApp`, `getAppRolesPerApp`, `getNetworkAreas` | `options.limit`, `options.offset` | name, id |
 | `workflow/getImplTaskTargets` | `options.limit`, `options.offset` | visible targets by name, then id |
 | `workflow/getAuditProofCriticalChanges` | `options.limit`, `options.offset` | newest first |
+| `Workflow/RequestTaskCompliance` | `options.limit`, `options.offset` | task id |
 | `Rule/GetRulesByFilter` | `options.limit`, `options.offset` | rule id |
 | `Rule/GetRuleLastHits` | `options.limit`, `options.offset` | rule metadata id |
 | `owners/get` | root `limit`, `offset` | name, id |

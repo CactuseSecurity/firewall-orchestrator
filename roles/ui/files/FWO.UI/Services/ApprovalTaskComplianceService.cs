@@ -62,6 +62,9 @@ namespace FWO.Ui.Services
         /// <summary>Compliance results per task id; null while the check is running or if it could not be performed.</summary>
         public IReadOnlyDictionary<long, RequestTaskComplianceResult>? Results { get; private set; }
 
+        /// <summary>Whether the last check of a configured policy check could not be performed, so no status is available.</summary>
+        public bool CheckFailed { get; private set; }
+
         /// <summary>Returns the merged compliance status of the given tasks; null if none of them was checked.</summary>
         /// <param name="tasks">A single task or a bundle displayed as one.</param>
         public ApprovalTaskCompliance? ComplianceOf(IEnumerable<WfReqTask> tasks) => ApprovalTaskCompliance.Of(tasks, Results);
@@ -108,6 +111,7 @@ namespace FWO.Ui.Services
         private async Task Check(WfHandler wfHandler, bool recheckAll)
         {
             Results = null;
+            CheckFailed = false;
             int currentRun = ++run;
             if (!IsConfigured)
             {
@@ -117,12 +121,20 @@ namespace FWO.Ui.Services
 
             IsLoading = true;
             bool storeResults = recheckAll && !wfHandler.ReadOnlyMode && wfHandler.ActTicket.Id > 0;
-            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await wfHandler.ActionHandler!
-                .CheckRequestTaskCompliance(wfHandler.ActTicket, recheckAll, storeResults);
-            if (currentRun == run)
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = null;
+            try
             {
-                Results = results;
-                IsLoading = false;
+                results = await wfHandler.ActionHandler!.CheckRequestTaskCompliance(wfHandler.ActTicket, recheckAll, storeResults);
+            }
+            finally
+            {
+                // a failed or thrown check is shown as failed instead of hiding the status
+                if (currentRun == run)
+                {
+                    Results = results;
+                    CheckFailed = results == null;
+                    IsLoading = false;
+                }
             }
         }
 
@@ -133,6 +145,7 @@ namespace FWO.Ui.Services
             run++;
             IsLoading = false;
             Results = null;
+            CheckFailed = false;
         }
     }
 }

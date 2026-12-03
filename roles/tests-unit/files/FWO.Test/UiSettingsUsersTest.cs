@@ -25,6 +25,41 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsUsersTest
     {
+        private const string kGlobalTenantName = "Global Tenant";
+
+        [Test]
+        public void DisplayTenantName_ShowsTheGlobalTenantNameOnlyForTenant0()
+        {
+            UiUser withoutTenant = new() { Tenant = null };
+            UiUser tenant0 = new()
+            {
+                Tenant = new Tenant { Id = GlobalConst.kTenant0Id, Name = "tenant0" },
+                LdapConnection = new UiLdapConnection { GlobalTenantName = kGlobalTenantName }
+            };
+            UiUser tenant0WithoutGlobalName = new() { Tenant = new Tenant { Id = GlobalConst.kTenant0Id, Name = "tenant0" } };
+            UiUser otherTenant = new()
+            {
+                Tenant = new Tenant { Id = 5, Name = "tenant5" },
+                LdapConnection = new UiLdapConnection { GlobalTenantName = kGlobalTenantName }
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokeDisplayTenantName(withoutTenant), Is.Empty);
+                Assert.That(InvokeDisplayTenantName(tenant0), Is.EqualTo(kGlobalTenantName));
+                Assert.That(InvokeDisplayTenantName(tenant0WithoutGlobalName), Is.EqualTo("tenant0"));
+                Assert.That(InvokeDisplayTenantName(otherTenant), Is.EqualTo("tenant5"));
+            });
+        }
+
+        private static string InvokeDisplayTenantName(UiUser user)
+        {
+            MethodInfo method = typeof(SettingsUsers).GetMethod("DisplayTenantName", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(nameof(SettingsUsers), "DisplayTenantName");
+            object?[] arguments = [user];
+            return (string)method.Invoke(null, arguments)!;
+        }
+
         [Test]
         public async Task SettingsUsers_InitializesAndRendersAdminActions()
         {

@@ -82,11 +82,14 @@ namespace FWO.Services.Workflow
         /// <summary>Implementation mode of a management for rules or for objects.</summary>
         ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask);
 
-        /// <summary>Implementation mode for rules of a gateway.</summary>
-        ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId);
+        /// <summary>Implementation mode for rules of a gateway, for a new rule (access task) the mode for new rules.</summary>
+        ProvisioningImplementationMode GetRuleImplementationMode(int gatewayId, bool isNewRule);
 
         /// <summary>Whether rules are written to the management of a gateway, see FirewallVendorProfile.WritesRules.</summary>
         bool WritesRules(int gatewayId);
+
+        /// <summary>Whether a new rule for a gateway is only written with a calculated position, see FirewallVendorProfile.NewRulesNeedPosition.</summary>
+        bool NewRulesNeedPosition(int gatewayId);
 
         /// <summary>
         /// Gateways the existing rules of a rule_modify or rule_delete task take effect on according to the import; empty
@@ -434,8 +437,9 @@ namespace FWO.Services.Workflow
             IProvisioningModeSource modes)
         {
             List<int> gatewayIds = [gatewayId, .. modes.GetRuleEnforcingGateways(implTask).Where(id => id != gatewayId).Distinct()];
+            bool isNewRule = WfHandler.IsNewRuleTaskType(implTask.TaskType);
             return gatewayIds
-                .Select(id => (Mode: modes.GetRuleImplementationMode(id), GatewayId: id))
+                .Select(id => (Mode: modes.GetRuleImplementationMode(id, isNewRule), GatewayId: id))
                 .MaxBy(entry => Strictness(entry.Mode));
         }
 
@@ -457,7 +461,7 @@ namespace FWO.Services.Workflow
             {
                 return $"rules are not written to the vendor of gateway {gatewayId} yet.";
             }
-            if (implTask.TaskType == nameof(WfTaskType.access) && implTask.RulePosition == null)
+            if (implTask.TaskType == nameof(WfTaskType.access) && implTask.RulePosition == null && modes.NewRulesNeedPosition(gatewayId))
             {
                 return $"no rule position was calculated for gateway {gatewayId}, so the new rule is not written.";
             }

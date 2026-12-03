@@ -35,6 +35,47 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void Failed_ShowsCheckFailedInsteadOfNothing()
+        {
+            using BunitContext context = CreateContext();
+
+            IRenderedComponent<ApprovalComplianceButton> cut = context.Render<ApprovalComplianceButton>(parameters => parameters
+                .Add(p => p.Failed, true)
+                .Add(p => p.ShowNotChecked, true)
+                .Add(p => p.Class, "btn-sm"));
+
+            AngleSharp.Dom.IElement status = cut.Find(".approval-compliance-button");
+            Assert.Multiple(() =>
+            {
+                Assert.That(status.TagName, Is.EqualTo("SPAN"));
+                Assert.That(status.ClassList, Does.Contain("approval-compliance-failed").And.Contain("btn-warning").And.Contain("btn-sm"));
+                Assert.That(status.TextContent, Is.EqualTo("approval_compliance_check_failed"));
+                Assert.That(status.GetAttribute("title"), Is.EqualTo("compliance_task_check_failed"));
+                Assert.That(cut.FindAll(".approval-compliance-none"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Failed_IsNotShownWhileLoadingOrWithAResult()
+        {
+            using BunitContext context = CreateContext();
+
+            IRenderedComponent<ApprovalComplianceButton> loading = context.Render<ApprovalComplianceButton>(parameters => parameters
+                .Add(p => p.Failed, true)
+                .Add(p => p.Loading, true));
+            IRenderedComponent<ApprovalComplianceButton> withResult = context.Render<ApprovalComplianceButton>(parameters => parameters
+                .Add(p => p.Failed, true)
+                .Add(p => p.Compliance, kOk));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loading.FindAll(".approval-compliance-failed"), Is.Empty);
+                Assert.That(withResult.FindAll(".approval-compliance-failed"), Is.Empty);
+                Assert.That(withResult.FindAll(".approval-compliance-ok"), Has.Count.EqualTo(1));
+            });
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RecheckButton_IsDisabledWhileLoadingAndStartsTheRecheck(bool loading)

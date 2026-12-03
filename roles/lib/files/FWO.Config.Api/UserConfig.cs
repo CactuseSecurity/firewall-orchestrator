@@ -214,6 +214,19 @@ namespace FWO.Config.Api
             return ExecutionModeHelper.HasAnyRoleInExecutionMode(User.Roles, ExecutionMode, targetRoles);
         }
 
+        /// <summary>
+        /// Determines whether the user acts as admin in the current execution mode and may therefore load
+        /// data including secrets (e.g. credential secrets). Pages use it only to choose between the query
+        /// with and the query without secrets; Hasura still enforces the permissions of the role in use.
+        /// The roles come from the validated JWT at login, restore or refresh time, so a stale or missing
+        /// access token in the token store does not affect the result.
+        /// </summary>
+        /// <returns>True if the query with secrets should be used, otherwise false.</returns>
+        public bool CanViewSecrets()
+        {
+            return CanUseAnyRole(Roles.Admin);
+        }
+
         public ReportVisibility GetReportVisibility()
         {
             return new ReportVisibility(

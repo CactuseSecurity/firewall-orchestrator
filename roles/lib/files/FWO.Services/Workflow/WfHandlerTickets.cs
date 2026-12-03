@@ -235,6 +235,9 @@ namespace FWO.Services.Workflow
 
             if (!requestTasksSynchronized)
             {
+                // The ticket and request task actions may have run in the middleware and moved the ticket, its request
+                // tasks and approvals, or added approvals.
+                await TakeOverStoredStatesOfActTicket();
                 await UpdateRequestTasksAndTicket(promotionComment);
             }
 
@@ -283,6 +286,54 @@ namespace FWO.Services.Workflow
                 return;
             }
             TicketList.Add(ActTicket);
+        }
+
+        /// <summary>
+        /// Takes over the stored workflow state of the active ticket: the state of the ticket and of its request tasks, and the
+        /// approvals and implementation tasks of these request tasks, including those added in the meantime.
+        /// </summary>
+        /// <remarks>
+        /// State actions executed in the middleware work on their own copy of the ticket. Without this the following
+        /// synchronization of the request tasks would start from outdated states, move objects back that the actions have moved
+        /// on, and miss approvals the actions have added. Request tasks that are not stored are left as they are.
+        /// </remarks>
+        private async Task TakeOverStoredStatesOfActTicket()
+        {
+            if (dbAcc == null || ActTicket.Id <= 0)
+            {
+                return;
+            }
+            WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ActTicket.Id);
+            if (storedTicket == null)
+            {
+                Log.WriteWarning("Workflow State", $"Ticket {ActTicket.Id} could not be read again; its request tasks follow the states known before the state actions.");
+                return;
+            }
+
+            TakeOverStoredState(ActTicket, storedTicket);
+            ActTicket.CompletionDate = storedTicket.CompletionDate;
+            foreach (WfReqTask reqTask in ActTicket.Tasks)
+            {
+                WfReqTask? storedTask = storedTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
+                if (storedTask != null)
+                {
+                    TakeOverStoredState(reqTask, storedTask);
+                    reqTask.Start = storedTask.Start;
+                    reqTask.Stop = storedTask.Stop;
+                    reqTask.Approvals = [.. storedTask.Approvals];
+                    reqTask.ImplementationTasks = [.. storedTask.ImplementationTasks];
+                }
+            }
+            ResetImplTaskList();
+        }
+
+        private static void TakeOverStoredState(WfStatefulObject statefulObject, WfStatefulObject storedObject)
+        {
+            statefulObject.StateId = storedObject.StateId;
+            statefulObject.ResetStateChanged();
+            statefulObject.CurrentHandler = storedObject.CurrentHandler;
+            statefulObject.RecentHandler = storedObject.RecentHandler;
+            statefulObject.AssignedGroup = storedObject.AssignedGroup;
         }
 
         private async Task UpdateRequestTasksAndTicket(string? approvalComment)

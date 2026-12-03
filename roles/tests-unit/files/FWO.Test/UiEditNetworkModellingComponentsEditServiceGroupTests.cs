@@ -73,6 +73,18 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(typeof(EditAppRole))]
+        [TestCase(typeof(EditAppServer))]
+        [TestCase(typeof(EditServiceGroup))]
+        public void EditPopUps_PopUpTitle_IsEmptyWithoutHandler(Type componentType)
+        {
+            object component = Activator.CreateInstance(componentType)!;
+
+            string title = (string)GetPrivateMethod(componentType, "PopUpTitle").Invoke(component, null)!;
+
+            Assert.That(title, Is.Empty);
+        }
+
         [Test]
         public async Task EditServiceGroup_HandleSvcDrop_AddsSelectedServicesAndClearsContainer()
         {

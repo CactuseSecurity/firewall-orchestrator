@@ -19,7 +19,7 @@ namespace FWO.Api.Client
         private GraphQLHttpClient _graphQlClient;
         public GraphQLRequest Request { get; init; }
 
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private bool _disposed;
 
         public GraphQlApiSubscription(ApiConnection apiConnection, GraphQLHttpClient graphQlClient, GraphQLRequest request, Action<Exception> exceptionHandler, SubscriptionUpdate onUpdate)

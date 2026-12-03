@@ -272,6 +272,28 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Checks the access tasks of a stored workflow ticket against the policies of the conditional auto-promote actions
+        /// with the rights of the middleware server, reading every page of the result.
+        /// </summary>
+        /// <param name="ticketId">Database id of the ticket.</param>
+        /// <param name="recheckAll">Checks all access tasks, ignoring stored positive results.</param>
+        /// <returns>The compliance results of the ticket's access tasks; empty if no policy check is configured.</returns>
+        public virtual async Task<RestResponse<List<RequestTaskComplianceResponse>>> CheckRequestTaskCompliance(long ticketId, bool recheckAll)
+        {
+            return await ExecuteAllPagesAsync<RequestTaskComplianceResponse>(offset =>
+            {
+                RequestTaskComplianceParameters parameters = new()
+                {
+                    TicketId = ticketId,
+                    Options = new() { RecheckAll = recheckAll, Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Workflow/RequestTaskCompliance", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
         /// Resolves the target managements of an object task with the rights of the middleware server.
         /// </summary>
         /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>

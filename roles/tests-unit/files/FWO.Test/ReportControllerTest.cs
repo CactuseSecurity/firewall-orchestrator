@@ -207,6 +207,19 @@ namespace FWO.Test
             });
         }
 
+        [TestCase("rules", new string[0], 1)]
+        [TestCase("rules", new[] { "Resolved" }, 5)]
+        [TestCase("rules", new[] { "resolved", "TECHNICAL" }, 6)]
+        [TestCase("rules", new[] { "technical" }, 1)]
+        [TestCase("changes", new string[0], 2)]
+        [TestCase("changes", new[] { "resolved" }, 8)]
+        [TestCase("changes", new[] { "technical", "resolved" }, 9)]
+        [TestCase("changes", new[] { "technical" }, 2)]
+        public void ConstructReportType_SelectsViewVariant(string reportType, string[] views, int expected)
+        {
+            Assert.That(InvokePrivateStatic<int>("ConstructReportType", reportType, views.ToList()), Is.EqualTo(expected));
+        }
+
         private static ReportController CreateController(ApiConnection apiConnection)
         {
             RSA rsa = RSA.Create(2048);

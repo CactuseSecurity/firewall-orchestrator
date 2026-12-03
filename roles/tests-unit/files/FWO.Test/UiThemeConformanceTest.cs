@@ -134,13 +134,39 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Bootstrap paints .bg-secondary from --bs-secondary-rgb with !important; the panels using it must stay light.
+        /// Bootstrap paints .bg-secondary from --bs-secondary-rgb with !important; the panels using it follow the
+        /// table head tone of the active theme.
         /// </summary>
         [Test]
-        public void SecondaryBackgroundUtilityStaysLight()
+        public void SecondaryBackgroundUtilityFollowsTheTableHead()
         {
-            Assert.That(ThemeSets(RequireUiRoot(), ".bg-secondary", "--bs-secondary-rgb", "227, 233, 240"), Is.True,
-                ".bg-secondary must remap --bs-secondary-rgb to the light panel tone.");
+            Assert.That(ThemeSets(RequireUiRoot(), ".bg-secondary", "--bs-secondary-rgb", "var(--fwo-table-head-rgb)"), Is.True,
+                ".bg-secondary must remap --bs-secondary-rgb to the table head tone.");
+        }
+
+        /// <summary>
+        /// The navigation takes its colour from the theme (--fwo-nav), no longer from an inline colour scheme.
+        /// </summary>
+        [Test]
+        public void NavigationMenuHasNoInlineColour()
+        {
+            string navigation = File.ReadAllText(Path.Combine(RequireUiRoot().FullName, "Shared/NavigationMenu.razor"));
+
+            Assert.That(navigation, Does.Not.Contain("--bg-color"));
+        }
+
+        /// <summary>
+        /// Filled buttons take their text colour from the readable colour computed for their fill, never from the
+        /// surface, which is dark in a dark theme.
+        /// </summary>
+        [TestCase(".btn-primary", "var(--fwo-brand-fg)")]
+        [TestCase(".btn-success", "var(--fwo-success-fg)")]
+        [TestCase(".btn-danger", "var(--fwo-danger-fg)")]
+        [TestCase(".btn-info", "var(--fwo-info-fg)")]
+        [TestCase(".btn-dark", "var(--fwo-dark-fg)")]
+        public void FilledButtonsUseTheirReadableText(string selector, string expected)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, "--fwo-btn-fg", expected), Is.True);
         }
 
         /// <summary>
@@ -198,11 +224,49 @@ namespace FWO.Test
         /// <summary>
         /// Primary buttons on the brand-blue sidebars would vanish in their own colour; they use a lighter tone there.
         /// </summary>
-        [TestCase(".bg-blue .btn-primary", "--fwo-btn-base")]
-        [TestCase(".bg-blue .form-check-input:checked", "background-color")]
-        public void BrandControlsStandOutOnTheSidebars(string selector, string property)
+        [TestCase(".bg-blue .btn-primary", "--fwo-btn-base", "var(--fwo-brand-on-nav)")]
+        [TestCase(".bg-blue .btn-primary", "--fwo-btn-fg", "var(--fwo-brand-on-nav-fg)")]
+        [TestCase(".bg-blue .form-check-input:checked", "background-color", "var(--fwo-brand-on-nav)")]
+        public void BrandControlsStandOutOnTheSidebars(string selector, string property, string expected)
         {
-            Assert.That(ThemeSets(RequireUiRoot(), selector, property, "--fwo-brand-on-dark"), Is.True);
+            Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True);
+        }
+
+        /// <summary>
+        /// Bootstrap states and images that bake in light-mode colours are mapped onto theme values, so a dark
+        /// theme and a light brand or navigation colour stay readable.
+        /// </summary>
+        [TestCase(".bg-secondary", "color", "var(--fwo-table-head-fg)")]
+        [TestCase(".bg-white", "--bs-white-rgb", "var(--fwo-surface-rgb)")]
+        [TestCase(":root", "--bs-dark-bg-subtle", "var(--fwo-")]
+        [TestCase(":root", "--bs-secondary-bg-subtle", "var(--fwo-")]
+        [TestCase(":root", "--bs-light-bg-subtle", "var(--fwo-")]
+        [TestCase(":root", "--bs-body-color-rgb", "31, 41, 51")]
+        [TestCase(".dropdown-menu", "--bs-dropdown-link-active-color", "var(--fwo-brand-fg)")]
+        [TestCase(".pagination", "--bs-pagination-active-color", "var(--fwo-brand-fg)")]
+        [TestCase(".list-group", "--bs-list-group-active-color", "var(--fwo-brand-fg)")]
+        [TestCase(".nav-pills", "--bs-nav-pills-link-active-color", "var(--fwo-brand-fg)")]
+        [TestCase(".form-switch .form-check-input", "--bs-form-switch-bg", "var(--fwo-form-switch-bg)")]
+        [TestCase(".form-select", "--bs-form-select-bg-img", "var(--fwo-form-select-bg-img)")]
+        [TestCase(".bg-blue.navbar-dark", "--bs-navbar-toggler-border-color", "var(--fwo-nav-fg)")]
+        [TestCase(".bg-blue.navbar-dark .navbar-toggler-icon", "background-color", "var(--fwo-nav-fg)")]
+        public void BakedInStatesFollowTheTheme(string selector, string property, string expected)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True,
+                $"{selector} needs {property} from {expected}.");
+        }
+
+        /// <summary>
+        /// text-white and text-dark are fixed colours; text on the navigation uses text-on-nav, other text the
+        /// body colour, so a light navigation or a dark theme keeps it readable.
+        /// </summary>
+        [Test]
+        public void NoFixedWhiteOrDarkTextUtility()
+        {
+            List<string> offenders = FindFiles(RequireUiRoot(), (root, path) => path.EndsWith(".razor", StringComparison.Ordinal)
+                && FixedTextUtilityRegex().IsMatch(File.ReadAllText(Path.Combine(root.FullName, path))));
+
+            Assert.That(offenders, Is.Empty, "Razor files using text-white or text-dark.");
         }
 
         /// <summary>
@@ -383,6 +447,9 @@ namespace FWO.Test
             }
             return null;
         }
+
+        [GeneratedRegex(@"\btext-(white|dark)\b", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex FixedTextUtilityRegex();
 
         [GeneratedRegex(@"<link\b[^>]*>", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
         private static partial Regex LinkTagRegex();

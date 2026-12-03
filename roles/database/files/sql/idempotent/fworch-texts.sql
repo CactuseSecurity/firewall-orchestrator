@@ -679,7 +679,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Workflow: Die Referenz auf ein Ticket eines vorgelagerten Workflows (z.B. bei Anlage &uuml;ber die API) kann angezeigt werden. Ist in den Workflow-Anpassungen eine Bezeichnung (z.B. &quot;ChangeId&quot;) eingetragen, erscheint die Referenz im Ticket-Dialog, als Spalte der Ticketliste und in der &Uuml;berschrift der Auftragsansichten.</li>
     <li>Oberfl&auml;che: Dialoge lassen sich am oberen Rand verschieben und &uuml;ber die rechte untere Ecke in der Gr&ouml;&szlig;e &auml;ndern; Titel und Schlie&szlig;en-Knopf bleiben beim Scrollen sichtbar. Die Einstellungsseiten haben ein einheitliches Layout mit b&uuml;ndig ausgerichteten Eingabefeldern, Schaltern f&uuml;r Ja/Nein-Einstellungen und gruppierten Auswahlfeldern. Das Anmeldefeld steht im oberen Drittel der Seite.</li>
     <li>Neues Ereignis &quot;Solange gesetzt&quot; f&uuml;r die automatische Weiterleitung (Geltungsbereich Ticket): Die Middleware f&uuml;hrt diese Aktion in einem einstellbaren Intervall (Standard 10 Minuten) aus, solange ein Ticket im Status ist. Die bedingte automatische Weiterleitung bietet zus&auml;tzlich die &quot;Rollout-Pr&uuml;fung&quot;, die wartet, bis alle betroffenen Managements nach Abschluss der Implementierung erfolgreich importiert wurden, einen Status bei Fehler, der bei einer Zeit&uuml;berschreitung nur dann gesetzt wird, wenn die Pr&uuml;fung nicht bestanden ist, sowie den Zielstatus &quot;Im Status bleiben&quot;.</li>
-    <li>Oberfl&auml;che: Neues, einheitliches Erscheinungsbild mit zentralem Theme. Bedeutung der Button-Farben, Schriftgr&ouml;&szlig;e und angezeigte Daten bleiben unver&auml;ndert; das gew&auml;hlte Farbschema f&auml;rbt weiterhin die Kopfleiste.</li>
+    <li>Oberfl&auml;che: Neues, einheitliches Erscheinungsbild mit zentralem Theme. Bedeutung der Button-Farben, Schriftgr&ouml;&szlig;e und angezeigte Daten bleiben unver&auml;ndert.</li>
+    <li>Oberfl&auml;che: Administratoren w&auml;hlen unter Einstellungen &gt; Standards eines von f&uuml;nf Themes (darunter ein dunkles) und passen Prim&auml;rfarbe, Navigation, &Uuml;berschriften, Seitenhintergrund sowie Tabellenk&ouml;pfe und Leisten an das eigene Corporate Design an, mit Live-Vorschau und Lesbarkeitspr&uuml;fung. Das Theme gilt f&uuml;r alle Nutzer und ersetzt das bisherige Farbschema der Kopfleiste; ein gr&uuml;nes, rotes oder violettes Farbschema wird beim Upgrade zum Standard-Theme.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -717,7 +718,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Workflow: the reference to a ticket of a preceding workflow (e.g. when created via the API) can be displayed. If a label (e.g. &quot;ChangeId&quot;) is entered in Workflow Customizing, the reference is shown in the ticket dialog, as a column of the ticket list and in the headline of the task views.</li>
     <li>User interface: dialogs can be moved by their top edge and resized by their lower right corner; title and close button stay visible while scrolling. The settings pages have a uniform layout with aligned input fields, switches for yes/no settings and grouped check boxes. The login form is placed in the upper third of the page.</li>
     <li>New event &quot;While set&quot; for the auto-forward (scope ticket): the middleware performs this action in a configurable interval (default 10 minutes) as long as a ticket is in the state. The conditional auto-forward additionally offers the &quot;Rollout check&quot;, which waits until all affected managements have been imported successfully after the implementation was completed, an error state that a timeout sets only if the check has not passed, and the target &quot;Remain in state&quot;.</li>
-    <li>User interface: new, consistent look based on a central theme. Button colour meanings, font size and displayed data are unchanged; the selected colour scheme still colours the header bar.</li>
+    <li>User interface: new, consistent look based on a central theme. Button colour meanings, font size and displayed data are unchanged.</li>
+    <li>User interface: administrators choose one of five themes (one of them dark) under Settings &gt; Defaults and adapt the primary colour, navigation, headings, page background, and table headers and bars to their corporate design, with live preview and readability check. The theme applies to all users and replaces the former colour scheme of the header bar; a green, red or purple scheme becomes the default theme on upgrade.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -3979,16 +3981,60 @@ INSERT INTO txt VALUES ('edit_notification',    'German', 	'Benachrichtigung bea
 INSERT INTO txt VALUES ('edit_notification',    'English', 	'Edit Notification');
 INSERT INTO txt VALUES ('delete_notification',  'German', 	'Benachrichtigung l&ouml;schen');
 INSERT INTO txt VALUES ('delete_notification',  'English', 	'Delete Notification');
-INSERT INTO txt VALUES ('color_scheme',         'German', 	'Farbschema');
-INSERT INTO txt VALUES ('color_scheme',         'English', 	'Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_blue',    'German', 	'Blaues Farbschema');
-INSERT INTO txt VALUES ('color_scheme_blue',    'English', 	'Blue Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_green',   'German', 	'Gr&uuml;nes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_green',   'English', 	'Green Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_red',     'German', 	'Rotes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_red',     'English', 	'Red Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_purple',  'German', 	'Violettes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_purple',  'English', 	'Purple Color Scheme');
+INSERT INTO txt VALUES ('ui_theme_section',      'German', 	'Erscheinungsbild');
+INSERT INTO txt VALUES ('ui_theme_section',      'English', 	'Appearance');
+INSERT INTO txt VALUES ('ui_theme',              'German', 	'Theme');
+INSERT INTO txt VALUES ('ui_theme',              'English', 	'Theme');
+INSERT INTO txt VALUES ('ui_theme_customized',   'German', 	'angepasst');
+INSERT INTO txt VALUES ('ui_theme_customized',   'English', 	'customized');
+INSERT INTO txt VALUES ('ui_theme_fwo',          'German', 	'FWO Standard');
+INSERT INTO txt VALUES ('ui_theme_fwo',          'English', 	'FWO default');
+INSERT INTO txt VALUES ('ui_theme_graphit',      'German', 	'Graphit');
+INSERT INTO txt VALUES ('ui_theme_graphit',      'English', 	'Graphite');
+INSERT INTO txt VALUES ('ui_theme_petrol',       'German', 	'Petrol');
+INSERT INTO txt VALUES ('ui_theme_petrol',       'English', 	'Petrol');
+INSERT INTO txt VALUES ('ui_theme_violett',      'German', 	'Violett');
+INSERT INTO txt VALUES ('ui_theme_violett',      'English', 	'Violet');
+INSERT INTO txt VALUES ('ui_theme_nacht',        'German', 	'Nacht (dunkel)');
+INSERT INTO txt VALUES ('ui_theme_nacht',        'English', 	'Night (dark)');
+INSERT INTO txt VALUES ('ui_theme_brand',        'German', 	'Prim&auml;rfarbe');
+INSERT INTO txt VALUES ('ui_theme_brand',        'English', 	'Primary color');
+INSERT INTO txt VALUES ('ui_theme_nav',          'German', 	'Navigation');
+INSERT INTO txt VALUES ('ui_theme_nav',          'English', 	'Navigation');
+INSERT INTO txt VALUES ('ui_theme_heading',      'German', 	'&Uuml;berschriften');
+INSERT INTO txt VALUES ('ui_theme_heading',      'English', 	'Headings');
+INSERT INTO txt VALUES ('ui_theme_page_bg',      'German', 	'Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_page_bg',      'English', 	'Page background');
+INSERT INTO txt VALUES ('ui_theme_table_head',   'German', 	'Tabellenk&ouml;pfe und Leisten');
+INSERT INTO txt VALUES ('ui_theme_table_head',   'English', 	'Table headers and bars');
+INSERT INTO txt VALUES ('ui_theme_pair_buttons', 'German', 	'Schrift auf Prim&auml;r-Buttons');
+INSERT INTO txt VALUES ('ui_theme_pair_buttons', 'English', 	'text on primary buttons');
+INSERT INTO txt VALUES ('ui_theme_pair_links',   'German', 	'Links');
+INSERT INTO txt VALUES ('ui_theme_pair_links',   'English', 	'links');
+INSERT INTO txt VALUES ('ui_theme_pair_nav',     'German', 	'Schrift auf der Navigation');
+INSERT INTO txt VALUES ('ui_theme_pair_nav',     'English', 	'text on the navigation');
+INSERT INTO txt VALUES ('ui_theme_pair_heading', 'German', 	'&Uuml;berschriften auf dem Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_pair_heading', 'English', 	'headings on the page background');
+INSERT INTO txt VALUES ('ui_theme_pair_text',    'German', 	'Text auf dem Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_pair_text',    'English', 	'text on the page background');
+INSERT INTO txt VALUES ('ui_theme_pair_table_head', 'German', 	'Schrift in Tabellenk&ouml;pfen und Leisten');
+INSERT INTO txt VALUES ('ui_theme_pair_table_head', 'English', 	'text in table headers and bars');
+INSERT INTO txt VALUES ('ui_theme_contrast_severe', 'German', 	'Schwer lesbar: {0} (Kontrast {1}:1, mind. {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_severe', 'English', 	'Hard to read: {0} (contrast {1}:1, at least {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_warning', 'German', 	'Nur in gro&szlig;er Schrift gut lesbar: {0} (Kontrast {1}:1, empfohlen mind. {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_warning', 'English', 	'Readable in large text only: {0} (contrast {1}:1, recommended at least {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_fix_darker',   'German', 	'Eine dunklere Farbe w&auml;hlen.');
+INSERT INTO txt VALUES ('ui_theme_fix_darker',   'English', 	'Choose a darker color.');
+INSERT INTO txt VALUES ('ui_theme_fix_lighter',  'German', 	'Eine hellere Farbe w&auml;hlen.');
+INSERT INTO txt VALUES ('ui_theme_fix_lighter',  'English', 	'Choose a lighter color.');
+INSERT INTO txt VALUES ('ui_theme_invalid_hex',  'German', 	'Farbe im Format #rrggbb angeben, z.B. #054b8c.');
+INSERT INTO txt VALUES ('ui_theme_invalid_hex',  'English', 	'Enter the color as #rrggbb, e.g. #054b8c.');
+INSERT INTO txt VALUES ('ui_theme_reset',        'German', 	'Auf Theme zur&uuml;cksetzen');
+INSERT INTO txt VALUES ('ui_theme_reset',        'English', 	'Reset to theme');
+INSERT INTO txt VALUES ('ui_theme_preview_hint', 'German', 	'&Auml;nderungen sind sofort sichtbar, aber nur f&uuml;r Sie, bis Sie speichern.');
+INSERT INTO txt VALUES ('ui_theme_preview_hint', 'English', 	'Changes show at once, but only for you until you save.');
+INSERT INTO txt VALUES ('ui_theme_preview_link', 'German', 	'Beispiel-Link');
+INSERT INTO txt VALUES ('ui_theme_preview_link', 'English', 	'Sample link');
 INSERT INTO txt VALUES ('last_sent',   		    'German', 	'Zuletzt gesendet');
 INSERT INTO txt VALUES ('last_sent',   		    'English', 	'Last sent');
 INSERT INTO txt VALUES ('reset_notification',   'German', 	'Zur&uuml;cksetzen');
@@ -7421,8 +7467,8 @@ INSERT INTO txt VALUES ('H5411', 'German',  'Standardsprache: Die Sprache, die n
 INSERT INTO txt VALUES ('H5411', 'English', 'Default Language: The language which every user gets at first login.
     After login each user can define its own preferred <a href="/help/settings/personal">language</a>.
 ');
-INSERT INTO txt VALUES ('H5411a', 'German',  'Farbschema: Legt das Standard-Farbschema der Benutzeroberfl&auml;che fest, das f&uuml;r alle Nutzer gilt.');
-INSERT INTO txt VALUES ('H5411a', 'English', 'Color Scheme: Defines the default color scheme of the user interface, which is valid for all users.');
+INSERT INTO txt VALUES ('H5411a', 'German',  'Theme: Legt Farben der Benutzeroberfl&auml;che f&uuml;r alle Nutzer fest. Nach der Wahl eines der f&uuml;nf Themes lassen sich Prim&auml;rfarbe, Navigation, &Uuml;berschriften, Seitenhintergrund sowie Tabellenk&ouml;pfe und Leisten an das eigene Corporate Design anpassen. Jede &Auml;nderung ist sofort in einer Vorschau zu sehen, zun&auml;chst nur f&uuml;r Sie; mit Speichern gilt sie f&uuml;r alle, ohne dass offene Sitzungen neu laden m&uuml;ssen. Ist eine Farbe schwer lesbar, erscheint unter dem Feld ein Hinweis mit dem Kontrastverh&auml;ltnis; speichern l&auml;sst sie sich trotzdem.');
+INSERT INTO txt VALUES ('H5411a', 'English', 'Theme: Defines the colors of the user interface for all users. After choosing one of the five themes, the primary color, navigation, headings, page background, and table headers and bars can be adapted to your corporate design. Every change shows at once in a preview, at first only for you; saving applies it to all users without open sessions having to reload. If a color is hard to read, a hint with the contrast ratio appears below the field; it can still be saved.');
 INSERT INTO txt VALUES ('H5412', 'German',  'UI - Pro Abruf geholte Elemente: Definiert die (maximale) Anzahl der Objekte, die bei der Reporterzeugung, beim Aufbau der rechten Randleiste und beim Laden der Produktionsregeln f&uuml;r den Soll-Ist-Abgleich in einem Schritt geholt werden.
     Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig.
 ');

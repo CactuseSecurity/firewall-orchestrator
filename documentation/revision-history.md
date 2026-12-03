@@ -13,6 +13,11 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- UI: themes with corporate design colours replace the colour scheme of the navigation bar
+  - settings > defaults: five themes (FWO default, Graphite, Petrol, Violet, Night as dark theme); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
+  - saved themes apply to all open sessions without reload; the help pages use the same theme
+  - new global config keys `uiTheme`, `uiThemeBrand`, `uiThemeNav`, `uiThemeHeading`, `uiThemePageBg`, `uiThemeTableHead`; the upgrade removes `colorScheme` (a green, red or purple scheme becomes the default theme)
+  - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
 - dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
 
 ## 9.9.7 - 30.11.2026

@@ -23,6 +23,11 @@
     border-left-style: none;
 }
 
+/* tab text on the brand coloured bar of the right sidebar */
+.tab-link-on-brand {
+    color: var(--fwo-brand-fg);
+}
+
 .nav-link-active-rsb {
     background-color: var(--fwo-brand);
 }

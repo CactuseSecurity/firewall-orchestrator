@@ -22,6 +22,7 @@ app {
 
 header {
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
 }
 
 .w-content {
@@ -92,21 +93,56 @@ header {
 
 .bg-blue {
     z-index: 10;
-    background-color: var(--bg-color, var(--fwo-brand));
+    background-color: var(--fwo-nav);
+    color: var(--fwo-nav-fg);
+    border-color: var(--fwo-nav-border);
+}
+
+/* text on the navigation colour (sidebars) */
+.text-on-nav {
+    color: var(--fwo-nav-fg);
+}
+
+/* text on the navigation colour (sidebars) */
+.text-on-nav {
+    color: var(--fwo-nav-fg);
+}
+
+/* headings on the navigation colour follow its readable text colour, not the page heading colour */
+.bg-blue h2,
+.bg-blue h3,
+.bg-blue h4,
+.bg-blue h5 {
+    color: var(--fwo-nav-fg);
+}
+
+.bg-blue.navbar-dark {
+    --bs-navbar-color: color-mix(in srgb, var(--fwo-nav-fg) 75%, transparent);
+    --bs-navbar-hover-color: var(--fwo-nav-fg);
+    --bs-navbar-active-color: var(--fwo-nav-fg);
+    --bs-navbar-brand-color: var(--fwo-nav-fg);
+    --bs-navbar-brand-hover-color: var(--fwo-nav-fg);
+}
+
+/* separates the navigation bar from a page of nearly the same tone (dark theme) */
+#navbar {
+    border-bottom: 1px solid var(--fwo-nav-border);
 }
 
 .bg-gray {
     z-index: 10;
-    color: var(--fwo-text);
+    color: var(--fwo-table-head-fg);
     background-color: var(--fwo-table-head-bg);
 }
 
 .td-bg-light-grey td {
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
 }
 
 .th-bg-secondary th {
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
 }
 
 .navbar-nav .active {
@@ -251,6 +287,7 @@ h5 {
 
 .main .top-row {
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
     border-bottom: 1px solid var(--fwo-border);
     justify-content: flex-end;
 }
@@ -282,6 +319,7 @@ h5 {
     z-index: 10;
     color-scheme: dark;
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
     overflow: auto;
 }
 
@@ -395,6 +433,7 @@ h5 {
 
 thead {
     background-color: var(--fwo-table-head-bg);
+    color: var(--fwo-table-head-fg);
 }
 
 .sticky-header thead {

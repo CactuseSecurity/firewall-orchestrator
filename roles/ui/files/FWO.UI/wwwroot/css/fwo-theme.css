@@ -18,12 +18,25 @@
     --fwo-text-muted: #52606d;
     --fwo-neutral: #6b7785;
     --fwo-light: #f4f6f8;
-    --fwo-heading: #2fa5ed;
+    --fwo-heading: #2684be;
+
+    /* navigation bar and brand-blue sidebars; the border separates a nav close to the page tone */
+    --fwo-nav: var(--fwo-brand);
+    --fwo-nav-border: transparent;
+
+    /* text on filled colours; the active theme (Shared/ThemeStyle.razor) computes the readable one */
+    --fwo-nav-fg: #ffffff;
+    --fwo-brand-fg: #ffffff;
+    --fwo-success-fg: #ffffff;
+    --fwo-danger-fg: #ffffff;
+    --fwo-info-fg: #ffffff;
+    --fwo-dark-fg: #ffffff;
 
     /* tables */
     --fwo-table-head-bg: #e3e9f0;
     --fwo-table-head-fg: #334e68;
     --fwo-table-line: #e6ebf0;
+    --fwo-table-head-rgb: 227, 233, 240;
 
     /* states; these keep their meaning under any later palette */
     --fwo-success: #1f7a4d;
@@ -53,13 +66,26 @@
     --fwo-hover-mix: 85%;
     --fwo-active-mix: 75%;
     --fwo-brand-active: color-mix(in srgb, var(--fwo-brand) var(--fwo-active-mix), black);
-    --fwo-brand-on-dark: color-mix(in srgb, var(--fwo-brand) 70%, white);
+    /* primary buttons and checked boxes on the navigation; ThemeStyle computes a fill that stands out and reads */
+    --fwo-brand-on-nav: color-mix(in srgb, var(--fwo-brand) 55%, white);
+    --fwo-brand-on-nav-fg: #1f2933;
+    --fwo-surface-rgb: 255, 255, 255;
+
+    /* Bootstrap images with a baked-in colour; a dark theme replaces them */
+    --fwo-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e");
+    --fwo-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
 
     /* Bootstrap root variables */
     --bs-body-font-family: var(--fwo-font-sans);
     --bs-body-bg: var(--fwo-surface);
     --bs-body-color: var(--fwo-text);
+    --bs-body-color-rgb: 31, 41, 51;
+    --bs-emphasis-color-rgb: 31, 41, 51;
     --bs-secondary-color: var(--fwo-text-muted);
+    --bs-secondary-bg: var(--fwo-light);
+    --bs-tertiary-bg: var(--fwo-light);
+    --bs-emphasis-color: var(--fwo-text);
+    --bs-heading-color: inherit;
     --bs-border-color: var(--fwo-border);
     --bs-border-radius: var(--fwo-radius-control);
     --bs-border-radius-sm: var(--fwo-radius-control);
@@ -86,22 +112,32 @@
     --bs-light: var(--fwo-light);
     --bs-light-rgb: 244, 246, 248;
 
-    /* subtle tones Bootstrap uses for alerts and list groups */
+    /* subtle tones Bootstrap uses for alerts and list groups; emphasis text mixes towards the text colour,
+       so it stays readable on a dark surface */
     --bs-primary-bg-subtle: color-mix(in srgb, var(--fwo-brand) 15%, var(--fwo-surface));
     --bs-primary-border-subtle: color-mix(in srgb, var(--fwo-brand) 35%, var(--fwo-surface));
-    --bs-primary-text-emphasis: color-mix(in srgb, var(--fwo-brand) 60%, black);
+    --bs-primary-text-emphasis: color-mix(in srgb, var(--fwo-brand) 60%, var(--fwo-text));
     --bs-success-bg-subtle: color-mix(in srgb, var(--fwo-success) 15%, var(--fwo-surface));
     --bs-success-border-subtle: color-mix(in srgb, var(--fwo-success) 35%, var(--fwo-surface));
-    --bs-success-text-emphasis: color-mix(in srgb, var(--fwo-success) 60%, black);
+    --bs-success-text-emphasis: color-mix(in srgb, var(--fwo-success) 60%, var(--fwo-text));
     --bs-warning-bg-subtle: color-mix(in srgb, var(--fwo-warning) 20%, var(--fwo-surface));
     --bs-warning-border-subtle: color-mix(in srgb, var(--fwo-warning) 40%, var(--fwo-surface));
-    --bs-warning-text-emphasis: color-mix(in srgb, var(--fwo-warning) 40%, black);
+    --bs-warning-text-emphasis: color-mix(in srgb, var(--fwo-warning) 40%, var(--fwo-text));
     --bs-danger-bg-subtle: color-mix(in srgb, var(--fwo-danger) 15%, var(--fwo-surface));
     --bs-danger-border-subtle: color-mix(in srgb, var(--fwo-danger) 35%, var(--fwo-surface));
-    --bs-danger-text-emphasis: color-mix(in srgb, var(--fwo-danger) 60%, black);
+    --bs-danger-text-emphasis: color-mix(in srgb, var(--fwo-danger) 60%, var(--fwo-text));
     --bs-info-bg-subtle: color-mix(in srgb, var(--fwo-info) 15%, var(--fwo-surface));
     --bs-info-border-subtle: color-mix(in srgb, var(--fwo-info) 35%, var(--fwo-surface));
-    --bs-info-text-emphasis: color-mix(in srgb, var(--fwo-info) 60%, black);
+    --bs-info-text-emphasis: color-mix(in srgb, var(--fwo-info) 60%, var(--fwo-text));
+    --bs-secondary-bg-subtle: color-mix(in srgb, var(--fwo-neutral) 15%, var(--fwo-surface));
+    --bs-secondary-border-subtle: color-mix(in srgb, var(--fwo-neutral) 35%, var(--fwo-surface));
+    --bs-secondary-text-emphasis: color-mix(in srgb, var(--fwo-neutral) 60%, var(--fwo-text));
+    --bs-light-bg-subtle: var(--fwo-light);
+    --bs-light-border-subtle: var(--fwo-border);
+    --bs-light-text-emphasis: var(--fwo-text-muted);
+    --bs-dark-bg-subtle: color-mix(in srgb, var(--fwo-dark) 25%, var(--fwo-surface));
+    --bs-dark-border-subtle: color-mix(in srgb, var(--fwo-dark) 45%, var(--fwo-surface));
+    --bs-dark-text-emphasis: var(--fwo-text);
 }
 
 /* ===== Tables: tinted head, zebra rows, card-like frame; cell padding stays Bootstrap's ===== */
@@ -142,10 +178,18 @@
     border-color: var(--fwo-brand);
 }
 
-/* on the brand-blue sidebars a checked box in the brand colour would vanish */
+/* on the navigation colour a checked box in the brand colour could vanish */
 .bg-blue .form-check-input:checked {
-    background-color: var(--fwo-brand-on-dark);
-    border-color: var(--fwo-brand-on-dark);
+    background-color: var(--fwo-brand-on-nav);
+    border-color: var(--fwo-brand-on-nav);
+}
+
+.form-switch .form-check-input {
+    --bs-form-switch-bg: var(--fwo-form-switch-bg);
+}
+
+.form-select {
+    --bs-form-select-bg-img: var(--fwo-form-select-bg-img);
 }
 
 .form-control:focus,
@@ -159,6 +203,7 @@
 
 .dropdown-menu {
     --bs-dropdown-link-active-bg: var(--fwo-brand);
+    --bs-dropdown-link-active-color: var(--fwo-brand-fg);
 }
 
 .pagination {
@@ -167,20 +212,37 @@
     --bs-pagination-focus-color: var(--fwo-brand-active);
     --bs-pagination-focus-box-shadow: 0 0 0 0.25rem rgba(var(--bs-primary-rgb), 0.25);
     --bs-pagination-active-bg: var(--fwo-brand);
+    --bs-pagination-active-color: var(--fwo-brand-fg);
     --bs-pagination-active-border-color: var(--fwo-brand);
 }
 
 .nav-pills {
     --bs-nav-pills-link-active-bg: var(--fwo-brand);
+    --bs-nav-pills-link-active-color: var(--fwo-brand-fg);
 }
 
 .list-group {
     --bs-list-group-active-bg: var(--fwo-brand);
+    --bs-list-group-active-color: var(--fwo-brand-fg);
     --bs-list-group-active-border-color: var(--fwo-brand);
 }
 
 .progress {
     --bs-progress-bar-bg: var(--fwo-brand);
+}
+
+/* the menu toggler is an image with white strokes; it takes the navigation text colour instead */
+.bg-blue.navbar-dark {
+    --bs-navbar-toggler-border-color: color-mix(in srgb, var(--fwo-nav-fg) 10%, transparent);
+}
+
+.bg-blue.navbar-dark .navbar-toggler-icon {
+    background-image: none;
+    background-color: var(--fwo-nav-fg);
+    mask-image: var(--bs-navbar-toggler-icon-bg);
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: 100%;
 }
 
 /* ===== Dialogs ===== */
@@ -195,22 +257,28 @@ body {
     background-color: var(--fwo-page-bg);
 }
 
-/* Bootstrap paints .bg-secondary from this triplet (with !important); the panels using it stay light */
+/* Bootstrap paints .bg-secondary from this triplet (with !important); the panels using it take the table head tone */
 .bg-secondary {
-    --bs-secondary-rgb: 227, 233, 240;
+    --bs-secondary-rgb: var(--fwo-table-head-rgb);
+    color: var(--fwo-table-head-fg);
+}
+
+/* Bootstrap paints .bg-white from --bs-white-rgb (with !important); it follows the surface of the theme */
+.bg-white {
+    --bs-white-rgb: var(--fwo-surface-rgb);
 }
 
 /* ===== Buttons: filled variants keep the colour code (save, cancel, add, edit, delete) ===== */
 
 .btn-primary {
     --fwo-btn-base: var(--fwo-brand);
-    --fwo-btn-fg: var(--fwo-surface);
+    --fwo-btn-fg: var(--fwo-brand-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
 }
 
 .btn-success {
     --fwo-btn-base: var(--fwo-success);
-    --fwo-btn-fg: var(--fwo-surface);
+    --fwo-btn-fg: var(--fwo-success-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-success-rgb);
 }
 
@@ -222,19 +290,19 @@ body {
 
 .btn-danger {
     --fwo-btn-base: var(--fwo-danger);
-    --fwo-btn-fg: var(--fwo-surface);
+    --fwo-btn-fg: var(--fwo-danger-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-danger-rgb);
 }
 
 .btn-info {
     --fwo-btn-base: var(--fwo-info);
-    --fwo-btn-fg: var(--fwo-surface);
+    --fwo-btn-fg: var(--fwo-info-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-info-rgb);
 }
 
 .btn-dark {
     --fwo-btn-base: var(--fwo-dark);
-    --fwo-btn-fg: var(--fwo-surface);
+    --fwo-btn-fg: var(--fwo-dark-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-dark-rgb);
 }
 
@@ -268,7 +336,7 @@ body {
     --bs-btn-hover-bg: var(--fwo-light);
     --bs-btn-hover-border-color: color-mix(in srgb, var(--fwo-input-border) var(--fwo-hover-mix), black);
     --bs-btn-active-color: var(--fwo-text);
-    --bs-btn-active-bg: var(--fwo-table-head-bg);
+    --bs-btn-active-bg: color-mix(in srgb, var(--fwo-text) 10%, var(--fwo-surface));
     --bs-btn-active-border-color: color-mix(in srgb, var(--fwo-input-border) var(--fwo-active-mix), black);
     --bs-btn-disabled-color: var(--fwo-text-muted);
     --bs-btn-disabled-bg: var(--fwo-surface);
@@ -291,25 +359,29 @@ body {
     --bs-btn-active-bg: color-mix(in srgb, var(--fwo-table-head-bg) var(--fwo-active-mix), black);
 }
 
-/* primary buttons on the brand-blue sidebars would vanish in their own colour */
+/* primary buttons on the navigation colour use a fill that stands out from it, with its own readable text */
 .bg-blue .btn-primary {
-    --fwo-btn-base: var(--fwo-brand-on-dark);
+    --fwo-btn-base: var(--fwo-brand-on-nav);
+    --fwo-btn-fg: var(--fwo-brand-on-nav-fg);
 }
 
 /* ===== Buttons: outline variants ===== */
 
 .btn-outline-primary {
     --fwo-btn-base: var(--fwo-brand);
+    --fwo-btn-fg-on-fill: var(--fwo-brand-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
 }
 
 .btn-outline-danger {
     --fwo-btn-base: var(--fwo-danger);
+    --fwo-btn-fg-on-fill: var(--fwo-danger-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-danger-rgb);
 }
 
 .btn-outline-dark {
     --fwo-btn-base: var(--fwo-dark);
+    --fwo-btn-fg-on-fill: var(--fwo-dark-fg);
     --bs-btn-focus-shadow-rgb: var(--bs-dark-rgb);
 }
 
@@ -319,10 +391,10 @@ body {
     --bs-btn-color: var(--fwo-btn-base);
     --bs-btn-bg: transparent;
     --bs-btn-border-color: var(--fwo-btn-base);
-    --bs-btn-hover-color: var(--fwo-surface);
+    --bs-btn-hover-color: var(--fwo-btn-fg-on-fill);
     --bs-btn-hover-bg: var(--fwo-btn-base);
     --bs-btn-hover-border-color: var(--fwo-btn-base);
-    --bs-btn-active-color: var(--fwo-surface);
+    --bs-btn-active-color: var(--fwo-btn-fg-on-fill);
     --bs-btn-active-bg: color-mix(in srgb, var(--fwo-btn-base) var(--fwo-hover-mix), black);
     --bs-btn-active-border-color: color-mix(in srgb, var(--fwo-btn-base) var(--fwo-hover-mix), black);
     --bs-btn-disabled-color: var(--fwo-btn-base);
@@ -338,7 +410,7 @@ body {
     --bs-btn-hover-bg: var(--fwo-light);
     --bs-btn-hover-border-color: var(--fwo-input-border);
     --bs-btn-active-color: var(--fwo-text);
-    --bs-btn-active-bg: var(--fwo-table-head-bg);
+    --bs-btn-active-bg: color-mix(in srgb, var(--fwo-text) 10%, var(--fwo-surface));
     --bs-btn-active-border-color: var(--fwo-input-border);
     --bs-btn-disabled-color: var(--fwo-text-muted);
     --bs-btn-disabled-bg: transparent;

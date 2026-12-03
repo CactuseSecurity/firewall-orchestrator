@@ -1,8 +1,10 @@
 ﻿@using FWO.Config.Api
 @using FWO.Data
 @using FWO.Basics
+@using FWO.Ui.Services.Theme
 
 @inject UserConfig userConfig
+@inject GlobalConfig globalConfig
 
 <!DOCTYPE html>
 <html lang="en">
@@ -11,6 +13,8 @@
     <title>@userConfig.GetText("online_help_fworch")</title>
     <link rel="stylesheet" href="/css/bootstrap/bootstrap.min.css">
     <link rel="stylesheet" href="/css/fwo-theme.css">
+    @* UiThemeCss only writes preset values and checked #rrggbb colours, so the block carries no configuration text *@
+    <style>@Html.Raw(UiThemeCss.Build(UiThemeSelection.FromConfig(globalConfig)))</style>
     <link href="/css/site.css" rel="stylesheet" type="text/css" />
     <link rel="stylesheet" href="~/css/help-code.css" />
 </head>

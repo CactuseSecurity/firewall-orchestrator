@@ -222,11 +222,11 @@ else
             <div class="d-flex align-items-center gap-2">
                 @if (state.IsChanged)
                 {
-                    <span class="badge rounded-pill bg-warning text-dark">@(userConfig.GetText("unsaved_changes"))</span>
+                    <span class="badge rounded-pill text-bg-warning">@(userConfig.GetText("unsaved_changes"))</span>
                 }
                 @if (state.IsDormant)
                 {
-                    <span class="badge rounded-pill bg-info text-dark fw-bold">@(userConfig.GetText("dss_dormant_override"))</span>
+                    <span class="badge rounded-pill text-bg-info fw-bold">@(userConfig.GetText("dss_dormant_override"))</span>
                 }
                 else
                 {

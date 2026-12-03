@@ -7,6 +7,7 @@
 @using System.Text.Json
 @using FWO.Data.Enums
 @using FWO.Ui.Data.Extensions
+@using FWO.Ui.Services.Theme
 
 @inject ApiConnection apiConnection
 @inject GlobalConfig globalConfig
@@ -71,20 +72,13 @@
                 <CustomLogoUpload AuthorizedRoles="@Roles.Admin" SupportedFileFormats=".png,.jpg,.jpeg"></CustomLogoUpload>
             </div>
         </SettingsRow>
-        <SettingsRow LabelKey="color_scheme" TooltipKey="H5411a">
-            <div class="settings-input-md">
-                <Dropdown ElementType="ColorScheme" ElementToString="@(c => userConfig.GetText(c.Name))" @bind-SelectedElement="selectedColorScheme" Elements="ColorScheme.AvailableSchemes">
-                    <ElementTemplate Context="colorScheme">
-                        @(userConfig.GetText(colorScheme.Name))
-                    </ElementTemplate>
-                </Dropdown>
-            </div>
-        </SettingsRow>
         <SettingsRow LabelKey="modIconify" TooltipKey="H5618" LabelFor="cbx_default_iconify">
             <div class="form-check form-switch">
                 <input id="cbx_default_iconify" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModIconify">
             </div>
         </SettingsRow>
+        <hr />
+        <SettingsTheme @ref="themeSettings" ConfigData="configData" />
         <hr />
         <SettingsRow LabelKey="elementsPerFetch" TooltipKey="H5412" Marked="true" LabelFor="elementsPerFetch">
             <input id="elementsPerFetch" type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="configData!.ElementsPerFetch" />
@@ -238,7 +232,7 @@ else
 
     private ConfigData? configData;
     private Language selectedLanguage = new Language();
-    private ColorScheme selectedColorScheme = new ColorScheme();
+    private SettingsTheme? themeSettings;
     private DateTime autoDiscStartDate = DateTime.Today;
     private DateTime autoDiscStartTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
     private List<Module> availableModules { get; set; } = [];
@@ -265,7 +259,6 @@ else
 
             configData = await globalConfig.GetEditableConfig();
             selectedLanguage = globalConfig.UiLanguages.FirstOrDefault(l => l.Name == configData.DefaultLanguage) ?? new Language();
-            selectedColorScheme = ColorScheme.GetSchemeByName(configData.ColorScheme);
             autoDiscStartDate = autoDiscStartTime = configData.AutoDiscoverStartAt;
             availableModules = JsonSerializer.Deserialize<List<Module>>(string.IsNullOrEmpty(configData.AvailableModules) ? ModuleGroups.AllModulesNumList() : configData.AvailableModules) ?? throw new JsonException("Config data could not be parsed.");
             dailyCheckModules = JsonSerializer.Deserialize<List<DailyCheckModule>>(string.IsNullOrEmpty(configData.DailyCheckModules) ? DailyCheckModuleGroups.AllModulesNumList() : configData.DailyCheckModules) ?? throw new JsonException("Config data could not be parsed.");
@@ -392,6 +385,20 @@ else
             && refreshTokenLifetimeInMinutes > accessTokenLifetimeInMinutes;
     }
 
+    /// <summary>
+    /// Checks the theme once more before saving: its colours end up in a style block, so only #rrggbb is stored.
+    /// </summary>
+    private bool IsThemeValid()
+    {
+        if (configData == null || themeSettings?.HasInvalidInput == true)
+        {
+            return false;
+        }
+        UiThemeSelection stored = new(configData.UiTheme, configData.UiThemeBrand, configData.UiThemeNav,
+            configData.UiThemeHeading, configData.UiThemePageBg, configData.UiThemeTableHead);
+        return stored == stored.Sanitized();
+    }
+
     private async Task Save()
     {
         try
@@ -403,6 +410,11 @@ else
                     DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U9037"), true);
                     return;
                 }
+                if (!IsThemeValid())
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("ui_theme_invalid_hex"), true);
+                    return;
+                }
 
                 configData.AccessTokenLifetime = accessTokenLifetimeValue;
                 configData.AccessTokenLifetimeUnit = accessTokenLifetimeUnit;
@@ -411,7 +423,6 @@ else
                 configData.RefreshTokenLifetimeUnit = refreshTokenLifetimeUnit;
 
                 configData.DefaultLanguage = selectedLanguage.Name;
-                configData.ColorScheme = selectedColorScheme.Name;
                 configData.AutoDiscoverStartAt = autoDiscStartDate.Date.Add(autoDiscStartTime.TimeOfDay);
                 availableModules = [];
                 foreach (Module module in modulesVisibleDict.Keys)

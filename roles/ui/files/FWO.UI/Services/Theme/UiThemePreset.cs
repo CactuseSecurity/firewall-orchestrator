@@ -121,7 +121,29 @@ namespace FWO.Ui.Services.Theme
             ["fwo-dark"] = "#64748b"
         });
 
-        private static readonly List<UiThemePreset> kAll = [kFwo, kGraphit, kPetrol, kViolett, kNacht];
+        private static readonly UiThemePreset kOminous = new("ominous", true, kDarkText, kDarkText, new()
+        {
+            ["fwo-brand"] = "#78c0e0",
+            ["fwo-nav"] = "#14213d",
+            ["fwo-nav-border"] = "#475569",
+            ["fwo-heading"] = "#ffff3f",
+            ["fwo-page-bg"] = "#14213d",
+            ["fwo-table-head-bg"] = "#8d91c7",
+            ["fwo-surface"] = "#1b2336",
+            ["fwo-border"] = "#334155",
+            ["fwo-input-border"] = "#475569",
+            ["fwo-text"] = "#f8fafc",
+            ["fwo-text-muted"] = "#94a3b8",
+            ["fwo-light"] = "#272f42",
+            ["fwo-table-line"] = "#2a3448",
+            ["fwo-success"] = "#22c55e",
+            ["fwo-warning"] = "#f59e0b",
+            ["fwo-danger"] = "#ef4444",
+            ["fwo-info"] = "#38bdf8",
+            ["fwo-dark"] = "#64748b"
+        });
+
+        private static readonly List<UiThemePreset> kAll = [kFwo, kGraphit, kPetrol, kViolett, kNacht, kOminous];
 
         private static readonly Dictionary<UiThemeColorSlot, string> kSlotVariables = new()
         {

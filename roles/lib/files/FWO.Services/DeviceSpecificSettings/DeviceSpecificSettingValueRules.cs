@@ -5,7 +5,8 @@ namespace FWO.Services.DeviceSpecificSettings;
 
 /// <summary>
 /// Value rules of device specific settings beyond their JSON type, shared by the settings page and the import: number
-/// minimums, the "METHOD path" form of firewall write endpoints and the Check Point LayerGuard section name template.
+/// minimums, the "METHOD path" form of firewall write endpoints, the Check Point LayerGuard section name template and the
+/// ruleset name formats.
 /// </summary>
 public static class DeviceSpecificSettingValueRules
 {
@@ -26,6 +27,10 @@ public static class DeviceSpecificSettingValueRules
     };
 
     private static readonly HashSet<DeviceSpecificSettingKey> EndpointKeys = [.. FirewallWriteSettingKeys.Endpoints.Values];
+
+    /// <summary>Keys of the ruleset name formats, see <see cref="RulesetNameFormats"/>.</summary>
+    public static readonly IReadOnlySet<DeviceSpecificSettingKey> RulesetNameFormatKeys =
+        new HashSet<DeviceSpecificSettingKey> { DeviceSpecificSettingKeys.RulesetNameFormat, DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat };
 
     /// <summary>Smallest value of a number setting; 0 for number settings without a stricter minimum.</summary>
     public static int MinimumNumber(DeviceSpecificSettingKey key)
@@ -62,6 +67,26 @@ public static class DeviceSpecificSettingValueRules
             throw new ArgumentException("The Check Point LayerGuard section name template is invalid.", key.DatabaseKey);
         }
 
+        if (value is string format && RulesetNameFormatKeys.Contains(key))
+        {
+            return NormalizeRulesetNameFormat(key, format);
+        }
+
         return value;
+    }
+
+    /// <summary>
+    /// A ruleset name format trimmed; empty stands for the default and is kept.
+    /// </summary>
+    /// <exception cref="ArgumentException">The format is not empty and invalid by <see cref="RulesetNameFormats.IsValid"/>.</exception>
+    private static string NormalizeRulesetNameFormat(DeviceSpecificSettingKey key, string format)
+    {
+        string trimmed = format.Trim();
+        if (trimmed.Length > 0 && !RulesetNameFormats.IsValid(trimmed))
+        {
+            // The settings page recognizes this error by the key as parameter name.
+            throw new ArgumentException("The ruleset name format is invalid.", key.DatabaseKey);
+        }
+        return trimmed;
     }
 }

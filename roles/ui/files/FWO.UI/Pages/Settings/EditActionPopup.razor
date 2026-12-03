@@ -21,6 +21,9 @@
                     case nameof(StateActionTypes.AddApproval):
                         <EditActionAddApproval ActAction="actAction" States="States" UserAndGroupList="UserAndGroupList" />
                         break;
+                    case nameof(StateActionTypes.CreateExtRequests):
+                        <EditActionCreateExtRequests ActAction="actAction" />
+                        break;
                     case nameof(StateActionTypes.SetAlert):
                         <div class="col-sm-12 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5524"))">
                             <label class="form-label small mb-1" for="actionAlertMessage">@(userConfig.GetText("message_text")):</label>

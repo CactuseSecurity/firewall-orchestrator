@@ -98,6 +98,13 @@ namespace FWO.Middleware.Server
         {
             try
             {
+                // before the firewall write, as a request waiting for a person carries no ticket system either
+                if (ExternalRequestHandler.IsWaitForPersonRequest(request))
+                {
+                    await HandleWaitForPersonRequest(request);
+                    await ReleaseLock(request);
+                    return;
+                }
                 if (IsFirewallWriteRequest(request))
                 {
                     await HandleFirewallWriteRequest(request);

@@ -5,8 +5,10 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
+using FWO.Ui.Services;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 using static FWO.Test.ApprovalComplianceTestHelper;
 using static FWO.Test.UiRequestWorkflowTest;
 
@@ -417,6 +419,46 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         IRenderedComponent<ApprovalTaskDetailsView> cut = RenderListView(context, CreateHandler());
 
         Assert.That(cut.FindAll(".approval-compliance-filter"), Is.Empty);
+    }
+
+    [TestCase(false, "approval_compliance_ok", "approval_compliance_not_allowed")]
+    [TestCase(true, "approval_compliance_check_failed", "approval_compliance_check_failed")]
+    public async Task ApprovalTaskDetailsView_ListViewSearchesAndSortsByComplianceText(bool checkFails, string compliantText, string violatingText)
+    {
+        await using BunitContext context = CreateListContext();
+        WfReqTask compliantTask = CheckableAccessTask(8211, "allowed access");
+        WfReqTask violatingTask = CheckableAccessTask(8212, "forbidden access");
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 821, Tasks = [compliantTask, violatingTask] } };
+        Dictionary<long, RequestTaskComplianceResult> results = new()
+        {
+            [compliantTask.Id] = new(compliantTask.Id, true, NoReasons),
+            [violatingTask.Id] = new(violatingTask.Id, false, kViolationReasons)
+        };
+        await AttachPolicyCheck(handler, context.Services.GetRequiredService<ApiConnection>(), new FixedResultPolicyChecker(results) { Fail = checkFails });
+
+        IRenderedComponent<ApprovalTaskDetailsView> cut = RenderListView(context, handler);
+
+        cut.WaitForAssertion(() => Assert.That(ComplianceTexts(cut), Is.EqualTo(new Dictionary<long, string>
+        {
+            [compliantTask.Id] = compliantText,
+            [violatingTask.Id] = violatingText
+        })));
+    }
+
+    /// <summary>Returns the compliance text of every list row, as used to search and sort the compliance column.</summary>
+    private static Dictionary<long, string> ComplianceTexts(IRenderedComponent<ApprovalTaskDetailsView> cut)
+    {
+        MethodInfo complianceText = GetPrivateMethod(typeof(ApprovalTaskListBody), "ComplianceText");
+        Dictionary<long, string> texts = [];
+        foreach (IRenderedComponent<ApprovalTaskListBody> body in cut.FindComponents<ApprovalTaskListBody>())
+        {
+            foreach (ApprovalTaskListRow row in GetMember<IReadOnlyList<ApprovalTaskListRow>>(body.Instance, "rows"))
+            {
+                object?[] arguments = [row];
+                texts[row.Task.Id] = (string)complianceText.Invoke(body.Instance, arguments)!;
+            }
+        }
+        return texts;
     }
 
     private static async Task<WfHandler> CreateFilterHandler(BunitContext context, long ticketId)

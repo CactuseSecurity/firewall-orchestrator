@@ -47,6 +47,18 @@ namespace FWO.Services.Workflow
         public int ApprovalLowestEndState;
 
         /// <summary>
+        /// Outcomes of the approval phase: the states of the approval phase matrix from its lowest end state on (e.g. 99
+        /// "approved" and 610 "rejected"). An approval ends in one of these states.
+        /// </summary>
+        public HashSet<int> ApprovalEndStates = [];
+
+        /// <summary>
+        /// Highest lowest end state of all phases. The regular workflow of a task runs through the phases up to this state; a
+        /// state above it lies outside this flow, e.g. a task that was rejected or discarded.
+        /// </summary>
+        public int HighestPhaseEndState;
+
+        /// <summary>
         /// Lowest end state of the implementation phase: a task in this state or above is implemented or finished
         /// otherwise, e.g. rejected, so it is not written to a firewall or handed to an external ticket system again.
         /// </summary>
@@ -88,6 +100,8 @@ namespace FWO.Services.Workflow
             ExclusiveVisibilityGroupIds = [.. glbStateMatrix.GlobalMatrix[phase].ExclusiveVisibilityGroupIds];
             AutomaticOnlyStates = preloadedStates.Where(state => state.AutomaticOnly).Select(state => state.Id).ToHashSet();
             ApprovalLowestEndState = glbStateMatrix.GlobalMatrix[WorkflowPhases.approval].LowestEndState;
+            ApprovalEndStates = GetApprovalEndStates(glbStateMatrix.GlobalMatrix[WorkflowPhases.approval]);
+            HighestPhaseEndState = glbStateMatrix.GlobalMatrix.Values.Select(phaseMatrix => phaseMatrix.LowestEndState).DefaultIfEmpty().Max();
             foreach (var phas in glbStateMatrix.GlobalMatrix)
             {
                 PhaseActive.Add(phas.Key, glbStateMatrix.GlobalMatrix[phas.Key].Active);
@@ -111,6 +125,51 @@ namespace FWO.Services.Workflow
                 ? planningMatrix.LowestEndState
                 : null;
             ImplementationReadyState = GetImplementationReadyState(glbStateMatrix.GlobalMatrix, MinImplTasksNeeded);
+        }
+
+        /// <summary>
+        /// Returns the state a pending approval takes when its request task moves into the given state without the approval
+        /// being decided. Only the configured matrices are used, no particular state:
+        /// <list type="bullet">
+        /// <item>a state before the end of the approval phase is taken over, so the approval follows its request task;</item>
+        /// <item>an outcome of the approval phase (see <see cref="ApprovalEndStates"/>, e.g. a rejection) is taken over;</item>
+        /// <item>a state above <see cref="HighestPhaseEndState"/> is outside the regular workflow (e.g. a discarded task) and is
+        /// taken over, so no approval is made up for a task that has not passed the approval;</item>
+        /// <item>any other state lies in a phase after the approval, so the task has passed it: the approval is approved.</item>
+        /// </list>
+        /// </summary>
+        /// <param name="requestTaskState">New state of the request task.</param>
+        public int GetApprovalStateForRequestTask(int requestTaskState)
+        {
+            if (requestTaskState < ApprovalLowestEndState
+                || ApprovalEndStates.Contains(requestTaskState)
+                || requestTaskState > HighestPhaseEndState)
+            {
+                return requestTaskState;
+            }
+            return ApprovalLowestEndState;
+        }
+
+        /// <summary>
+        /// Whether an approval in the given state is decided, i.e. approved or in another outcome of the approval phase. A
+        /// decided approval gets an approval date and an approver; an approval closed in a state outside the regular workflow
+        /// (e.g. because its request task was discarded) does not, as nobody decided it.
+        /// </summary>
+        /// <param name="approvalState">State of the approval.</param>
+        public bool IsApprovalDecision(int approvalState)
+        {
+            return approvalState == ApprovalLowestEndState || ApprovalEndStates.Contains(approvalState);
+        }
+
+        /// <summary>
+        /// Returns the states of the approval phase matrix (sources and targets of its transitions) from its lowest end state on.
+        /// </summary>
+        /// <param name="approvalMatrix">Matrix of the approval phase.</param>
+        public static HashSet<int> GetApprovalEndStates(StateMatrix approvalMatrix)
+        {
+            return [.. approvalMatrix.Matrix.Keys
+                .Concat(approvalMatrix.Matrix.Values.SelectMany(targetStates => targetStates))
+                .Where(state => state >= approvalMatrix.LowestEndState)];
         }
 
         /// <summary>

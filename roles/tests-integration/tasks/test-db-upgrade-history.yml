@@ -347,10 +347,22 @@
           become: true
           become_user: postgres
 
+        # The database role removes its install directory at the end of every upgrade, so the creation script is
+        # copied from the role sources instead of read from there.
+        - name: Copy the installer bookkeeping table script to the database host
+          copy:
+            src: "{{ role_path }}/../database/files/sql/creation/fworch-create-tables-installer.sql"
+            dest: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
+            owner: "{{ fworch_user }}"
+            group: "{{ postgres_group }}"
+            # postgres user needs to read the sql file regardless of system umask
+            mode: "0640"
+          become: true
+
         - name: Create the installer bookkeeping tables in the baseline test database
           community.postgresql.postgresql_script:
             db: "{{ db_upgrade_history_test_db }}"
-            path: "{{ database_install_dir }}/sql/creation/fworch-create-tables-installer.sql"
+            path: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
           become: true
           become_user: postgres
 

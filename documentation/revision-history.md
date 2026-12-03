@@ -13,6 +13,10 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
+  - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
+  - the check result label is stored per request task with its own result
+  - request tasks without a checkable rule (groups, objects, deletions) count as compliant; deciding tasks that are only deletions now pass the check (before: not compliant)
 
 ## 9.9.7 - 30.11.2026
 

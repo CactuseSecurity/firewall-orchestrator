@@ -15,10 +15,11 @@
     </div>
     @(userConfig.GetText("U5313"))
     <hr />
-    @if (StatesWithExtRequestsBeforeImplTasks.Count > 0)
+    List<WfState> statesWithExtRequestsBeforeImplTasks = GetStatesWithExtRequestsBeforeImplTasks();
+    @if (statesWithExtRequestsBeforeImplTasks.Count > 0)
     {
         <div class="alert alert-warning-override small">
-            <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5332")) @(string.Join(", ", StatesWithExtRequestsBeforeImplTasks.Select(state => $"{state.Id} {state.Name}")))
+            <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5332")) @(string.Join(", ", statesWithExtRequestsBeforeImplTasks.Select(state => $"{state.Id} {state.Name}")))
         </div>
     }
     <div class="btn-group">
@@ -199,8 +200,12 @@ else
     private bool saveInProgress = false;
     private readonly HashSet<int> persistedNewStateActionIds = [];
 
-    /// <summary>States whose actions create the external requests before the implementation tasks, see <see cref="WfState.CreatesExtRequestsBeforeImplTasks"/>.</summary>
-    private List<WfState> StatesWithExtRequestsBeforeImplTasks => [.. states.Where(state => state.CreatesExtRequestsBeforeImplTasks())];
+    /// <summary>Collects the states whose actions create the external requests before the implementation tasks, see <see cref="WfState.CreatesExtRequestsBeforeImplTasks"/>.</summary>
+    /// <returns>A new list of the matching states, built from their current actions.</returns>
+    private List<WfState> GetStatesWithExtRequestsBeforeImplTasks()
+    {
+        return [.. states.Where(state => state.CreatesExtRequestsBeforeImplTasks())];
+    }
 
     protected override async Task OnInitializedAsync()
     {

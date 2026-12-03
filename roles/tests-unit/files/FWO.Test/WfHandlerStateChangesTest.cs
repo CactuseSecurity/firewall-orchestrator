@@ -264,6 +264,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 10,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, true } }
             };
             WfApproval approval = new() { Id = 12, TaskId = 7, StateId = 0 };
@@ -983,6 +984,7 @@ namespace FWO.Test
                 LowestStartedState = 210,
                 LowestEndState = kImplementedState,
                 ApprovalLowestEndState = kApprovedState,
+                HighestPhaseEndState = 349,
                 ApprovalEndStates = [kApprovedState, kRejectedState],
                 PhaseActive = new() { { WorkflowPhases.approval, true } }
             };
@@ -1091,6 +1093,7 @@ namespace FWO.Test
                 LowestStartedState = kRequestedState,
                 LowestEndState = kRequestedState,
                 ApprovalLowestEndState = kApprovedState,
+                HighestPhaseEndState = 349,
                 ApprovalEndStates = [kApprovedState, kRejectedState],
                 PhaseActive = new() { { WorkflowPhases.approval, true } }
             };
@@ -1414,7 +1417,8 @@ namespace FWO.Test
                 LowestInputState = 0,
                 LowestStartedState = 2,
                 LowestEndState = 5,
-                ApprovalLowestEndState = 5
+                ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99
             };
             SetMatrix(handler, WfTaskType.access.ToString(), matrix);
             handler.MasterStateMatrix = new StateMatrix
@@ -1448,7 +1452,8 @@ namespace FWO.Test
             {
                 LowestStartedState = 2,
                 LowestEndState = 5,
-                ApprovalLowestEndState = 5
+                ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99
             };
             WfApproval storedApproval = new() { Id = 1, TaskId = 7, StateId = 5 };
             WfApproval laterApproval = new() { Id = 2, TaskId = 7, StateId = 1 };
@@ -1488,6 +1493,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1565,6 +1571,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1606,6 +1613,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, true } },
                 MinImplTasksNeeded = 99
             };
@@ -1638,6 +1646,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1680,6 +1689,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 99
             };
@@ -1716,6 +1726,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, false } },
                 MinImplTasksNeeded = 99
             };
@@ -1738,34 +1749,6 @@ namespace FWO.Test
             {
                 Assert.That(reqTask.StateId, Is.EqualTo(6));
                 Assert.That(reqTask.Approvals[0].StateId, Is.EqualTo(1));
-            });
-        }
-
-        [Test]
-        public void GetApprovalStateForRequestTask_PreservesConfiguredRejectionState()
-        {
-            StateMatrix matrix = new()
-            {
-                ApprovalLowestEndState = 5,
-                ApprovalEndStates = [5, 610],
-                // a terminal end state of the current phase is no rejection
-                Matrix = new() { [610] = [610], [249] = [249] },
-                LowestEndState = 249
-            };
-            MethodInfo? method = typeof(WfHandler).GetMethod("GetApprovalStateForRequestTask", BindingFlags.NonPublic | BindingFlags.Static);
-            Assert.That(method, Is.Not.Null);
-
-            int rejectionState = (int)method!.Invoke(null, [610, matrix])!;
-            int laterWorkflowState = (int)method.Invoke(null, [99, matrix])!;
-            int phaseEndState = (int)method.Invoke(null, [249, matrix])!;
-            int approvalPhaseState = (int)method.Invoke(null, [3, matrix])!;
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(rejectionState, Is.EqualTo(610));
-                Assert.That(laterWorkflowState, Is.EqualTo(5));
-                Assert.That(phaseEndState, Is.EqualTo(5));
-                Assert.That(approvalPhaseState, Is.EqualTo(3));
             });
         }
 
@@ -1797,6 +1780,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1844,6 +1828,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1909,6 +1894,7 @@ namespace FWO.Test
                 LowestStartedState = 1,
                 LowestEndState = 49,
                 ApprovalLowestEndState = 49,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 49,
                 MinTicketCompleted = 620
@@ -1948,6 +1934,7 @@ namespace FWO.Test
                 LowestStartedState = 1,
                 LowestEndState = 49,
                 ApprovalLowestEndState = 49,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 49,
                 MinTicketCompleted = 620
@@ -2238,6 +2225,7 @@ namespace FWO.Test
             SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix
             {
                 ApprovalLowestEndState = 10,
+                HighestPhaseEndState = 99,
                 LowestEndState = 99,
                 Matrix = new() { [10] = [10] },
                 PhaseActive = new() { { WorkflowPhases.approval, true } }

@@ -482,7 +482,7 @@ namespace FWO.Services.Workflow
 
             await SetApprovalEnv(approval, false);
             StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
-            approval.StateId = GetApprovalStateForRequestTask(approval.StateId, approvalTaskMatrix);
+            approval.StateId = approvalTaskMatrix.GetApprovalStateForRequestTask(approval.StateId);
             await ApproveTask(approval);
         }
 
@@ -548,10 +548,10 @@ namespace FWO.Services.Workflow
             StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             int oldStateId = ActApproval.StateId;
             ActApproval.StateId = approvalTaskMatrix.ApprovalLowestEndState > 0
-                ? GetApprovalStateForRequestTask(targetStateId, approvalTaskMatrix)
+                ? approvalTaskMatrix.GetApprovalStateForRequestTask(targetStateId)
                 : targetStateId;
             if (approvalTaskMatrix.ApprovalLowestEndState > 0
-                && ActApproval.StateId >= approvalTaskMatrix.ApprovalLowestEndState)
+                && approvalTaskMatrix.IsApprovalDecision(ActApproval.StateId))
             {
                 ActApproval.ApprovalDate = DateTime.Now;
                 ActApproval.ApproverDn = CurrentUserDn();
@@ -812,21 +812,25 @@ namespace FWO.Services.Workflow
         private async Task UpdateApprovalsFromTicket(List<WfApproval> approvals, WfReqTask reqTask,
             StateMatrix reqTaskMatrix, string? approvalComment)
         {
-            int approvalState = GetApprovalStateForRequestTask(reqTask.StateId, reqTaskMatrix);
+            int approvalState = reqTaskMatrix.GetApprovalStateForRequestTask(reqTask.StateId);
             bool implicitApproval = approvalState == reqTaskMatrix.ApprovalLowestEndState
                 && reqTask.StateId > reqTaskMatrix.ApprovalLowestEndState;
             foreach (WfApproval approval in approvals)
             {
                 approval.StateId = approvalState;
-                if (approval.StateId >= reqTaskMatrix.ApprovalLowestEndState)
+                if (approval.StateId < reqTaskMatrix.ApprovalLowestEndState)
+                {
+                    continue;
+                }
+                if (reqTaskMatrix.IsApprovalDecision(approval.StateId))
                 {
                     approval.ApprovalDate = DateTime.Now;
                     // The comment identifies this as an implicit approval. Keep the
                     // actual initiating user as approver so the approval remains
                     // resolvable and visible in the UI.
                     approval.ApproverDn = CurrentUserDn();
-                    await AddApprovalPromotionComment(approval, approvalComment, implicitApproval);
                 }
+                await AddApprovalPromotionComment(approval, approvalComment, implicitApproval);
             }
         }
 

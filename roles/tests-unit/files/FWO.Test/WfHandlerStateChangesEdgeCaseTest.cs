@@ -34,6 +34,7 @@ namespace FWO.Test
                 LowestStartedState = kApprovalPending,
                 LowestEndState = kApproved,
                 ApprovalLowestEndState = kApproved,
+                HighestPhaseEndState = 349,
                 ApprovalEndStates = [.. kApprovalOutcomeStates]
             };
         }
@@ -46,6 +47,7 @@ namespace FWO.Test
                 LowestStartedState = kInPlanning,
                 LowestEndState = kImplemented,
                 ApprovalLowestEndState = kApproved,
+                HighestPhaseEndState = 349,
                 ApprovalEndStates = [.. kApprovalOutcomeStates]
             };
         }

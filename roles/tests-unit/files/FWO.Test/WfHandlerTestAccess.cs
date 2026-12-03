@@ -89,6 +89,9 @@ namespace FWO.Test
         /// <summary>The queries sent, in order.</summary>
         public List<string> Queries { get; } = [];
 
+        /// <summary>The variables of the queries sent, in the order of <see cref="Queries"/>.</summary>
+        public List<object?> Variables { get; } = [];
+
         /// <summary>The id returned for inserts.</summary>
         public long NewId { get; set; } = 500;
 
@@ -98,9 +101,18 @@ namespace FWO.Test
             return Queries.Count(sentQuery => sentQuery == query);
         }
 
+        /// <summary>Returns the values of the given variable in all sends of the given query.</summary>
+        public List<object?> VariableValues(string query, string variableName)
+        {
+            return [.. Queries.Select((sentQuery, index) => (sentQuery, index))
+                .Where(sent => sent.sentQuery == query)
+                .Select(sent => Variables[sent.index]?.GetType().GetProperty(variableName)?.GetValue(Variables[sent.index]))];
+        }
+
         public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            Variables.Add(variables);
             long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
             if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
             {

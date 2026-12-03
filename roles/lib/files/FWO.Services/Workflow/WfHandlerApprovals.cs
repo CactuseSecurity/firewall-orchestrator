@@ -221,21 +221,6 @@ namespace FWO.Services.Workflow
             }
         }
 
-        private static int GetApprovalStateForRequestTask(int requestTaskState, StateMatrix reqTaskMatrix)
-        {
-            if (requestTaskState < reqTaskMatrix.ApprovalLowestEndState)
-            {
-                return requestTaskState;
-            }
-
-            // A request task state that is an outcome of the approval phase (e.g. 610 "rejected") is taken over, so that a
-            // pending approval of a rejected request task does not appear approved. Any later workflow state (planning,
-            // implementation, etc.) means that the request task has passed the approval, so the approval is approved.
-            return reqTaskMatrix.ApprovalEndStates.Contains(requestTaskState)
-                ? requestTaskState
-                : reqTaskMatrix.ApprovalLowestEndState;
-        }
-
         private async Task AddImplicitApprovalComment(WfApproval approval)
         {
             string commentText = userConfig.ReqImplicitApprovalComment;

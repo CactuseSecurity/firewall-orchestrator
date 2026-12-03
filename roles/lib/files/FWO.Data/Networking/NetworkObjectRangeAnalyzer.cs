@@ -120,7 +120,7 @@ namespace FWO.Data.Networking
                 return cached;
             }
 
-            IPAddress.TryParse(sanitized, out IPAddress? parsed);
+            IPAddress? parsed = IPAddress.TryParse(sanitized, out IPAddress? address) ? address : null;
             _parseCache[sanitized] = parsed;
 
             return parsed;

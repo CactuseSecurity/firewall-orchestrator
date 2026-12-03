@@ -731,6 +731,17 @@ namespace FWO.Test
             Assert.That(IpOperations.SelectReverseLookupNames(responseCode, kPtrNames), Is.Null);
         }
 
+        /// <summary>
+        /// The first name not starting with "lx" is preferred; without such a name the first name is used.
+        /// </summary>
+        [TestCase(new[] { "lxhost.example.com", "server.example.com", "other.example.com" }, "server.example.com")]
+        [TestCase(new[] { "LXhost.example.com", "lxother.example.com" }, "LXhost.example.com")]
+        [TestCase(new string[0], "")]
+        public void SelectPreferredPtrName_PrefersNamesNotStartingWithLx(string[] names, string expectedName)
+        {
+            Assert.That(IpOperations.SelectPreferredPtrName(names), Is.EqualTo(expectedName));
+        }
+
         [TestCase("10.0.0.1", null, "10.0.0.1", "10.0.0.1")]
         [TestCase("10.0.2.0/24", null, "10.0.2.0", "10.0.2.255")]
         [TestCase("10.0.2.0/255.255.255.0", null, "10.0.2.0", "10.0.2.255")]

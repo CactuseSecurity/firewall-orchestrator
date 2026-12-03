@@ -10,7 +10,7 @@
 
 @if(AppRoleHandler != null && Display)
 {
-    <PopUp Title="@(AppRoleHandler.ReadOnly ? "" : (AppRoleHandler.AddMode ? userConfig.GetText("add_app_role") : userConfig.GetText("edit_app_role")))"
+    <PopUp Title="@PopUpTitle()"
            Size="PopupSize.Auto" Show="@Display" OnClose="Close" FooterCssClass="@(AppRoleHandler.AddMode ? "d-flex justify-content-end" : "d-flex justify-content-between")">
         <Body>
             @if(AppRoleHandler.NamingConvention.NetworkAreaRequired)
@@ -155,6 +155,22 @@
 {
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>
+    /// Title of the popup, depending on the read-only and add mode of the handler.
+    /// </summary>
+    private string PopUpTitle()
+    {
+        if (AppRoleHandler == null)
+        {
+            return "";
+        }
+        if (AppRoleHandler.ReadOnly)
+        {
+            return "";
+        }
+        return userConfig.GetText(AppRoleHandler.AddMode ? "add_app_role" : "edit_app_role");
+    }
 
     [Parameter]
     public bool Display { get; set; } = false;

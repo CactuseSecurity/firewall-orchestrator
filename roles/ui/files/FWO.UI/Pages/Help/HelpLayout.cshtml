@@ -59,7 +59,7 @@
             </ul>
         </div>
     </nav>
-    @RenderSection("sidebar", false)
+    @await RenderSectionAsync("sidebar", false)
     <div style="margin-left: 350px; margin-top: 100px; margin-right: 100px">
         @RenderBody()
     </div>

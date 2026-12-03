@@ -450,6 +450,41 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GenerateRecertificationReport_ReplacesTheTokenSourceOfThePreviousGeneration()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            DeviceFilter deviceFilter = new() { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] };
+            SetMember(component, "deviceFilter", deviceFilter);
+            CancellationTokenSource previousTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            CancellationTokenSource currentTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            Assert.Multiple(() =>
+            {
+                Assert.That(currentTokenSource, Is.Not.SameAs(previousTokenSource));
+                Assert.That(currentTokenSource.IsCancellationRequested, Is.False);
+                Assert.That(() => previousTokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public void Dispose_LogsAFailingCancellationAndStillReleasesTheTokenSource()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationTokenSource tokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            tokenSource.Token.Register(() => throw new InvalidOperationException("cancellation callback failed"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Dispose, Throws.Nothing);
+                Assert.That(tokenSource.IsCancellationRequested, Is.True);
+                Assert.That(() => tokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
+            });
+        }
+
+        [Test]
         public void CancelGeneration_CancelsTokenAndShowsMessage()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];

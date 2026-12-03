@@ -92,6 +92,17 @@ namespace FWO.Basics
         public static async Task<string> DnsReverseLookUpPreferredAsync(IPAddress address)
         {
             IReadOnlyList<string> names = await DnsReverseLookUpAllAsync(address);
+            return SelectPreferredPtrName(names);
+        }
+
+        /// <summary>
+        /// Selects the preferred name among the PTR names of an address: the first name not starting with "lx",
+        /// otherwise the first name.
+        /// </summary>
+        /// <param name="names">The PTR names in the order of the DNS answer.</param>
+        /// <returns>The preferred name, or an empty string if there is no name.</returns>
+        public static string SelectPreferredPtrName(IReadOnlyList<string> names)
+        {
             string? preferredName = names.FirstOrDefault(name => !name.StartsWith("lx", StringComparison.OrdinalIgnoreCase));
             if (preferredName != null)
             {

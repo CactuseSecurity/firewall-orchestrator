@@ -15,6 +15,7 @@
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
 
 ## 9.9.7 - 30.11.2026
 

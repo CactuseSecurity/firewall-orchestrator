@@ -470,6 +470,67 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GenerateRecertificationReport_LeavingThePageDuringGenerationChangesNothing()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = component.Dispose;
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.SameAs(shownManagements));
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_StoppedGenerationShowsThePartialReportWithoutNoRulesWarning()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = () => InvokePrivate(component, "CancelGeneration");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages.Select(message => message.Message), Does.Contain("Canceled"));
+                Assert.That(messages.Select(message => message.Message), Does.Not.Contain("No rules found"));
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Not.SameAs(shownManagements));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(true, true, false)]
+        public void ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration(bool cancelled, bool hasRules, bool expectedWarning)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            Rule[] rules = hasRules ? [CreateRule(1, recert: true)] : [];
+            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(rules) } });
+            SetMember(component, "processing", true);
+
+            bool showWarning = (bool)InvokePrivate(component, "ApplyGeneratedReport", new CancellationToken(cancelled))!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(showWarning, Is.EqualTo(expectedWarning));
+                Assert.That(GetMember<bool>(component, "rulesFound"), Is.EqualTo(hasRules));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
         public void Dispose_LogsAFailingCancellationAndStillReleasesTheTokenSource()
         {
             Certification component = CreateComponent(new SimulatedUserConfig());
@@ -875,6 +936,40 @@ namespace FWO.Test
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+
+            public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)
+            {
+                throw new InvalidOperationException("Unexpected subscription request");
+            }
+        }
+
+        private static Certification CreateGeneratingComponent(
+            SimulatedApiConnection apiConnection,
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig(), apiConnection);
+            SetMember(component, "deviceFilter", new DeviceFilter { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] });
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
+            {
+                messages.Add((exception, title, message, isError));
+            }));
+            return component;
+        }
+
+        /// <summary>
+        /// Simulates the user stopping the generation or leaving the page while the report data is fetched.
+        /// </summary>
+        private sealed class CancellingCertificationApiConnection : SimulatedApiConnection
+        {
+            public Action OnQuery { get; set; } = () => { };
+            public int QueryCount { get; private set; }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                QueryCount++;
+                OnQuery();
+                throw new OperationCanceledException();
             }
 
             public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)

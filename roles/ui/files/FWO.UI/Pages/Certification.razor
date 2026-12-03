@@ -257,18 +257,18 @@
             CancellationTokenSource previousTokenSource = tokenSource;
             tokenSource = new CancellationTokenSource();
             previousTokenSource.Dispose();
+            // captured, because the field is replaced by the next generation and disposed with the page
+            CancellationToken token = tokenSource.Token;
             currentReport = await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", prepareReportParams()), apiConnection,
-            userConfig, DisplayMessageInUi, tokenSource.Token, ruleTreeBuilder);
-            if (currentReport != null)
+            userConfig, DisplayMessageInUi, token, ruleTreeBuilder);
+            if (disposed)
             {
-                managementsReport = currentReport.ReportData.ManagementData;
+                return;
             }
 
-            postProcessReport();
-            processing = false;
-
+            bool showNoRulesFound = ApplyGeneratedReport(token);
             await InvokeAsync(StateHasChanged);
-            if (!rulesFound)
+            if (showNoRulesFound)
             {
                 DisplayMessageInUi(null, userConfig.GetText("generate_report"), userConfig.GetText("E4002"), true);
             }
@@ -278,6 +278,23 @@
             processing = false;
             DisplayMessageInUi(exception, userConfig.GetText("generate_report"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Shows the generated report, also the part fetched before the user stopped the generation.
+    /// </summary>
+    /// <param name="token">The token of the generation.</param>
+    /// <returns>True if the "no rules found" warning applies: the generation was not stopped and found no rules.</returns>
+    private bool ApplyGeneratedReport(CancellationToken token)
+    {
+        if (currentReport != null)
+        {
+            managementsReport = currentReport.ReportData.ManagementData;
+        }
+
+        postProcessReport();
+        processing = false;
+        return !rulesFound && !token.IsCancellationRequested;
     }
 
     private void CancelGeneration()

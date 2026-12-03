@@ -5,34 +5,34 @@ namespace FWO.Data
 {
     public class NormalizedGateway
     {
-        [JsonProperty("Uid"), JsonPropertyName("Uid")]
+        [JsonProperty(nameof(Uid)), JsonPropertyName(nameof(Uid))]
         public string? Uid { get; set; }
 
-        [JsonProperty("Name"), JsonPropertyName("Name")]
+        [JsonProperty(nameof(Name)), JsonPropertyName(nameof(Name))]
         public string? Name { get; set; }
 
-        [JsonProperty("Routing"), JsonPropertyName("Routing")]
+        [JsonProperty(nameof(Routing)), JsonPropertyName(nameof(Routing))]
         public object[] Routing { get; set; } = [];
 
-        [JsonProperty("Interfaces"), JsonPropertyName("Interfaces")]
+        [JsonProperty(nameof(Interfaces)), JsonPropertyName(nameof(Interfaces))]
         public object[] Interfaces { get; set; } = [];
 
-        [JsonProperty("RulebaseLinks"), JsonPropertyName("RulebaseLinks")]
+        [JsonProperty(nameof(RulebaseLinks)), JsonPropertyName(nameof(RulebaseLinks))]
         public NormalizedRulebaseLink[] RulebaseLinks { get; set; } = [];
 
-        [JsonProperty("GlobalPolicyUid"), JsonPropertyName("GlobalPolicyUid")]
+        [JsonProperty(nameof(GlobalPolicyUid)), JsonPropertyName(nameof(GlobalPolicyUid))]
         public string? GlobalPolicyUid { get; set; }
 
-        [JsonProperty("EnforcedPolicyUids"), JsonPropertyName("EnforcedPolicyUids")]
+        [JsonProperty(nameof(EnforcedPolicyUids)), JsonPropertyName(nameof(EnforcedPolicyUids))]
         public string[]? EnforcedPolicyUids { get; set; }
 
-        [JsonProperty("EnforcedNatPolicyUids"), JsonPropertyName("EnforcedNatPolicyUids")]
+        [JsonProperty(nameof(EnforcedNatPolicyUids)), JsonPropertyName(nameof(EnforcedNatPolicyUids))]
         public string[]? EnforcedNatPolicyUids { get; set; }
 
-        [JsonProperty("ImportDisabled"), JsonPropertyName("ImportDisabled")]
+        [JsonProperty(nameof(ImportDisabled)), JsonPropertyName(nameof(ImportDisabled))]
         public bool ImportDisabled { get; set; }
 
-        [JsonProperty("ShowInUI"), JsonPropertyName("ShowInUI")]
+        [JsonProperty(nameof(ShowInUI)), JsonPropertyName(nameof(ShowInUI))]
         public bool ShowInUI { get; set; }
 
         public static NormalizedGateway FromDevice(Device device)

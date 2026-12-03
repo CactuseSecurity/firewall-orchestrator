@@ -241,6 +241,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public void PostProcessReport_SkipsRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() },
+                new() { Id = 12, Rulebases = CreateRulebases(CreateRule(2, recert: false)) }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.True);
+        }
+
+        [Test]
+        public void PostProcessReport_LeavesRulesFoundFalseForRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "rulesFound", true);
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.False);
+        }
+
+        [Test]
+        public void Dispose_CancelsRunningGenerationAndCanBeCalledTwice()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationToken token = GetMember<CancellationTokenSource>(component, "tokenSource").Token;
+
+            component.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(component.Dispose, Throws.Nothing);
+            });
+        }
+
+        [Test]
         public async Task GenerateRecertificationReport_ShowsWarningWhenNoDeviceIsSelected()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
@@ -401,6 +446,103 @@ namespace FWO.Test
                 Assert.That(apiConnection.CountQuery(OwnerQueries.getEditableOwners), Is.EqualTo(0));
                 Assert.That(GetMember<List<FwoOwner>>(component, "collectedOwnerships"), Is.Empty);
                 Assert.That(GetMember<FwoOwner?>(component, "selectedOwner"), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_ReplacesTheTokenSourceOfThePreviousGeneration()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            DeviceFilter deviceFilter = new() { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] };
+            SetMember(component, "deviceFilter", deviceFilter);
+            CancellationTokenSource previousTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            CancellationTokenSource currentTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            Assert.Multiple(() =>
+            {
+                Assert.That(currentTokenSource, Is.Not.SameAs(previousTokenSource));
+                Assert.That(currentTokenSource.IsCancellationRequested, Is.False);
+                Assert.That(() => previousTokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_LeavingThePageDuringGenerationChangesNothing()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = component.Dispose;
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.SameAs(shownManagements));
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_StoppedGenerationShowsThePartialReport()
+        {
+            // the "no rules found" decision is covered by ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration;
+            // without a render handle this test never reaches the point where the warning is shown
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = () => InvokePrivate(component, "CancelGeneration");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages.Select(message => message.Message), Does.Contain("Canceled"));
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Not.SameAs(shownManagements));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(true, true, false)]
+        public void ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration(bool cancelled, bool hasRules, bool expectedWarning)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            Rule[] rules = hasRules ? [CreateRule(1, recert: true)] : [];
+            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(rules) } });
+            SetMember(component, "processing", true);
+
+            bool showWarning = (bool)InvokePrivate(component, "ApplyGeneratedReport", new CancellationToken(cancelled))!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(showWarning, Is.EqualTo(expectedWarning));
+                Assert.That(GetMember<bool>(component, "rulesFound"), Is.EqualTo(hasRules));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public void Dispose_LogsAFailingCancellationAndStillReleasesTheTokenSource()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationTokenSource tokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            tokenSource.Token.Register(() => throw new InvalidOperationException("cancellation callback failed"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Dispose, Throws.Nothing);
+                Assert.That(tokenSource.IsCancellationRequested, Is.True);
+                Assert.That(() => tokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
             });
         }
 
@@ -795,6 +937,40 @@ namespace FWO.Test
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+
+            public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)
+            {
+                throw new InvalidOperationException("Unexpected subscription request");
+            }
+        }
+
+        private static Certification CreateGeneratingComponent(
+            SimulatedApiConnection apiConnection,
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig(), apiConnection);
+            SetMember(component, "deviceFilter", new DeviceFilter { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] });
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
+            {
+                messages.Add((exception, title, message, isError));
+            }));
+            return component;
+        }
+
+        /// <summary>
+        /// Simulates the user stopping the generation or leaving the page while the report data is fetched.
+        /// </summary>
+        private sealed class CancellingCertificationApiConnection : SimulatedApiConnection
+        {
+            public Action OnQuery { get; set; } = () => { };
+            public int QueryCount { get; private set; }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                QueryCount++;
+                OnQuery();
+                throw new OperationCanceledException();
             }
 
             public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)

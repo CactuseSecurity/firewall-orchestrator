@@ -317,7 +317,11 @@
             return "-";
         }
         List<string> implementationProps = CollectImplementationProps(connection);
-        return connection.GetBoolProperty(ConState.VarianceChecked.ToString()) ? (implementationProps.Count > 0 ? string.Join(",", implementationProps) : Ok("C9024")) : Question();
+        if (!connection.GetBoolProperty(ConState.VarianceChecked.ToString()))
+        {
+            return Question();
+        }
+        return implementationProps.Count > 0 ? string.Join(",", implementationProps) : Ok("C9024");
     }
 
     private bool IsVisibleToOwner(ModellingConnection interf)

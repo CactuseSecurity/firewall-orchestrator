@@ -17,6 +17,7 @@
 @using System.Text.RegularExpressions
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Recertifier}, {Roles.Modeller}, {Roles.Auditor}")]
+@implements IDisposable
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
@@ -162,7 +163,8 @@
 
     private bool processing = false;
     private bool rulesFound = false;
-    private readonly CancellationTokenSource tokenSource = new();
+    private CancellationTokenSource tokenSource = new();
+    private bool disposed = false;
 
     private List<ManagementReport> managementsReport = [];
 
@@ -252,18 +254,21 @@
                 return;
             }
 
+            CancellationTokenSource previousTokenSource = tokenSource;
+            tokenSource = new CancellationTokenSource();
+            previousTokenSource.Dispose();
+            // captured, because the field is replaced by the next generation and disposed with the page
+            CancellationToken token = tokenSource.Token;
             currentReport = await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", prepareReportParams()), apiConnection,
-            userConfig, DisplayMessageInUi, null, ruleTreeBuilder);
-            if (currentReport != null)
+            userConfig, DisplayMessageInUi, token, ruleTreeBuilder);
+            if (disposed)
             {
-                managementsReport = currentReport.ReportData.ManagementData;
+                return;
             }
 
-            postProcessReport();
-            processing = false;
-
+            bool showNoRulesFound = ApplyGeneratedReport(token);
             await InvokeAsync(StateHasChanged);
-            if (!rulesFound)
+            if (showNoRulesFound)
             {
                 DisplayMessageInUi(null, userConfig.GetText("generate_report"), userConfig.GetText("E4002"), true);
             }
@@ -273,6 +278,23 @@
             processing = false;
             DisplayMessageInUi(exception, userConfig.GetText("generate_report"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Shows the generated report, also the part fetched before the user stopped the generation.
+    /// </summary>
+    /// <param name="token">The token of the generation.</param>
+    /// <returns>True if the "no rules found" warning applies: the generation was not stopped and found no rules.</returns>
+    private bool ApplyGeneratedReport(CancellationToken token)
+    {
+        if (currentReport != null)
+        {
+            managementsReport = currentReport.ReportData.ManagementData;
+        }
+
+        postProcessReport();
+        processing = false;
+        return !rulesFound && !token.IsCancellationRequested;
     }
 
     private void CancelGeneration()
@@ -302,18 +324,7 @@
 
     private void postProcessReport()
     {
-        rulesFound = false;
-        foreach (var management in managementsReport)
-        {
-            foreach (var rb in management.Rulebases)
-            {
-                foreach (var rule in rb.Rules)
-                {
-                    rulesFound = true;
-                    return;
-                }
-            }
-        }
+        rulesFound = managementsReport.Any(management => management.Rulebases.Any(rulebase => rulebase.Rules.Length > 0));
     }
 
     private void RequestExecuteSelected()
@@ -493,5 +504,27 @@
             hasRecertifierRole,
             collectedOwnerships.Count,
             recertifiableOwnerIds.Count);
+    }
+
+    /// <summary>
+    /// Cancels a running report generation and releases the cancellation token source.
+    /// Safe to call more than once.
+    /// </summary>
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        try
+        {
+            tokenSource.Cancel();
+        }
+        catch (Exception exception)
+        {
+            Log.WriteError("Certification", "Cancelling the running report generation failed.", exception);
+        }
+        tokenSource.Dispose();
     }
 }

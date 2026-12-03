@@ -96,7 +96,8 @@ testkeys: no
 # requested explicitly with -e add_demo_data=yes.
 add_demo_data: "{{ testkeys | default(false) | bool }}"
 # A database upgrade also runs the upgrade scripts that are older than the installed version but were never applied,
-# e.g. a script develop added below the version of a feature branch. Only on test installations by default: in releases
+# e.g. a script develop added below the version of a feature branch, and those whose file changed since they were
+# applied (compared by sha256). Only on test installations by default: in releases
 # such a script can be a hotfix of an older line that the newer line solved differently. Without it, the upgrade lists
 # these scripts in a warning. Can be set with -e "db_upgrade_run_missed_scripts=true".
 db_upgrade_run_missed_scripts: "{{ testkeys | default(false) | bool }}"

@@ -6,6 +6,7 @@
     db_upgrade_fresh_install_versions: >-
       {{ lookup('fileglob', 'upgrade/*.sql', wantlist=True)
          | fwo_db_upgrade_fresh_install_versions(product_version) }}
+    db_upgrade_fresh_install_hashes: "{{ lookup('fileglob', 'upgrade/*.sql', wantlist=True) | fwo_db_upgrade_script_hashes }}"
 
 - block:
 
@@ -13,12 +14,15 @@
     community.postgresql.postgresql_query:
       db: "{{ fworch_db_name }}"
       query: >-
-        INSERT INTO public.db_upgrade_history (script_version, product_version, source)
-        SELECT unnest(string_to_array(%(script_versions)s, ',')), %(product_version)s, 'fresh_install'
+        INSERT INTO public.db_upgrade_history (script_version, script_hash, product_version, source)
+        SELECT script.version, script.hash, %(product_version)s, 'fresh_install'
+        FROM unnest(string_to_array(%(script_versions)s, ','), string_to_array(%(script_hashes)s, ','))
+          AS script(version, hash)
         ON CONFLICT (script_version) DO NOTHING
       named_args:
-        # a comma separated string: postgresql_query would quote the elements of a list into the array
+        # comma separated strings: postgresql_query would quote the elements of a list into the array
         script_versions: "{{ db_upgrade_fresh_install_versions | join(',') }}"
+        script_hashes: "{{ db_upgrade_fresh_install_versions | map('extract', db_upgrade_fresh_install_hashes) | join(',') }}"
         product_version: "{{ product_version }}"
 
   - name: record the fresh install

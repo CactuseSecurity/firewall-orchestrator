@@ -10,12 +10,14 @@
     community.postgresql.postgresql_query:
       db: "{{ fworch_db_name }}"
       query: >-
-        INSERT INTO public.db_upgrade_history (script_version, product_version, source)
-        VALUES (%(script_version)s, %(product_version)s, 'executed')
+        INSERT INTO public.db_upgrade_history (script_version, script_hash, product_version, source)
+        VALUES (%(script_version)s, %(script_hash)s, %(product_version)s, 'executed')
         ON CONFLICT (script_version) DO UPDATE
-        SET applied_at = now(), product_version = EXCLUDED.product_version, source = EXCLUDED.source
+        SET applied_at = now(), script_hash = EXCLUDED.script_hash, product_version = EXCLUDED.product_version,
+          source = EXCLUDED.source
       named_args:
         script_version: "{{ upgrade_file }}"
+        script_hash: "{{ db_upgrade_plan.hashes[upgrade_file] }}"
         product_version: "{{ db_upgrade_target_version }}"
 
   become: true

@@ -98,6 +98,35 @@ branches: a branch with version 10.0.0 that later merges `develop` gets scripts 
   VALUES ('9.9.7', '<installed version>', 'skipped') ON CONFLICT (script_version) DO NOTHING;
   ```
 
+## Database upgrade scripts that changed after they were applied
+
+Each row of `db_upgrade_history` also stores the sha256 of the script file it records
+(`script_hash`, over the raw bytes, so a changed comment or whitespace counts as well). An
+upgrade compares it with the script files it ships. A script older than the installed version
+whose file changed since it was recorded is treated like a missed script:
+
+- Test installations run it again, in version order with the missed scripts, and record the new hash.
+  This happens when `develop` fixes an upgrade script after a feature branch installation had applied it.
+- Other installations list it in a warning. A script of a release should never change after the
+  release; if it does, check whether the change matters for the installed version. If it does,
+  upgrade again with `-e "db_upgrade_run_missed_scripts=true"`. If it does not, record the hash of
+  the current file, so that later upgrades neither run it nor warn about it again:
+
+  ```console
+  sha256sum roles/database/files/upgrade/9.9.5.sql
+  ```
+
+  ```sql
+  UPDATE db_upgrade_history SET script_hash = '<sha256 from above>' WHERE script_version = '9.9.5';
+  ```
+
+The scripts from the installed version on run in every upgrade anyway, so a change of them needs
+nothing of the above. Rows without a hash (written before 9.9.8 recorded hashes, or by hand) get
+the hash of the current file in the next upgrade, without running the script. Rows with
+`source = 'skipped'` are never compared.
+
+## Upgrade scripts missed before the bookkeeping started
+
 The first upgrade with this bookkeeping (9.9.8) records every script older than the installed
 version as applied (`source = 'baseline'`), the same assumption the installer made before. A
 script that an installation had already missed by then is not found. Run it once by hand,

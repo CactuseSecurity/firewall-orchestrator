@@ -10,8 +10,13 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
     product_version Varchar NOT NULL,            -- version being installed when the row was written
     -- skipped: a missed script the operator decided this installation does not need (only written by hand)
     source Varchar NOT NULL
-        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped'))
+        CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped')),
+    -- sha256 of the raw bytes of the script file as recorded; an upgrade runs an older script again whose file changed
+    -- NULL: not known (written by hand or before hashes were recorded), the next upgrade takes the hash of the file
+    script_hash Varchar
 );
+-- installations that created the table before it had the column, e.g. test installations of the 9.9.8 development state
+ALTER TABLE public.db_upgrade_history ADD COLUMN IF NOT EXISTS script_hash Varchar;
 
 -- one row per installer run (new or upgrade); the first row is the first installed version
 CREATE TABLE IF NOT EXISTS public.installation_history (

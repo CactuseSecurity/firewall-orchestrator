@@ -154,6 +154,12 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ConfigData_DefaultsImplementerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqImplementerEditMode, Is.EqualTo(ImplementerEditMode.Classic));
+        }
+
+        [Test]
         public void ConfigData_DefaultsReviewerEditModeToClassic()
         {
             Assert.That(new ConfigData().ReqReviewerEditMode, Is.EqualTo(ReviewerEditMode.Classic));

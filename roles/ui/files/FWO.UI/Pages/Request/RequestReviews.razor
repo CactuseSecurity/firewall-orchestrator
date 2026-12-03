@@ -106,7 +106,30 @@ else
             {
                 NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{TicketId}");
             }
+            else
+            {
+                await OpenLinkedTicketInReviewView();
+            }
         }
+    }
+
+    /// <summary>
+    /// Opens the ticket of a direct link, already selected for editing, in the configured review view; the tickets view opens
+    /// it in the view on its own (see DisplayTicketTable). As from the implementation task list, the planner of the ticket only
+    /// gets it displayed if the four eyes principle is active.
+    /// </summary>
+    private async Task OpenLinkedTicketInReviewView()
+    {
+        if (!wfHandler.EditTicketMode || !UseReviewView)
+        {
+            return;
+        }
+        if (wfHandler.IsBlockedByFourEyes(wfHandler.ActTicket))
+        {
+            await wfHandler.SelectTicket(wfHandler.ActTicket, ObjAction.display);
+            return;
+        }
+        openReviewView = true;
     }
 
     /// <summary>Selects the tickets and implementation tasks matching the filters.</summary>

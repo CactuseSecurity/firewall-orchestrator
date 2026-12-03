@@ -159,11 +159,12 @@
                 {
                     <h5>@(userConfig.GetText("implementation_tasks"))</h5>
 
-                    @if (UseReviewDetailsView)
+                    @if (UseImplementationDetailsView || UseReviewDetailsView)
                     {
+                        @* the implementation and the review work on the implementation tasks only, so all task content is read-only *@
                         <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
-                            WfHandler="WfHandler" States="States" Phase="Phase" ReviewMode="true"
-                            ListView="@(userConfig.ReqReviewerEditMode == ReviewerEditMode.ListView)"
+                            WfHandler="WfHandler" States="States" Phase="Phase" ReadOnlyContent="true"
+                            ShowImplementedRules="UseReviewDetailsView" ListView="@ImplementationListView"
                             OfferedActions="offeredActions" PerformTicketAction="PerformAction"
                             CanPromoteTicket="@CanShowTicketPromotionButton()"
                             ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
@@ -321,10 +322,18 @@
     private bool UsePlanningDetailsView => Phase == WorkflowPhases.planning
         && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic
         && !IsReadOnlyDisplay;
+    private bool UseImplementationDetailsView => Phase == WorkflowPhases.implementation
+        && userConfig.ReqImplementerEditMode != ImplementerEditMode.Classic
+        && !IsReadOnlyDisplay;
     private bool UseReviewDetailsView => Phase == WorkflowPhases.review
         && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic
         && !IsReadOnlyDisplay;
-    private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView || UseReviewDetailsView;
+    private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView || UseImplementationDetailsView
+        || UseReviewDetailsView;
+    /// <summary>Whether the implementation or review view shows the tasks as table rows instead of cards.</summary>
+    private bool ImplementationListView => UseReviewDetailsView
+        ? userConfig.ReqReviewerEditMode == ReviewerEditMode.ListView
+        : userConfig.ReqImplementerEditMode == ImplementerEditMode.ListView;
 
     private bool CanShowOfferedAction(WfStateAction action)
     {

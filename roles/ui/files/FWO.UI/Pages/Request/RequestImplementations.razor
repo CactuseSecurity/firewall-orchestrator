@@ -26,7 +26,14 @@
     else
     {
         <DisplayImplTaskTable Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" 
-            ResetParent="Select" AllImplTasks="wfHandler.AllVisibleImplTasks" ImplTaskView="true" StartImplPhase="StartImplementTask"/>
+            ResetParent="Select" AllImplTasks="wfHandler.AllVisibleImplTasks" ImplTaskView="true" StartImplPhase="StartImplementTask"
+            ContinueImplPhaseInView="@(UseImplementationView ? ContinueImplementTask : null)"/>
+        @if (UseImplementationView)
+        {
+            @* the implementation task list opens the tickets of its tasks in the configured implementation view *@
+            <DisplayTicket Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" ResetParent="ResetImplementationTicket"
+                OpenApprovalTaskDetails="openImplementationView" StartImplPhase="StartImplementTask"/>
+        }
     }
 }
 else
@@ -57,6 +64,13 @@ else
     private readonly ImplTaskFilter filter = new();
     private bool DisplayTickets => view == ImplTaskPageView.Tickets;
     private bool JumpedIn = false;
+    private bool openImplementationView = false;
+
+    /// <summary>
+    /// Whether the implementation task list opens the tickets of its tasks in the configured card or list view; read-only
+    /// users keep the classic dialogs, as the implementation view is only offered for changeable tickets.
+    /// </summary>
+    private bool UseImplementationView => userConfig.ReqImplementerEditMode != ImplementerEditMode.Classic && !wfHandler.ReadOnlyMode;
 
 
     protected override async Task OnInitializedAsync()
@@ -79,7 +93,11 @@ else
             wfHandler.SetContinueEnv(ObjAction.implement);
             if(wfHandler.ActTicket.Tasks.Count > 0 && wfHandler.ActTicket.Tasks[0].ImplementationTasks.Count > 0)
             {
-                if(JumpedIn && userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor))
+                if (JumpedIn && UseImplementationView && wfHandler.EditTicketMode)
+                {
+                    await OpenLinkedTicketInImplementationView(wfHandler.ActTicket.Tasks[0].ImplementationTasks[0]);
+                }
+                else if(JumpedIn && userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor))
                 {
                     wfHandler.SelectImplTask(wfHandler.ActTicket.Tasks[0].ImplementationTasks[0], ObjAction.display);
                 }
@@ -167,6 +185,10 @@ else
             implTask.Start = DateTime.Now;
             implTask.Stop = null;
             await wfHandler.StartWorkOnImplTask(implTask, ObjAction.implement);
+            if (!DisplayTickets && UseImplementationView)
+            {
+                await OpenTicketInImplementationView(implTask);
+            }
         }
         catch (Exception exception)
         {
@@ -177,5 +199,63 @@ else
             WorkInProgress = false;
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    /// <summary>Takes over a task of the implementation task list and opens its ticket in the implementation view.</summary>
+    /// <param name="implTask">The implementation task.</param>
+    private async Task ContinueImplementTask(WfImplTask implTask)
+    {
+        try
+        {
+            await wfHandler.ContinueImplPhase(implTask);
+            await OpenTicketInImplementationView(implTask);
+            // the list calls back without rendering the page, which hosts the ticket
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("start_work"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Opens the ticket of an implementation task in the configured implementation view instead of the classic implementation
+    /// task dialog opened when the work was started or continued.
+    /// </summary>
+    /// <param name="implTask">The implementation task.</param>
+    private async Task OpenTicketInImplementationView(WfImplTask implTask)
+    {
+        wfHandler.ResetImplTaskActions();
+        WfTicket? ticket = wfHandler.TicketList.FirstOrDefault(candidate => candidate.Id == implTask.TicketId);
+        if (ticket == null)
+        {
+            return;
+        }
+        await wfHandler.SelectTicket(ticket, ObjAction.edit, true);
+        openImplementationView = true;
+    }
+
+    /// <summary>
+    /// Opens the ticket of a direct link, already selected for editing, in the configured implementation view instead of the
+    /// classic implementation task dialog. As with the classic dialog, an implementer takes over its first implementation
+    /// task, an admin only looks at it. The tickets view opens the ticket in the view on its own (see DisplayTicketTable).
+    /// </summary>
+    /// <param name="implTask">The first implementation task of the ticket.</param>
+    private async Task OpenLinkedTicketInImplementationView(WfImplTask implTask)
+    {
+        if (!userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor))
+        {
+            await wfHandler.ContinueImplPhase(implTask);
+        }
+        wfHandler.ResetImplTaskActions();
+        openImplementationView = true;
+    }
+
+    /// <summary>Closes the ticket opened from the implementation task list and reloads the list.</summary>
+    private async Task ResetImplementationTicket()
+    {
+        openImplementationView = false;
+        wfHandler.ResetTicketActions();
+        await ResetAndSelect();
     }
 }

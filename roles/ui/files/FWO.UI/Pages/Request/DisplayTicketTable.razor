@@ -128,6 +128,15 @@
     public List<WfTicket>? Tickets { get; set; }
 
 
+    /// <summary>
+    /// A ticket already opened for editing when the table is created comes from a direct ticket link of the page: like
+    /// "Edit", it is opened in the configured task view of the phase.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        openApprovalTaskDetails = !Overview && UseTaskDetailsView && WfHandler.EditTicketMode;
+    }
+
     private async Task Reset()
     {
         openApprovalTaskDetails = false;
@@ -239,6 +248,8 @@
         && userConfig.ReqApprovalEditMode != ApprovalEditMode.Classic)
         || (Phase == WorkflowPhases.planning
         && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic)
+        || (Phase == WorkflowPhases.implementation
+        && userConfig.ReqImplementerEditMode != ImplementerEditMode.Classic)
         || (Phase == WorkflowPhases.review
         && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic);
 

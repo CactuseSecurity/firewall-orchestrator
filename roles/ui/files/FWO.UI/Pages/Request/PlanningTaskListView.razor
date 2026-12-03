@@ -38,10 +38,12 @@
     /// <summary>Performs a configured action on all request tasks of a row (a single task or a bundle displayed as one).</summary>
     [Parameter] public Func<IReadOnlyList<WfReqTask>, WfStateAction, Task> PerformRequestTaskAction { get; set; } = (_, _) => Task.CompletedTask;
     /// <summary>
-    /// Shows the tasks of the review phase: all tasks are read-only, implementation tasks are neither created nor deleted, and
-    /// the uids of the implemented rules are shown; the configured actions stay available.
+    /// Shows the tasks of the implementation or review phase: all tasks are read-only and implementation tasks are neither
+    /// created nor deleted; the configured actions stay available. The list starts with the implementation tasks only.
     /// </summary>
-    [Parameter] public bool ReviewMode { get; set; }
+    [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>Shows the uids of the implemented rules next to the rule columns (review phase).</summary>
+    [Parameter] public bool ShowImplementedRules { get; set; }
     /// <summary>Buttons for the access tasks (e.g. the element display toggle), shown in the top bar of the access table.</summary>
     [Parameter] public RenderFragment? AccessTaskButtons { get; set; }
 
@@ -67,12 +69,13 @@
     });
 
     /// <summary>
-    /// Starts the review with only the implementation tasks, as they are reviewed; the planning starts with all tasks. Loads
+    /// Starts the implementation and the review with only the implementation tasks, as they are worked on; the planning starts
+    /// with all tasks. Loads
     /// the rule actions, trackings and protocols displayed for implementation tasks.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
-        if (ReviewMode)
+        if (ReadOnlyContent)
         {
             mode = PlanningTaskListMode.ImplementationTasks;
         }
@@ -98,7 +101,7 @@
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(table, taskGroups, Context.ObjectVisibility),
             PlanningTaskListRowBuilder.ImplementationColumnsFor(table, taskGroups, CanEditImplementationTask,
                 (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)),
-            ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups), ReviewMode);
+            ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups), ShowImplementedRules);
     }
 
     /// <summary>Creates the row builder; editable cells of implementation tasks open the editors of this view.</summary>
@@ -154,13 +157,13 @@
         : CanAddImplementationTask(row.TaskGroup)
             || WorkflowTaskActions.VisibleForRequestTasks(WfHandler, row.TaskGroup).Count > 0;
 
-    /// <summary>Returns the configured actions offered for an implementation task; in the review phase also if its content is read-only.</summary>
+    /// <summary>Returns the configured actions offered for an implementation task; with read-only content also if its request task left the phase.</summary>
     private IReadOnlyList<WfStateAction> ImplementationTaskActions(WfImplTask implementationTask, WfReqTask requestTask) =>
-        WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, requestTask, ReviewMode);
+        WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, requestTask, ReadOnlyContent);
 
-    /// <summary>Returns whether the user may add an implementation task to the request tasks of a row; never in the review phase.</summary>
+    /// <summary>Returns whether the user may add an implementation task to the request tasks of a row; never with read-only content.</summary>
     private bool CanAddImplementationTask(IReadOnlyList<WfReqTask> taskGroup) =>
-        !ReviewMode && WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup);
+        !ReadOnlyContent && WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup);
 
     /// <summary>
     /// Request tasks offer their configured actions and the creation of an implementation task, implementation tasks
@@ -206,9 +209,9 @@
         }
     }
 
-    /// <summary>Returns whether the user may change an implementation task and its request task; never in the review phase.</summary>
+    /// <summary>Returns whether the user may change an implementation task and its request task; never with read-only content.</summary>
     private bool CanEditImplementationTask(WfImplTask implementationTask, WfReqTask requestTask) =>
-        !ReviewMode && WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
+        !ReadOnlyContent && WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
 
     /// <summary>Saves the implementation task changed in an editor and resets the parent.</summary>
     private async Task SaveImplementationTask()

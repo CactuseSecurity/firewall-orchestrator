@@ -16,12 +16,12 @@ namespace FWO.Test;
 [TestFixture]
 internal sealed class UiReviewDetailsViewTest
 {
-    private const string kAccessTable = ".planning-task-list[data-table=\"Access\"]";
-    private const string kImplementationActionText = "Review done";
-    private const int kStateInPhase = 1;
-    private const int kStateAfterPhase = 20;
+    internal const string kAccessTable = ".planning-task-list[data-table=\"Access\"]";
+    internal const string kImplementationActionText = "Review done";
+    internal const int kStateInPhase = 1;
+    internal const int kStateAfterPhase = 20;
 
-    private static BunitContext CreateContext()
+    internal static BunitContext CreateContext()
     {
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -35,7 +35,7 @@ internal sealed class UiReviewDetailsViewTest
     /// <param name="phase">The phase of the handler.</param>
     /// <param name="requestStateId">The state of the request task; the implementation task is always within the phase.</param>
     /// <param name="ruleUids">The uids of the implemented rules.</param>
-    private static WfHandler CreateHandler(WorkflowPhases phase, int requestStateId, params string[] ruleUids)
+    internal static WfHandler CreateHandler(WorkflowPhases phase, int requestStateId, params string[] ruleUids)
     {
         string taskType = WfTaskType.access.ToString();
         Management management = new() { Id = 4, Name = "Management A" };
@@ -65,7 +65,7 @@ internal sealed class UiReviewDetailsViewTest
         return handler;
     }
 
-    private static async Task AddImplementationTaskAction(WfHandler handler)
+    internal static async Task AddImplementationTaskAction(WfHandler handler)
     {
         handler.ActionHandler = new ActionHandler(new SimulatedApiConnection(), handler);
         await handler.ActionHandler.Init(
@@ -90,18 +90,21 @@ internal sealed class UiReviewDetailsViewTest
         ]);
     }
 
-    private static IRenderedComponent<PlanningDetailsView> RenderView(BunitContext context, WfHandler handler, bool listView, bool reviewMode)
+    /// <summary>Renders the view; the review shows read-only content with the implemented rules.</summary>
+    internal static IRenderedComponent<PlanningDetailsView> RenderView(BunitContext context, WfHandler handler, bool listView,
+        bool readOnlyContent, bool showImplementedRules)
     {
         return context.Render<PlanningDetailsView>(parameters => parameters
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.ListView, listView)
-            .Add(parameter => parameter.ReviewMode, reviewMode)
+            .Add(parameter => parameter.ReadOnlyContent, readOnlyContent)
+            .Add(parameter => parameter.ShowImplementedRules, showImplementedRules)
             .Add(parameter => parameter.Phase, handler.Phase)
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.States, new WfStateDict { Name = { [kStateInPhase] = "Review" } }));
     }
 
-    private static List<AngleSharp.Dom.IElement> ButtonsWithText(IRenderedComponent<PlanningDetailsView> cut, string text) =>
+    internal static List<AngleSharp.Dom.IElement> ButtonsWithText(IRenderedComponent<PlanningDetailsView> cut, string text) =>
         [.. cut.FindAll("button").Where(button => button.TextContent.Trim() == text)];
 
     [Test]
@@ -110,7 +113,7 @@ internal sealed class UiReviewDetailsViewTest
         await using BunitContext context = CreateContext();
         WfHandler handler = CreateHandler(WorkflowPhases.review, kStateInPhase, "uid-1", "uid-2");
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, reviewMode: true);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, readOnlyContent: true, showImplementedRules: true);
 
         Assert.Multiple(() =>
         {
@@ -128,7 +131,7 @@ internal sealed class UiReviewDetailsViewTest
         await using BunitContext context = CreateContext();
         WfHandler handler = CreateHandler(WorkflowPhases.planning, kStateInPhase, "uid-1");
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, reviewMode: false);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, readOnlyContent: false, showImplementedRules: false);
 
         Assert.Multiple(() =>
         {
@@ -148,8 +151,8 @@ internal sealed class UiReviewDetailsViewTest
         WfHandler planningHandler = CreateHandler(WorkflowPhases.planning, kStateAfterPhase);
         await AddImplementationTaskAction(planningHandler);
 
-        IRenderedComponent<PlanningDetailsView> review = RenderView(context, reviewHandler, listView: false, reviewMode: true);
-        IRenderedComponent<PlanningDetailsView> planning = RenderView(context, planningHandler, listView: false, reviewMode: false);
+        IRenderedComponent<PlanningDetailsView> review = RenderView(context, reviewHandler, listView: false, readOnlyContent: true, showImplementedRules: true);
+        IRenderedComponent<PlanningDetailsView> planning = RenderView(context, planningHandler, listView: false, readOnlyContent: false, showImplementedRules: false);
 
         Assert.Multiple(() =>
         {
@@ -165,7 +168,7 @@ internal sealed class UiReviewDetailsViewTest
         WfHandler handler = CreateHandler(WorkflowPhases.review, kStateInPhase, "uid-1", "uid-2");
         await AddImplementationTaskAction(handler);
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, reviewMode: true);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, readOnlyContent: true, showImplementedRules: true);
 
         Assert.Multiple(() =>
         {
@@ -186,7 +189,7 @@ internal sealed class UiReviewDetailsViewTest
         await using BunitContext context = CreateContext();
         WfHandler handler = CreateHandler(reviewMode ? WorkflowPhases.review : WorkflowPhases.planning, kStateInPhase);
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, reviewMode);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, reviewMode, reviewMode);
         PlanningTaskListView listView = cut.FindComponent<PlanningTaskListView>().Instance;
 
         Assert.Multiple(() =>
@@ -202,7 +205,7 @@ internal sealed class UiReviewDetailsViewTest
         await using BunitContext context = CreateContext();
         WfHandler handler = CreateHandler(WorkflowPhases.planning, kStateInPhase, "uid-1");
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, reviewMode: false);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, readOnlyContent: false, showImplementedRules: false);
 
         Assert.Multiple(() =>
         {
@@ -216,7 +219,7 @@ internal sealed class UiReviewDetailsViewTest
     {
         await using BunitContext context = CreateContext();
         WfHandler handler = CreateHandler(WorkflowPhases.review, kStateInPhase);
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, reviewMode: true);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: false, readOnlyContent: true, showImplementedRules: true);
         WfReqTask requestTask = handler.ActTicket.Tasks[0];
 
         await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenImplementationTaskCreation", requestTask));
@@ -236,9 +239,9 @@ internal sealed class UiReviewDetailsViewTest
         await using BunitContext context = CreateContext();
 
         IRenderedComponent<PlanningDetailsView> card = RenderView(context, CreateHandler(WorkflowPhases.review, kStateInPhase, payload),
-            listView: false, reviewMode: true);
+            listView: false, readOnlyContent: true, showImplementedRules: true);
         IRenderedComponent<PlanningDetailsView> list = RenderView(context, CreateHandler(WorkflowPhases.review, kStateInPhase, payload),
-            listView: true, reviewMode: true);
+            listView: true, readOnlyContent: true, showImplementedRules: true);
 
         Assert.Multiple(() =>
         {
@@ -347,6 +350,32 @@ internal sealed class UiReviewDetailsViewTest
         });
     }
 
+    [TestCase(ReviewerEditMode.CardView, false, true, false)]
+    [TestCase(ReviewerEditMode.CardView, true, false, true)]
+    [TestCase(ReviewerEditMode.Classic, false, false, false)]
+    public async Task RequestReviews_OpensATicketOfADirectLinkInTheReviewViewExceptForThePlanner(ReviewerEditMode mode, bool planner,
+        bool expectedView, bool expectedDisplayOnly)
+    {
+        const string userDn = "uid=reviewer,ou=users,dc=fworch,dc=internal";
+        WfHandler handler = CreateHandler(WorkflowPhases.review, kStateInPhase);
+        handler.userConfig.ReqReviewFourEyes = true;
+        handler.userConfig.User.Dn = userDn;
+        handler.MasterStateMatrix.PhaseActive[WorkflowPhases.planning] = true;
+        handler.ActTicket.Tasks[0].SetAddInfo(AdditionalInfoKeys.Planner, planner ? userDn : "uid=other,ou=users,dc=fworch,dc=internal");
+        // as selected for editing by the direct link
+        handler.SetTicketOpt(ObjAction.edit);
+        RequestReviews component = CreateReviewPage(mode, handler);
+
+        await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestReviews), component, "OpenLinkedTicketInReviewView");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(UiRequestWorkflowTest.GetMember<bool>(component, "openReviewView"), Is.EqualTo(expectedView));
+            Assert.That(handler.EditTicketMode, Is.EqualTo(!expectedDisplayOnly));
+            Assert.That(handler.DisplayTicketMode, Is.True);
+        });
+    }
+
     private static RequestReviews CreateReviewPage(ReviewerEditMode mode, WfHandler handler)
     {
         UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Reviewer);
@@ -366,11 +395,11 @@ internal sealed class UiReviewDetailsViewTest
         WfImplTask implementationTask = requestTask.ImplementationTasks[0];
         WfImplTask finishedTask = new() { TaskType = WfTaskType.access.ToString(), StateId = kStateAfterPhase };
 
-        bool canActOnReviewedTask = WorkflowTaskActions.CanActOnReviewedImplementationTask(handler, implementationTask);
+        bool canActOnReviewedTask = WorkflowTaskActions.CanActOnImplementationTaskInPhase(handler, implementationTask);
         bool canChangeTask = WorkflowTaskActions.CanChangeImplementationTask(handler, implementationTask, requestTask);
-        bool canActOnFinishedTask = WorkflowTaskActions.CanActOnReviewedImplementationTask(handler, finishedTask);
+        bool canActOnFinishedTask = WorkflowTaskActions.CanActOnImplementationTaskInPhase(handler, finishedTask);
         handler.ReadOnlyMode = true;
-        bool canActReadOnly = WorkflowTaskActions.CanActOnReviewedImplementationTask(handler, implementationTask);
+        bool canActReadOnly = WorkflowTaskActions.CanActOnImplementationTaskInPhase(handler, implementationTask);
 
         Assert.Multiple(() =>
         {

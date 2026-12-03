@@ -23,7 +23,7 @@
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenManagementEditor(implementationTask) : null)
                             @ReadOnlyValue(userConfig.GetText("device"), DeviceName(implementationTask),
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenDeviceEditor(implementationTask) : null)
-                            @if (ReviewMode)
+                            @if (ShowImplementedRules)
                             {
                                 @ReadOnlyValue(userConfig.GetText("implemented_rule_uids"), ImplementedRuleUids(implementationTask), "col-xl-6 col-lg-6 mb-2")
                             }
@@ -141,10 +141,12 @@
     [Parameter] public bool CreationMode { get; set; }
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
     /// <summary>
-    /// Shows the tasks of the review phase: read-only, without deletion, with the uids of the implemented rules; the
-    /// configured actions stay available.
+    /// Shows the tasks of the implementation or review phase: read-only and without deletion; the configured actions stay
+    /// available.
     /// </summary>
-    [Parameter] public bool ReviewMode { get; set; }
+    [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>Shows the uids of the implemented rules of rule implementation tasks (review phase).</summary>
+    [Parameter] public bool ShowImplementedRules { get; set; }
     /// <summary>How the sources, destinations and services are displayed, as toggled in the planning view.</summary>
     [Parameter] public ApprovalTaskElementDisplayMode ElementDisplayMode { get; set; } = ApprovalTaskElementDisplayMode.Resolved;
 
@@ -414,7 +416,7 @@
     /// <summary>Renders the buttons of the configured actions of an implementation task.</summary>
     /// <param name="implementationTask">The implementation task.</param>
     private RenderFragment ImplementationTaskActionButtons(WfImplTask implementationTask) =>
-        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask, ReviewMode),
+        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask, ReadOnlyContent),
             action => PerformImplementationTaskAction(implementationTask, action));
 
     /// <summary>Performs a configured action on an implementation task, then reloads the ticket and resets the parent, also if the action fails.</summary>
@@ -461,11 +463,11 @@
 
     /// <summary>
     /// A new implementation task only needs a changeable request task, an existing one must be changeable itself; in the
-    /// review phase no task may be changed.
+    /// implementation and review phase no task may be changed.
     /// </summary>
     private bool CanEditImplementationTask(WfImplTask implementationTask)
     {
-        if (ReviewMode)
+        if (ReadOnlyContent)
         {
             return false;
         }

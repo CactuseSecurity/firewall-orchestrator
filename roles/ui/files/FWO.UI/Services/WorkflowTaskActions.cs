@@ -113,14 +113,15 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Returns whether the user may act on a reviewed implementation task, e.g. change its state. As in the classic review,
-        /// only the implementation task must be in the current phase, as the request task may still be in an earlier state.
+        /// Returns whether the user may act on an implementation task in the implementation or review phase, e.g. change its
+        /// state, although its content is read-only. As in the classic dialogs, only the implementation task must be in the
+        /// current phase, as the request task may be in another state.
         /// </summary>
         /// <param name="wfHandler">The workflow handler providing the read-only mode and the phase.</param>
         /// <param name="implementationTask">The implementation task.</param>
-        /// <remarks>Not on an outdated ticket, whose states the action would be based on, and not for the planner of the ticket
-        /// if the four eyes principle is active.</remarks>
-        public static bool CanActOnReviewedImplementationTask(WfHandler wfHandler, WfImplTask implementationTask)
+        /// <remarks>Not on an outdated ticket, whose states the action would be based on, and in the review phase not for the
+        /// planner of the ticket if the four eyes principle is active.</remarks>
+        public static bool CanActOnImplementationTaskInPhase(WfHandler wfHandler, WfImplTask implementationTask)
         {
             return !wfHandler.ReadOnlyMode
                 && !wfHandler.ActTicketOutdated
@@ -132,13 +133,13 @@ namespace FWO.Ui.Services
         /// <param name="wfHandler">The workflow handler providing the action handler and the phase.</param>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="requestTask">The request task the implementation task belongs to.</param>
-        /// <param name="reviewMode">Whether the task is reviewed: then its state may change, see
-        /// <see cref="CanActOnReviewedImplementationTask"/>, although its content is read-only.</param>
+        /// <param name="readOnlyContent">Whether the content of the task is read-only (implementation and review phase): then
+        /// its state may still change, see <see cref="CanActOnImplementationTaskInPhase"/>.</param>
         public static IReadOnlyList<WfStateAction> VisibleForImplementationTask(WfHandler wfHandler, WfImplTask implementationTask,
-            WfReqTask requestTask, bool reviewMode = false)
+            WfReqTask requestTask, bool readOnlyContent = false)
         {
-            bool canActOnTask = reviewMode
-                ? CanActOnReviewedImplementationTask(wfHandler, implementationTask)
+            bool canActOnTask = readOnlyContent
+                ? CanActOnImplementationTaskInPhase(wfHandler, implementationTask)
                 : CanChangeImplementationTask(wfHandler, implementationTask, requestTask);
             return Visible(wfHandler, implementationTask, WfObjectScopes.ImplementationTask, canActOnTask);
         }

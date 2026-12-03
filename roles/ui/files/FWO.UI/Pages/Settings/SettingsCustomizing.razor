@@ -257,6 +257,18 @@
                 </Dropdown>
             </div>
         </SettingsRow>
+        <SettingsRow LabelKey="implementation_edit_mode" TooltipKey="H5576g" LabelFor="dropdown-input-sel_implementation_edit_mode">
+            <div class="settings-input-md">
+                <Dropdown Id="sel_implementation_edit_mode" ElementType="ImplementerEditMode"
+                          @bind-SelectedElement="configData!.ReqImplementerEditMode"
+                          ElementToString="ImplementerEditModeText"
+                          Elements="Enum.GetValues<ImplementerEditMode>()">
+                    <ElementTemplate Context="mode">
+                        @(ImplementerEditModeText(mode))
+                    </ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
         <SettingsRow LabelKey="review_edit_mode" TooltipKey="H5576e" LabelFor="dropdown-input-sel_review_edit_mode">
             <div class="settings-input-md">
                 <Dropdown Id="sel_review_edit_mode" ElementType="ReviewerEditMode"
@@ -468,6 +480,19 @@ else
             PlannerEditMode.Classic => "planning_edit_mode_classic",
             PlannerEditMode.PlanningView => "planning_edit_mode_planning_view",
             PlannerEditMode.ListView => "planning_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
+    /// <summary>Returns the displayed name of an implementation display mode.</summary>
+    /// <param name="mode">The implementation display mode.</param>
+    private string ImplementerEditModeText(ImplementerEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            ImplementerEditMode.Classic => "implementation_edit_mode_classic",
+            ImplementerEditMode.CardView => "implementation_edit_mode_card_view",
+            ImplementerEditMode.ListView => "implementation_edit_mode_list_view",
             _ => "undefined"
         });
     }

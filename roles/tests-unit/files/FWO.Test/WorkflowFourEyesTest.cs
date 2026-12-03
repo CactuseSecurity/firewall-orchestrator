@@ -276,8 +276,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(WorkflowTaskActions.CanActOnReviewedImplementationTask(blocked, ImplTask(blocked)), Is.False);
-                Assert.That(WorkflowTaskActions.CanActOnReviewedImplementationTask(allowed, ImplTask(allowed)), Is.True);
+                Assert.That(WorkflowTaskActions.CanActOnImplementationTaskInPhase(blocked, ImplTask(blocked)), Is.False);
+                Assert.That(WorkflowTaskActions.CanActOnImplementationTaskInPhase(allowed, ImplTask(allowed)), Is.True);
             });
         }
 

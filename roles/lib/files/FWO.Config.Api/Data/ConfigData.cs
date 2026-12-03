@@ -381,6 +381,9 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqPlannerEditMode"), JsonPropertyName("reqPlannerEditMode")]
         public PlannerEditMode ReqPlannerEditMode { get; set; } = PlannerEditMode.Classic;
 
+        [JsonProperty("reqImplementerEditMode"), JsonPropertyName("reqImplementerEditMode")]
+        public ImplementerEditMode ReqImplementerEditMode { get; set; } = ImplementerEditMode.Classic;
+
         [JsonProperty("reqReviewerEditMode"), JsonPropertyName("reqReviewerEditMode")]
         public ReviewerEditMode ReqReviewerEditMode { get; set; } = ReviewerEditMode.Classic;
 

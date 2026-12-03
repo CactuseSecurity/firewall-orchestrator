@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:1224b1ff-1e20-4f64-ac90-c43df171f220",
+  "serialNumber": "urn:uuid:557b9b6a-3857-42a4-a631-98ce4532d6b3",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-25T10:03:28Z",
+    "timestamp": "2026-12-02T08:51:21Z",
     "tools": {
       "components": [
         {
@@ -3294,20 +3294,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.23.0",
+      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.25.0",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "Microsoft.IdentityModel.Abstractions",
-      "version": "8.23.0",
+      "version": "8.25.0",
       "description": "A package containing thin abstractions for Microsoft.IdentityModel.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "2B9E440253ACF978416C5382E7C639DBF4DB7B96B619D9C9A7385EB02CBF5D40006829C5F115BA4A50B19AE48E991DF590F32DC3E950D586EDD0C120894F7651"
+          "content": "8A619DCF292B47EA269C2747B9B5FA2C6487442C9C6A52EB6B52513E9DCC4BCE696362F250AD3FF4C197FA85BFAC582C5846E5D3159EFAFB9D4EE1BE3F773AF3"
         }
       ],
       "licenses": [
@@ -3318,7 +3318,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.23.0",
+      "purl": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.25.0",
       "externalReferences": [
         {
           "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
@@ -3332,20 +3332,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.23.0",
+      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.25.0",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "Microsoft.IdentityModel.JsonWebTokens",
-      "version": "8.23.0",
+      "version": "8.25.0",
       "description": "Includes types that provide support for creating, serializing and validating JSON Web Tokens. This is a newer, faster version of System.IdentityModel.Tokens.Jwt that has additional functionality.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "006321D0C0A05FCAE119D345D25D5DC3950B87AD30A2BC93639BB38AA75D7EBFF655D1E4AC607F459B6A27CAE82F245819D9707FE2F44C6A1D7490E4039E4378"
+          "content": "DE33226E12293FB8EEE28A28311941352AEFD8B26D8E33F22F6998455904868870E5AC612E13B2EEDA0AE38261BACBCED5873316E95DCD35C297C6423C4A589B"
         }
       ],
       "licenses": [
@@ -3356,7 +3356,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.23.0",
+      "purl": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.25.0",
       "externalReferences": [
         {
           "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
@@ -3370,20 +3370,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Logging@8.23.0",
+      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Logging@8.25.0",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "Microsoft.IdentityModel.Logging",
-      "version": "8.23.0",
+      "version": "8.25.0",
       "description": "Includes Event Source based logging support.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "5EAB50C76A0EA7EE52D777C7464F2FA1830A35518CAC4BD0B60BD78B6F892DC4B1373485454CA8BA7FF36364C93A2165FA19A4975078019AEE35C7C8F36B63E4"
+          "content": "0EFA98E56013432FD49234F07BD0B299361F812C7B0FB3A230D973E46F7653C948D8AB737608246D51FF7A72274EBD098B771B06EDAD184A98DAED79D149D65D"
         }
       ],
       "licenses": [
@@ -3394,7 +3394,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/Microsoft.IdentityModel.Logging@8.23.0",
+      "purl": "pkg:nuget/Microsoft.IdentityModel.Logging@8.25.0",
       "externalReferences": [
         {
           "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
@@ -3484,20 +3484,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0",
+      "bom-ref": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "Microsoft.IdentityModel.Tokens",
-      "version": "8.23.0",
+      "version": "8.25.0",
       "description": "Includes types that provide support for SecurityTokens, Cryptographic operations: Signing, Verifying Signatures, Encryption.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "2D069542D746B51DB5643C7DBB995BDDF372EF661F803C5446AF7DD684D417A7AE093458F8B78545EBEE9B1339CA218F3B80387B694DC0E7561EFF85F0B2ED6B"
+          "content": "41BEEE072CD8FF98CEF761C4AAF5F1110038F79406A810A8D37DB23CF80C7860BC445A1B8F7C1F0A14A26579769388498265A59A928D083CE49897A60CB7815A"
         }
       ],
       "licenses": [
@@ -3508,7 +3508,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0",
+      "purl": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0",
       "externalReferences": [
         {
           "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
@@ -3751,20 +3751,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Microsoft.Playwright@1.65.1",
+      "bom-ref": "pkg:nuget/Microsoft.Playwright@1.65.2",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "Microsoft.Playwright",
-      "version": "1.65.1",
+      "version": "1.65.2",
       "description": "Playwright enables reliable end-to-end testing for modern web apps. It is built to enable cross-browser web automation that is ever-green, capable, reliable and fast. Learn more at https://playwright.dev/dotnet/.",
       "scope": "excluded",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "D174C1B33EB901E7133B9A45CD19C9CD64E9F5A7259DDF81C9B4E8863FC6D90214C2E33DEDFFC96833F90F2410A7C20DBFA290EFE3B18635D725365A666DBA78"
+          "content": "D2235970DB8711B382C6E92B04856D51CDAF9FA3A8CB14453DBC25E376B9E914C366040FCF839A3226A85B4A40B8700F52D4055DC09006B2556FAF2E26822EE9"
         }
       ],
       "licenses": [
@@ -3775,7 +3775,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/Microsoft.Playwright@1.65.1",
+      "purl": "pkg:nuget/Microsoft.Playwright@1.65.2",
       "externalReferences": [
         {
           "url": "https://github.com/microsoft/playwright-dotnet",
@@ -4468,20 +4468,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/PuppeteerSharp@25.18.1",
+      "bom-ref": "pkg:nuget/PuppeteerSharp@25.19.0",
       "authors": [
         {
           "name": "Dar\u00EDo Kondratiuk"
         }
       ],
       "name": "PuppeteerSharp",
-      "version": "25.18.1",
+      "version": "25.19.0",
       "description": "Headless Browser .NET API",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "F1BECD8BBD4DF084F86ED023BA01B90BE93D11C113F0ECE85E4CDF1908F353AF054A50EB61E3E441C393B32E99D885F475BC1648615ACE36E72B00F894007DE3"
+          "content": "D7DFB0382237E0CA6CF51822B7F1C50649524D11C66604B11A6F4C978E33A4671E5959CBB93ED3231378996152D672FFE01FB913253D0B133509B7198547E959"
         }
       ],
       "licenses": [
@@ -4491,7 +4491,7 @@
           }
         }
       ],
-      "purl": "pkg:nuget/PuppeteerSharp@25.18.1",
+      "purl": "pkg:nuget/PuppeteerSharp@25.19.0",
       "externalReferences": [
         {
           "url": "https://github.com/hardkoded/puppeteer-sharp",
@@ -4505,20 +4505,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Quartz@4.8.1",
+      "bom-ref": "pkg:nuget/Quartz@4.9.1",
       "authors": [
         {
           "name": "Marko Lahma, Quartz.NET"
         }
       ],
       "name": "Quartz",
-      "version": "4.8.1",
+      "version": "4.9.1",
       "description": "Quartz.NET job scheduler - cron, calendar and interval triggers, clustering over a persistent job store, and Microsoft.Extensions hosting, logging, options and dependency injection throughout. The core package: everything else builds on this one.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "626DAA9D93CBF02008E6C1D7C4FC67781E955BBE017D9BDD5AE75F5EC7B8338DF112DA76899D2BC04181852AF732E5358CFE37FD2492F83F2A6131D09578A73A"
+          "content": "6721C99608752A12F71225499249018E85DD44C9555697C3591783A22FFC962F7D42F999775EDB76FD4D18E6D771C7386384BD33EA7985B119FC28C178AB5900"
         }
       ],
       "licenses": [
@@ -4529,7 +4529,7 @@
         }
       ],
       "copyright": "Copyright Marko Lahma",
-      "purl": "pkg:nuget/Quartz@4.8.1",
+      "purl": "pkg:nuget/Quartz@4.9.1",
       "externalReferences": [
         {
           "url": "https://www.quartz-scheduler.net/",
@@ -4656,20 +4656,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/Scalar.AspNetCore@3.2.0",
+      "bom-ref": "pkg:nuget/Scalar.AspNetCore@3.4.1",
       "authors": [
         {
           "name": "Scalar"
         }
       ],
       "name": "Scalar.AspNetCore",
-      "version": "3.2.0",
+      "version": "3.4.1",
       "description": "Generate beautiful interactive API documentation from OpenAPI/Swagger documents.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "B2D7B2657A9B147303578F4C23B5BF3854EEC4A35DA5DA3F836C6FFD970CE163341367C0B8F045EDD18686772937D945C85BF2E112F4908A119A5476A64108F7"
+          "content": "167819FF6AC65EC1E6B9E2599A527F37A431FDD493DDEFD2B24ED13FB354E8024DB27E1A2419076CE1033C23E6C6EA715D3912A0AB900CC62FA3ED8ED1D60F60"
         }
       ],
       "licenses": [
@@ -4679,7 +4679,7 @@
           }
         }
       ],
-      "purl": "pkg:nuget/Scalar.AspNetCore@3.2.0",
+      "purl": "pkg:nuget/Scalar.AspNetCore@3.4.1",
       "externalReferences": [
         {
           "url": "https://scalar.com/",
@@ -4687,6 +4687,37 @@
         },
         {
           "url": "https://github.com/scalar/scalar",
+          "type": "vcs"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768",
+      "authors": [
+        {
+          "name": "SonarSource"
+        }
+      ],
+      "name": "SonarAnalyzer.CSharp",
+      "version": "10.37.0.15768",
+      "description": "Roslyn analyzers that spot Bugs, Vulnerabilities and Code Smells in your code. For an even better overall experience, you can use SonarQube for IDE (Visual Studio, Rider), which is a free extension that can be used standalone or with SonarQube (Server, Cloud).",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "BB642CA5FFB0E242791BE6A8AC7F0E60B43E22E0FE7943468A1FF788772ABD27A07E34D1DB5CB483E00159537C4E2EAC1C3AA5F83944EA3EFA2CDC17314D3D3E"
+        }
+      ],
+      "copyright": "Copyright \u00A9 SonarSource S\u00E0rl",
+      "purl": "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768",
+      "externalReferences": [
+        {
+          "url": "https://redirect.sonarsource.com/doc/sonar-visualstudio.html",
+          "type": "website"
+        },
+        {
+          "url": "https://github.com/SonarSource/sonar-dotnet",
           "type": "vcs"
         }
       ]
@@ -4806,20 +4837,20 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.23.0",
+      "bom-ref": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.25.0",
       "authors": [
         {
           "name": "Microsoft"
         }
       ],
       "name": "System.IdentityModel.Tokens.Jwt",
-      "version": "8.23.0",
+      "version": "8.25.0",
       "description": "Includes types that provide support for creating, serializing and validating JSON Web Tokens. As of IdentityModel 7x, this is a legacy tool that should be replaced with Microsoft.IdentityModel.JsonWebTokens.",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "DCA72E57F5EEB4ABDFA30BA9F911FBBFB0640AEB24189B4BE743F501FFA952E02B11517624304A0D41317723F8A0DEE0CD9ABBDABCFFB0FE7DC8C7F74948291C"
+          "content": "C7FA9739DC14A7FC27F89A05C4F9119FA41C5873241C6BE8ACA51CE28760101BBBA976862851CF63890466CB1EC06AC39D325F0D3F798046CB98D0279FB0E6BE"
         }
       ],
       "licenses": [
@@ -4830,7 +4861,7 @@
         }
       ],
       "copyright": "\u00A9 Microsoft Corporation. All rights reserved.",
-      "purl": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.23.0",
+      "purl": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.25.0",
       "externalReferences": [
         {
           "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
@@ -4967,23 +4998,24 @@
         "pkg:nuget/IPAddressRange@6.3.0",
         "pkg:nuget/IPNetwork2@5.0.1",
         "pkg:nuget/Microsoft.AspNetCore.Components@10.0.15",
-        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0",
+        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0",
         "pkg:nuget/Microsoft.Rest.ClientRuntime@2.3.24",
         "pkg:nuget/RestSharp@114.1.0",
         "pkg:nuget/RestSharp.Serializers.NewtonsoftJson@114.1.0",
-        "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.23.0",
+        "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768",
+        "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.25.0",
         "pkg:nuget/HtmlAgilityPack@1.13.1",
         "pkg:nuget/MailKit@5.0.0",
         "pkg:nuget/Microsoft.AspNetCore.Http@2.3.14",
         "pkg:nuget/Microsoft.AspNetCore.WebUtilities@2.3.14",
         "pkg:nuget/MimeKit@5.0.0",
-        "pkg:nuget/PuppeteerSharp@25.18.1",
+        "pkg:nuget/PuppeteerSharp@25.19.0",
         "pkg:nuget/Microsoft.AspNetCore.Authentication.JwtBearer@10.0.15",
         "pkg:nuget/Microsoft.AspNetCore.OpenApi@10.0.15",
         "pkg:nuget/Microsoft.OpenApi@2.13.1",
         "pkg:nuget/Novell.Directory.Ldap.NETStandard@4.1.0",
-        "pkg:nuget/Quartz@4.8.1",
-        "pkg:nuget/Scalar.AspNetCore@3.2.0",
+        "pkg:nuget/Quartz@4.9.1",
+        "pkg:nuget/Scalar.AspNetCore@3.4.1",
         "pkg:nuget/BlazorTable@1.17.0",
         "pkg:nuget/Microsoft.AspNetCore.App.Internal.Assets@10.0.15",
         "pkg:nuget/SoPro.FancyTable@1.7.1",
@@ -4996,7 +5028,7 @@
         "pkg:nuget/NSubstitute@6.2.0",
         "pkg:nuget/NUnit@4.6.1",
         "pkg:nuget/NUnit3TestAdapter@6.3.1",
-        "pkg:nuget/Microsoft.Playwright@1.65.1"
+        "pkg:nuget/Microsoft.Playwright@1.65.2"
       ]
     },
     {
@@ -5582,40 +5614,40 @@
       ]
     },
     {
-      "ref": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.23.0",
+      "ref": "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.25.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.23.0",
+      "ref": "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.25.0",
       "dependsOn": [
-        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0"
+        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0"
       ]
     },
     {
-      "ref": "pkg:nuget/Microsoft.IdentityModel.Logging@8.23.0",
+      "ref": "pkg:nuget/Microsoft.IdentityModel.Logging@8.25.0",
       "dependsOn": [
-        "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.23.0"
+        "pkg:nuget/Microsoft.IdentityModel.Abstractions@8.25.0"
       ]
     },
     {
       "ref": "pkg:nuget/Microsoft.IdentityModel.Protocols.OpenIdConnect@8.19.2",
       "dependsOn": [
         "pkg:nuget/Microsoft.IdentityModel.Protocols@8.19.2",
-        "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.23.0"
+        "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.25.0"
       ]
     },
     {
       "ref": "pkg:nuget/Microsoft.IdentityModel.Protocols@8.19.2",
       "dependsOn": [
-        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0"
+        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0"
       ]
     },
     {
-      "ref": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0",
+      "ref": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0",
       "dependsOn": [
         "pkg:nuget/Microsoft.Bcl.Cryptography@10.0.2",
         "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@10.0.15",
-        "pkg:nuget/Microsoft.IdentityModel.Logging@8.23.0"
+        "pkg:nuget/Microsoft.IdentityModel.Logging@8.25.0"
       ]
     },
     {
@@ -5650,7 +5682,7 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:nuget/Microsoft.Playwright@1.65.1",
+      "ref": "pkg:nuget/Microsoft.Playwright@1.65.2",
       "dependsOn": [
         "pkg:nuget/Microsoft.Bcl.AsyncInterfaces@6.0.0",
         "pkg:nuget/System.ComponentModel.Annotations@5.0.0"
@@ -5763,7 +5795,7 @@
       ]
     },
     {
-      "ref": "pkg:nuget/PuppeteerSharp@25.18.1",
+      "ref": "pkg:nuget/PuppeteerSharp@25.19.0",
       "dependsOn": [
         "pkg:nuget/Microsoft.Extensions.Logging@8.0.0",
         "pkg:nuget/Microsoft.IO.RecyclableMemoryStream@3.0.1",
@@ -5772,7 +5804,7 @@
       ]
     },
     {
-      "ref": "pkg:nuget/Quartz@4.8.1",
+      "ref": "pkg:nuget/Quartz@4.9.1",
       "dependsOn": []
     },
     {
@@ -5791,7 +5823,11 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:nuget/Scalar.AspNetCore@3.2.0",
+      "ref": "pkg:nuget/Scalar.AspNetCore@3.4.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768",
       "dependsOn": []
     },
     {
@@ -5807,10 +5843,10 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.23.0",
+      "ref": "pkg:nuget/System.IdentityModel.Tokens.Jwt@8.25.0",
       "dependsOn": [
-        "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.23.0",
-        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.23.0"
+        "pkg:nuget/Microsoft.IdentityModel.JsonWebTokens@8.25.0",
+        "pkg:nuget/Microsoft.IdentityModel.Tokens@8.25.0"
       ]
     },
     {

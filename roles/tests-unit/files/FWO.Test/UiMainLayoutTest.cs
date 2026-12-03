@@ -167,6 +167,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessageAndWithoutDetails_LeavesNoDanglingSeparator()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", false);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error . E0002"));
+        }
+
+        [Test]
         public void MainLayout_DoesNotReadTheAccessTokenForTheErrorLogRole()
         {
             bool injectsTokenService = typeof(MainLayout)

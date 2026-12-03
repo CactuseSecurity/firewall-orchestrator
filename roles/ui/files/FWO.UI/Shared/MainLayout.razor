@@ -568,18 +568,14 @@
     }
 
     /// <summary>
-    /// Builds the description of an error message. The separator before the exception text is only added once,
-    /// even if the leading text (e.g. E0001) already ends with a colon.
+    /// Builds the description of an error message. A trailing colon of the leading text (e.g. E0001) is removed,
+    /// so that the separator before the exception text appears only once and no dangling colon remains without it.
     /// </summary>
     private string BuildExceptionDescription(Exception exception, string message, bool errorFlag)
     {
-        string leadingText = string.IsNullOrEmpty(message) ? userConfig.GetText("E0001") : message;
-        string details = "";
-        if (errorFlag)
-        {
-            leadingText = leadingText.TrimEnd().TrimEnd(':');
-            details = $": {exception.Message}";
-        }
+        string rawLeadingText = string.IsNullOrEmpty(message) ? userConfig.GetText("E0001") : message;
+        string leadingText = rawLeadingText.TrimEnd().TrimEnd(':');
+        string details = errorFlag ? $": {exception.Message}" : "";
 
         return $"{leadingText}{details} . {userConfig.GetText("E0002")}";
     }

@@ -3,7 +3,7 @@
 @inject UserConfig userConfig
 
 <input type="text" class="form-control @(ipAddressInputClass)" placeholder="@userConfig.GetText("ip_addresses")"
-@oninput="@(e => {TryParseIpRange(e.Value?.ToString() ?? ""); })">
+@oninput="@(e => TryParseIpRange(e.Value?.ToString() ?? ""))">
 
 @code
 {
@@ -25,7 +25,7 @@
         }
     }
 
-    private async void TryParseIpRange(string ipAddressInput)
+    private async Task TryParseIpRange(string ipAddressInput)
     {
         if (IPAddressRange.TryParse(ipAddressInput, out IPAddressRange parsedIpRange))
         {

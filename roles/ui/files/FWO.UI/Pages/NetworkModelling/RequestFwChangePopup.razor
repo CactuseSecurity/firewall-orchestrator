@@ -39,7 +39,7 @@
             else
             {
                 <div class="m-2">
-                    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfReqTask" Items="TaskListSnapshot" PageSize="0" ColumnReorder="true">
+                    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfReqTask" Items="GetTaskListSnapshot()" PageSize="0" ColumnReorder="true">
                         <Column TableItem="WfReqTask" Title="@(userConfig.GetText("number"))" Field="@(x => x.TaskNumber)" Sortable="true" Filterable="false" />
                         <Column TableItem="WfReqTask" Title="@(userConfig.GetText("type"))" Field="@(x => x.Id)" Sortable="true" Filterable="false">
                             <Template>
@@ -140,7 +140,6 @@
 
     private CancellationTokenSource? varianceTokenSource;
     private List<WfReqTask> TaskList = [];
-    private List<WfReqTask> TaskListSnapshot => [.. TaskList];
     private List<IpProtocol> ipProtos = [];
     private List<Device> Devices = [];
     private bool WorkInProgress = false;
@@ -608,6 +607,14 @@
         List<WfReqTask> updatedTasks = [.. TaskList];
         updatedTasks[taskIndex] = task;
         TaskList = updatedTasks;
+    }
+
+    /// <summary>
+    /// Returns a copy of the current task list, so that rendering is not affected by subscription updates replacing or changing the list.
+    /// </summary>
+    private List<WfReqTask> GetTaskListSnapshot()
+    {
+        return [.. TaskList];
     }
 
     private static string HtmlEncode(string? value)

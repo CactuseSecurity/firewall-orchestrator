@@ -25,7 +25,7 @@ namespace FWO.Config.Api.Data
 
         public readonly bool Editable;
 
-        [JsonProperty("DefaultLanguage"), JsonPropertyName("DefaultLanguage")]
+        [JsonProperty(nameof(DefaultLanguage)), JsonPropertyName(nameof(DefaultLanguage))]
         public virtual string DefaultLanguage { get; set; } = GlobalConst.kEnglish;
 
         [JsonProperty("uiHostName"), JsonPropertyName("uiHostName")]
@@ -486,16 +486,16 @@ namespace FWO.Config.Api.Data
         [JsonProperty("defaultLogTimeRangeInSeconds"), JsonPropertyName("defaultLogTimeRangeInSeconds")]
         public int DefaultLogTimeRangeInSeconds { get; set; } = GlobalConst.kDefaultLogTimeRangeInSeconds;
 
-        [JsonProperty("OwnerSoruceMappingID"), JsonPropertyName("OwnerSoruceMappingID")]
+        [JsonProperty(nameof(OwnerSoruceMappingID)), JsonPropertyName(nameof(OwnerSoruceMappingID))]
         public int OwnerSoruceMappingID { get; set; } = 0;
 
-        [JsonProperty("CustomFieldOwnerKey"), JsonPropertyName("CustomFieldOwnerKey")]
+        [JsonProperty(nameof(CustomFieldOwnerKey)), JsonPropertyName(nameof(CustomFieldOwnerKey))]
         public string CustomFieldOwnerKey { get; set; } = "";
 
         [JsonProperty("ruleOwnerMappingLogLevel"), JsonPropertyName("ruleOwnerMappingLogLevel")]
         public RuleOwnerMappingLogLevel RuleOwnerMappingLogLevel { get; set; } = RuleOwnerMappingLogLevel.Warning;
 
-        [JsonProperty("CustomFieldChangeIdKey"), JsonPropertyName("CustomFieldChangeIdKey")]
+        [JsonProperty(nameof(CustomFieldChangeIdKey)), JsonPropertyName(nameof(CustomFieldChangeIdKey))]
         public string CustomFieldChangeIdKey { get; set; } = GlobalConst.kDefaultChangeIdKeys;
 
         [JsonProperty("rolesWithAppDataImport"), JsonPropertyName("rolesWithAppDataImport")]

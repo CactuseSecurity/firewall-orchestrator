@@ -147,8 +147,8 @@ namespace FWO.Middleware.Server.Controllers
         {
             return apiReportType.ToLower().Trim() switch
             {
-                "rules" => apiReportView.FirstOrDefault(x => x.ToLower() == "resolved") == null ? 1 : apiReportView.FirstOrDefault(x => x.ToLower() == "technical") == null ? 5 : 6,
-                "changes" => apiReportView.FirstOrDefault(x => x.ToLower() == "resolved") == null ? 2 : apiReportView.FirstOrDefault(x => x.ToLower() == "technical") == null ? 8 : 9,
+                "rules" => SelectViewVariant(apiReportView, 1, 5, 6),
+                "changes" => SelectViewVariant(apiReportView, 2, 8, 9),
                 "statistics" => 3,
                 "natrules" => 4,
                 "recertification" => 7,
@@ -159,6 +159,24 @@ namespace FWO.Middleware.Server.Controllers
                 "owners" => 51,
                 _ => 1,
             };
+        }
+
+        /// <summary>
+        /// Selects the report type of a report with standard, resolved and technical variants.
+        /// "technical" only counts together with "resolved".
+        /// </summary>
+        private static int SelectViewVariant(List<string> apiReportView, int standardType, int resolvedType, int technicalType)
+        {
+            if (!ContainsReportView(apiReportView, "resolved"))
+            {
+                return standardType;
+            }
+            return ContainsReportView(apiReportView, "technical") ? technicalType : resolvedType;
+        }
+
+        private static bool ContainsReportView(List<string> apiReportView, string view)
+        {
+            return apiReportView.Any(apiView => string.Equals(apiView, view, StringComparison.OrdinalIgnoreCase));
         }
 
         private async Task<DeviceFilter> ConstructDeviceFilter(ApiDeviceFilter apiDeviceFilter)

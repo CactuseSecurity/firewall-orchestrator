@@ -1,4 +1,5 @@
 using FWO.Basics.Interfaces;
+using FWO.Test.Mocks;
 using NSubstitute;
 
 namespace FWO.Logging

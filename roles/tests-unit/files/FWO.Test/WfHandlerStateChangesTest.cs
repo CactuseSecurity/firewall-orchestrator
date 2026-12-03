@@ -18,6 +18,7 @@ namespace FWO.Test
     internal class WfHandlerStateChangesTest
     {
         private static readonly int[] kPromotedTaskStates = [2, 2];
+        private static readonly int[] kApprovalOutcomeStates = [99, 610];
         // triggerActions, targetTicketStateId, approvalComment, storedTicket of UpdateRequestTasksFromTicket
         private static readonly object?[] kUpdateRequestTasksArguments = [true, null, null, null];
 
@@ -263,6 +264,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 10,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, true } }
             };
             WfApproval approval = new() { Id = 12, TaskId = 7, StateId = 0 };
@@ -958,6 +960,305 @@ namespace FWO.Test
             Assert.That(handler.ActReqTask.ImplementationTasks[0].StateId, Is.EqualTo(4));
         }
 
+        private const int kApprovalPendingState = 60;
+        private const int kApprovedState = 99;
+        private const int kImplementedState = 249;
+        private const int kRejectedState = 610;
+
+        /// <summary>
+        /// Implementation phase matrix shaped like the default configuration: its end state and the rejection state
+        /// only have transitions to themselves.
+        /// </summary>
+        private static StateMatrix CreateImplementationPhaseMatrix()
+        {
+            return new()
+            {
+                Matrix = new()
+                {
+                    [kApprovedState] = [210],
+                    [210] = [210, kImplementedState, kRejectedState],
+                    [kImplementedState] = [kImplementedState],
+                    [kRejectedState] = [kRejectedState]
+                },
+                LowestInputState = kApprovedState,
+                LowestStartedState = 210,
+                LowestEndState = kImplementedState,
+                ApprovalLowestEndState = kApprovedState,
+                HighestPhaseEndState = 349,
+                ApprovalEndStates = [kApprovedState, kRejectedState],
+                PhaseActive = new() { { WorkflowPhases.approval, true } }
+            };
+        }
+
+        private static WfHandler CreateImplementationPhaseHandler(WfTicket ticket)
+        {
+            WfHandler handler = new()
+            {
+                Phase = WorkflowPhases.implementation,
+                userConfig = new SimulatedUserConfig(),
+                MasterStateMatrix = new StateMatrix
+                {
+                    LowestInputState = 0,
+                    LowestStartedState = 49,
+                    LowestEndState = kImplementedState,
+                    MinTicketCompleted = kImplementedState
+                }
+            };
+            SetMatrix(handler, WfTaskType.access.ToString(), CreateImplementationPhaseMatrix());
+            handler.TicketList.Add(ticket);
+            return handler;
+        }
+
+        [TestCase(kImplementedState, kApprovedState)]
+        [TestCase(kRejectedState, kRejectedState)]
+        public async Task AutoPromote_ImplTaskScope_CascadesToReqTaskApprovalAndTicket(int targetState, int expectedApprovalState)
+        {
+            WfImplTask implTask = new() { Id = 3, TicketId = 1, ReqTaskId = 7, TaskType = WfTaskType.access.ToString(), StateId = 49 };
+            WfApproval approval = new() { Id = 12, TaskId = 7, StateId = kApprovalPendingState };
+            WfReqTask reqTask = new()
+            {
+                Id = 7,
+                TicketId = 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 49,
+                Approvals = { approval },
+                ImplementationTasks = { implTask }
+            };
+            WfTicket ticket = new() { Id = 1, StateId = 49, Tasks = { reqTask } };
+            WfHandler handler = CreateImplementationPhaseHandler(ticket);
+
+            bool promoted = await handler.AutoPromote(implTask, WfObjectScopes.ImplementationTask, targetState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(handler.ActImplTask.StateId, Is.EqualTo(targetState));
+                Assert.That(handler.ActReqTask.StateId, Is.EqualTo(targetState));
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(targetState));
+                Assert.That(approval.StateId, Is.EqualTo(expectedApprovalState));
+                Assert.That(approval.ApprovalDate, Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_ImplTaskScope_CascadesToBundledReqTasks()
+        {
+            WfImplTask implTask = new() { Id = 3, TicketId = 1, ReqTaskId = 7, TaskType = WfTaskType.access.ToString(), StateId = 210 };
+            WfReqTask reqTask = new() { Id = 7, TicketId = 1, TaskType = WfTaskType.access.ToString(), StateId = 210, ImplementationTasks = { implTask } };
+            WfReqTask bundledTask = new() { Id = 8, TicketId = 1, TaskType = WfTaskType.access.ToString(), StateId = 210 };
+            reqTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            bundledTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            WfTicket ticket = new() { Id = 1, StateId = 210, Tasks = { reqTask, bundledTask } };
+            WfHandler handler = CreateImplementationPhaseHandler(ticket);
+            handler.userConfig = new SimulatedUserConfig { ReqConsiderBundling = true };
+
+            await handler.AutoPromote(implTask, WfObjectScopes.ImplementationTask, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicket.Tasks.Select(task => task.StateId), Is.All.EqualTo(kImplementedState));
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kImplementedState));
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_ImplTaskScope_WithUnresolvedReqTask_OnlyUpdatesImplTask()
+        {
+            WfImplTask implTask = new() { Id = 3, TicketId = 1, ReqTaskId = 99, TaskType = WfTaskType.access.ToString(), StateId = 210 };
+            WfReqTask otherReqTask = new() { Id = 7, TicketId = 1, TaskType = WfTaskType.access.ToString(), StateId = 210 };
+            WfTicket ticket = new() { Id = 1, StateId = 210, Tasks = { otherReqTask } };
+            WfHandler handler = CreateImplementationPhaseHandler(ticket);
+
+            await handler.AutoPromote(implTask, WfObjectScopes.ImplementationTask, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActImplTask.StateId, Is.EqualTo(kImplementedState));
+                Assert.That(otherReqTask.StateId, Is.EqualTo(210));
+                Assert.That(ticket.StateId, Is.EqualTo(210));
+            });
+        }
+
+        private const int kRequestedState = 49;
+
+        /// <summary>
+        /// Request phase matrix shaped like the default configuration, with an active approval phase.
+        /// </summary>
+        private static StateMatrix CreateRequestPhaseMatrix()
+        {
+            return new()
+            {
+                Matrix = new() { [0] = [0, kRequestedState, 620], [kRequestedState] = [kRequestedState, 620] },
+                LowestInputState = 0,
+                LowestStartedState = kRequestedState,
+                LowestEndState = kRequestedState,
+                ApprovalLowestEndState = kApprovedState,
+                HighestPhaseEndState = 349,
+                ApprovalEndStates = [kApprovedState, kRejectedState],
+                PhaseActive = new() { { WorkflowPhases.approval, true } }
+            };
+        }
+
+        private static (WfTicket Ticket, WfReqTask ReqTask, WfApproval Approval) CreateRequestedTicket()
+        {
+            WfApproval approval = new() { Id = 12, TaskId = 7, StateId = kRequestedState };
+            WfReqTask reqTask = new()
+            {
+                Id = 7,
+                TicketId = 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = kRequestedState,
+                Approvals = { approval }
+            };
+            WfTicket ticket = new() { Id = 1, StateId = kRequestedState, Tasks = { reqTask } };
+            return (ticket, reqTask, approval);
+        }
+
+        private static WfHandler CreateRequestPhaseHandler(WfTicket ticket)
+        {
+            StateMatrix matrix = CreateRequestPhaseMatrix();
+            WfHandler handler = new()
+            {
+                Phase = WorkflowPhases.request,
+                userConfig = new SimulatedUserConfig(),
+                MasterStateMatrix = matrix,
+                ActStateMatrix = matrix,
+                ActTicket = ticket
+            };
+            SetMatrix(handler, WfTaskType.access.ToString(), matrix);
+            handler.TicketList.Add(ticket);
+            return handler;
+        }
+
+        [Test]
+        public async Task AutoPromote_TicketScopeInRequestPhase_RequestTasksAndApprovalsFollow()
+        {
+            (WfTicket ticket, WfReqTask reqTask, WfApproval approval) = CreateRequestedTicket();
+            ticket.ResetStateChanged();
+            WfHandler handler = CreateRequestPhaseHandler(ticket);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kApprovedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(reqTask.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(approval.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(approval.ApprovalDate, Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_TicketScopeInRequestPhase_DuringTicketCreation_OnlyPromotesTicket()
+        {
+            (WfTicket ticket, WfReqTask reqTask, WfApproval approval) = CreateRequestedTicket();
+            ticket.MarkCreatedStateChanged(kRequestedState);
+            WfHandler handler = CreateRequestPhaseHandler(ticket);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kApprovedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(reqTask.StateId, Is.EqualTo(kRequestedState));
+                Assert.That(approval.StateId, Is.EqualTo(kRequestedState));
+            });
+        }
+
+        [Test]
+        public async Task PromoteTicketAndTasks_TakesOverStatesAndApprovalsChangedByStateActions()
+        {
+            // in memory: ticket and request task before the promotion, without the approval added by a state action
+            WfReqTask reqTask = new() { Id = 7, TicketId = 1, TaskType = WfTaskType.access.ToString(), StateId = 0 };
+            WfTicket ticket = new() { Id = 1, StateId = 0, Tasks = { reqTask } };
+            StoredTicketApiConn apiConnection = new(CreateTicketMovedByStateActions);
+            WfHandler handler = CreateRequestPhaseHandler(ticket);
+            SetDbAccess(handler, apiConnection);
+
+            bool promoted = await handler.PromoteTicketAndTasks(new WfStatefulObject { StateId = kRequestedState });
+
+            Assert.That(promoted, Is.True);
+            AssertStoredStatesTakenOver(handler, apiConnection);
+        }
+
+        [Test]
+        public async Task SaveTicket_InRequestPhase_TakesOverStatesAndApprovalsChangedByStateActions()
+        {
+            WfReqTask reqTask = new() { Id = 7, TicketId = 1, TaskType = WfTaskType.access.ToString(), StateId = 0 };
+            WfTicket ticket = new() { Id = 1, StateId = 0, Tasks = { reqTask } };
+            StoredTicketApiConn apiConnection = new(CreateTicketMovedByStateActions);
+            WfHandler handler = CreateRequestPhaseHandler(ticket);
+            SetDbAccess(handler, apiConnection);
+
+            long savedTicketId = await handler.SaveTicket(new WfStatefulObject { StateId = kRequestedState });
+
+            Assert.That(savedTicketId, Is.EqualTo(1));
+            AssertStoredStatesTakenOver(handler, apiConnection);
+        }
+
+        /// <summary>
+        /// Stored ticket after state actions have moved the ticket and its request task on and added a pending approval.
+        /// </summary>
+        private static WfTicket CreateTicketMovedByStateActions()
+        {
+            return new WfTicket
+            {
+                Id = 1,
+                StateId = kApprovedState,
+                Tasks =
+                {
+                    new WfReqTask
+                    {
+                        Id = 7,
+                        TicketId = 1,
+                        TaskType = WfTaskType.access.ToString(),
+                        StateId = kApprovedState,
+                        Approvals = { new WfApproval { Id = 12, TaskId = 7, StateId = kRequestedState } }
+                    }
+                }
+            };
+        }
+
+        private static void AssertStoredStatesTakenOver(WfHandler handler, StoredTicketApiConn apiConnection)
+        {
+            WfReqTask actReqTask = handler.ActTicket.Tasks.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(actReqTask.StateId, Is.EqualTo(kApprovedState));
+                Assert.That(apiConnection.WrittenReqTaskStates, Is.Empty, "the request task must not be moved back");
+                Assert.That(actReqTask.Approvals.Single().StateId, Is.EqualTo(kApprovedState));
+                Assert.That(apiConnection.WrittenApprovalStates, Is.EqualTo(new List<int> { kApprovedState }));
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_ReqTaskScope_ToEndStateOfCurrentPhase_ApprovesPendingApproval()
+        {
+            WfApproval approval = new() { Id = 12, TaskId = 7, StateId = kApprovalPendingState };
+            WfReqTask reqTask = new()
+            {
+                Id = 7,
+                TicketId = 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 49,
+                Approvals = { approval }
+            };
+            WfTicket ticket = new() { Id = 1, StateId = 49, Tasks = { reqTask } };
+            WfHandler handler = CreateImplementationPhaseHandler(ticket);
+
+            await handler.AutoPromote(reqTask, WfObjectScopes.RequestTask, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.StateId, Is.EqualTo(kImplementedState));
+                Assert.That(handler.ActReqTask.Approvals[0].StateId, Is.EqualTo(kApprovedState));
+                Assert.That(handler.ActReqTask.Approvals[0].ApprovalDate, Is.Not.Null);
+            });
+        }
+
         [TestCase(WorkflowPhases.planning, 3)]
         [TestCase(WorkflowPhases.implementation, 2)]
         public async Task AutoPromote_TicketScope_UpgradesImplTasksOnlyInPlanning(WorkflowPhases phase, int expectedImplTaskState)
@@ -1116,7 +1417,8 @@ namespace FWO.Test
                 LowestInputState = 0,
                 LowestStartedState = 2,
                 LowestEndState = 5,
-                ApprovalLowestEndState = 5
+                ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99
             };
             SetMatrix(handler, WfTaskType.access.ToString(), matrix);
             handler.MasterStateMatrix = new StateMatrix
@@ -1150,7 +1452,8 @@ namespace FWO.Test
             {
                 LowestStartedState = 2,
                 LowestEndState = 5,
-                ApprovalLowestEndState = 5
+                ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99
             };
             WfApproval storedApproval = new() { Id = 1, TaskId = 7, StateId = 5 };
             WfApproval laterApproval = new() { Id = 2, TaskId = 7, StateId = 1 };
@@ -1190,6 +1493,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1267,6 +1571,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1308,6 +1613,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, true } },
                 MinImplTasksNeeded = 99
             };
@@ -1340,6 +1646,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1382,6 +1689,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 99
             };
@@ -1418,6 +1726,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.approval, false } },
                 MinImplTasksNeeded = 99
             };
@@ -1444,24 +1753,17 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetApprovalStateForRequestTask_PreservesConfiguredRejectionState()
+        public void GetApprovalEndStates_ReturnsApprovalStatesFromLowestEndState()
         {
-            StateMatrix matrix = new()
+            StateMatrix approvalMatrix = new()
             {
-                ApprovalLowestEndState = 5,
-                Matrix = new() { [610] = [610] }
+                LowestEndState = 99,
+                Matrix = new() { [49] = [60], [60] = [60, 99, 610], [99] = [99] }
             };
-            MethodInfo? method = typeof(WfHandler).GetMethod("GetApprovalStateForRequestTask", BindingFlags.NonPublic | BindingFlags.Static);
-            Assert.That(method, Is.Not.Null);
 
-            int rejectionState = (int)method!.Invoke(null, [610, matrix])!;
-            int laterWorkflowState = (int)method.Invoke(null, [99, matrix])!;
+            HashSet<int> endStates = StateMatrix.GetApprovalEndStates(approvalMatrix);
 
-            Assert.Multiple(() =>
-            {
-                Assert.That(rejectionState, Is.EqualTo(610));
-                Assert.That(laterWorkflowState, Is.EqualTo(5));
-            });
+            Assert.That(endStates, Is.EquivalentTo(kApprovalOutcomeStates));
         }
 
         [Test]
@@ -1478,6 +1780,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1525,6 +1828,7 @@ namespace FWO.Test
                 LowestStartedState = 2,
                 LowestEndState = 5,
                 ApprovalLowestEndState = 5,
+                HighestPhaseEndState = 99,
                 PhaseActive = new()
                 {
                     { WorkflowPhases.approval, true },
@@ -1590,6 +1894,7 @@ namespace FWO.Test
                 LowestStartedState = 1,
                 LowestEndState = 49,
                 ApprovalLowestEndState = 49,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 49,
                 MinTicketCompleted = 620
@@ -1629,6 +1934,7 @@ namespace FWO.Test
                 LowestStartedState = 1,
                 LowestEndState = 49,
                 ApprovalLowestEndState = 49,
+                HighestPhaseEndState = 99,
                 PhaseActive = new() { { WorkflowPhases.planning, false } },
                 MinImplTasksNeeded = 49,
                 MinTicketCompleted = 620
@@ -1919,6 +2225,7 @@ namespace FWO.Test
             SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix
             {
                 ApprovalLowestEndState = 10,
+                HighestPhaseEndState = 99,
                 LowestEndState = 99,
                 Matrix = new() { [10] = [10] },
                 PhaseActive = new() { { WorkflowPhases.approval, true } }
@@ -2065,6 +2372,46 @@ namespace FWO.Test
                         UpdatedImplTaskIds.Add(id);
                     }
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
+                }
+
+                throw new AssertionException($"Unexpected query: {query}");
+            }
+        }
+
+        /// <summary>
+        /// Serves a freshly built stored ticket on every read and records the request task and approval states written.
+        /// </summary>
+        private sealed class StoredTicketApiConn(Func<WfTicket> buildStoredTicket) : SimulatedApiConnection
+        {
+            public List<int> WrittenReqTaskStates { get; } = [];
+            public List<int> WrittenApprovalStates { get; } = [];
+
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
+                {
+                    return Task.FromResult((T)(object)buildStoredTicket());
+                }
+                long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                int state = Convert.ToInt32(variables?.GetType().GetProperty("state")?.GetValue(variables));
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateRequestTaskState)
+                {
+                    WrittenReqTaskStates.Add(state);
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
+                }
+                if (query == RequestQueries.updateApproval)
+                {
+                    WrittenApprovalStates.Add(state);
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
+                }
+                if (typeof(T) == typeof(ReturnId))
+                {
+                    // change history and other bookkeeping writes
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id, AffectedRows = 1 });
                 }
 
                 throw new AssertionException($"Unexpected query: {query}");

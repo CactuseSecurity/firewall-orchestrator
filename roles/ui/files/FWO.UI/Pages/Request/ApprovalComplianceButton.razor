@@ -2,7 +2,8 @@
 
 @inject UserConfig userConfig
 
-@* Compliance status of an access task: green "Ok", or red "not allowed" with the reasons as tooltip and, on click, in a popup. *@
+@* Compliance status of an access task: green "Ok", or red "not allowed" with the reasons as tooltip and, on click, in a popup;
+   yellow "check failed" if the check could not be performed. *@
 @if (Compliance != null)
 {
     @if (Compliance.IsCompliant)
@@ -22,6 +23,11 @@ else if (Loading)
 {
     <span class="btn btn-light disabled approval-compliance-button approval-compliance-loading @Class">...</span>
 }
+else if (Failed)
+{
+    <span class="btn btn-warning approval-compliance-button approval-compliance-failed @Class"
+          data-toggle="tooltip" title="@(userConfig.PureLine("compliance_task_check_failed"))">@(userConfig.GetText("approval_compliance_check_failed"))</span>
+}
 else if (ShowNotChecked)
 {
     <span class="approval-compliance-none">-</span>
@@ -32,6 +38,8 @@ else if (ShowNotChecked)
     [Parameter] public ApprovalTaskCompliance? Compliance { get; set; }
     /// <summary>Whether the check is running.</summary>
     [Parameter] public bool Loading { get; set; }
+    /// <summary>Whether the check could not be performed; shown instead of a missing status.</summary>
+    [Parameter] public bool Failed { get; set; }
     /// <summary>Shows "-" for tasks that were not checked instead of nothing.</summary>
     [Parameter] public bool ShowNotChecked { get; set; }
     /// <summary>Additional css classes, e.g. for the size or to fill a table cell.</summary>

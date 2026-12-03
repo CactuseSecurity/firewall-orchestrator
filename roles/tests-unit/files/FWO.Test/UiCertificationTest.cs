@@ -489,8 +489,10 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GenerateRecertificationReport_StoppedGenerationShowsThePartialReportWithoutNoRulesWarning()
+        public async Task GenerateRecertificationReport_StoppedGenerationShowsThePartialReport()
         {
+            // the "no rules found" decision is covered by ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration;
+            // without a render handle this test never reaches the point where the warning is shown
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             CancellingCertificationApiConnection apiConnection = new();
             Certification component = CreateGeneratingComponent(apiConnection, messages);
@@ -503,7 +505,6 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
                 Assert.That(messages.Select(message => message.Message), Does.Contain("Canceled"));
-                Assert.That(messages.Select(message => message.Message), Does.Not.Contain("No rules found"));
                 Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Not.SameAs(shownManagements));
                 Assert.That(GetMember<bool>(component, "processing"), Is.False);
             });

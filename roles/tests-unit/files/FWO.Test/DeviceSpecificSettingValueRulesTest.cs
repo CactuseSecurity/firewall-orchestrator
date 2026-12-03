@@ -44,6 +44,32 @@ internal class DeviceSpecificSettingValueRulesTest
     }
 
     [Test]
+    public void RulesetNameFormatsAreTrimmedAndAnEmptyFormatIsKept()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.RulesetNameFormat, " {name} ({id}) "), Is.EqualTo("{name} ({id})"));
+            Assert.That(DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "ComSvc {id}"), Is.EqualTo("ComSvc {id}"));
+            Assert.That(DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.RulesetNameFormat, " "), Is.EqualTo(""), "empty stands for the default");
+        });
+    }
+
+    [TestCase("no id")]
+    [TestCase("{id}{id}")]
+    [TestCase("ComSvc{id}")]
+    [TestCase("{name}{id}")]
+    [TestCase("{id} {other}")]
+    public void AnInvalidRulesetNameFormatNamesItsKey(string format)
+    {
+        foreach (DeviceSpecificSettingKey key in DeviceSpecificSettingValueRules.RulesetNameFormatKeys)
+        {
+            ArgumentException? exception = Assert.Throws<ArgumentException>(() => DeviceSpecificSettingValueRules.Normalize(key, format));
+
+            Assert.That(exception!.ParamName, Is.EqualTo(key.DatabaseKey));
+        }
+    }
+
+    [Test]
     public void OtherValuesAreReturnedUnchanged()
     {
         Assert.That(DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.ScUrl, " https://sc "), Is.EqualTo(" https://sc "));

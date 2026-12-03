@@ -23,6 +23,7 @@ namespace FWO.Test
         private const long kViolatingTaskId = 42;
         private const long kGroupTaskId = 43;
         private const long kDeleteTaskId = 44;
+        private const long kOtherTaskId = 45;
         private const long kUnknownTaskId = 99;
         private const string kResultLabel = "policy_check";
         private const string kBundleId = "bundle-41-42";
@@ -201,6 +202,79 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(nameof(WfTaskType.group_delete))]
+        [TestCase(nameof(WfTaskType.new_interface))]
+        [TestCase(nameof(WfTaskType.rule_delete))]
+        public async Task RequestTaskScope_TaskWithoutRule_CountsAsCompliantWithoutCheck(string taskType)
+        {
+            WfReqTask otherTask = CreateTask(kOtherTaskId, taskType);
+            WfTicket ticket = CreateTicket(CreateAccessTask(kViolatingTaskId), otherTask);
+            PerTaskPolicyChecker checker = new(kViolatingTaskId);
+            ActionHandler handler = await CreateHandler(ticket, checker);
+
+            bool result = await ExecutePolicyCheck(handler, otherTask, WfObjectScopes.RequestTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(checker.CheckedTaskIds, Is.Empty);
+            });
+        }
+
+        [TestCase(nameof(WfTaskType.group_delete), true)]
+        [TestCase(nameof(WfTaskType.generic), false)]
+        public async Task ApprovalScope_ApprovalOfTaskWithoutCheckableRule_DependsOnTaskType(string taskType, bool expectedResult)
+        {
+            WfTicket ticket = CreateTicket(CreateAccessTask(kCompliantTaskId), CreateTask(kOtherTaskId, taskType));
+            PerTaskPolicyChecker checker = new();
+            ActionHandler handler = await CreateHandler(ticket, checker);
+
+            bool result = await ExecutePolicyCheck(handler, new WfApproval { Id = 1, TaskId = kOtherTaskId }, WfObjectScopes.Approval);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.EqualTo(expectedResult));
+                Assert.That(checker.CheckedTaskIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task RequestTaskScope_GenericTask_IsNotCompliantWithoutCheck()
+        {
+            WfReqTask genericTask = CreateTask(kOtherTaskId, nameof(WfTaskType.generic));
+            WfTicket ticket = CreateTicket(CreateAccessTask(kCompliantTaskId), genericTask);
+            PerTaskPolicyChecker checker = new();
+            ActionHandler handler = await CreateHandler(ticket, checker);
+
+            bool result = await ExecutePolicyCheck(handler, genericTask, WfObjectScopes.RequestTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(checker.CheckedTaskIds, Is.Empty);
+            });
+        }
+
+        [TestCase(nameof(WfTaskType.access))]
+        [TestCase(nameof(WfTaskType.rule_modify))]
+        public async Task RequestTaskScope_RuleWithoutService_IsNotCompliantWithoutCheck(string taskType)
+        {
+            WfReqTask incompleteTask = CreateTask(kOtherTaskId, taskType,
+                new WfReqElement { Field = nameof(ElemFieldType.source), IpString = "10.0.0.1/32", Name = "src" },
+                new WfReqElement { Field = nameof(ElemFieldType.destination), IpString = "10.0.1.1/32", Name = "dst" });
+            WfTicket ticket = CreateTicket(CreateAccessTask(kCompliantTaskId), incompleteTask);
+            PerTaskPolicyChecker checker = new();
+            ActionHandler handler = await CreateHandler(ticket, checker);
+
+            bool result = await ExecutePolicyCheck(handler, incompleteTask, WfObjectScopes.RequestTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(checker.CheckedTaskIds, Is.Empty);
+            });
+        }
+
         [Test]
         public async Task RequestTaskScope_TaskNotInTicket_IsNotCompliant()
         {
@@ -354,6 +428,18 @@ namespace FWO.Test
                 task.SetAddInfo(AdditionalInfoKeys.FlowBundleId, bundleId);
             }
             return task;
+        }
+
+        private static WfReqTask CreateTask(long id, string taskType, params WfReqElement[] elements)
+        {
+            return new WfReqTask
+            {
+                Id = id,
+                TicketId = kTicketId,
+                TaskType = taskType,
+                StateId = kCheckedState,
+                Elements = [.. elements]
+            };
         }
 
         private static WfReqTask CreateGroupTask()

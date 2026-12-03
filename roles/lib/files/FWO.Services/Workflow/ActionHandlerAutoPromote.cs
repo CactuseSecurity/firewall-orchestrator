@@ -237,7 +237,9 @@ namespace FWO.Services.Workflow
         /// Checks the requested rules against the selected policies. For the ticket scope all access tasks of the ticket
         /// decide; for the request task, approval and implementation task scopes the related request task decides together
         /// with the request tasks bundled with it, as a bundle is promoted as a whole. The other tasks of the ticket define
-        /// the requested objects and groups. Tasks without a checkable rule (groups, objects, deletions) count as compliant.
+        /// the requested objects and groups. Tasks that request no rule (groups, objects, deletions, new interfaces) count as
+        /// compliant; for the request task, approval and implementation task scopes, generic tasks and requested rules without
+        /// source, destination or service count as not compliant.
         /// </summary>
         /// <param name="selectedPolicyIds">Policies to check against.</param>
         /// <param name="checkResultLabel">Optional label under which the result of each deciding rule task is stored.</param>
@@ -261,7 +263,7 @@ namespace FWO.Services.Workflow
                         return true;
                     }
 
-                    Log.WriteWarning("Policy Check", "No request tasks were available for the conditional policy check.");
+                    Log.WriteWarning("Policy Check", "No request tasks to decide the conditional policy check were found; treating it as not compliant.");
                     return false;
                 }
 
@@ -291,7 +293,9 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Returns the tasks whose check result decides the conditional policy check: for the ticket scope all tasks to check,
         /// for the request task, approval and implementation task scopes the related request task and the request tasks
-        /// bundled with it, as long as they are tasks to check.
+        /// bundled with it, as long as they are tasks to check. If none of them is a task to check and none of them requests
+        /// a rule (e.g. group deletion or new interface tasks), they are returned as they are and count as compliant.
+        /// Generic tasks and requested rules without source, destination or service cannot be checked, so then no task decides.
         /// </summary>
         private List<WfReqTask> DecidingPolicyCheckTasks(WfTicket ticket, List<WfReqTask> policyCheckTasks, WfStatefulObject statefulObject, WfObjectScopes scope)
         {
@@ -309,7 +313,31 @@ namespace FWO.Services.Workflow
             }
 
             List<WfReqTask> bundledTasks = WfHandler.GetBundledRequestTasks(ticket.Tasks, requestTask, wfHandler.userConfig.ReqConsiderBundling);
-            return [.. policyCheckTasks.Where(bundledTasks.Contains)];
+            List<WfReqTask> decidingTasks = [.. policyCheckTasks.Where(bundledTasks.Contains)];
+            if (decidingTasks.Count > 0)
+            {
+                return decidingTasks;
+            }
+
+            List<long> uncheckableTaskIds = [.. bundledTasks.Where(MayRequestRule).Select(task => task.Id)];
+            if (uncheckableTaskIds.Count > 0)
+            {
+                Log.WriteWarning("Policy Check", $"Request tasks {string.Join(", ", uncheckableTaskIds)} cannot be checked for {scope} " +
+                    $"{GetStatefulObjectId(statefulObject, scope)}: they request a rule without source, destination or service, or are generic tasks.");
+                return [];
+            }
+            return bundledTasks;
+        }
+
+        /// <summary>
+        /// Whether the task may request a rule to be created or changed: access and rule modification tasks, and generic tasks,
+        /// whose free text may request anything.
+        /// </summary>
+        private static bool MayRequestRule(WfReqTask task)
+        {
+            return task.TaskType == WfTaskType.access.ToString()
+                || task.TaskType == WfTaskType.rule_modify.ToString()
+                || task.TaskType == WfTaskType.generic.ToString();
         }
 
         /// <summary>

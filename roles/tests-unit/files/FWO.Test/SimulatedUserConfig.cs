@@ -41,6 +41,7 @@ namespace FWO.Test
         public static Dictionary<string, string> DummyTranslate = new()
         {
             {"Rules","Rules Report"},
+            {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},
             {"ResolvedRulesTech","Rules Report (technical)"},
             {"UnusedRules","Unused Rules Report"},

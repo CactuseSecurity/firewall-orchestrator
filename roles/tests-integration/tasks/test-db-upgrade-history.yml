@@ -11,6 +11,7 @@
 # Last, it repeats the first upgrade with tracking, which every installation from before 9.9.8 goes through. That needs
 # an empty history, so it runs in a database of its own with only the bookkeeping tables, which is dropped afterwards:
 # the integration tests also run on production installations, whose history must never be emptied, not even briefly.
+# For the same reason that test touches no database it did not create, see run-db-upgrade-baseline-test.yml.
 #
 # The task file takes db_upgrade_run_missed, not db_upgrade_run_missed_scripts, so that these runs keep their value
 # even when the installer was started with -e "db_upgrade_run_missed_scripts=...".
@@ -20,6 +21,8 @@
     db_upgrade_history_test_version: "0.0.1"
     db_upgrade_history_test_marker: "fwo_test_db_upgrade_marker"
     db_upgrade_history_test_db: "fwo_test_db_upgrade_baseline"
+    db_upgrade_history_test_db_tag: "fworch integration test: database upgrade baseline"
+    db_upgrade_history_test_decoy_tag: "fworch integration test: database upgrade baseline decoy"
     db_upgrade_history_test_script: "{{ role_path }}/files/database/db-upgrade-history/0.0.1.sql"
     db_upgrade_history_test_scripts: >-
       {{ query('fileglob', role_path + '/../database/files/upgrade/*.sql')
@@ -328,113 +331,90 @@
           become_user: postgres
 
     # The synthetic script is older than the installed version, so the first upgrade with tracking records it as
-    # baseline and runs nothing. That needs an empty history, so it runs in a database of its own that holds only the
-    # installer bookkeeping tables: the history of this installation, which may be a production one, is never touched.
-    # A run interrupted before its cleanup leaves at most that database behind, and the next test run drops it first.
-    - name: Record the baseline on the first upgrade with tracking
+    # baseline and runs nothing, see run-db-upgrade-baseline-test.yml. That test creates and drops a database of its
+    # own, so first check that it leaves a database of the same name alone that it did not create: put a decoy there,
+    # tagged differently, and expect the test to skip and the decoy to keep its tag and stay free of bookkeeping tables.
+    # The decoy is only created when the name is free, and only the decoy this run created is dropped again.
+    - name: Leave a database alone that the baseline test did not create
       block:
-        - name: Remove a baseline test database left behind by an interrupted test run
+        - name: Read the state of the baseline test database name before the decoy test
+          include_tasks: read-db-upgrade-baseline-db-state.yml
+
+        - name: Remove a baseline test database or decoy left behind by an interrupted test run
           community.postgresql.postgresql_db:
             name: "{{ db_upgrade_history_test_db }}"
             state: absent
           become: true
           become_user: postgres
+          when:
+            - db_upgrade_history_test_db_present | bool
+            - >-
+              db_upgrade_history_test_db_found_tag
+              in [db_upgrade_history_test_db_tag, db_upgrade_history_test_decoy_tag]
 
-        - name: Create the baseline test database
+        - name: Create a decoy database under the name of the baseline test database
           community.postgresql.postgresql_db:
             name: "{{ db_upgrade_history_test_db }}"
             state: present
+          register: db_upgrade_history_test_decoy_created
           become: true
           become_user: postgres
+          when: >-
+            not (db_upgrade_history_test_db_present | bool)
+            or db_upgrade_history_test_db_found_tag
+               in [db_upgrade_history_test_db_tag, db_upgrade_history_test_decoy_tag]
 
-        # The database role removes its install directory at the end of every upgrade, so the creation script is
-        # copied from the role sources instead of read from there.
-        - name: Copy the installer bookkeeping table script to the database host
-          copy:
-            src: "{{ role_path }}/../database/files/sql/creation/fworch-create-tables-installer.sql"
-            dest: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
-            owner: "{{ fworch_user }}"
-            group: "{{ postgres_group }}"
-            # postgres user needs to read the sql file regardless of system umask
-            mode: "0640"
-          become: true
+        - name: Run the baseline test next to the decoy
+          when: db_upgrade_history_test_decoy_created is changed
+          block:
+            - name: Tag the decoy database
+              community.postgresql.postgresql_query:
+                db: postgres
+                query: "COMMENT ON DATABASE {{ db_upgrade_history_test_db }} IS %(tag)s"
+                named_args:
+                  tag: "{{ db_upgrade_history_test_decoy_tag }}"
+              become: true
+              become_user: postgres
 
-        - name: Create the installer bookkeeping tables in the baseline test database
-          community.postgresql.postgresql_script:
-            db: "{{ db_upgrade_history_test_db }}"
-            path: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
-          become: true
-          become_user: postgres
+            - name: Run the first upgrade with tracking while the decoy holds the name of the baseline test database
+              include_tasks: run-db-upgrade-baseline-test.yml
+              vars:
+                db_upgrade_history_test_db_expect_foreign: true
 
-        # An extra var fworch_db_name would override the task vars below and point the upgrade run at the database
-        # of this installation, so stop before it runs.
-        - name: Assert that the first upgrade with tracking will use the baseline test database
-          assert:
-            that:
-              - fworch_db_name == db_upgrade_history_test_db
-            fail_msg: >-
-              fworch_db_name is set to {{ fworch_db_name }}, probably as an extra var, so the test cannot use the
-              baseline test database {{ db_upgrade_history_test_db }}
-          vars:
-            fworch_db_name: "{{ db_upgrade_history_test_db }}"
+            - name: Read the state of the decoy database
+              community.postgresql.postgresql_query:
+                db: "{{ db_upgrade_history_test_db }}"
+                query: >-
+                  SELECT shobj_description(d.oid, 'pg_database') AS tag,
+                    to_regclass('public.db_upgrade_history') IS NULL AS untouched
+                  FROM pg_database d WHERE d.datname = current_database()
+              register: db_upgrade_history_test_decoy_state
+              changed_when: false
+              become: true
+              become_user: postgres
 
-        - name: Run the first upgrade with tracking
-          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
-          vars:
-            fworch_db_name: "{{ db_upgrade_history_test_db }}"
-            db_upgrade_script_paths:
-              - "{{ db_upgrade_history_test_script }}"
-            db_upgrade_installed_version: "{{ product_version }}"
-            db_upgrade_target_version: "{{ product_version }}"
-            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
-            db_upgrade_run_missed: true
-
-        - name: Read the state after the first upgrade with tracking
-          community.postgresql.postgresql_query:
-            db: "{{ db_upgrade_history_test_db }}"
-            query: >-
-              SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
-                (SELECT count(*) FROM public.db_upgrade_history) AS history_rows,
-                (SELECT count(*) FROM public.db_upgrade_history
-                 WHERE script_version = %(version)s AND source = 'baseline' AND product_version = %(product_version)s
-                   AND script_hash = %(script_hash)s) AS baseline_rows,
-                (SELECT count(*) FROM public.installation_history) AS installation_rows,
-                (SELECT count(*) FROM public.installation_history
-                 WHERE installation_mode = 'tracking_start' AND product_version = %(product_version)s)
-                  AS tracking_start_rows
-            named_args:
-              marker: "public.{{ db_upgrade_history_test_marker }}"
-              version: "{{ db_upgrade_history_test_version }}"
-              product_version: "{{ product_version }}"
-              script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
-          register: db_upgrade_history_test_baseline
-          changed_when: false
-          become: true
-          become_user: postgres
-
-        - name: Assert that the older script was recorded as baseline, not run, and the tracking start was recorded
-          assert:
-            that:
-              - db_upgrade_plan.tracking_start | bool
-              - db_upgrade_plan.baseline == [db_upgrade_history_test_version]
-              - db_upgrade_plan.missed == []
-              - db_upgrade_plan.run == []
-              - not db_upgrade_history_test_baseline.query_result.0.marker_exists
-              - db_upgrade_history_test_baseline.query_result.0.history_rows | int == 1
-              - db_upgrade_history_test_baseline.query_result.0.baseline_rows | int == 1
-              - db_upgrade_history_test_baseline.query_result.0.installation_rows | int == 1
-              - db_upgrade_history_test_baseline.query_result.0.tracking_start_rows | int == 1
-            fail_msg: >-
-              The first upgrade with tracking did not record the baseline as expected: {{ db_upgrade_plan }},
-              {{ db_upgrade_history_test_baseline.query_result.0 }}
+            - name: Assert that the baseline test skipped and left the decoy untouched
+              assert:
+                that:
+                  - db_upgrade_history_test_db_foreign | bool
+                  - db_upgrade_history_test_db_created is not changed
+                  - db_upgrade_history_test_decoy_state.query_result.0.tag == db_upgrade_history_test_decoy_tag
+                  - db_upgrade_history_test_decoy_state.query_result.0.untouched | bool
+                fail_msg: >-
+                  The baseline test did not leave the decoy database {{ db_upgrade_history_test_db }} alone:
+                  {{ db_upgrade_history_test_decoy_state.query_result.0 }}
 
       always:
-        - name: Remove the baseline test database
+        - name: Remove the decoy database
           community.postgresql.postgresql_db:
             name: "{{ db_upgrade_history_test_db }}"
             state: absent
           become: true
           become_user: postgres
+          when: db_upgrade_history_test_decoy_created is changed
+
+    - name: Record the baseline on the first upgrade with tracking
+      include_tasks: run-db-upgrade-baseline-test.yml
 
   always:
     - name: Remove the directory on the database host

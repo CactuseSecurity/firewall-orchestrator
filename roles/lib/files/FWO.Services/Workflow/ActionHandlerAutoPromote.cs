@@ -233,17 +233,31 @@ namespace FWO.Services.Workflow
             return requestedRulePolicyChecker;
         }
 
+        /// <summary>
+        /// Checks the requested rules against the selected policies. For the ticket scope all access tasks of the ticket
+        /// decide; for the request task, approval and implementation task scopes the related request task decides together
+        /// with the request tasks bundled with it, as a bundle is promoted as a whole. The other tasks of the ticket define
+        /// the requested objects and groups. Tasks without a checkable rule (groups, objects, deletions) count as compliant.
+        /// </summary>
+        /// <param name="selectedPolicyIds">Policies to check against.</param>
+        /// <param name="checkResultLabel">Optional label under which the result of each deciding rule task is stored.</param>
+        /// <param name="statefulObject">Object the action is performed for.</param>
+        /// <param name="scope">Scope of the object.</param>
+        /// <returns>True if every deciding access task complies with the selected policies.</returns>
         private async Task<bool> ExecutePolicyCheck(IEnumerable<int> selectedPolicyIds, string checkResultLabel, WfStatefulObject statefulObject, WfObjectScopes scope)
         {
             try
             {
-                List<WfReqTask> policyCheckTasks = await GetRequestedRuleTasksForCallingTicket(statefulObject, scope);
-                List<WfReqTask> requestedRuleTasks = policyCheckTasks.Where(IsPolicyCheckRuleTask).ToList();
-                if (requestedRuleTasks.Count == 0)
+                WfTicket? ticket = await GetCallingTicket(statefulObject, scope);
+                List<WfReqTask> policyCheckTasks = ticket == null ? [] : PolicyCheckTasks(ticket);
+                List<WfReqTask> decidingTasks = ticket == null ? [] : DecidingPolicyCheckTasks(ticket, policyCheckTasks, statefulObject, scope);
+                List<WfReqTask> decidingRuleTasks = [.. decidingTasks.Where(IsPolicyCheckRuleTask)];
+                if (!decidingRuleTasks.Any(RequestTaskCompliance.IsCheckedTask))
                 {
-                    if (policyCheckTasks.Count > 0)
+                    if (decidingTasks.Count > 0)
                     {
                         Log.WriteInfo("Policy Check", "No policy-checkable rule tasks were found; treating the conditional policy check as compliant.");
+                        await AttachCheckResultLabel(decidingRuleTasks, checkResultLabel, true);
                         return true;
                     }
 
@@ -258,10 +272,13 @@ namespace FWO.Services.Workflow
                     return false;
                 }
 
-                List<int> policyIds = [.. selectedPolicyIds];
-                bool isCompliant = await CheckPolicyCheckTasks(checker, policyIds, policyCheckTasks);
-                Log.WriteDebug("Policy Check", $"Requested-rule policy check completed with result '{isCompliant}'.");
-                await AttachCheckResultLabel(requestedRuleTasks, checkResultLabel, isCompliant);
+                // the tasks that are not checked themselves define requested objects and groups used by the deciding tasks
+                List<WfReqTask> tasksWithContext = [.. policyCheckTasks.Where(task => decidingTasks.Contains(task) || !RequestTaskCompliance.IsCheckedTask(task))];
+                List<TaskCheckResult> taskResults = await CheckPolicyCheckTasks(checker, [.. selectedPolicyIds], decidingRuleTasks, tasksWithContext);
+                bool isCompliant = taskResults.All(taskResult => taskResult.Passed);
+                Log.WriteDebug("Policy Check", $"Requested-rule policy check for {scope} {GetStatefulObjectId(statefulObject, scope)} completed with result '{isCompliant}' " +
+                    $"(request tasks {string.Join(", ", taskResults.Select(taskResult => $"{taskResult.Task.Id}: {taskResult.Passed}"))}).");
+                await AttachCheckResultLabels(taskResults, checkResultLabel);
                 return isCompliant;
             }
             catch (Exception exc)
@@ -272,33 +289,83 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Checks the tasks per task, so that the result of each access task can be stored for the approval views:
-        /// the ticket is compliant if every access task is. Checkers without a per-task check use the overall check.
-        /// The results are only stored if the action checks all configured policies, as the approval views do.
+        /// Returns the tasks whose check result decides the conditional policy check: for the ticket scope all tasks to check,
+        /// for the request task, approval and implementation task scopes the related request task and the request tasks
+        /// bundled with it, as long as they are tasks to check.
         /// </summary>
-        private async Task<bool> CheckPolicyCheckTasks(IRequestedRulePolicyChecker checker, List<int> selectedPolicyIds, List<WfReqTask> policyCheckTasks)
+        private List<WfReqTask> DecidingPolicyCheckTasks(WfTicket ticket, List<WfReqTask> policyCheckTasks, WfStatefulObject statefulObject, WfObjectScopes scope)
         {
-            List<WfReqTask> checkedTasks = [.. policyCheckTasks.Where(RequestTaskCompliance.IsCheckedTask)];
-            IReadOnlyDictionary<long, RequestTaskComplianceResult> taskResults = checkedTasks.Count > 0
-                ? await checker.CheckRequestTasks(selectedPolicyIds, policyCheckTasks)
-                : new Dictionary<long, RequestTaskComplianceResult>();
+            if (scope is not (WfObjectScopes.RequestTask or WfObjectScopes.Approval or WfObjectScopes.ImplementationTask))
+            {
+                return policyCheckTasks;
+            }
+
+            long requestTaskId = GetCallingRequestTaskId(statefulObject, scope);
+            WfReqTask? requestTask = ticket.Tasks.FirstOrDefault(task => task.Id == requestTaskId);
+            if (requestTask == null)
+            {
+                Log.WriteWarning("Policy Check", $"Request task {requestTaskId} of {scope} {GetStatefulObjectId(statefulObject, scope)} was not found in its ticket.");
+                return [];
+            }
+
+            List<WfReqTask> bundledTasks = WfHandler.GetBundledRequestTasks(ticket.Tasks, requestTask, wfHandler.userConfig.ReqConsiderBundling);
+            return [.. policyCheckTasks.Where(bundledTasks.Contains)];
+        }
+
+        /// <summary>
+        /// Returns the id of the request task the object belongs to: the request task itself, the request task of the approval
+        /// resp. implementation task, or else the active request task of the workflow handler.
+        /// </summary>
+        private long GetCallingRequestTaskId(WfStatefulObject statefulObject, WfObjectScopes scope)
+        {
+            return scope switch
+            {
+                WfObjectScopes.RequestTask when statefulObject is WfReqTask requestTask => requestTask.Id,
+                WfObjectScopes.Approval when statefulObject is WfApproval { TaskId: > 0 } approval => approval.TaskId,
+                WfObjectScopes.ImplementationTask when statefulObject is WfImplTask { ReqTaskId: > 0 } implTask => implTask.ReqTaskId,
+                _ => wfHandler.ActReqTask.Id
+            };
+        }
+
+        /// <summary>
+        /// Checks the deciding rule tasks together with the tasks defining the requested objects and groups and returns the
+        /// result per deciding rule task; deletions are not checked and pass. The results are checked per task, so that the
+        /// result of each access task can be stored for the approval views. Checkers without a per-task check use the overall
+        /// check, whose result then applies to every deciding rule task. The results are only stored if the action checks all
+        /// configured policies, as the approval views do.
+        /// </summary>
+        private async Task<List<TaskCheckResult>> CheckPolicyCheckTasks(IRequestedRulePolicyChecker checker, List<int> selectedPolicyIds,
+            List<WfReqTask> decidingRuleTasks, List<WfReqTask> tasksWithContext)
+        {
+            List<WfReqTask> checkedTasks = [.. decidingRuleTasks.Where(RequestTaskCompliance.IsCheckedTask)];
+            IReadOnlyDictionary<long, RequestTaskComplianceResult> taskResults = await checker.CheckRequestTasks(selectedPolicyIds, tasksWithContext);
             if (taskResults.Count == 0 || !checkedTasks.All(task => taskResults.ContainsKey(task.Id)))
             {
-                return await checker.AreRequestTasksCompliant(selectedPolicyIds, policyCheckTasks);
+                bool overallResult = await checker.AreRequestTasksCompliant(selectedPolicyIds, tasksWithContext);
+                return [.. decidingRuleTasks.Select(task => new TaskCheckResult(task, overallResult))];
             }
 
             if (selectedPolicyIds.Where(policyId => policyId > 0).ToHashSet().SetEquals(GetConditionalPolicyCheckIds()))
             {
                 await StoreComplianceResults(checkedTasks, taskResults);
             }
-            return checkedTasks.All(task => taskResults[task.Id].IsCompliant);
+            return [.. decidingRuleTasks.Select(task => new TaskCheckResult(task,
+                !RequestTaskCompliance.IsCheckedTask(task) || taskResults[task.Id].IsCompliant))];
         }
 
         /// <summary>
-        /// Stores the check result under the label in the additional info of the request tasks. Tasks already
-        /// carrying the result are left alone, so that a periodically performed check does not write them again.
+        /// Stores the same check result under the label in the additional info of all given request tasks.
         /// </summary>
-        private async Task AttachCheckResultLabel(IEnumerable<WfReqTask> requestTasks, string checkResultLabel, bool passed)
+        private Task AttachCheckResultLabel(IEnumerable<WfReqTask> requestTasks, string checkResultLabel, bool passed)
+        {
+            return AttachCheckResultLabels([.. requestTasks.Select(task => new TaskCheckResult(task, passed))], checkResultLabel);
+        }
+
+        /// <summary>
+        /// Stores the check result of each request task under the label in its additional info. Tasks already
+        /// carrying their result are left alone, so that a periodically performed check does not write them again.
+        /// </summary>
+        private async Task AttachCheckResultLabels(List<TaskCheckResult> taskResults, string checkResultLabel)
         {
             if (string.IsNullOrWhiteSpace(checkResultLabel))
             {
@@ -306,19 +373,23 @@ namespace FWO.Services.Workflow
             }
 
             string label = checkResultLabel.Trim();
-            string result = passed.ToString().ToLowerInvariant();
-            List<WfReqTask> changedTasks = [.. requestTasks.Where(task => task.GetAddInfoValue(label) != result)];
-            if (changedTasks.Count > 0)
+            foreach (bool passed in kStoredComplianceValues)
             {
-                await wfHandler.SetAddInfoInReqTasks(changedTasks, label, result);
+                string result = passed.ToString().ToLowerInvariant();
+                List<WfReqTask> changedTasks = [.. taskResults
+                    .Where(taskResult => taskResult.Passed == passed && taskResult.Task.GetAddInfoValue(label) != result)
+                    .Select(taskResult => taskResult.Task)];
+                if (changedTasks.Count > 0)
+                {
+                    await wfHandler.SetAddInfoInReqTasks(changedTasks, label, result);
+                }
             }
         }
 
-        private async Task<List<WfReqTask>> GetRequestedRuleTasksForCallingTicket(WfStatefulObject statefulObject, WfObjectScopes scope)
-        {
-            WfTicket? ticket = await GetCallingTicket(statefulObject, scope);
-            return ticket == null ? [] : PolicyCheckTasks(ticket);
-        }
+        /// <summary>Result of a check for one request task.</summary>
+        /// <param name="Task">The checked request task.</param>
+        /// <param name="Passed">Whether the task passed the check.</param>
+        private sealed record TaskCheckResult(WfReqTask Task, bool Passed);
 
         /// <summary>Returns the access tasks of the ticket together with the tasks defining the requested objects and groups.</summary>
         private static List<WfReqTask> PolicyCheckTasks(WfTicket ticket)

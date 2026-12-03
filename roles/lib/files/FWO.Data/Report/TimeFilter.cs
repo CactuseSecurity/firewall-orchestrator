@@ -14,7 +14,7 @@ namespace FWO.Data.Report
     public static class TimeRangeShortcuts
     {
         // of course an enum would be better, but there are already values with blanks in the database
-        public static List<string> Ranges =
+        public static readonly IReadOnlyList<string> Ranges =
         [
             "this year",
             "last year",

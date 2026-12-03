@@ -469,7 +469,7 @@ namespace FWO.Compliance
             {
                 Logger.TryWriteInfo("Compliance Check", "Persisting violations.", true);
 
-                if (_violationsToAdd.Count == 0)
+                if (_violationsToAdd.IsEmpty)
                 {
                     Logger.TryWriteInfo("Compliance Check", "No new violations to persist.", LocalSettings.ComplianceCheckVerbose);
                 }

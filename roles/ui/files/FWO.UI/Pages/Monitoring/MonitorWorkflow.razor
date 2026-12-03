@@ -82,11 +82,11 @@ else
     private List<WfTicket> tickets = [];
     private MonitorWorkflowTicketTable? ticketTable;
     private List<WfTaskType> availableRealTaskTypes = [];
-    private List<WfTaskType?> availableTaskTypes => [null, .. availableRealTaskTypes.Cast<WfTaskType?>()];
+    private List<WfTaskType?> availableTaskTypes = [];
     private List<WfTaskType> SelectedTaskTypes { get; set; } = [];
     private IEnumerable<WfTaskType?> SelectedTaskTypesForUi { get; set; } = [];
     private List<WfState> allStates = [];
-    private List<int?> availableStateIds => [null, .. allStates.Select(state => (int?)state.Id)];
+    private List<int?> availableStateIds = [];
     private List<int> SelectedStateIds { get; set; } = [];
     private IEnumerable<int?> SelectedStateIdsForUi { get; set; } = [];
     private WfHandler wfHandler = new();
@@ -105,7 +105,7 @@ else
     private WfObjectScopes selectedScope = WfObjectScopes.None;
     private string selectedObjectName = "";
     private string autoCreateImplTasksConfirmMessage = "";
-    private List<int> availableTargetStateIds => [.. allStates.Select(state => state.Id)];
+    private List<int> availableTargetStateIds = [];
     private Dictionary<int, string> StateNames { get; set; } = [];
 
     protected override async Task OnInitializedAsync()
@@ -115,10 +115,13 @@ else
             availableRealTaskTypes = JsonSerializer.Deserialize<List<WfTaskType>>(userConfig.ReqAvailableTaskTypes,
                 new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }) ?? [];
             availableRealTaskTypes = [.. availableRealTaskTypes.Where(taskType => taskType != WfTaskType.master)];
+            availableTaskTypes = [null, .. availableRealTaskTypes.Cast<WfTaskType?>()];
             SelectedTaskTypes = [.. availableRealTaskTypes];
             SelectedTaskTypesForUi = [];
             allStates = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
             StateNames = allStates.ToDictionary(state => state.Id, state => state.Name);
+            availableTargetStateIds = [.. allStates.Select(state => state.Id)];
+            availableStateIds = [null, .. availableTargetStateIds.Cast<int?>()];
 
             await InitWorkflowHandler();
             InitComplete = true;

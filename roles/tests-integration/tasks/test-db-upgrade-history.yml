@@ -8,8 +8,9 @@
 # replaced by another one) and for a row recorded without hash. The marker table and the history row are removed again
 # in any case.
 #
-# Last, it repeats the first upgrade with tracking, which every installation from before 9.9.8 goes through: the
-# recorded scripts are set aside, so that the history is empty, and are put back afterwards in any case.
+# Last, it repeats the first upgrade with tracking, which every installation from before 9.9.8 goes through. That needs
+# an empty history, so it runs in a database of its own with only the bookkeeping tables, which is dropped afterwards:
+# the integration tests also run on production installations, whose history must never be emptied, not even briefly.
 #
 # The task file takes db_upgrade_run_missed, not db_upgrade_run_missed_scripts, so that these runs keep their value
 # even when the installer was started with -e "db_upgrade_run_missed_scripts=...".
@@ -18,6 +19,7 @@
   set_fact:
     db_upgrade_history_test_version: "0.0.1"
     db_upgrade_history_test_marker: "fwo_test_db_upgrade_marker"
+    db_upgrade_history_test_db: "fwo_test_db_upgrade_baseline"
     db_upgrade_history_test_script: "{{ role_path }}/files/database/db-upgrade-history/0.0.1.sql"
     db_upgrade_history_test_scripts: >-
       {{ query('fileglob', role_path + '/../database/files/upgrade/*.sql')
@@ -326,33 +328,48 @@
           become_user: postgres
 
     # The synthetic script is older than the installed version, so the first upgrade with tracking records it as
-    # baseline and runs nothing.
+    # baseline and runs nothing. That needs an empty history, so it runs in a database of its own that holds only the
+    # installer bookkeeping tables: the history of this installation, which may be a production one, is never touched.
+    # A run interrupted before its cleanup leaves at most that database behind, and the next test run drops it first.
     - name: Record the baseline on the first upgrade with tracking
       block:
-        - name: Read the last installer run before the test
-          community.postgresql.postgresql_query:
-            db: "{{ fworch_db_name }}"
-            query: SELECT coalesce(max(id), 0) AS id FROM public.installation_history
-          register: db_upgrade_history_test_last_run
-          changed_when: false
+        - name: Remove a baseline test database left behind by an interrupted test run
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: absent
           become: true
           become_user: postgres
 
-        # one statement, so that the history is either complete in the saved table or still in place
-        - name: Set the recorded upgrade scripts aside, as before the first upgrade with tracking
-          community.postgresql.postgresql_query:
-            db: "{{ fworch_db_name }}"
-            query: >-
-              DO $$ BEGIN
-                CREATE TABLE public.fwo_test_db_upgrade_history_saved AS TABLE public.db_upgrade_history;
-                DELETE FROM public.db_upgrade_history;
-              END $$
+        - name: Create the baseline test database
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: present
           become: true
           become_user: postgres
+
+        - name: Create the installer bookkeeping tables in the baseline test database
+          community.postgresql.postgresql_script:
+            db: "{{ db_upgrade_history_test_db }}"
+            path: "{{ database_install_dir }}/sql/creation/fworch-create-tables-installer.sql"
+          become: true
+          become_user: postgres
+
+        # An extra var fworch_db_name would override the task vars below and point the upgrade run at the database
+        # of this installation, so stop before it runs.
+        - name: Assert that the first upgrade with tracking will use the baseline test database
+          assert:
+            that:
+              - fworch_db_name == db_upgrade_history_test_db
+            fail_msg: >-
+              fworch_db_name is set to {{ fworch_db_name }}, probably as an extra var, so the test cannot use the
+              baseline test database {{ db_upgrade_history_test_db }}
+          vars:
+            fworch_db_name: "{{ db_upgrade_history_test_db }}"
 
         - name: Run the first upgrade with tracking
           include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
           vars:
+            fworch_db_name: "{{ db_upgrade_history_test_db }}"
             db_upgrade_script_paths:
               - "{{ db_upgrade_history_test_script }}"
             db_upgrade_installed_version: "{{ product_version }}"
@@ -362,22 +379,22 @@
 
         - name: Read the state after the first upgrade with tracking
           community.postgresql.postgresql_query:
-            db: "{{ fworch_db_name }}"
+            db: "{{ db_upgrade_history_test_db }}"
             query: >-
               SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
                 (SELECT count(*) FROM public.db_upgrade_history) AS history_rows,
                 (SELECT count(*) FROM public.db_upgrade_history
                  WHERE script_version = %(version)s AND source = 'baseline' AND product_version = %(product_version)s
                    AND script_hash = %(script_hash)s) AS baseline_rows,
+                (SELECT count(*) FROM public.installation_history) AS installation_rows,
                 (SELECT count(*) FROM public.installation_history
-                 WHERE id > %(last_run)s AND installation_mode = 'tracking_start'
-                   AND product_version = %(product_version)s) AS tracking_start_rows
+                 WHERE installation_mode = 'tracking_start' AND product_version = %(product_version)s)
+                  AS tracking_start_rows
             named_args:
               marker: "public.{{ db_upgrade_history_test_marker }}"
               version: "{{ db_upgrade_history_test_version }}"
               product_version: "{{ product_version }}"
               script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
-              last_run: "{{ db_upgrade_history_test_last_run.query_result.0.id | int }}"
           register: db_upgrade_history_test_baseline
           changed_when: false
           become: true
@@ -393,38 +410,19 @@
               - not db_upgrade_history_test_baseline.query_result.0.marker_exists
               - db_upgrade_history_test_baseline.query_result.0.history_rows | int == 1
               - db_upgrade_history_test_baseline.query_result.0.baseline_rows | int == 1
+              - db_upgrade_history_test_baseline.query_result.0.installation_rows | int == 1
               - db_upgrade_history_test_baseline.query_result.0.tracking_start_rows | int == 1
             fail_msg: >-
               The first upgrade with tracking did not record the baseline as expected: {{ db_upgrade_plan }},
               {{ db_upgrade_history_test_baseline.query_result.0 }}
 
       always:
-        # one statement, so that a failure leaves the saved table behind instead of an empty history
-        - name: Put the recorded upgrade scripts back
-          community.postgresql.postgresql_query:
-            db: "{{ fworch_db_name }}"
-            query: >-
-              DO $$ BEGIN
-                IF to_regclass('public.fwo_test_db_upgrade_history_saved') IS NOT NULL THEN
-                  DELETE FROM public.db_upgrade_history;
-                  INSERT INTO public.db_upgrade_history SELECT * FROM public.fwo_test_db_upgrade_history_saved;
-                  DROP TABLE public.fwo_test_db_upgrade_history_saved;
-                END IF;
-              END $$
+        - name: Remove the baseline test database
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: absent
           become: true
           become_user: postgres
-
-        - name: Remove the tracking start the test recorded
-          community.postgresql.postgresql_query:
-            db: "{{ fworch_db_name }}"
-            query: >-
-              DELETE FROM public.installation_history
-              WHERE id > %(last_run)s AND installation_mode = 'tracking_start'
-            named_args:
-              last_run: "{{ db_upgrade_history_test_last_run.query_result.0.id | int }}"
-          become: true
-          become_user: postgres
-          when: db_upgrade_history_test_last_run.query_result is defined
 
   always:
     - name: Remove the directory on the database host

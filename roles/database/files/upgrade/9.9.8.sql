@@ -11,7 +11,10 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
         CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped')),
     script_hash Varchar
 );
-ALTER TABLE public.db_upgrade_history ADD COLUMN IF NOT EXISTS script_hash Varchar;
+ALTER TABLE public.db_upgrade_history
+    ADD COLUMN IF NOT EXISTS script_hash Varchar,
+    DROP CONSTRAINT IF EXISTS db_upgrade_history_source_valid,
+    ADD CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped'));
 
 CREATE TABLE IF NOT EXISTS public.installation_history (
     id SERIAL PRIMARY KEY,

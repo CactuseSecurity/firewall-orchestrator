@@ -15,8 +15,12 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
     -- NULL: not known (written by hand or before hashes were recorded), the next upgrade takes the hash of the file
     script_hash Varchar
 );
--- installations that created the table before it had the column, e.g. test installations of the 9.9.8 development state
-ALTER TABLE public.db_upgrade_history ADD COLUMN IF NOT EXISTS script_hash Varchar;
+-- installations that created the table before it had the column and allowed 'skipped', e.g. test installations of the
+-- 9.9.8 development state; one statement, so that the constraint is never missing
+ALTER TABLE public.db_upgrade_history
+    ADD COLUMN IF NOT EXISTS script_hash Varchar,
+    DROP CONSTRAINT IF EXISTS db_upgrade_history_source_valid,
+    ADD CONSTRAINT db_upgrade_history_source_valid CHECK (source IN ('executed', 'fresh_install', 'baseline', 'skipped'));
 
 -- one row per installer run (new or upgrade); the first row is the first installed version
 CREATE TABLE IF NOT EXISTS public.installation_history (

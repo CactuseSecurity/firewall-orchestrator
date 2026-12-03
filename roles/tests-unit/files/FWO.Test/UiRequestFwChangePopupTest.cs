@@ -136,6 +136,120 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ExistingRequestInProgress_ShowsTicketIdTaskIdAndEncodedExtTicketId()
+        {
+            const string kExtTicketPayload = "<img src=x onerror=\"alert(1)\">'";
+            WfReqTask existingTask = new()
+            {
+                Id = 901,
+                TicketId = 77,
+                TaskNumber = 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = RequestFwChangePopupTestApiConn.kInProgressStateId,
+                Title = "Existing request"
+            };
+            existingTask.SetAddInfo(AdditionalInfoKeys.ExtIcketId, kExtTicketPayload);
+            RequestFwChangePopupTestApiConn apiConn = new()
+            {
+                LatestTicket = new WfTicket
+                {
+                    Id = 77,
+                    StateId = RequestFwChangePopupTestApiConn.kInProgressStateId,
+                    CreationDate = new DateTime(2026, 5, 7, 10, 0, 0, DateTimeKind.Utc),
+                    Tasks = [existingTask]
+                }
+            };
+            SimulatedUserConfig userConfig = CreateUserConfig();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, userConfig, new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("Existing request")));
+
+            string idCellText = component.FindAll("td").Single(cell => cell.TextContent.Contains("Task: 901")).TextContent;
+            Assert.Multiple(() =>
+            {
+                Assert.That(TicketIdRowText(component), Does.Contain("77"));
+                Assert.That(component.FindAll("th").Any(header => header.TextContent.Contains("Ticket/task IDs")), Is.True);
+                Assert.That(component.FindAll("th").Any(header => header.TextContent.Contains("External ticket number")), Is.False);
+                Assert.That(idCellText, Does.Contain("External ticket number: " + kExtTicketPayload));
+                Assert.That(component.FindAll("img[src='x']"), Is.Empty, "the external ticket id is displayed as text");
+                Assert.That(component.FindAll("[onerror]"), Is.Empty);
+                Assert.That(component.Markup, Does.Contain("&lt;img src=x onerror="));
+            });
+        }
+
+        [Test]
+        public void FinishedRequest_ShowsNoTicketIdForNewlyPlannedTasks()
+        {
+            WfReqTask finishedTask = new()
+            {
+                Id = 901,
+                TicketId = 77,
+                TaskNumber = 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = 90,
+                Title = "Finished request"
+            };
+            RequestFwChangePopupTestApiConn apiConn = new()
+            {
+                LatestTicket = new WfTicket
+                {
+                    Id = 77,
+                    StateId = 90,
+                    CreationDate = new DateTime(2026, 5, 7, 10, 0, 0, DateTimeKind.Utc),
+                    Tasks = [finishedTask]
+                }
+            };
+            SimulatedUserConfig userConfig = CreateUserConfig();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, userConfig, new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.FindAll("button.btn-primary").Any(button => !button.HasAttribute("disabled")), Is.True);
+            });
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Not.Contain("Finished request"));
+                Assert.That(TicketIdRowText(component), Is.Null, "the planned tasks do not belong to the finished ticket");
+                Assert.That(component.FindAll("td").Any(cell => cell.TextContent.Contains("Task: ")), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task StartRequests_ShowsCreatedTicketIdAndTaskIds()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new();
+            SimulatedUserConfig userConfig = CreateUserConfig();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, userConfig, new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-primary").Any(button => !button.HasAttribute("disabled")), Is.True));
+            Assert.That(TicketIdRowText(component), Is.Null);
+            SetPrivateProperty(component.Instance, "middlewareClient", null);
+
+            await component.InvokeAsync(() => (Task)InvokePrivate(component.Instance, "StartRequests")!);
+            component.Render();
+
+            Assert.That(apiConn.CreatedTicket, Is.Not.Null);
+            long createdTicketId = apiConn.CreatedTicket!.Id;
+            long firstTaskId = apiConn.CreatedTicket.Tasks.First().Id;
+            Assert.Multiple(() =>
+            {
+                Assert.That(TicketIdRowText(component), Does.Contain(createdTicketId.ToString()));
+                Assert.That(component.FindAll("td").Any(cell => cell.TextContent.Contains($"Task: {firstTaskId}")), Is.True);
+            });
+        }
+
+        private static string? TicketIdRowText(IRenderedComponent<RequestFwChangePopup> component)
+        {
+            return component.FindAll("div.form-group.row")
+                .FirstOrDefault(row => row.TextContent.Contains("Ticket Id"))?.TextContent;
+        }
+
+        [Test]
         public void DisplayedWhenStateLoadingFails_HandlesErrorAndStopsProgress()
         {
             RequestFwChangePopupTestApiConn apiConn = new() { ThrowOnGetStates = true };

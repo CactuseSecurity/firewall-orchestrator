@@ -408,6 +408,7 @@ namespace FWO.Test
             {"requested_interface","Requested Interface" },
             {"display_ticket","Display Ticket" },
             {"ext_ticket_number","External ticket number" },
+            {"ticket_task_ids","Ticket/task IDs" },
             {"group_create","Create Group" },
             {"group_modify","Modify Group" },
             {"group_delete","Delete Group" },

@@ -142,7 +142,7 @@ namespace FWO.Ui.Display
                 result.Append(string.Join(",", displayedServices));
                 if (rule.ServiceNegated)
                 {
-                    result.Append(")");
+                    result.Append(')');
                 }
             }
             return result.ToString();

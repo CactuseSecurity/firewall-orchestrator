@@ -1,3 +1,4 @@
+@using FWO.Basics.Exceptions
 @using FWO.Report
 @using FWO.Report.Data
 @using FWO.Ui.Display
@@ -414,7 +415,7 @@
 
         if (treeItem == null)
         {
-            throw new Exception("No tree item found for rule");
+            throw new InternalException("No tree item found for rule");
         }
 
         // Print hidden span for rows (rules or dummy rules for rulebase headers) which are not expandable

@@ -856,7 +856,7 @@ namespace FWO.Middleware.Server
             }
 
             string trimmed = rolesJson.TrimStart();
-            if (trimmed.StartsWith("["))
+            if (trimmed.StartsWith('['))
             {
                 List<string> roles = JsonSerializer.Deserialize<List<string>>(rolesJson) ?? [];
                 rolesByType[GlobalConst.kOwnerResponsibleTypeSupporting] = roles;

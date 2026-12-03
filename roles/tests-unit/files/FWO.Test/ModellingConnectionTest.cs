@@ -158,8 +158,8 @@ namespace FWO.Test
             bool shortened = conn.Sanitize();
 
             ClassicAssert.IsTrue(shortened);
-            ClassicAssert.IsFalse(conn.Name?.Contains(" ") ?? false);
-            ClassicAssert.IsFalse(conn.Creator?.Contains(" ") ?? false);
+            ClassicAssert.IsFalse(conn.Name?.Contains(' ') ?? false);
+            ClassicAssert.IsFalse(conn.Creator?.Contains(' ') ?? false);
             ClassicAssert.AreEqual("Reason\0", conn.Reason);
         }
 

@@ -153,6 +153,30 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessage_AddsSeparatorOnlyOnce()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", true);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error: exploded . E0002"));
+        }
+
+        [Test]
+        public void MainLayout_DoesNotReadTheAccessTokenForTheErrorLogRole()
+        {
+            bool injectsTokenService = typeof(MainLayout)
+                .GetProperties(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                .Any(property => property.PropertyType == typeof(TokenService));
+
+            Assert.That(injectsTokenService, Is.False);
+        }
+
+        [Test]
         public async Task AmbientRoleSmokeRoutesResolveToExpectedRoles()
         {
             await using MainLayoutFixture fixture = new();

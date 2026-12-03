@@ -109,11 +109,9 @@
     /// </summary>
     private List<ModellingAppServer> GetSelectableAppServers()
     {
-        ModellingAppServer[] actAppRoleAppServers = [];
-
         if(AppRoleHandler != null)
         {
-            actAppRoleAppServers = ModellingAppServerWrapper.Resolve(AppRoleHandler.ActAppRole.AppServers);
+            ModellingAppServer[] actAppRoleAppServers = ModellingAppServerWrapper.Resolve(AppRoleHandler.ActAppRole.AppServers);
 
             // Selectable app servers equals app servers in area except for already saved app servers and app servers, that are selected for adding.
             return AppRoleHandler.AppServersInArea

@@ -94,7 +94,7 @@ namespace FWO.Report.Data.ViewData
 
             if (!string.IsNullOrWhiteSpace(rule.InstallOn))
             {
-                if (rule.InstallOn.Contains("|"))
+                if (rule.InstallOn.Contains('|'))
                 {
                     List<string> uids = rule.InstallOn.Split("|").Select(s => s.Trim()).ToList();
 

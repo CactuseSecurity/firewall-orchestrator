@@ -168,7 +168,7 @@
         }
         else
         {
-            throw new NullReferenceException();
+            throw new InvalidOperationException("Cannot reorder: the collection or the selected property is not set.");
         }
     }
 

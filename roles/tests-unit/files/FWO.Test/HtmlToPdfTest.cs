@@ -145,9 +145,9 @@ namespace FWO.Test
 
             List<ToCHeader>? tocContent = ReportBase.CreateTOCContent(GlobalConst.TestPDFHtmlTemplate);
 
-            ClassicAssert.AreEqual(tocContent.Count, 2);
-            ClassicAssert.AreEqual(tocContent[0].Title, "test");
-            ClassicAssert.AreEqual(tocContent[1].Title, "test mit puppteer");
+            Assert.That(tocContent, Has.Count.EqualTo(2));
+            Assert.That(tocContent[0].Title, Is.EqualTo("test"));
+            Assert.That(tocContent[1].Title, Is.EqualTo("test mit puppteer"));
         }
 
         [TestCase("true", true)]

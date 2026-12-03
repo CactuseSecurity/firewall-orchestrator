@@ -17,6 +17,7 @@
 @using System.Text.RegularExpressions
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Recertifier}, {Roles.Modeller}, {Roles.Auditor}")]
+@implements IDisposable
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
@@ -162,7 +163,8 @@
 
     private bool processing = false;
     private bool rulesFound = false;
-    private readonly CancellationTokenSource tokenSource = new();
+    private CancellationTokenSource tokenSource = new();
+    private bool disposed = false;
 
     private List<ManagementReport> managementsReport = [];
 
@@ -252,8 +254,11 @@
                 return;
             }
 
+            CancellationTokenSource previousTokenSource = tokenSource;
+            tokenSource = new CancellationTokenSource();
+            previousTokenSource.Dispose();
             currentReport = await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", prepareReportParams()), apiConnection,
-            userConfig, DisplayMessageInUi, null, ruleTreeBuilder);
+            userConfig, DisplayMessageInUi, tokenSource.Token, ruleTreeBuilder);
             if (currentReport != null)
             {
                 managementsReport = currentReport.ReportData.ManagementData;
@@ -302,18 +307,7 @@
 
     private void postProcessReport()
     {
-        rulesFound = false;
-        foreach (var management in managementsReport)
-        {
-            foreach (var rb in management.Rulebases)
-            {
-                foreach (var rule in rb.Rules)
-                {
-                    rulesFound = true;
-                    return;
-                }
-            }
-        }
+        rulesFound = managementsReport.Any(management => management.Rulebases.Any(rulebase => rulebase.Rules.Length > 0));
     }
 
     private void RequestExecuteSelected()
@@ -493,5 +487,27 @@
             hasRecertifierRole,
             collectedOwnerships.Count,
             recertifiableOwnerIds.Count);
+    }
+
+    /// <summary>
+    /// Cancels a running report generation and releases the cancellation token source.
+    /// Safe to call more than once.
+    /// </summary>
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        try
+        {
+            tokenSource.Cancel();
+        }
+        catch (Exception exception)
+        {
+            Log.WriteError("Certification", "Cancelling the running report generation failed.", exception);
+        }
+        tokenSource.Dispose();
     }
 }

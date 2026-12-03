@@ -241,6 +241,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public void PostProcessReport_SkipsRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() },
+                new() { Id = 12, Rulebases = CreateRulebases(CreateRule(2, recert: false)) }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.True);
+        }
+
+        [Test]
+        public void PostProcessReport_LeavesRulesFoundFalseForRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "rulesFound", true);
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.False);
+        }
+
+        [Test]
+        public void Dispose_CancelsRunningGenerationAndCanBeCalledTwice()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationToken token = GetMember<CancellationTokenSource>(component, "tokenSource").Token;
+
+            component.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(component.Dispose, Throws.Nothing);
+            });
+        }
+
+        [Test]
         public async Task GenerateRecertificationReport_ShowsWarningWhenNoDeviceIsSelected()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];

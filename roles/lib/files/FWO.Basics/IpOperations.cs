@@ -92,9 +92,12 @@ namespace FWO.Basics
         public static async Task<string> DnsReverseLookUpPreferredAsync(IPAddress address)
         {
             IReadOnlyList<string> names = await DnsReverseLookUpAllAsync(address);
-            return names.FirstOrDefault(name => !name.StartsWith("lx", StringComparison.OrdinalIgnoreCase))
-                ?? names.FirstOrDefault()
-                ?? "";
+            string? preferredName = names.FirstOrDefault(name => !name.StartsWith("lx", StringComparison.OrdinalIgnoreCase));
+            if (preferredName != null)
+            {
+                return preferredName;
+            }
+            return names.Count > 0 ? names[0] : "";
         }
 
         /// <summary>

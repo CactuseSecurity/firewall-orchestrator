@@ -116,6 +116,41 @@ namespace FWO.Test
             Assert.That(globalConfig.UiThemeBrand, Is.EqualTo(kSavedBrand));
         }
 
+        [Test]
+        public void SwitchPreviewsTheEyeFriendlyStatusColours()
+        {
+            IRenderedComponent<SettingsTheme> cut = RenderSection();
+
+            cut.Find("#cbx_ui_theme_soft_colors").Change(true);
+
+            Assert.That(configData.UiThemeSoftColors, Is.True);
+            Assert.That(globalConfig.UiThemeSoftColors, Is.False);
+            Assert.That(cut.Markup, Does.Contain("--fwo-soft-colors:1;"));
+            Assert.That(cut.Find("#cbx_ui_theme_soft_colors").HasAttribute("checked"), Is.True);
+        }
+
+        [Test]
+        public void ChoosingAThemeKeepsTheEyeFriendlyMode()
+        {
+            configData.UiThemeSoftColors = true;
+            IRenderedComponent<SettingsTheme> cut = RenderSection();
+
+            SelectPreset(cut, "nacht");
+            cut.Find("#ui_theme_reset").Click();
+
+            Assert.That(configData.UiThemeSoftColors, Is.True);
+            Assert.That(configData.UiTheme, Is.EqualTo("nacht"));
+        }
+
+        [Test]
+        public void PreviewShowsAMarkedRowAndStatusBadges()
+        {
+            IRenderedComponent<SettingsTheme> cut = RenderSection();
+
+            Assert.That(cut.FindAll("tbody tr.table-warning"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".badge.bg-success, .badge.bg-warning, .badge.bg-danger"), Has.Count.EqualTo(3));
+        }
+
         private IRenderedComponent<SettingsTheme> RenderSection()
         {
             return Render<SettingsTheme>(parameters => parameters.Add(component => component.ConfigData, configData));

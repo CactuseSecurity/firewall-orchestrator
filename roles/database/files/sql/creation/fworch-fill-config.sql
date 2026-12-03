@@ -5,6 +5,7 @@ insert into config (config_key, config_value, config_user) VALUES ('uiThemeNav',
 insert into config (config_key, config_value, config_user) VALUES ('uiThemeHeading', '#2684be', 0);
 insert into config (config_key, config_value, config_user) VALUES ('uiThemePageBg', '#eef2f6', 0);
 insert into config (config_key, config_value, config_user) VALUES ('uiThemeTableHead', '#e3e9f0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeSoftColors', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('uiHostName', 'http://localhost:5000', 0);
 -- insert into config (config_key, config_value, config_user) VALUES ('maxMessages', '3', 0);
 insert into config (config_key, config_value, config_user) VALUES ('elementsPerFetch', '100', 0);

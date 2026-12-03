@@ -56,6 +56,12 @@
         </button>
     </span>
 </div>
+<SettingsRow LabelKey="ui_theme_soft_colors" TooltipKey="H5411b" LabelFor="cbx_ui_theme_soft_colors">
+    <div class="form-check form-switch">
+        <input id="cbx_ui_theme_soft_colors" type="checkbox" role="switch" class="form-check-input" checked="@draft.SoftColors"
+               @onchange="@(args => SetSoftColors(args.Value is true))" />
+    </div>
+</SettingsRow>
 <SettingsRow LabelKey="preview" TooltipKey="H5411a" AlignTop="true">
     <div class="d-flex flex-column gap-2">
         <div class="text-muted small">@userConfig.GetText("ui_theme_preview_hint")</div>
@@ -68,9 +74,9 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (List<string> row in kSampleRows)
+                @foreach ((List<string> row, int index) in kSampleRows.Select((row, index) => (row, index)))
                 {
-                    <tr>
+                    <tr class="@(index == kMarkedSampleRow ? "table-warning" : "")">
                         @foreach (string cell in row)
                         {
                             <td>@cell</td>
@@ -86,6 +92,11 @@
             <button type="button" class="btn btn-sm btn-secondary" tabindex="-1">@userConfig.GetText("cancel")</button>
             <a href="/help/settings/defaults" target="_blank" rel="noopener noreferrer" tabindex="-1">@userConfig.GetText("ui_theme_preview_link")</a>
         </div>
+        <div class="settings-actions align-items-center" aria-hidden="true">
+            <span class="badge bg-success">@userConfig.GetText("add_member")</span>
+            <span class="badge bg-warning">@userConfig.GetText("unsaved_changes")</span>
+            <span class="badge bg-danger">@userConfig.GetText("remove_member")</span>
+        </div>
     </div>
 </SettingsRow>
 <ThemeStyle Selection="draft" />
@@ -100,6 +111,9 @@
         [UiThemeColorSlot.PageBg] = "ui_theme_page_bg",
         [UiThemeColorSlot.TableHead] = "ui_theme_table_head"
     };
+
+    // the sample row shown as a marked (table-warning) row
+    private const int kMarkedSampleRow = 1;
 
     // addresses and ports read the same in every language, so the sample rows carry no text keys
     private static readonly List<List<string>> kSampleRows =
@@ -135,7 +149,12 @@
     private void SelectPreset(UiThemePreset preset)
     {
         invalidInput.Clear();
-        Apply(UiThemeSelection.FromPreset(preset.Key));
+        Apply(UiThemeSelection.FromPreset(preset.Key) with { SoftColors = draft.SoftColors });
+    }
+
+    private void SetSoftColors(bool softColors)
+    {
+        Apply(draft with { SoftColors = softColors });
     }
 
     private void ResetToPreset()

@@ -3,12 +3,15 @@ using FWO.Config.Api.Data;
 namespace FWO.Ui.Services.Theme
 {
     /// <summary>
-    /// The active theme: a preset and the five colours an admin can change, as stored in the global configuration.
+    /// The active theme: a preset, the five colours an admin can change and whether the status colours are shown in the
+    /// eye-friendly (tinted) mode, as stored in the global configuration.
     /// </summary>
-    public sealed record UiThemeSelection(string PresetKey, string Brand, string Nav, string Heading, string PageBg, string TableHead)
+    public sealed record UiThemeSelection(string PresetKey, string Brand, string Nav, string Heading, string PageBg, string TableHead,
+        bool SoftColors = false)
     {
         /// <summary>
-        /// Returns the selection with the unchanged colours of the given preset (the default for an unknown key).
+        /// Returns the selection with the unchanged colours of the given preset (the default for an unknown key) and
+        /// filled status colours.
         /// </summary>
         public static UiThemeSelection FromPreset(string? presetKey)
         {
@@ -27,7 +30,7 @@ namespace FWO.Ui.Services.Theme
         public static UiThemeSelection FromConfig(ConfigData config)
         {
             return new UiThemeSelection(config.UiTheme, config.UiThemeBrand, config.UiThemeNav, config.UiThemeHeading,
-                config.UiThemePageBg, config.UiThemeTableHead).Sanitized();
+                config.UiThemePageBg, config.UiThemeTableHead, config.UiThemeSoftColors).Sanitized();
         }
 
         /// <summary>
@@ -42,7 +45,8 @@ namespace FWO.Ui.Services.Theme
                 ValidOrPreset(preset, UiThemeColorSlot.Nav),
                 ValidOrPreset(preset, UiThemeColorSlot.Heading),
                 ValidOrPreset(preset, UiThemeColorSlot.PageBg),
-                ValidOrPreset(preset, UiThemeColorSlot.TableHead));
+                ValidOrPreset(preset, UiThemeColorSlot.TableHead),
+                SoftColors);
         }
 
         /// <summary>
@@ -88,7 +92,7 @@ namespace FWO.Ui.Services.Theme
         }
 
         /// <summary>
-        /// Writes the preset key and all five colours into the configuration.
+        /// Writes the preset key, all five colours and the eye-friendly mode into the configuration.
         /// </summary>
         public void WriteTo(ConfigData config)
         {
@@ -98,6 +102,7 @@ namespace FWO.Ui.Services.Theme
             config.UiThemeHeading = Heading;
             config.UiThemePageBg = PageBg;
             config.UiThemeTableHead = TableHead;
+            config.UiThemeSoftColors = SoftColors;
         }
 
         private string ValidOrPreset(UiThemePreset preset, UiThemeColorSlot slot)

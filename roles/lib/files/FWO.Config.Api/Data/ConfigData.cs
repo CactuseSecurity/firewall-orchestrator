@@ -648,6 +648,9 @@ namespace FWO.Config.Api.Data
         [JsonProperty("uiThemeTableHead"), JsonPropertyName("uiThemeTableHead")]
         public string UiThemeTableHead { get; set; } = "#e3e9f0";
 
+        [JsonProperty("uiThemeSoftColors"), JsonPropertyName("uiThemeSoftColors")]
+        public bool UiThemeSoftColors { get; set; } = false;
+
         [JsonProperty("modRecertExpectAllModelled"), JsonPropertyName("modRecertExpectAllModelled")]
         public bool ModRecertExpectAllModelled { get; set; } = false;
 

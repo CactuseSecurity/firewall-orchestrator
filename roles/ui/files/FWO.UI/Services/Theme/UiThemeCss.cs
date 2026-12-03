@@ -13,6 +13,8 @@ namespace FWO.Ui.Services.Theme
         private const double kLinkHoverShare = 0.75;
         private const double kBrandOnNavStep = 0.05;
         private const int kBrandOnNavSteps = 20;
+        private const string kSoftColorsOn = "1";
+        private const string kSoftColorsOff = "0";
 
         // Bootstrap's switch knob and select arrow are images with a baked-in colour; these are its dark-mode ones
         private const string kDarkSwitchKnob = "url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e\")";
@@ -36,7 +38,8 @@ namespace FWO.Ui.Services.Theme
 
         /// <summary>
         /// Returns ":root{...}" with the base values, the readable text colours and the RGB triplets of the
-        /// sanitized selection, plus color-scheme: dark for a dark theme.
+        /// sanitized selection, the switch of the eye-friendly status colours (always written, so a preview can turn
+        /// a saved mode off again), plus color-scheme: dark for a dark theme.
         /// </summary>
         public static string Build(UiThemeSelection selection)
         {
@@ -55,6 +58,7 @@ namespace FWO.Ui.Services.Theme
             }
             AppendTextColors(css, values, preset);
             AppendTriplets(css, values);
+            Append(css, "fwo-soft-colors", valid.SoftColors ? kSoftColorsOn : kSoftColorsOff);
             if (preset.IsDark)
             {
                 Append(css, "fwo-form-switch-bg", kDarkSwitchKnob);

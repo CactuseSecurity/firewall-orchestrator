@@ -257,6 +257,50 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The eye-friendly mode tints the status variants of buttons, status backgrounds and marked rows; the shares
+        /// follow the switch --fwo-soft-colors that the active theme writes.
+        /// </summary>
+        [TestCase(".btn-success", "--fwo-btn-fill", "var(--fwo-fill-share)")]
+        [TestCase(".btn-warning", "--fwo-btn-text", "var(--fwo-strong-share)")]
+        [TestCase(".btn-danger", "--fwo-btn-border", "var(--fwo-fill-border-share)")]
+        [TestCase(".btn-info", "--fwo-btn-hover-fill", "var(--fwo-fill-hover-share)")]
+        [TestCase(".btn-outline-danger", "--fwo-btn-hover-fill", "var(--fwo-fill-hover-share)")]
+        [TestCase(".bg-success:not(.progress-bar)", "--bs-bg-opacity", "var(--fwo-fill-opacity)")]
+        [TestCase(".bg-warning:not(.progress-bar)", "color", "var(--fwo-strong-share)")]
+        [TestCase(".table-warning", "--bs-table-bg", "var(--fwo-row-bg)")]
+        [TestCase(".table-danger", "--bs-table-color", "var(--fwo-row-fg)")]
+        [TestCase(":root", "--fwo-fill-share", "var(--fwo-soft-colors)")]
+        public void StatusColoursFollowTheEyeFriendlyMode(string selector, string property, string expected)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True,
+                $"{selector} needs {property} from {expected}.");
+        }
+
+        /// <summary>
+        /// Save (primary) and dark buttons keep their fill in the eye-friendly mode, so save stays the strongest button.
+        /// </summary>
+        [TestCase(".btn-primary")]
+        [TestCase(".btn-dark")]
+        public void PrimaryAndDarkButtonsStayFilled(string selector)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, "--fwo-btn-fill", ""), Is.False);
+        }
+
+        /// <summary>
+        /// text-bg-* sets a fixed text colour with !important; status badges use bg-*, whose text follows the theme.
+        /// </summary>
+        [Test]
+        public void StatusBadgesDoNotUseFixedTextBackgroundUtilities()
+        {
+            List<string> offenders = EnumerateSources(RequireUiRoot(), "*.razor").Concat(EnumerateSources(RequireUiRoot(), "*.cs"))
+                .Where(file => FixedStatusTextBackgroundRegex().IsMatch(File.ReadAllText(file.FullName)))
+                .Select(file => ToRelativePath(RequireUiRoot(), file))
+                .ToList();
+
+            Assert.That(offenders, Is.Empty, "Files using text-bg-success, -warning, -danger or -info.");
+        }
+
+        /// <summary>
         /// text-white and text-dark are fixed colours; text on the navigation uses text-on-nav, other text the
         /// body colour, so a light navigation or a dark theme keeps it readable.
         /// </summary>
@@ -450,6 +494,9 @@ namespace FWO.Test
 
         [GeneratedRegex(@"\btext-(white|dark)\b", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex FixedTextUtilityRegex();
+
+        [GeneratedRegex(@"\btext-bg-(success|warning|danger|info)\b(?!-)", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex FixedStatusTextBackgroundRegex();
 
         [GeneratedRegex(@"<link\b[^>]*>", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
         private static partial Regex LinkTagRegex();

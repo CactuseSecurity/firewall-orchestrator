@@ -189,11 +189,6 @@ h5 {
     margin-left: 13px;
 }
 
-/* add margin 20px */
-.pad-10 {
-    padding: 10px;
-}
-
 .main {
     flex: 1;
 }
@@ -415,8 +410,11 @@ thead {
     background-color: rgba(108, 117, 125, 0.18);
 }
 
-.fly-in-animation {
-    animation: fly-in 1s ease-out;
+/* only animate for users who did not ask the system to reduce motion */
+@media (prefers-reduced-motion: no-preference) {
+    .fly-in-animation {
+        animation: fly-in 1s ease-out;
+    }
 }
 
 @keyframes fly-in {

@@ -10,7 +10,7 @@
     {
         <Collapse Title="@management.Name" Style="@("primary")" StartToggled="false">
             <Table SelectedItems="SelectedRuleChanges"
-                RowClickAction="@(async rule =>{rule.RulebaseName = management.Name ?? ""; if (!SelectedRuleChanges.Remove(rule)) SelectedRuleChanges.Add(rule); await SelectedRuleChangesChanged.InvokeAsync(SelectedRuleChanges);})"
+                RowClickAction="@(async rule =>{rule.RulebaseName = management.Name ?? ""; if (!SelectedRuleChanges.Remove(rule)) { SelectedRuleChanges.Add(rule); } await SelectedRuleChangesChanged.InvokeAsync(SelectedRuleChanges);})"
                 Items="management.RuleChanges" TableItem="RuleChange"
                 style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">                                
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("change_time"))" Field="@(rChange => rChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />

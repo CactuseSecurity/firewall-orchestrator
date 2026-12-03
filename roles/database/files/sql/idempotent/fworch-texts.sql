@@ -1888,6 +1888,8 @@ INSERT INTO txt VALUES ('rejections',           'German', 	'Ablehnungen');
 INSERT INTO txt VALUES ('rejections',           'English', 	'Rejections');
 INSERT INTO txt VALUES ('ext_ticket_number',    'German', 	'Externe Ticket-Nummer');
 INSERT INTO txt VALUES ('ext_ticket_number',    'English', 	'External ticket number');
+INSERT INTO txt VALUES ('ticket_task_ids',      'German', 	'Ticket-/Aufgaben-Ids');
+INSERT INTO txt VALUES ('ticket_task_ids',      'English', 	'Ticket/task IDs');
 INSERT INTO txt VALUES ('changed_by',		    'German', 	'Ge&auml;ndert von');
 INSERT INTO txt VALUES ('changed_by',		    'English', 	'Changed by');
 INSERT INTO txt VALUES ('object_id',            'German', 	'Objekt-Id');
@@ -10409,7 +10411,8 @@ INSERT INTO txt VALUES ('H9080', 'German',  'F&uuml;r das Kommunikationsprofil k
     </ul>
     Bei Best&auml;tigung wird ein interner Auftrag angelegt und hieraus die einzelnen Aufgaben automatisch nacheinander beauftragt.
     Dabei k&ouml;nnen bei entsprechender Konfiguration mehrere Aufgaben (zur Zeit nur Access Requests) in einem externen Ticket geb&uuml;ndelt werden.
-    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
+    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden.
+    W&auml;hrend der Verarbeitung wird die Id des internen Tickets angezeigt; die Spalte &quot;Ticket-/Aufgaben-Ids&quot; zeigt die Id jeder Aufgabe im internen Ticket und, sobald vorhanden, die Nummer des externen Tickets. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
     Je nach Konfiguration wird nach Beendigung des Auftrags eine Email an den Antragsteller verschickt.
     Solange die Verarbeitung nicht abgeschlossen ist, kann keine weitere Ausrollung f&uuml;r diese Applikation beantragt werden.
 ');
@@ -10429,7 +10432,8 @@ INSERT INTO txt VALUES ('H9080', 'English', 'For the Communication Profile the r
     </ul>
     If submitted, an internal ticket is created, from where the tasks are processed automatically step by step.
     Several tasks can be bundled in one single external ticket, if configured (currently only Access Requests).
-    The actual state of the processing can be determined by redisplaying the request list. In case of an error a respective message is displayed in the Ui.
+    The actual state of the processing can be determined by redisplaying the request list.
+    During the processing the id of the internal ticket is displayed; the column &quot;Ticket/task IDs&quot; shows the id of each task in the internal ticket and, once available, the number of the external ticket. In case of an error a respective message is displayed in the Ui.
     After finishing all tasks an email is sent to the requester, if configured.
     As long as the processing is not finished, no further rollout can be requested for this application.
 ');

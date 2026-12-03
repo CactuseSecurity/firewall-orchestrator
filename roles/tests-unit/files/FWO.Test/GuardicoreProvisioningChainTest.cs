@@ -185,7 +185,8 @@ namespace FWO.Test
                     CreateAppZones = false,
                     RuleRecognitionOption = kRecognitionOption,
                     ModRolloutNatHeuristic = false,
-                    LabelBasedModelling = LabelBasedModelling
+                    LabelBasedModelling = LabelBasedModelling,
+                    LabelModellingMode = LabelModellingMode
                 };
                 ModellingVarianceAnalysis analysis = new(analysisApi, new ExtStateHandler(ExtStateApiConnection), userConfig, Owner, DefaultInit.DoNothing);
                 return await analysis.AnalyseModelledConnectionsForRequest(connections);
@@ -340,8 +341,9 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// In the standard label modelling mode the firewall write only writes a label group with the App label of the app
-        /// of the connection, as modelling does on saving.
+        /// In the standard label modelling mode only a label group with the App label of the app of the connection is
+        /// written, as modelling checks it on saving: the variance analysis does not request the rules of a connection with
+        /// another App label, which the firewall write would refuse (see LabelRuleStepPlannerTest).
         /// </summary>
         [Test]
         public async Task StandardMode_WritesOnlyLabelGroupsWithTheAppLabelOfTheApp()
@@ -356,7 +358,7 @@ namespace FWO.Test
             {
                 Assert.That(written.Failures, Is.Empty);
                 Assert.That(ownAppChain.Guardicore.Rules, Is.Not.Empty);
-                Assert.That(refused.Failures, Does.Contain("App label of the app"));
+                Assert.That(refused.RuleTasks, Is.Empty, "not requested");
                 Assert.That(otherAppChain.Guardicore.Rules, Is.Empty);
             });
         }

@@ -113,6 +113,7 @@ namespace FWO.Test
                 Type type when type == typeof(List<NetworkObject>) => ObjectsOfTypes(variables),
                 Type type when type == typeof(List<ModellingAppZone>) => new List<ModellingAppZone> { new(AppZone) },
                 Type type when type == typeof(List<ModellingAppServer>) => new List<ModellingAppServer> { AppServer1, AppServerRange, AppServer3 },
+                Type type when type == typeof(List<ModellingAppRole>) && query == ModellingQueries.getDummyAppRole => new List<ModellingAppRole>(),
                 Type type when type == typeof(List<ModellingAppRole>) => CurrentGroups(variables).Select(idString => new ModellingAppRole { IdString = idString }).ToList(),
                 Type type when type == typeof(List<WfReqTask>) && query == RequestQueries.getRequestedGroupsOfOwner =>
                     RequestedGroups.Select(RequestedGroupTask).ToList(),

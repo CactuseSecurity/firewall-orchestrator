@@ -77,7 +77,7 @@ namespace FWO.Ui.Pages.Settings
 
         /// <summary>Smallest value of a number field.</summary>
         public int MinimumNumber { get; init; } = 0;
-        public List<DeviceSpecificFieldOption> Options { get; init; } = [];
+        public IReadOnlyList<DeviceSpecificFieldOption> Options { get; init; } = [];
 
         /// <summary>Lowest (most general) scope at which this field is offered.</summary>
         public DeviceSpecificScopeType MinLevel { get; init; } = DeviceSpecificScopeType.Global;
@@ -189,7 +189,7 @@ namespace FWO.Ui.Pages.Settings
         private const char kListSeparator = ',';
 
         /// <summary>External ticket systems a level can hand its tasks to; empty means undefined.</summary>
-        private static readonly List<DeviceSpecificFieldOption> ExternalTicketSystemOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> ExternalTicketSystemOptions =
         [
             new("", "undefined"),
             new(nameof(ExternalTicketSystemKind.TufinSecureChange), "dss_opt_tufin_securechange")
@@ -267,7 +267,7 @@ namespace FWO.Ui.Pages.Settings
             { SecureChangeTemplatePart.IpProtocol, "ext_ip_protocol_template" },
         };
 
-        private static readonly List<DeviceSpecificFieldOption> BoolOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> BoolOptions =
         [
             new(bool.TrueString, "yes"),
             new(bool.FalseString, "no")
@@ -277,7 +277,7 @@ namespace FWO.Ui.Pages.Settings
         /// Implementation modes for rules: an external ticket system takes over whole managements, so a gateway offers
         /// automatic and manual only.
         /// </summary>
-        private static readonly List<DeviceSpecificFieldOption> RuleImplementationModeOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> RuleImplementationModeOptions =
         [
             new(nameof(ProvisioningRuleImplementationMode.Automatic), "dss_opt_automatic"),
             new(nameof(ProvisioningRuleImplementationMode.Manual), "dss_opt_manual"),
@@ -288,7 +288,7 @@ namespace FWO.Ui.Pages.Settings
         /// Implementation modes for new rules: empty follows the implementation mode for rules; an external ticket system
         /// takes over all rules of a management, so it is not offered here.
         /// </summary>
-        private static readonly List<DeviceSpecificFieldOption> NewRuleImplementationModeOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> NewRuleImplementationModeOptions =
         [
             new("", "dss_opt_as_for_rules"),
             new(nameof(ProvisioningNewRuleImplementationMode.Automatic), "dss_opt_automatic"),
@@ -678,7 +678,7 @@ namespace FWO.Ui.Pages.Settings
             DeviceSpecificSettingKey<TEnum> key,
             string textKey,
             Func<GlobalDeviceSpecificSettings, TEnum> get,
-            List<DeviceSpecificFieldOption> options,
+            IReadOnlyList<DeviceSpecificFieldOption> options,
             DeviceSpecificScopeType minLevel = DeviceSpecificScopeType.Global,
             DeviceSpecificScopeType maxLevel = DeviceSpecificScopeType.Gateway) where TEnum : struct, Enum => new()
             {

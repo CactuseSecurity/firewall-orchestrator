@@ -323,6 +323,11 @@ namespace FWO.Test
                 GraphQLResponse<dynamic> response = new() { Data = new List<ModellingConnection>() { new() { Id = 2 }, new() { Id = 4 } } };
                 return response.Data;
             }
+            else if (responseType == typeof(List<ModellingAppRole>) && query == ModellingQueries.getDummyAppRole)
+            {
+                GraphQLResponse<dynamic> response = new() { Data = new List<ModellingAppRole>() };
+                return response.Data;
+            }
             else if (responseType == typeof(ReturnId) && query == ModellingQueries.updateConnectionProperties)
             {
                 if (variables != null)

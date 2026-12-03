@@ -11,6 +11,7 @@ from model_controllers.fwconfig_import_label import get_side_label_values
 if TYPE_CHECKING:
     from fwo_api_call import FwoApiCall
     from models.rule import RuleLabels, RuleNormalized
+    from services.uid2id_mapper import Uid2IdMapper
 
 LABELLING_QUERY_PATH = "labelling/"
 SOURCE_LABELS_VARIABLE = "sourceLabels"
@@ -36,6 +37,42 @@ class FwConfigImportRuleLabel:
     @staticmethod
     def has_labels(rule: RuleNormalized) -> bool:
         return bool(rule.rule_src_labels) or bool(rule.rule_dst_labels)
+
+    def write_rule_diff_label_assignments(
+        self,
+        uid2id_mapper: Uid2IdMapper,
+        prev_rules: dict[str, RuleNormalized],
+        curr_rules: dict[str, RuleNormalized],
+        inserted_rule_uids: set[str],
+        removed_rule_uids: set[str],
+    ) -> tuple[int, int]:
+        """
+        Write the label assignments of the inserted rule versions and close those of the removed rule versions.
+
+        Must run after the new rule versions got their rule_ids, so that the assignments can reference them.
+
+        Args:
+            uid2id_mapper (Uid2IdMapper): Maps the rule uids to the new and to the previous rule_ids.
+            prev_rules (dict[str, RuleNormalized]): The rules of the previous config by uid.
+            curr_rules (dict[str, RuleNormalized]): The rules of the current config by uid.
+            inserted_rule_uids (set[str]): The uids of the inserted rule versions.
+            removed_rule_uids (set[str]): The uids of the removed rule versions.
+
+        Returns:
+            tuple[int, int]: The number of added and of closed assignments.
+
+        """
+        inserted_rules = {
+            uid2id_mapper.get_rule_id(rule_uid): curr_rules[rule_uid]
+            for rule_uid in inserted_rule_uids
+            if self.has_labels(curr_rules[rule_uid])
+        }
+        removed_rule_ids = [
+            uid2id_mapper.get_rule_id(rule_uid, before_update=True)
+            for rule_uid in removed_rule_uids
+            if rule_uid in prev_rules and self.has_labels(prev_rules[rule_uid])
+        ]
+        return self.write_rule_label_assignments(inserted_rules, removed_rule_ids)
 
     def write_rule_label_assignments(
         self, inserted_rules: dict[int, RuleNormalized], removed_rule_ids: list[int]

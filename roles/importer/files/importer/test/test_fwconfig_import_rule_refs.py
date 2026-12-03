@@ -4,7 +4,8 @@ import pytest
 from fwo_api import FwoApi
 from fwo_api_call import FwoApiCall
 from fwo_exceptions import FwoImporterError
-from model_controllers.fwconfig_import_rule import FwConfigImportRule, RefType
+from model_controllers.fwconfig_import_rule import FwConfigImportRule
+from model_controllers.fwconfig_import_rule_refs import RefType, get_resolved_ref_remove_statement
 from model_controllers.import_state_controller import ImportStateController
 from model_controllers.management_controller import ManagementController
 from models.fwconfig_normalized import FwConfigNormalized
@@ -133,10 +134,10 @@ class TestFwconfigImportRuleRefs:
 
     def test_resolved_ref_remove_statement_rejects_unresolved_ref_type(
         self,
-        fwconfig_import_rule: FwConfigImportRule,
+        uid2id_mapper: Uid2IdMapper,
     ):
         with pytest.raises(FwoImporterError, match="not a resolved ref type"):
-            fwconfig_import_rule.get_resolved_ref_remove_statement(RefType.SVC, "rule-1", "svc-1")
+            get_resolved_ref_remove_statement(uid2id_mapper, 7, RefType.SVC, "rule-1", "svc-1")
 
     def test_add_new_refs_forces_all_refs_for_xlate_fk_repoint_uid(
         self,

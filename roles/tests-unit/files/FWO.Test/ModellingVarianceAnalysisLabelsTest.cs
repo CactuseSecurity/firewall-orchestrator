@@ -1,5 +1,6 @@
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Services;
@@ -83,7 +84,9 @@ namespace FWO.Test
                 ModNamingConvention = UserConfig.ModNamingConvention,
                 CreateAppZones = true,
                 RuleRecognitionOption = kRecognitionOption,
-                LabelBasedModelling = true
+                LabelBasedModelling = true,
+                // the destination app role restricts the connection to the app, the labels need no App label
+                LabelModellingMode = LabelModellingMode.AppBoundSide
             }, Application, DefaultInit.DoNothing);
 
         /// <summary>A connection whose source is (Stage: Prod AND OS: Linux) only.</summary>

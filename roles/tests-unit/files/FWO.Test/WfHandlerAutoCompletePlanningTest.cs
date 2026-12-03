@@ -62,9 +62,9 @@ namespace FWO.Test
         }
 
         private static WfHandler CreateHandler(InMemoryDeviceSpecificSettingsApiConnection api, List<(long Id, int StateId)> promotions,
-            bool planningActive = true, List<int>? foundGateways = null)
+            bool planningActive = true, List<int>? foundGateways = null, bool bundling = false)
         {
-            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null)
+            WfHandler handler = new(new SimulatedUserConfig { ReqConsiderBundling = bundling }, api, WorkflowPhases.planning, null)
             {
                 Devices = CreateDevices(),
                 PathAnalyzerOverride = new FixedPathAnalyzer(foundGateways ?? []),
@@ -231,6 +231,56 @@ namespace FWO.Test
             await handler.CompletePlanningOfAutomaticRequestTasks(CreateTicket(CreateAccessTask(7, kApprovedStateId, 1, kAutoGatewayId)), null);
 
             Assert.That(promotions, Is.Empty);
+        }
+
+        [Test]
+        public async Task BundledTaskWithTaskForThePlanner_IsNotPromoted()
+        {
+            List<(long Id, int StateId)> promotions = [];
+            WfHandler handler = CreateHandler(CreateApi(), promotions, bundling: true);
+            WfReqTask autoTask = CreateAccessTask(7, kApprovedStateId, 1, kAutoGatewayId);
+            WfReqTask manualTask = CreateAccessTask(8, kApprovedStateId, 2, kManualGatewayId);
+            WfReqTask notApprovedTask = CreateAccessTask(9, kInApprovalStateId, 3, kAutoGatewayId);
+            WfReqTask otherAutoTask = CreateAccessTask(10, kApprovedStateId, 4, kAutoGatewayId);
+            autoTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            manualTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            notApprovedTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-9-10");
+            otherAutoTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-9-10");
+
+            int promoted = await handler.CompletePlanningOfAutomaticRequestTasks(CreateTicket(autoTask, manualTask, notApprovedTask, otherAutoTask), null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.Zero);
+                Assert.That(promotions, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BundleOfAutoCompletingTasks_IsPromotedOnce()
+        {
+            List<(long Id, int StateId)> promotions = [];
+            WfHandler handler = CreateHandler(CreateApi(), promotions, bundling: true);
+            WfReqTask firstTask = CreateAccessTask(7, kApprovedStateId, 1, kAutoGatewayId);
+            WfReqTask secondTask = CreateAccessTask(8, kApprovedStateId, 2, kAutoGatewayId);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-7-8");
+            // the promotion of a bundled task moves the whole bundle, as PromoteReqTask does
+            handler.ReqTaskPromotionOverride = (reqTask, stateId) =>
+            {
+                promotions.Add((reqTask.Id, stateId));
+                firstTask.StateId = stateId;
+                secondTask.StateId = stateId;
+                return Task.CompletedTask;
+            };
+
+            int promoted = await handler.CompletePlanningOfAutomaticRequestTasks(CreateTicket(firstTask, secondTask), null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.EqualTo(1));
+                Assert.That(promotions, Is.EqualTo(kFirstTaskPlanned));
+            });
         }
 
         [Test]

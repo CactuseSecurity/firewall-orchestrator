@@ -33,6 +33,8 @@ namespace FWO.Services.Modelling
         private List<WfReqTask> DeleteAccessTaskList = [];
         private List<WfReqTask> DeleteObjectTasksList = [];
         private int taskNumber = 0;
+        // id of the dummy app role, which is no app object in the check of the label modelling mode of requests
+        private long requestDummyAppRoleId = 0;
         private List<WfReqElement> ReqElements = [];
 
         private ModellingVarianceResult varianceResult = new();
@@ -130,6 +132,35 @@ namespace FWO.Services.Modelling
         {
             AppLabelOfApp appLabel = new(userConfig.AppLabelKey, userConfig.AppLabelValueFormat, owner.ExtAppId);
             return !userConfig.LabelBasedModelling || ModellingConnectionHandler.FitsLabelModellingMode(conn, appLabel, userConfig.LabelModellingMode, dummyAppRoleId);
+        }
+
+        /// <summary>
+        /// Loads the id of the dummy app role for the check of the label modelling mode in requests (see
+        /// <see cref="HasLabelsNotFittingModeForLabelWriter"/>); not needed while label-based modelling is off.
+        /// </summary>
+        private async Task LoadDummyAppRoleIdForRequest()
+        {
+            if (!userConfig.LabelBasedModelling)
+            {
+                return;
+            }
+            List<ModellingAppRole> dummyAppRoles = await apiConnection.SendQueryAsync<List<ModellingAppRole>>(ModellingQueries.getDummyAppRole);
+            requestDummyAppRoleId = dummyAppRoles.FirstOrDefault()?.Id ?? 0;
+        }
+
+        /// <summary>
+        /// True if the rules of a connection are not requested on a management that writes labels, because its labels do not
+        /// fit the label modelling mode: the firewall writer refuses such rules (see LabelRuleStepPlanner), so the request
+        /// would only fail. The connection is flagged (<see cref="ConState.LabelsNotFittingMode"/>) until its owner adapts it.
+        /// </summary>
+        private bool HasLabelsNotFittingModeForLabelWriter(Management mgt, ModellingConnection conn)
+        {
+            if (!WritesLabels(mgt) || FitsLabelModellingMode(conn, requestDummyAppRoleId))
+            {
+                return false;
+            }
+            Log.WriteInfo(kLogCategory, $"Rules of connection {conn.Id} are not requested on management {mgt.Name}: its labels do not fit the label modelling mode.");
+            return true;
         }
 
         private bool HasForeignNonProdObjects(ModellingConnection conn)
@@ -256,6 +287,7 @@ namespace FWO.Services.Modelling
             await GetModelledRulesProductionState(new() { AnalyseRemainingRules = false, AllowWaitForRuleOwnerMapping = allowWait }, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);
             await GetDeletedConnections();
+            await LoadDummyAppRoleIdForRequest();
 
             TaskList = [];
             AddAccessTaskList = [];
@@ -282,7 +314,7 @@ namespace FWO.Services.Modelling
                     AnalyseConnectionLabelsForRequest(conn, mgt);
                     AnalyseServiceGroupsForRequest(conn, mgt);
                     AnalyseServicesForRequest(conn);
-                    if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
+                    if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
                     {
                         AnalyseConnectionForRequest(mgt, conn);
                     }

@@ -101,7 +101,8 @@ class TestNormalizeConfig:
         assert normalized.network_objects["label-approle-db&label-stage-prod"].obj_member_refs == ("10.0.2.10/31")
         assert allow_rule.rule_svc == "tcp/5432"
         assert (allow_rule.rule_name, allow_rule.rule_comment) == ("APP-1001", "FWOC1")
-        assert allow_rule.last_change_admin == "api-user"
+        # the author is not taken over, the database does not store it (no spurious rule changes)
+        assert allow_rule.last_change_admin is None
         assert allow_rule.rule_src_labels == [{"AppRole": "AR1001"}]
         assert allow_rule.rule_dst_labels == [{"AppRole": "AR1002", "Stage": "Prod"}]
 

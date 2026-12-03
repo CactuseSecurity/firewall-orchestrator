@@ -25,21 +25,31 @@ namespace FWO.Services.Workflow
         public async Task<int> CompletePlanningOfAutomaticRequestTasks(WfTicket ticket, WfReqTask? scopeTask)
         {
             List<WfReqTask> reqTasks = await SelectRequestTasksCompletingPlanning(ticket, scopeTask);
+            int promotedCount = 0;
             foreach (WfReqTask reqTask in reqTasks)
             {
-                await PromoteRequestTaskCompletingPlanning(reqTask, (int)stateMatrixDict.Matrices[reqTask.TaskType].PlanningLowestEndState!);
+                int planningEndState = PlanningEndState(reqTask);
+                // a task of a bundle is moved with the first promoted task of its bundle
+                if (reqTask.StateId >= planningEndState)
+                {
+                    continue;
+                }
+                await PromoteRequestTaskCompletingPlanning(reqTask, planningEndState);
+                promotedCount++;
             }
-            if (reqTasks.Count > 0)
+            if (promotedCount > 0)
             {
-                Log.WriteInfo(kCreateImplTasksLogTitle, $"Completed the planning of {reqTasks.Count} request tasks of ticket {ticket.Id} automatically.");
+                Log.WriteInfo(kCreateImplTasksLogTitle, $"Completed the planning of {promotedCount} request tasks of ticket {ticket.Id} automatically.");
             }
-            return reqTasks.Count;
+            return promotedCount;
         }
 
         /// <summary>
         /// The request tasks in scope whose planning completes automatically: they have passed the approval and are still
         /// in an active planning phase, they have implementation tasks, and the target of every implementation task (the
-        /// gateway of a rule task, the management of an object task) has the setting autoCompletePlanning.
+        /// gateway of a rule task, the management of an object task) has the setting autoCompletePlanning. A bundled task is
+        /// promoted together with the other tasks of its bundle, so it is selected only if each of them that is still below
+        /// the end of its planning meets these conditions as well.
         /// </summary>
         /// <param name="ticket">Ticket whose request tasks are checked.</param>
         /// <param name="scopeTask">Request task in the request task scope; null in the ticket scope.</param>
@@ -54,12 +64,43 @@ namespace FWO.Services.Workflow
             List<WfReqTask> selected = [];
             foreach (WfReqTask reqTask in candidates.OrderBy(task => task.TaskNumber))
             {
-                if (IsInActivePlanning(reqTask) && reqTask.ImplementationTasks.Count > 0 && await AllTargetsCompletePlanning(reqTask))
+                if (await CompletesPlanning(reqTask) && await BundleCompletesPlanning(reqTask))
                 {
                     selected.Add(reqTask);
                 }
             }
             return selected;
+        }
+
+        /// <summary>The end state of the active planning phase of a request task.</summary>
+        private int PlanningEndState(WfReqTask reqTask) => (int)stateMatrixDict.Matrices[reqTask.TaskType].PlanningLowestEndState!;
+
+        /// <summary>
+        /// Whether the planning of a request task completes automatically by itself: it has passed the approval and is in an
+        /// active planning phase, and all its implementation tasks are on targets with the setting autoCompletePlanning.
+        /// </summary>
+        private async Task<bool> CompletesPlanning(WfReqTask reqTask)
+        {
+            return IsInActivePlanning(reqTask) && reqTask.ImplementationTasks.Count > 0 && await AllTargetsCompletePlanning(reqTask);
+        }
+
+        /// <summary>
+        /// Whether the other tasks of the bundle of a request task complete their planning automatically as well: promoting
+        /// a bundled task also moves every other task of its bundle below that state (see <see cref="PromoteReqTask"/>), which
+        /// must not take a task past a planning that a person has to do, or past its approval.
+        /// </summary>
+        private async Task<bool> BundleCompletesPlanning(WfReqTask reqTask)
+        {
+            int planningEndState = PlanningEndState(reqTask);
+            IEnumerable<WfReqTask> movedMembers = GetBundledRequestTasks(reqTask).Where(member => member.Id != reqTask.Id && member.StateId < planningEndState);
+            foreach (WfReqTask member in movedMembers)
+            {
+                if (!await CompletesPlanning(member))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// <summary>Whether a request task has passed the approval and is below the end state of an active planning phase.</summary>

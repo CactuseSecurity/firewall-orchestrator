@@ -81,6 +81,33 @@ class TestFwConfigImportRuleLabel:
         assert importer.write_rule_label_assignments({10: build_rule()}, []) == (0, 0)
         label_api_call.call.assert_not_called()  # type: ignore[attr-defined]
 
+    def test_rule_diff_passes_only_rules_with_labels(self, label_api_call: FwoApiCall) -> None:
+        def get_rule_id(uid: str, before_update: bool = False) -> int:
+            return {"labelled": 1, "plain": 2}[uid] + (100 if before_update else 0)
+
+        uid2id_mapper = unittest.mock.MagicMock()
+        uid2id_mapper.get_rule_id.side_effect = get_rule_id
+        importer = FwConfigImportRuleLabel(label_api_call, IMPORT_ID)
+        importer.write_rule_label_assignments = unittest.mock.MagicMock(return_value=(1, 1))  # type: ignore[method-assign]
+        labelled = build_rule(src_labels=[{"Stage": "Prod"}])
+        rules = {"labelled": labelled, "plain": build_rule()}
+        uids = {"labelled", "plain"}
+
+        result = importer.write_rule_diff_label_assignments(uid2id_mapper, rules, rules, uids, uids)
+
+        assert result == (1, 1)
+        importer.write_rule_label_assignments.assert_called_once_with({1: labelled}, [101])
+
+    def test_rule_diff_ignores_removed_uids_missing_in_previous_rules(self, label_api_call: FwoApiCall) -> None:
+        uid2id_mapper = unittest.mock.MagicMock()
+        importer = FwConfigImportRuleLabel(label_api_call, IMPORT_ID)
+
+        result = importer.write_rule_diff_label_assignments(uid2id_mapper, {}, {}, set(), {"gone"})
+
+        assert result == (0, 0)
+        uid2id_mapper.get_rule_id.assert_not_called()
+        label_api_call.call.assert_not_called()  # type: ignore[attr-defined]
+
     def test_inserted_rule_versions_get_their_assignments_per_and_group(self, label_api_call: FwoApiCall) -> None:
         rule = build_rule(
             src_labels=[{"AppRole": "AR1"}],

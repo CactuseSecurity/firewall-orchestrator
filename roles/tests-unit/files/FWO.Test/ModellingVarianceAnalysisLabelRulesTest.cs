@@ -330,6 +330,34 @@ namespace FWO.Test
             Assert.That(tasks.Where(task => task.TaskType == nameof(WfTaskType.access)).Select(task => task.ManagementId), Is.EqualTo(new List<int?> { 2 }));
         }
 
+        /// <summary>
+        /// The rules of a connection whose labels do not fit the label modelling mode are not requested on a management that
+        /// writes labels, as the firewall writer would refuse them; with labels that fit the mode they are requested.
+        /// </summary>
+        [TestCase(LabelModellingMode.Standard, false)]
+        [TestCase(LabelModellingMode.AppBoundSide, true)]
+        public async Task Request_LabelsNotFittingTheMode_AreNotRequestedOnLabelWriter(LabelModellingMode mode, bool requested)
+        {
+            ModellingVarianceAnalysisTestApiConn api = new()
+            {
+                Managements = [new() { Id = 2, Name = "Guardicore", DeviceType = new() { Id = FirewallVendors.kGuardicoreManagement }, Devices = [new() { Id = 2 }] }]
+            };
+            SimulatedUserConfig userConfig = new()
+            {
+                RuleRecognitionOption = kRecognitionOption,
+                ModRolloutNatHeuristic = false,
+                LabelBasedModelling = true,
+                LabelModellingMode = mode
+            };
+            ModellingVarianceAnalysis analysis = new(api, new ExtStateHandler(ExtStateApiConnection), userConfig, Application, DefaultInit.DoNothing);
+            // labels without the App label of the app as source, app servers of the app as destination
+            ModellingConnection connection = Connection(c => c.SourceLabels = kSourceLabels);
+
+            List<WfReqTask> tasks = await analysis.AnalyseModelledConnectionsForRequest([connection]);
+
+            Assert.That(tasks.Exists(task => task.TaskType == nameof(WfTaskType.access)), Is.EqualTo(requested));
+        }
+
         /// <summary>The AND-groups of the labels of a connection side are compared with the label groups of the rule, in any order.</summary>
         [Test]
         public async Task LabelGroups_AreComparedAsSetsOfAndGroups()

@@ -205,7 +205,9 @@ def normalize_rule(
         rule_uid=rule.id,
         rule_implied=False,
         rule_type=RuleType.ACCESS,
-        last_change_admin=rule.author.username if rule.author is not None else None,
+        # the database does not store the last change admin yet, so a value would differ from the previous config
+        # read back from the database on every import (as for the other modules)
+        last_change_admin=None,
         last_hit=convert_last_hit(rule.last_hit),
         rule_comment=rule.comments or None,
         rule_src_labels=get_side_labels(rule.source, collector),

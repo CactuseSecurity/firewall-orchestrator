@@ -10,6 +10,7 @@ import pytest
 from fwo_exceptions import FwoImporterError, ImportInterruptionError
 from model_controllers.fwconfig_import import FwConfigImport
 from model_controllers.fwconfig_import_label import FwConfigImportLabel
+from model_controllers.fwconfig_import_rule_label import FwConfigImportRuleLabel
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from model_controllers.management_controller import ManagementController
 from models.fwconfig_normalized import FwConfigNormalized
@@ -612,6 +613,34 @@ class TestFixObjectsAndRules:
         }
         importer.fix_rules_in_db(["rule-1", "rule-2"])
         assert importer.import_state.state.stats.statistics.inconsistent_rule_delete_count == 2
+
+    def test_fix_rules_closes_label_assignments_of_labelled_rules(self, importer: FwConfigImport):
+        api_call_mock(importer).call.return_value = {
+            "data": {
+                "update_firewall_rule": {
+                    "returning": [
+                        {"rule_id": 1, "rule_src_labels": [{"Stage": "Prod"}], "rule_dst_labels": None},
+                        {"rule_id": 2, "rule_src_labels": None, "rule_dst_labels": None},
+                        {"rule_id": 3, "rule_src_labels": None, "rule_dst_labels": [{"OS": "Linux"}]},
+                    ]
+                }
+            }
+        }
+        with patch.object(FwConfigImportRuleLabel, "write_rule_label_assignments") as label_writer:
+            importer.fix_rules_in_db(["rule-1", "rule-2", "rule-3"])
+        label_writer.assert_called_once_with({}, [1, 3])
+
+    def test_fix_rules_without_labels_writes_no_label_change(self, importer: FwConfigImport):
+        api_call_mock(importer).call.return_value = {
+            "data": {
+                "update_firewall_rule": {
+                    "returning": [{"rule_id": 1, "rule_src_labels": None, "rule_dst_labels": None}]
+                }
+            }
+        }
+        with patch.object(FwConfigImportRuleLabel, "write_rule_label_assignments") as label_writer:
+            importer.fix_rules_in_db(["rule-1"])
+        label_writer.assert_not_called()
 
     def test_fix_rules_failure_raises(self, importer: FwConfigImport):
         api_call_mock(importer).call.side_effect = Exception("api down")

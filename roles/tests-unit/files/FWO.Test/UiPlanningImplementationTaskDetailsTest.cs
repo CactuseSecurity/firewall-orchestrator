@@ -514,6 +514,41 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
     }
 
     [Test]
+    public static async Task PlanningImplementationTaskDetails_ShowsTheNameOfADeletedGroupWithoutEditing()
+    {
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.group_delete.ToString(), StateId = 0 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            requestTask.TaskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        WfImplTask groupTask = new(requestTask, false)
+        {
+            Id = 21,
+            TaskNumber = 1,
+            TaskType = WfTaskType.group_delete.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "host-a", GroupName = "old-group", IpString = "10.0.0.1" }]
+        };
+        requestTask.ImplementationTasks = [groupTask];
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, requestTask.ImplementationTasks)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler));
+        AngleSharp.Dom.IElement nameValue = cut.FindAll("label")
+            .Single(label => label.TextContent.Trim() == context.Services.GetRequiredService<UserConfig>().GetText("name") + ":")
+            .ParentElement!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nameValue.TextContent, Does.Contain("old-group"));
+            Assert.That(nameValue.QuerySelectorAll("button"), Is.Empty);
+            Assert.That(cut.Markup, Does.Contain("host-a"));
+        });
+    }
+
+    [Test]
     public static async Task PlanningImplementationTaskDetails_SavesGroupAndTimeObjectNames()
     {
         WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.group_create.ToString() };

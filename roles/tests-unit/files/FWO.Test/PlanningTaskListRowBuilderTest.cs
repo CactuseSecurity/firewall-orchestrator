@@ -402,6 +402,30 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void Build_GroupDeleteImplementationTaskShowsItsGroupNameReadOnly()
+    {
+        WfImplTask groupImpl = new()
+        {
+            Id = 42,
+            TaskType = WfTaskType.group_delete.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "host-a", GroupName = "old-grp", IpString = "10.0.0.1" }]
+        };
+        WfReqTask groupRequest = new() { Id = 4, TaskType = WfTaskType.group_delete.ToString(), ImplementationTasks = [groupImpl] };
+        PlanningTaskListRowBuilder builder = CreateBuilder([groupRequest], true);
+
+        PlanningTaskListRow groupRow = builder.Build(Singles(groupRequest), TaskListTable.Address, PlanningTaskListMode.ImplementationTasks)
+            .Single(row => row.Id == 42);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("old-grp"));
+            // the name identifies the group to delete
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).CanEdit, Is.False);
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Values, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
     public void Build_BundleShowsOneRequestRowWithImplementationTasksOfAllItsTasks()
     {
         WfImplTask bundleImpl = AccessImplTask(71, 7);

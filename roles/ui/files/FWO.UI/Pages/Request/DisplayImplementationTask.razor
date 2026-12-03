@@ -70,6 +70,16 @@
                                 </div>
                             </div>
                         </div>
+                        @if(PlanningImplTaskDisplayLogic.ShowsGroupName(WfHandler.ActImplTask))
+                        {
+                            @* group tasks are management object tasks, they show the group besides the management *@
+                            <div class="col-sm-6">
+                                <div class="form-group row">
+                                    <label class="col-sm-2 col-form-label col-form-label-sm">@(userConfig.GetText("name"))*:</label>
+                                    <label class="col-sm-10 border bg-secondary">@actGrpName</label>
+                                </div>
+                            </div>
+                        }
                     }
                     else if(WfHandler.ActImplTask.TaskType == WfTaskType.new_interface.ToString())
                     {
@@ -111,16 +121,6 @@
                                         </div>
                                     }
                                 }
-                            </div>
-                        </div>
-                    }
-                    else if(WfHandler.ActImplTask.TaskType == WfTaskType.group_create.ToString()
-                        || WfHandler.ActImplTask.TaskType == WfTaskType.group_modify.ToString())
-                    {
-                        <div class="col-sm-6">
-                            <div class="form-group row">
-                                <label class="col-sm-2 col-form-label col-form-label-sm">@(userConfig.GetText("name"))*:</label>
-                                <label class="col-sm-10 border bg-secondary">@actGrpName</label>
                             </div>
                         </div>
                     }
@@ -410,7 +410,8 @@
                 actOwner = WfHandler.ActReqTask.Owners.FirstOrDefault()?.Owner;
                 oldOwner = actOwner;
                 newOwnerAssigned = false;
-                actGrpName = WfHandler.ActReqTask.GetAddInfoValue(AdditionalInfoKeys.GrpName);
+                // as in the planning views: the group of the elements, else the group ordered by the request task
+                actGrpName = PlanningImplTaskDisplayLogic.GroupName(WfHandler.ActImplTask, WfHandler.ActReqTask);
             }
         }
         catch (Exception exception)

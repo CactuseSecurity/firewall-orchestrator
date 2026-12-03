@@ -131,7 +131,7 @@ namespace FWO.Middleware.Client
             return await ExecuteAllPagesAsync<string>(offset => BuildPagedGetRequest("Group/OwnMemberships", offset, addEmptyBody: false));
         }
 
-        public async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
+        public virtual async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
         {
             return await ExecuteAllPagesAsync<GroupGetReturnParameters>(offset => BuildPagedGetRequest("Group", offset, addEmptyBody: false));
         }

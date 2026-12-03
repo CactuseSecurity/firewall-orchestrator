@@ -82,12 +82,13 @@
                             @ImplementationElementValue(userConfig.GetText("services"), implementationTask, ElemFieldType.service)
                         </div>
                     }
-                    else if (implementationTask.TaskType == WfTaskType.group_create.ToString()
-                        || implementationTask.TaskType == WfTaskType.group_modify.ToString())
+                    else if (PlanningImplTaskDisplayLogic.ShowsGroupName(implementationTask))
                     {
+                        @* the name of a deleted group identifies it, so it is not changed *@
                         <div class="form-group row">
                             @ReadOnlyValue(userConfig.GetText("name"), GroupName(implementationTask), "col-xl-6 col-lg-6 mb-2",
-                                CanEditImplementationTask(implementationTask) ? () => OpenNameEditor(implementationTask) : null)
+                                CanEditImplementationTask(implementationTask) && PlanningImplTaskDisplayLogic.HasEditableName(implementationTask)
+                                    ? () => OpenNameEditor(implementationTask) : null)
                         </div>
                         <div class="form-group row">
                             @ImplementationMembersValue(implementationTask)

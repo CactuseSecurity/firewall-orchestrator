@@ -353,7 +353,7 @@ namespace FWO.Ui.Services
             Func<Task>? editName = canEdit && PlanningImplTaskDisplayLogic.HasEditableName(implementationTask)
                 ? () => implActions.EditName(implementationTask, requestTask)
                 : null;
-            if (PlanningImplTaskDisplayLogic.IsGroupTask(implementationTask))
+            if (PlanningImplTaskDisplayLogic.ShowsGroupName(implementationTask))
             {
                 cells[ApprovalTaskListRowBuilder.kObject] = Cell(PlanningImplTaskDisplayLogic.GroupName(implementationTask, requestTask), editName);
                 cells[ApprovalTaskListRowBuilder.kContent] = GroupMembers(implementationTask);

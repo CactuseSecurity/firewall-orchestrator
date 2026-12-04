@@ -95,6 +95,12 @@ testkeys: no
 # development, test and demo installations. It is created automatically with testkeys=yes and can be
 # requested explicitly with -e add_demo_data=yes.
 add_demo_data: "{{ testkeys | default(false) | bool }}"
+# A database upgrade also runs the upgrade scripts that are older than the installed version but were never applied,
+# e.g. a script develop added below the version of a feature branch, and those whose file changed since they were
+# applied (compared by sha256). Only on test installations by default: in releases
+# such a script can be a hotfix of an older line that the newer line solved differently. Without it, the upgrade lists
+# these scripts in a warning. Can be set with -e "db_upgrade_run_missed_scripts=true".
+db_upgrade_run_missed_scripts: "{{ testkeys | default(false) | bool }}"
 api_docu: false
 force_install: false
 allowRepoChangesForRedhat: false
@@ -251,7 +257,7 @@ internalca_ip_literal_pattern: '^[0-9]{1,3}(\.[0-9]{1,3}){3}$|:'
 # internalca_ip_names_input in the task's vars and read the result here. It returns a
 # space separated string - an IP literal can never contain a space - so callers split it.
 # ansible.utils/netcommon (the ipaddr filter) is deliberately not used: neither collection
-# is pinned in collections/requirements.yml, and adding a dependency to the installer for
+# is pinned in installer/collections/requirements.yml, and adding a dependency to the installer for
 # this would be out of proportion.
 internalca_canonical_ip_names: >-
   {%- set canonical = [] -%}

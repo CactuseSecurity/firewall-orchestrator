@@ -212,9 +212,9 @@ namespace FWO.Test
         {
             SettingsResponsiblesTestApiConn apiConn = new();
             apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10, AllowRecertification = true });
-            apiConn.GenericKeyConfigs.Add(new GenericKeyConfig { DevTypId = 33, DeviceType = new DeviceType { Name = "Skyhigh Web Gateway", Version = "12ff" } });
+            apiConn.GenericKeyConfigs.Add(new GenericKeyConfig { DevTypId = 35, DeviceType = new DeviceType { Name = "Skyhigh Web Gateway", Version = "12ff" } });
             apiConn.GenericKeyConfigs.Add(new GenericKeyConfig { DevTypId = 40 });
-            apiConn.GenericDevTypes.Add(new GenericRecertDevType { OwnerResponsibleTypeId = 10, DevTypId = 33 });
+            apiConn.GenericDevTypes.Add(new GenericRecertDevType { OwnerResponsibleTypeId = 10, DevTypId = 35 });
             return apiConn;
         }
 
@@ -236,7 +236,7 @@ namespace FWO.Test
             List<object> devTypes = (List<object>)variables!.GetType().GetProperty("devTypes")!.GetValue(variables)!;
             Assert.Multiple(() =>
             {
-                Assert.That(preselected.Select(keyConfig => keyConfig.DevTypId), Is.EqualTo([33]));
+                Assert.That(preselected.Select(keyConfig => keyConfig.DevTypId), Is.EqualTo([35]));
                 Assert.That(variables.GetType().GetProperty("ownerResponsibleTypeId")!.GetValue(variables), Is.EqualTo(10));
                 Assert.That(devTypes, Has.Count.EqualTo(2));
             });

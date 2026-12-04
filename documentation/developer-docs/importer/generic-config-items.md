@@ -68,7 +68,7 @@ Key configuration columns:
 No UI or report change is needed: reports and the recertification page show the core fields and the reportable
 attributes from the key configuration.
 
-## Skyhigh Web Gateway (device type 33)
+## Skyhigh Web Gateway (device type 35)
 
 The module `skyhighwebgateway12ff` uses the Konfigurator REST API (`https://<host>:<port>/Konfigurator/REST/`):
 login with basic auth, list the top-level rule sets, export each rule set and log out. Each rule becomes one item:

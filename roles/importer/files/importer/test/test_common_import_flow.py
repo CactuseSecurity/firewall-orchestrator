@@ -576,6 +576,7 @@ class TestModulePackageName:
             ("Azure", "2022ff", True),
             ("Generic Firewall Management", "1.0", True),
             ("OPNsense standalone", "25ff", True),
+            ("Skyhigh Web Gateway", "12ff", True),
             (SUPPORTED_TYPE_NAME, SUPPORTED_TYPE_VERSION, True),
             (UNSUPPORTED_TYPE_NAME, UNSUPPORTED_TYPE_VERSION, False),
             ("DummyRouter Management", "1", False),

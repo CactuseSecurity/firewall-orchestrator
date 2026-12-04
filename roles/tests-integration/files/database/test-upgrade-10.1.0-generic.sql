@@ -43,12 +43,12 @@ BEGIN
         RAISE EXCEPTION 'unique index of active generic config items missing';
     END IF;
 
-    IF (SELECT count(*) FROM stm_dev_typ WHERE dev_typ_id = 33 AND dev_typ_name = 'Skyhigh Web Gateway') <> 1 THEN
+    IF (SELECT count(*) FROM stm_dev_typ WHERE dev_typ_id = 35 AND dev_typ_name = 'Skyhigh Web Gateway') <> 1 THEN
         RAISE EXCEPTION 'Skyhigh device type missing';
     END IF;
     -- Skyhigh rules have no last use and no attributes worth an extra column, the core columns show the rule
     IF (SELECT count(*) FROM generic.device_type_key_config
-        WHERE dev_typ_id = 33 AND owner_match = 'ext_id' AND NOT has_last_used AND reportable_fields = '{}') <> 1 THEN
+        WHERE dev_typ_id = 35 AND owner_match = 'ext_id' AND NOT has_last_used AND reportable_fields = '{}') <> 1 THEN
         RAISE EXCEPTION 'Skyhigh key configuration missing, duplicated or unexpected';
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -112,15 +112,15 @@ BEGIN
     EXCEPTION WHEN check_violation THEN
         NULL;
     END;
-    INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 33);
+    INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 35);
     BEGIN
-        INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 33);
+        INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 35);
         RAISE EXCEPTION 'a device type was assigned twice to one responsible type';
     EXCEPTION WHEN unique_violation THEN
         NULL;
     END;
     BEGIN
-        INSERT INTO generic.device_type_key_config (dev_typ_id) VALUES (33);
+        INSERT INTO generic.device_type_key_config (dev_typ_id) VALUES (35);
         RAISE EXCEPTION 'a second key configuration for a device type was accepted';
     EXCEPTION WHEN unique_violation THEN
         NULL;

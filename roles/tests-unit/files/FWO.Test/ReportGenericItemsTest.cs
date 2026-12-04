@@ -17,11 +17,11 @@ namespace FWO.Test
 
         private static SimulatedGenericApiConnection CreateApi()
         {
-            GenericItemManagement proxy = new() { Id = 1, Name = "proxy-1", DevTypId = 33 };
-            GenericItemManagement other = new() { Id = 2, Name = "proxy-2", DevTypId = 33 };
+            GenericItemManagement proxy = new() { Id = 1, Name = "proxy-1", DevTypId = 35 };
+            GenericItemManagement other = new() { Id = 2, Name = "proxy-2", DevTypId = 35 };
             return new SimulatedGenericApiConnection
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 33, HasLastUsed = true, ReportableFields = ["pool"] }],
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 35, HasLastUsed = true, ReportableFields = ["pool"] }],
                 Managements = [proxy, other],
                 Items =
                 [

@@ -1,5 +1,5 @@
 # the demo owner data also lets main responsibles (type 1) recertify the proxy rules of the
-# Skyhigh demo management (device type 33, generic recertification)
+# Skyhigh demo management (device type 35, generic recertification)
 - name: adding demo owner data
 
   postgresql_query:
@@ -28,7 +28,7 @@
             ON CONFLICT DO NOTHING;
 
         INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id)
-            VALUES    (1, 33)
+            VALUES    (1, 35)
             ON CONFLICT DO NOTHING;
 
         INSERT INTO owner_network (owner_id, name, ip, ip_end)

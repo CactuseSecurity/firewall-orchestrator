@@ -113,7 +113,7 @@
           DO $do$ BEGIN
           IF NOT EXISTS (SELECT * FROM management WHERE mgm_name='{{ demo_skyhigh_name }}') THEN
           insert into management (dev_typ_id,mgm_name,import_credential_id,ssh_hostname,ssh_port,do_not_import)
-          VALUES (33,'{{ demo_skyhigh_name }}',
+          VALUES (35,'{{ demo_skyhigh_name }}',
             (select id from credential where credential_name='credential_skyhigh_demo'),
             '127.0.0.1',{{ demo_skyhigh_mock_port }},{{ do_not_import }});
           END IF; END $do$

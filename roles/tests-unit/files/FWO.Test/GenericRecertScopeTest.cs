@@ -39,13 +39,13 @@ namespace FWO.Test
         {
             ScopeApiConnection api = new()
             {
-                Assignments = [new() { OwnerResponsibleTypeId = 1, DevTypId = 40 }, new() { OwnerResponsibleTypeId = 1, DevTypId = 33 }, new() { OwnerResponsibleTypeId = 2, DevTypId = 33 }]
+                Assignments = [new() { OwnerResponsibleTypeId = 1, DevTypId = 40 }, new() { OwnerResponsibleTypeId = 1, DevTypId = 35 }, new() { OwnerResponsibleTypeId = 2, DevTypId = 35 }]
             };
 
             Dictionary<int, List<int>> devTypes = await new GenericRecertScopeService(api).GetDevTypesByResponsibleType();
 
-            Assert.That(devTypes[1], Is.EqualTo([33, 40]));
-            Assert.That(devTypes[2], Is.EqualTo([33]));
+            Assert.That(devTypes[1], Is.EqualTo([35, 40]));
+            Assert.That(devTypes[2], Is.EqualTo([35]));
         }
 
         [Test]
@@ -53,7 +53,7 @@ namespace FWO.Test
         {
             ScopeApiConnection api = new();
 
-            await new GenericRecertScopeService(api).SetDevTypes(5, [33, 33, 40]);
+            await new GenericRecertScopeService(api).SetDevTypes(5, [35, 35, 40]);
 
             (string query, object? variables) = api.Calls.Single();
             List<object> devTypes = (List<object>)variables!.GetType().GetProperty("devTypes")!.GetValue(variables)!;
@@ -71,16 +71,16 @@ namespace FWO.Test
         {
             List<GenericKeyConfig> keyConfigs =
             [
-                new() { DevTypId = 33, DeviceType = new DeviceType { Name = "Skyhigh Web Gateway", Version = "12ff" } },
+                new() { DevTypId = 35, DeviceType = new DeviceType { Name = "Skyhigh Web Gateway", Version = "12ff" } },
                 new() { DevTypId = 40 }
             ];
 
-            Assert.That(GenericRecertScopeService.DisplayDevTypes([33, 40, 99], keyConfigs), Is.EqualTo("Skyhigh Web Gateway 12ff, 40, 99"));
+            Assert.That(GenericRecertScopeService.DisplayDevTypes([35, 40, 99], keyConfigs), Is.EqualTo("Skyhigh Web Gateway 12ff, 40, 99"));
             Assert.That(GenericRecertScopeService.DisplayDevTypes([], keyConfigs), Is.Empty);
         }
 
         [TestCase(new int[0], "{}")]
-        [TestCase(new[] { 33, 40 }, "{33,40}")]
+        [TestCase(new[] { 35, 40 }, "{35,40}")]
         public void Jwt_AlwaysCarriesGenericRecertDevTypes(int[] devTypIds, string expectedClaim)
         {
             using RSA rsa = RSA.Create(2048);

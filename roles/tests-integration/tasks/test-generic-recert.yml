@@ -12,7 +12,7 @@
   set_fact:
     generic_fixture: "generic{{ test_postfix }}"
     generic_graphql_url: https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/v1/graphql
-    generic_skyhigh_dev_typ_id: 33
+    generic_skyhigh_dev_typ_id: 35
     generic_other_dev_typ_id: 30
     generic_insert_recert: >-
       mutation addGenericRecertifications($recertifications: [generic_recertification_insert_input!]!) {

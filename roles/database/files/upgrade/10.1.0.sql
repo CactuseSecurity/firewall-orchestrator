@@ -122,10 +122,10 @@ CREATE INDEX IF NOT EXISTS idx_generic_responsible_type_dev_type_dev_typ_id ON g
 
 -- Skyhigh Web Gateway as first generic device type
 insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
-    VALUES (33,'Skyhigh Web Gateway','12ff','Skyhigh Security','',false,true,false) ON CONFLICT DO NOTHING;
+    VALUES (35,'Skyhigh Web Gateway','12ff','Skyhigh Security','',false,true,false) ON CONFLICT DO NOTHING;
 
 insert into generic.device_type_key_config (dev_typ_id, owner_match, has_last_used, reportable_fields)
-    VALUES (33, 'ext_id', false, '{}') ON CONFLICT (dev_typ_id) DO NOTHING;
+    VALUES (35, 'ext_id', false, '{}') ON CONFLICT (dev_typ_id) DO NOTHING;
 
 -- make the generic report types (61 items, 62 recertification, 63 unused items) available
 -- without touching any other customized entry of the list

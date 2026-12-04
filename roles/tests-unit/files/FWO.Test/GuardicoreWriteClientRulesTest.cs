@@ -31,7 +31,7 @@ namespace FWO.Test
         private static readonly List<string> kIcmpRuleDeleted = [$"{kRuleDeletePath}/r-icmp"];
         private static readonly List<string> kBothRulesDeleted = [$"{kRuleDeletePath}/r-tcp", $"{kRuleDeletePath}/r-udp"];
         private static readonly List<string> kBothRulesUndeletedInReverse = [$"{kRuleUndeletePath}/r-udp", $"{kRuleUndeletePath}/r-tcp"];
-        private static readonly List<string> kTcpRuleReverted = [$"POST {kRulesPath}/revert/r-tcp"];
+        private static readonly List<string> kTcpRuleReverted = [$"{Method.Post} {kRulesPath}/revert/r-tcp"];
 
         private static FirewallWriteContext Context() =>
             FirewallWriteTestSupport.Context(FirewallVendors.kGuardicoreManagement) with { ConnectionMarker = kMarker, ExtAppId = "APP-1" };

@@ -46,12 +46,10 @@ namespace FWO.Test
             {"id":"lab-1","dynamic_criteria":[
               {"id":"c1","field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32","source":"User"},
               {"id":"c2","field":"os_info","op":"EQUALS","argument":"Linux"},
-              {"id":"c3","compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]},
               {"id":"c4","field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16","read_only":true,"source":"Worksite"}]}
             """;
         private const string kUpdateJson =
             """[{"key":"AppRole","value":"AR1","criteria":[{"field":"os_info","op":"EQUALS","argument":"Linux"},""" +
-            """{"compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]},""" +
             """{"field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16"},""" +
             """{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.9.9.9/32"}]}]""";
 
@@ -192,6 +190,25 @@ namespace FWO.Test
         {
             string update = GuardicoreLabelCriteria.UpdateJson("AppRole", "AR1", JsonNode.Parse(kLabelJson)!, kHostAndThreeNines.Skip(1));
             Assert.That(JsonNode.DeepEquals(JsonNode.Parse(update), JsonNode.Parse(kUpdateJson)), Is.True, update);
+        }
+
+        [Test]
+        public void CompoundCriteria_AreDetectedAndNeverWritten()
+        {
+            JsonNode compound = JsonNode.Parse("""{"dynamic_criteria":[{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32"},""" +
+                """{"id":"c3","compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]}]}""")!;
+            JsonNode emptyCompound = JsonNode.Parse("""{"dynamic_criteria":[{"field":"name","op":"EQUALS","argument":"web","compound_criteria":[]}]}""")!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(compound), Is.True);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(emptyCompound), Is.False);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(JsonNode.Parse(kLabelJson)), Is.False);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(null), Is.False);
+                Assert.That(() => GuardicoreLabelCriteria.UpdateJson("AppRole", "AR1", compound, []),
+                    Throws.TypeOf<FirewallWriteException>().With.Property(nameof(FirewallWriteException.Error)).With.Property(nameof(FirewallWriteError.Kind)).EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(() => GuardicoreLabelCriteria.AssetAssignmentJson("App", "APP-1", compound, ["a-1"]), Throws.TypeOf<FirewallWriteException>());
+                Assert.That(GuardicoreLabelCriteria.UpdateJson("Stage", "Prod", emptyCompound, []), Does.Not.Contain("compound_criteria"));
+            });
         }
 
         [Test]

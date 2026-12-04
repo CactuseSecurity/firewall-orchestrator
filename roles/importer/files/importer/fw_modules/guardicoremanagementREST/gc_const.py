@@ -67,16 +67,30 @@ class GcSection(NamedTuple):
     name: str
 
 
-# the policy sections in the order Guardicore lists (and evaluates) them; the section number keeps the alphabetical
-# order of the rulebases equal to this order
+# the policy sections in the order the Centra API v4 lists them; the section number keeps the alphabetical order of the
+# rulebases equal to this order. The Authenticate sections were numbered in with FWO 10.0.1, which renamed the rulebases of
+# the later sections (e.g. "04 Allow" became "05 Allow") on the first import after the upgrade.
 GC_SECTIONS: dict[str, GcSection] = {
     "OVERRIDE_ALLOW": GcSection(1, "Override Allow"),
-    "OVERRIDE_ALERT": GcSection(2, "Override Alert"),
-    "OVERRIDE_BLOCK": GcSection(3, "Override Block"),
-    "ALLOW": GcSection(4, "Allow"),
-    "ALERT": GcSection(5, "Alert"),
-    "BLOCK": GcSection(6, "Block"),
+    "OVERRIDE_AUTHENTICATE": GcSection(2, "Override Authenticate"),
+    "OVERRIDE_ALERT": GcSection(3, "Override Alert"),
+    "OVERRIDE_BLOCK": GcSection(4, "Override Block"),
+    "ALLOW": GcSection(5, "Allow"),
+    "AUTHENTICATE": GcSection(6, "Authenticate"),
+    "ALERT": GcSection(7, "Alert"),
+    "BLOCK": GcSection(8, "Block"),
 }
+
+# rule states: a rule that is created, modified or deleted in Centra keeps its state until the next policy revision
+GC_RULE_STATE_CREATED = "CREATED"
+GC_RULE_STATE_MODIFIED = "MODIFIED"
+GC_RULE_STATE_DELETED = "DELETED"
+
+# the protocols of a rule that names none, as the Centra API v4 documents the default
+GC_DEFAULT_IP_PROTOCOLS = ("TCP", "UDP")
+# the network profile of a rule that names none: the rule applies in the corporate network
+GC_DEFAULT_NETWORK_PROFILE = "CORPORATE"
+GC_WORKSITE_ATTRIBUTE = "worksite"
 
 GC_ACTION_ALLOW = "ALLOW"
 GC_ACTION_ALLOW_AND_ENCRYPT = "ALLOW_AND_ENCRYPT"

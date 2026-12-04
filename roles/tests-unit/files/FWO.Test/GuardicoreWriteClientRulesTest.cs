@@ -78,6 +78,7 @@ namespace FWO.Test
                 (Method.Get, kLabelsPath) => FirewallWriteTestSupport.Ok(labels),
                 (Method.Get, kRulesPath) => FirewallWriteTestSupport.Ok(ruleList.ToJsonString()),
                 (Method.Post, kRulesPath) => FirewallWriteTestSupport.Ok("""{"id":"new-rule"}"""),
+                (Method.Post, kRevisionsPath) => FirewallWriteTestSupport.Ok("""{"revision":21}"""),
                 _ => FirewallWriteTestSupport.Ok("{}")
             };
             return simulation;
@@ -462,12 +463,113 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow APP-1234"), Is.True);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow"), Is.True);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allow APP-1234"), Is.True);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allow"), Is.True);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow APP-1234"), Is.True, "imported before the upgrade to 10.0.1");
                 Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("01 Override Allow APP-1234"), Is.False);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Alert APP-1234"), Is.False);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allowed"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Override Block APP-1234"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("07 Alert APP-1234"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allowed"), Is.False);
             });
+        }
+
+        /// <summary>
+        /// The revision only publishes the rulesets the task changed (here the ruleset of the new rules and the one of a
+        /// deleted rule of the connection), so changes others made in the Centra UI stay unpublished; the step names the revision.
+        /// </summary>
+        [Test]
+        public async Task Publish_IncludesOnlyTheChangedRulesetsAndNamesTheRevision()
+        {
+            JsonObject otherRuleset = OtherRule("r-old", "ICMP");
+            otherRuleset["ruleset_name"] = "OLD-APP";
+            FirewallSimulation simulation = Simulation([otherRuleset]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
+
+            JsonNode publish = JsonNode.Parse(Calls(simulation, Method.Post, kRevisionsPath).Single().Body!)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(publish["rulesets"]!.AsArray().Select(ruleset => ruleset!.GetValue<string>()), Is.EqualTo((List<string>)["APP-1", "OLD-APP"]));
+                Assert.That(publish["comments"]!.GetValue<string>(), Does.Contain("FWO ticket 3"));
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message,
+                    Is.EqualTo("Published revision 21 of the rulesets APP-1, OLD-APP."));
+            });
+        }
+
+        /// <summary>A changed rule without ruleset cannot be named in a revision, so the revision publishes all changes and the step says so.</summary>
+        [Test]
+        public async Task Publish_AfterChangingARuleWithoutRuleset_PublishesAllChanges()
+        {
+            FirewallSimulation simulation = Simulation([OtherRule("r-old", "ICMP")]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
+
+            JsonNode publish = JsonNode.Parse(Calls(simulation, Method.Post, kRevisionsPath).Single().Body!)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(publish["rulesets"], Is.Null);
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message, Does.Contain("all unpublished rule changes"));
+            });
+        }
+
+        /// <summary>
+        /// A rule of the connection deleted in the Centra UI but not yet published counts as absent: the rule is created
+        /// again instead of being found unchanged while the next revision deletes it, and the deleted rule is not deleted twice.
+        /// </summary>
+        [Test]
+        public async Task RuleDeletedButNotPublished_IsWrittenAgain()
+        {
+            JsonObject deleted = WrittenTcpRule("r-tcp");
+            deleted["state"] = "DELETED";
+            JsonObject udp = WrittenTcpRule("r-udp");
+            udp["ip_protocols"] = new JsonArray("UDP");
+            udp["ports"] = new JsonArray(53);
+            FirewallSimulation simulation = Simulation([deleted, udp]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
+
+            List<JsonNode> created = [.. Calls(simulation, Method.Post, kRulesPath).Select(request => JsonNode.Parse(request.Body!)!)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(created.Select(rule => rule["ip_protocols"]![0]!.GetValue<string>()), Is.EqualTo((List<string>)["TCP"]));
+                Assert.That(Calls(simulation, Method.Post, $"{kRuleDeletePath}/r-tcp"), Is.Empty);
+                Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Has.Count.EqualTo(1));
+            });
+        }
+
+        /// <summary>A replace resets the fields it is not given, so a rule that differs in them is replaced, unless they hold the reset values.</summary>
+        [Test]
+        public void Matches_ComparesTheFieldsAReplaceResets()
+        {
+            JsonObject target = WrittenTcpRule("x");
+            JsonObject withResetValues = WrittenTcpRule("r");
+            withResetValues["exclude_ports"] = new JsonArray();
+            withResetValues["exclude_port_ranges"] = new JsonArray();
+            withResetValues["icmp_matches"] = new JsonArray();
+            withResetValues["network_profile"] = "CORPORATE";
+            withResetValues["attributes"] = new JsonObject();
+            withResetValues["scope"] = new JsonArray();
+            Assert.Multiple(() =>
+            {
+                Assert.That(GuardicoreRules.Matches(withResetValues, target), Is.True);
+                Assert.That(GuardicoreRules.Matches(WithField("exclude_ports", new JsonArray(65012)), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("exclude_port_ranges", new JsonArray(new JsonObject { ["start"] = 1, ["end"] = 9 })), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("icmp_matches", new JsonArray(new JsonObject { ["icmp_type"] = 8 })), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("network_profile", "BOTH_NETWORKS"), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("attributes", new JsonObject { ["worksite"] = "ws-1" }), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("scope", new JsonArray(new JsonObject { ["id"] = "lab-9" })), target), Is.False);
+                Assert.That(GuardicoreRules.Matches(WithField("attributes", new JsonObject { ["worksite"] = "" }), target), Is.True, "an empty attribute");
+            });
+        }
+
+        private static JsonObject WithField(string field, JsonNode value)
+        {
+            JsonObject rule = WrittenTcpRule("r");
+            rule[field] = value;
+            return rule;
         }
 
         [Test]

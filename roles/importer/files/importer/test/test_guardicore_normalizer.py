@@ -80,9 +80,9 @@ class TestNormalizeConfig:
     def test_normalizes_fixture(self, management_controller: ManagementController) -> None:
         normalized = normalize_config(GuardicoreConfig.model_validate(load_native_config()), management_controller)
 
-        assert [rulebase.name for rulebase in normalized.rulebases] == ["03 Override Block", "04 Allow APP-1001"]
+        assert [rulebase.name for rulebase in normalized.rulebases] == ["04 Override Block", "05 Allow APP-1001"]
         links = normalized.gateways[0].RulebaseLinks
-        assert [link.to_rulebase_uid for link in links] == ["03 Override Block", "04 Allow APP-1001"]
+        assert [link.to_rulebase_uid for link in links] == ["04 Override Block", "05 Allow APP-1001"]
         assert normalized.gateways[0].Uid == "Mock Management"
 
         web_label = normalized.network_objects["label-approle-web"]

@@ -60,7 +60,7 @@ def get_ruleset_name(rule: GcRule) -> str:
 
 def get_rulebase_name(rule: GcRule) -> str:
     """
-    Name the rulebase of a rule after its section and ruleset (app), e.g. "04 Allow APP-1234".
+    Name the rulebase of a rule after its section and ruleset (app), e.g. "05 Allow APP-1234".
 
     The leading section number keeps the order of the rulebases equal to the Guardicore evaluation order.
     """
@@ -93,8 +93,8 @@ def get_ruleset_pattern(ruleset_format: str) -> re.Pattern[str]:
 def get_rulebase_sort_key(rule: GcRule, common_service_pattern: re.Pattern[str]) -> tuple[int, bool, str]:
     """
     Order the rulebases by section, within a section the rulesets of common services (named by the common service
-    ruleset format) first, then alphabetically by ruleset, e.g. "04 Allow ComSvc COM-1613" before
-    "04 Allow Exchange (COM-1611)".
+    ruleset format) first, then alphabetically by ruleset, e.g. "05 Allow ComSvc COM-1613" before
+    "05 Allow Exchange (COM-1611)".
     """
     ruleset_name = get_ruleset_name(rule)
     is_common_service = common_service_pattern.fullmatch(ruleset_name) is not None
@@ -117,6 +117,55 @@ def convert_last_hit(last_hit: int | None) -> str | None:
     if last_hit is None:
         return None
     return datetime.fromtimestamp(last_hit / MILLISECONDS_PER_SECOND, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+def get_rule_scope_note(rule: GcRule) -> str | None:
+    """
+    Name the restrictions of where a rule applies that the normalized rule cannot express: a network profile other than
+    the corporate network and the worksite, e.g. "network profile: BOTH_NETWORKS; worksite: ws-1"; None for none.
+    """
+    notes: list[str] = []
+    network_profile = (rule.network_profile or "").strip()
+    if network_profile and network_profile.upper() != gc_const.GC_DEFAULT_NETWORK_PROFILE:
+        notes.append(f"network profile: {network_profile}")
+    worksite = rule.attributes.get(gc_const.GC_WORKSITE_ATTRIBUTE)
+    if worksite:
+        notes.append(f"worksite: {worksite}")
+    return "; ".join(notes) if notes else None
+
+
+def get_rule_comment(rule: GcRule) -> str | None:
+    """Return the comment of a rule, followed by its scope restrictions in brackets (see get_rule_scope_note)."""
+    comment = (rule.comments or "").strip()
+    scope_note = get_rule_scope_note(rule)
+    if scope_note is None:
+        return comment or None
+    return f"{comment} [{scope_note}]".strip()
+
+
+def get_rules_to_import(rules: list[GcRule]) -> list[GcRule]:
+    """
+    Return the rules Centra enforces, ordered by creation time and id, and log the rules with unpublished changes.
+
+    Centra keeps a created, modified or deleted rule in the rule list with its state until the next policy revision.
+    Created rules are not enforced yet and are left out. Deleted rules are still enforced and are imported. Modified
+    rules are imported with their unpublished content, as the API offers no call for the published one.
+    Centra has no rule position within a section (the API names none and sorts the list by section only), so the rules
+    are sorted by creation time to keep their order stable between imports.
+    """
+    ids_by_state: dict[str, list[str]] = {}
+    for rule in rules:
+        ids_by_state.setdefault((rule.state or "").upper(), []).append(rule.id)
+    unpublished_notes = {
+        gc_const.GC_RULE_STATE_CREATED: "created but not yet published, leaving them out",
+        gc_const.GC_RULE_STATE_MODIFIED: "modified but not yet published, importing their unpublished content",
+        gc_const.GC_RULE_STATE_DELETED: "deleted but not yet published, importing them as still enforced",
+    }
+    for state, note in unpublished_notes.items():
+        if state in ids_by_state:
+            FWOLogger.warning(f"Guardicore rules {', '.join(ids_by_state[state])} are {note}")
+    enforced = [rule for rule in rules if (rule.state or "").upper() != gc_const.GC_RULE_STATE_CREATED]
+    return sorted(enforced, key=lambda rule: rule.get_creation_order())
 
 
 def resolve_label_key_value(label_ref: GcLabelRef, collector: GcNetworkObjectCollector) -> tuple[str, str] | None:
@@ -209,7 +258,7 @@ def normalize_rule(
         # read back from the database on every import (as for the other modules)
         last_change_admin=None,
         last_hit=convert_last_hit(rule.last_hit),
-        rule_comment=rule.comments or None,
+        rule_comment=get_rule_comment(rule),
         rule_src_labels=get_side_labels(rule.source, collector),
         rule_dst_labels=get_side_labels(rule.destination, collector),
     )
@@ -226,14 +275,14 @@ def normalize_rules(
     Normalize the Guardicore segmentation rules into one rulebase per section and ruleset, sorted by section, within a
     section the rulesets of common services first and then by name (see get_rulebase_sort_key).
 
-    Rules keep the order the API returns them in, which is the evaluation order within a section.
+    Only the rules Centra enforces are normalized, ordered by creation time (see get_rules_to_import).
     The services used by the rules are added to service_objects.
     """
     rule_installon = get_rule_installon(mgm_details)
     common_service_pattern = get_ruleset_pattern(common_service_ruleset_format)
     rulebases: dict[str, Rulebase] = {}
     sort_keys: dict[str, tuple[int, bool, str]] = {}
-    for rule in native_config.rules:
+    for rule in get_rules_to_import(native_config.rules):
         services = build_rule_services(rule)
         if len(services) == 0:
             FWOLogger.warning(f"skipping Guardicore rule {rule.id} as it matches no service")

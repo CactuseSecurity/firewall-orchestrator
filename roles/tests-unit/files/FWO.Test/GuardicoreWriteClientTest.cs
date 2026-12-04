@@ -544,6 +544,34 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A label with compound criteria cannot be written (the API v4 rejects them, leaving them out would delete them):
+        /// a change fails and names the label, while a label that already is as requested needs no write.
+        /// </summary>
+        [Test]
+        public async Task GroupModify_OfALabelWithCompoundCriteria_FailsWithoutWriting()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string labels = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation changing = Simulation(labels);
+            FirewallSimulation unchanged = Simulation(labels);
+
+            ModifyFirewallResult changed = await Write(changing, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.3")));
+            ModifyFirewallResult kept = await Write(unchanged, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1", action: RequestAction.unchanged)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changed.Success, Is.False);
+                Assert.That(changed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(changed.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message,
+                    Does.Contain($"'AppRole: {kAppRoleName}' has compound criteria"));
+                Assert.That(changing.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+                Assert.That(kept.Success, Is.True, kept.Message);
+            });
+        }
+
         [Test]
         public async Task RenamedLabel_ReadWithoutAllItsCriteria_IsNotRenamed()
         {

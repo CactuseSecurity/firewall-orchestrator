@@ -29,6 +29,10 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>a label value is deleted by the rendered <see cref="FirewallWriteOperation.LabelDelete"/> call with its looked up id;
     /// a label that does not exist any more counts as deleted. Label keys are never deleted.</item>
     /// </list>
+    /// A label that holds compound criteria, which the label write of API v4 rejects, is not written either (see
+    /// <see cref="GuardicoreLabelCriteria.HasCompoundCriteria"/>). Labels have no draft: a label change applies at once to all
+    /// published rules that use the label, and it stays in effect when a later step of the task fails, as
+    /// <see cref="GuardicoreWriteClient.Discard"/> only undoes rule changes.
     /// Rules are written to the Allow section, see the rule part of this class.
     /// </summary>
     public partial class GuardicoreWriteClient : FirewallWriteClient
@@ -166,6 +170,10 @@ namespace FWO.ExternalSystems.FirewallWrite
                 string unchangedNote = renameNote.Length > 0 ? renameNote : kAlreadyPresentNote;
                 return Succeeded(request, $"{unchangedNote} The label already has the requested IP criteria.");
             }
+            if (!update.WritesNothing && GuardicoreLabelCriteria.HasCompoundCriteria(label))
+            {
+                return CompoundCriteriaFailure(request);
+            }
             FirewallStepResult result = update.WritesNothing
                 ? new FirewallStepResult(request.Operation, request.Step.TargetName, true, kStatusOk, renameNote)
                 : await UpdateLabel(request, key, value, label, update);
@@ -222,6 +230,20 @@ namespace FWO.ExternalSystems.FirewallWrite
             Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
             FirewallWriteError error = new(FirewallWriteErrorKind.Unsupported, message, written.StatusCode, null, request.Operation);
             return written with { Success = false, Message = message, Error = error };
+        }
+
+        /// <summary>
+        /// The result of a label write to a label with compound criteria, which cannot be written without losing them (see
+        /// <see cref="GuardicoreLabelCriteria.HasCompoundCriteria"/>): the task fails and names the label.
+        /// </summary>
+        private static FirewallStepResult CompoundCriteriaFailure(RenderedFirewallRequest request)
+        {
+            string message = $"The label '{request.Step.TargetName}' has compound criteria, which the Guardicore API v4 cannot write; " +
+                "writing the label would fail or delete them. Replace the compound criteria in the Centra UI by simple criteria.";
+            Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
+            // the label lookup succeeded; the write itself is not sent
+            FirewallWriteError error = new(FirewallWriteErrorKind.Unsupported, message, kStatusOk, null, request.Operation);
+            return new FirewallStepResult(request.Operation, request.Step.TargetName, false, kStatusOk, message, error);
         }
 
         private async Task<FirewallStepResult> DeleteLabel(RenderedFirewallRequest request)

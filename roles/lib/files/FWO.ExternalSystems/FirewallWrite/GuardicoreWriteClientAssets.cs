@@ -33,6 +33,10 @@ namespace FWO.ExternalSystems.FirewallWrite
                 string unchangedNote = lookup.RenameNote.Length > 0 ? lookup.RenameNote : kAlreadyPresentNote;
                 return Succeeded(request, $"{unchangedNote} The label is assigned to exactly the {assetIds.Count} assets of the app servers.");
             }
+            if (lookup.Label != null && GuardicoreLabelCriteria.HasCompoundCriteria(lookup.Label))
+            {
+                return CompoundCriteriaFailure(request);
+            }
             RestRequest writeRequest = new(GuardicoreWriteDefaults.kLabelsBulkPath, Method.Post);
             if (lookup.Label != null)
             {

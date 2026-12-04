@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from fw_modules.guardicoremanagementREST.gc_const import GC_DEFAULT_IP_PROTOCOLS
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -184,6 +185,7 @@ class GcRule(BaseModel):
     id: str
     action: str
     section_position: str
+    state: str | None = None
     enabled: bool = True
     comments: str | None = None
     ruleset_name: str | None = None
@@ -197,6 +199,22 @@ class GcRule(BaseModel):
     destination: GcRuleSide = Field(default_factory=GcRuleSide)
     last_hit: int | None = None
     author: GcAuthor | None = None
+    creation_time: int | str | None = None
+    network_profile: str | None = None
+    attributes: dict[str, Any] = {}
+
+    def get_ip_protocols(self) -> list[str]:
+        """Return the protocols of the rule; a rule without the field has TCP and UDP, the documented default."""
+        if "ip_protocols" not in self.model_fields_set:
+            return list(GC_DEFAULT_IP_PROTOCOLS)
+        return self.ip_protocols
+
+    def get_creation_order(self) -> tuple[int, str]:
+        """Return a key that orders rules by creation time (epoch milliseconds, unknown first), then by id."""
+        creation_time = self.creation_time
+        if isinstance(creation_time, str):
+            creation_time = int(creation_time) if creation_time.isdigit() else None
+        return (creation_time if creation_time is not None else 0, self.id)
 
 
 class GuardicoreConfig(BaseModel):

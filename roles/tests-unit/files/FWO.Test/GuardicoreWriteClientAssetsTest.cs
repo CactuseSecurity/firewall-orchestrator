@@ -211,6 +211,22 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task AppLabel_WithCompoundCriteria_IsNotWritten()
+        {
+            JsonObject compound = new() { ["id"] = "c-9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "srv" }) };
+            FirewallSimulation simulation = Simulation(LabelList([compound], [Assignment("a-1")]));
+
+            ModifyFirewallResult result = await Write(simulation, AppLabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
         /// <summary>An App label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
         [Test]
         public async Task AppLabel_ReadWithoutAllItsCriteria_IsNotWritten()

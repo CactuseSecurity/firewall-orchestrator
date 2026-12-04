@@ -7,17 +7,21 @@ from fw_modules.guardicoremanagementREST.gc_rule import (
     build_rulebase_links,
     convert_last_hit,
     get_rule_action,
+    get_rule_comment,
     get_rule_installon,
     get_rule_track,
     get_rulebase_name,
+    get_rules_to_import,
     get_ruleset_pattern,
     get_side_labels,
     normalize_rules,
 )
 from fwo_exceptions import FwoImporterError
+from fwo_log import FWOLogger
 from model_controllers.management_controller import ManagementController
 from models.rule import RuleAction, RuleTrack
 from models.rulebase import Rulebase
+from pytest_mock import MockerFixture
 
 if TYPE_CHECKING:
     from models.serviceobject import ServiceObject
@@ -46,11 +50,13 @@ def label_collector() -> GcNetworkObjectCollector:
 class TestRuleAttributes:
     def test_rulebase_name_orders_sections_and_adds_ruleset(self) -> None:
         assert get_rulebase_name(build_rule(section_position="OVERRIDE_ALLOW")) == "01 Override Allow"
-        assert get_rulebase_name(build_rule(section_position="OVERRIDE_ALERT")) == "02 Override Alert"
-        assert get_rulebase_name(build_rule(section_position="OVERRIDE_BLOCK", ruleset_name="")) == "03 Override Block"
-        assert get_rulebase_name(build_rule(ruleset_name="APP-2")) == "04 Allow APP-2"
-        assert get_rulebase_name(build_rule(section_position="ALERT")) == "05 Alert"
-        assert get_rulebase_name(build_rule(section_position="block", ruleset_name=" APP-1 ")) == "06 Block APP-1"
+        assert get_rulebase_name(build_rule(section_position="OVERRIDE_AUTHENTICATE")) == "02 Override Authenticate"
+        assert get_rulebase_name(build_rule(section_position="OVERRIDE_ALERT")) == "03 Override Alert"
+        assert get_rulebase_name(build_rule(section_position="OVERRIDE_BLOCK", ruleset_name="")) == "04 Override Block"
+        assert get_rulebase_name(build_rule(ruleset_name="APP-2")) == "05 Allow APP-2"
+        assert get_rulebase_name(build_rule(section_position="AUTHENTICATE")) == "06 Authenticate"
+        assert get_rulebase_name(build_rule(section_position="ALERT")) == "07 Alert"
+        assert get_rulebase_name(build_rule(section_position="block", ruleset_name=" APP-1 ")) == "08 Block APP-1"
         with pytest.raises(FwoImporterError):
             get_rulebase_name(build_rule(section_position="SOMEWHERE"))
 
@@ -106,19 +112,19 @@ class TestNormalizeRules:
         )
 
         assert [rulebase.name for rulebase in rulebases] == [
-            "04 Allow ComSvc COM-1611",
-            "04 Allow ComSvc COM-1613",
-            "04 Allow Adressbuch (COM-1600)",
-            "04 Allow Speiseplan (COM-1613)",
-            "06 Block ComSvc Late",
+            "05 Allow ComSvc COM-1611",
+            "05 Allow ComSvc COM-1613",
+            "05 Allow Adressbuch (COM-1600)",
+            "05 Allow Speiseplan (COM-1613)",
+            "08 Block ComSvc Late",
         ]
         assert [rulebase.name for rulebase in other_format][:2] == [
-            "04 Allow Adressbuch (COM-1600)",
-            "04 Allow Speiseplan (COM-1613)",
+            "05 Allow Adressbuch (COM-1600)",
+            "05 Allow Speiseplan (COM-1613)",
         ], "the configured format decides which rulesets are common services"
         assert [link.to_rulebase_uid for link in build_rulebase_links(rulebases)][:2] == [
-            "04 Allow ComSvc COM-1611",
-            "04 Allow ComSvc COM-1613",
+            "05 Allow ComSvc COM-1611",
+            "05 Allow ComSvc COM-1613",
         ]
 
     @pytest.mark.parametrize(
@@ -166,18 +172,69 @@ class TestNormalizeRules:
             native_config, GcNetworkObjectCollector(native_config), management_controller, services
         )
         assert [rulebase.name for rulebase in rulebases] == [
-            "03 Override Block",
-            "04 Allow",
-            "04 Allow A",
-            "04 Allow B",
+            "04 Override Block",
+            "05 Allow",
+            "05 Allow A",
+            "05 Allow B",
         ]
         assert list(rulebases[1].rules) == ["g1"]
         assert list(rulebases[3].rules) == ["a1", "a3"]
-        assert set(services) == {"any", "tcp", "gre"}
+        assert set(services) == {"tcp", "udp", "gre"}, "rules without the protocols field have TCP and UDP"
         rule = rulebases[0].rules["o1"]
         assert (rule.rule_src, rule.rule_dst, rule.rule_svc) == ("Any", "Any", "tcp")
         assert rule.rule_action == RuleAction.DROP
         assert rule.rule_name is None
+
+    def test_unpublished_rules_are_reported_and_created_ones_left_out(
+        self, management_controller: ManagementController, mocker: MockerFixture
+    ) -> None:
+        native_config = GuardicoreConfig.model_validate(
+            {
+                "rules": [
+                    {"id": "new", "action": "ALLOW", "section_position": "ALLOW", "state": "CREATED"},
+                    {"id": "changed", "action": "ALLOW", "section_position": "ALLOW", "state": "MODIFIED"},
+                    {"id": "gone", "action": "ALLOW", "section_position": "ALLOW", "state": "DELETED"},
+                    {"id": "kept", "action": "ALLOW", "section_position": "ALLOW", "state": "UNCHANGED"},
+                ]
+            }
+        )
+        warning = mocker.patch.object(FWOLogger, "warning")
+
+        rulebases = normalize_rules(native_config, GcNetworkObjectCollector(native_config), management_controller, {})
+
+        assert set(rulebases[0].rules) == {"changed", "gone", "kept"}
+        messages = [call.args[0] for call in warning.call_args_list]
+        assert any("new are created but not yet published, leaving them out" in message for message in messages)
+        assert any("changed are modified but not yet published" in message for message in messages)
+        assert any("gone are deleted but not yet published" in message for message in messages)
+        assert not any("kept" in message for message in messages)
+
+    def test_rules_are_ordered_by_creation_time_then_id(self) -> None:
+        rules = [
+            build_rule(id="late", creation_time=1796077532724),
+            build_rule(id="b", creation_time="1700000000000"),
+            build_rule(id="a", creation_time=1700000000000),
+            build_rule(id="unknown", creation_time="2026-12-04T07:51:24"),
+            build_rule(id="none"),
+        ]
+        assert [rule.id for rule in get_rules_to_import(rules)] == ["none", "unknown", "a", "b", "late"]
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            ({"comments": "FWOC6"}, "FWOC6"),
+            ({"comments": " "}, None),
+            ({"comments": "FWOC6", "network_profile": "CORPORATE", "attributes": {}}, "FWOC6"),
+            ({"comments": "FWOC6", "network_profile": "BOTH_NETWORKS"}, "FWOC6 [network profile: BOTH_NETWORKS]"),
+            (
+                {"network_profile": "OFF_CORPORATE", "attributes": {"worksite": "ws-1"}},
+                "[network profile: OFF_CORPORATE; worksite: ws-1]",
+            ),
+            ({"comments": "x", "attributes": {"worksite": ""}}, "x"),
+        ],
+    )
+    def test_rule_comment_names_the_scope_restrictions(self, fields: dict[str, object], expected: str | None) -> None:
+        assert get_rule_comment(build_rule(**fields)) == expected
 
     def test_side_labels_keep_a_single_and_group(self, label_collector: GcNetworkObjectCollector) -> None:
         side = build_label_side([["l-web", "l-prod"]])
@@ -246,11 +303,11 @@ class TestNormalizeRules:
         assert get_side_labels(build_label_side([]), label_collector) is None
 
     def test_rulebase_links_chain_rulebases(self) -> None:
-        rulebases = [Rulebase(uid=uid, name=uid, mgm_uid="m") for uid in ["01 Override Allow", "04 Allow"]]
+        rulebases = [Rulebase(uid=uid, name=uid, mgm_uid="m") for uid in ["01 Override Allow", "05 Allow"]]
         links = build_rulebase_links(rulebases)
         assert [(link.from_rulebase_uid, link.to_rulebase_uid, link.is_initial) for link in links] == [
             (None, "01 Override Allow", True),
-            ("01 Override Allow", "04 Allow", False),
+            ("01 Override Allow", "05 Allow", False),
         ]
         assert all(link.link_type == "ordered" for link in links)
         assert build_rulebase_links([]) == []

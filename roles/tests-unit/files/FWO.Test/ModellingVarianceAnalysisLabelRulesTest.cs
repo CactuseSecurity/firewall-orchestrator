@@ -156,7 +156,7 @@ namespace FWO.Test
         private static Rule RuleInRuleset(string rulesetName)
         {
             Rule rule = ProdRule(Label(10, "AppRole: AR504711-001", Host32(11, "1.2.3.4/32")));
-            rule.Rulebase = new() { Name = $"04 Allow {rulesetName}".TrimEnd() };
+            rule.Rulebase = new() { Name = $"05 Allow {rulesetName}".TrimEnd() };
             return rule;
         }
 
@@ -397,7 +397,7 @@ namespace FWO.Test
             Rule overrideRule = ProdRule(Host32(11, "1.2.3.4/32"));
             overrideRule.Rulebase = new() { Name = "01 Override Allow APP-1" };
             Rule allowRule = ProdRule(Host32(11, "1.2.3.4/32"));
-            allowRule.Rulebase = new() { Name = "04 Allow APP-1" };
+            allowRule.Rulebase = new() { Name = "05 Allow APP-1" };
 
             ModellingVarianceResult outside = await Analyse(Connection(c => c.SourceAppServers = [new() { Content = Host }]), overrideRule);
             ModellingVarianceResult inside = await Analyse(Connection(c => c.SourceAppServers = [new() { Content = Host }]), allowRule);

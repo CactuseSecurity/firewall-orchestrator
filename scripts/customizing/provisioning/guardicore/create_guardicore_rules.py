@@ -98,7 +98,6 @@ class AppRoleMapStats:
     role_name_extractions_seen: int
     role_name_duplicate_candidates: int
     top_repeated_full_values: list[tuple[str, int]]
-    pagination_mode: str
 
 
 @dataclass
@@ -119,7 +118,6 @@ class AppRoleMapBuildState:
 @dataclass(frozen=True)
 class PageProgress:
     next_offset: int
-    next_page_number: int
     should_continue: bool
 
 
@@ -572,21 +570,12 @@ def extract_label_id_key_value_candidates(label_item: JsonDict) -> list[tuple[st
     return candidates
 
 
-def build_guardicore_label_query_params(
-    base_params: JsonDict,
-    pagination_mode: str,
-    offset: int,
-    page_number: int,
-) -> JsonDict:
+def build_guardicore_label_query_params(base_params: JsonDict, offset: int) -> JsonDict:
+    """Return the parameters of the label page starting at offset: start_at as documented, offset for older releases."""
     params = dict(base_params)
-    if pagination_mode == "offset":
-        params["start_at"] = offset
-        params["offset"] = offset
-        return params
-    if pagination_mode == "page":
-        params["page"] = page_number
-        return params
-    raise GuardicoreRuleProvisioningError(f"Unknown pagination mode: {pagination_mode}")
+    params["start_at"] = offset
+    params["offset"] = offset
+    return params
 
 
 def fetch_guardicore_label_query_page(
@@ -642,39 +631,19 @@ def extract_page_objects(result_obj: Any) -> tuple[JsonDict | None, list[JsonDic
     return result, [cast("JsonDict", obj) for obj in objects if isinstance(obj, dict)]
 
 
-def determine_page_progress(
-    pagination_mode: str,
-    result: JsonDict,
-    objects: list[JsonDict],
-    offset: int,
-    page_number: int,
-) -> PageProgress:
-    if pagination_mode == "page":
-        return PageProgress(next_offset=offset, next_page_number=page_number + 1, should_continue=True)
-
-    current_offset = offset
-    next_offset = current_offset + len(objects)
-    next_offset_obj = result.get("next_offset")
-    if isinstance(next_offset_obj, int) and next_offset_obj > current_offset:
-        next_offset = next_offset_obj
-    total_count_obj = result.get("total_count")
-    if isinstance(total_count_obj, int):
-        return PageProgress(
-            next_offset=next_offset,
-            next_page_number=page_number,
-            should_continue=next_offset < total_count_obj,
-        )
-    return PageProgress(
-        next_offset=next_offset, next_page_number=page_number, should_continue=next_offset > current_offset
-    )
+def determine_page_progress(result: JsonDict, objects: list[JsonDict], offset: int) -> PageProgress:
+    """
+    Return where the next label page starts and whether there is one: until the total the response names ("total" as
+    documented, "total_count" as the label list also returns it), without a total until an empty page.
+    """
+    next_offset = offset + len(objects)
+    total_obj = result.get("total", result.get("total_count"))
+    if isinstance(total_obj, int):
+        return PageProgress(next_offset=next_offset, should_continue=next_offset < total_obj)
+    return PageProgress(next_offset=next_offset, should_continue=next_offset > offset)
 
 
-def build_approle_map_stats(
-    state: AppRoleMapBuildState,
-    page_count: int,
-    pagination_mode: str,
-    page_start: int,
-) -> AppRoleMapStats:
+def build_approle_map_stats(state: AppRoleMapBuildState, page_count: int) -> AppRoleMapStats:
     top_repeated_full_values = [
         (value, count) for value, count in state.approle_full_value_counter.most_common(10) if count > 1
     ]
@@ -696,17 +665,14 @@ def build_approle_map_stats(
         role_name_extractions_seen=state.role_name_extractions_seen,
         role_name_duplicate_candidates=max(0, state.role_name_extractions_seen - len(state.role_name_keys)),
         top_repeated_full_values=top_repeated_full_values,
-        pagination_mode=pagination_mode if pagination_mode == "offset" else f"{pagination_mode}:{page_start}",
     )
 
 
-def fetch_approle_map_with_mode(
+def fetch_approle_map_pages(
     config: GuardicoreConfig,
     endpoint: str,
     headers: dict[str, str],
     base_params: JsonDict,
-    pagination_mode: str,
-    page_start: int = 0,
 ) -> tuple[dict[str, list[str]], AppRoleMapStats]:
     state = AppRoleMapBuildState(
         app_role_map={},
@@ -717,7 +683,6 @@ def fetch_approle_map_with_mode(
         approle_full_value_counter=Counter(),
     )
     offset = 0
-    page_number = page_start
     page_count = 0
     stagnant_pages = 0
 
@@ -731,7 +696,7 @@ def fetch_approle_map_with_mode(
                     "Guardicore label query exceeded maximum page limit; aborting to prevent endless pagination loop."
                 )
             previous_unique_label_count = len(state.label_ids_seen)
-            params = build_guardicore_label_query_params(base_params, pagination_mode, offset, page_number)
+            params = build_guardicore_label_query_params(base_params, offset)
             result_obj = fetch_guardicore_label_query_page(session, endpoint, params, config.timeout_seconds)
             update_approle_map_state(state, parse_existing_labels(result_obj))
             result, objects = extract_page_objects(result_obj)
@@ -740,13 +705,12 @@ def fetch_approle_map_with_mode(
             stagnant_pages = stagnant_pages + 1 if len(state.label_ids_seen) == previous_unique_label_count else 0
             if stagnant_pages >= MAX_STAGNANT_PAGES:
                 break
-            progress = determine_page_progress(pagination_mode, result, objects, offset, page_number)
+            progress = determine_page_progress(result, objects, offset)
             if not progress.should_continue:
                 break
             offset = progress.next_offset
-            page_number = progress.next_page_number
 
-    return state.app_role_map, build_approle_map_stats(state, page_count, pagination_mode, page_start)
+    return state.app_role_map, build_approle_map_stats(state, page_count)
 
 
 def fetch_guardicore_approle_map(config: GuardicoreConfig) -> tuple[dict[str, list[str]], AppRoleMapStats]:
@@ -756,28 +720,11 @@ def fetch_guardicore_approle_map(config: GuardicoreConfig) -> tuple[dict[str, li
         "Content-Type": HTTP_CONTENT_TYPE_JSON,
     }
     base_params: JsonDict = {
-        "expand": "dynamic_assets",
         "fields": "id,key,value,dynamic_criteria",
         "max_results": GUARDICORE_LABELS_PAGE_SIZE,
         "limit": GUARDICORE_LABELS_PAGE_SIZE,
     }
-
-    offset_map, offset_stats = fetch_approle_map_with_mode(config, endpoint, headers, base_params, "offset")
-    suspicious_offset_pagination = (
-        offset_stats.pages_fetched > 1
-        and offset_stats.approle_candidates_seen > 0
-        and offset_stats.unique_label_ids * 2 < offset_stats.approle_candidates_seen
-    )
-    if not suspicious_offset_pagination:
-        return offset_map, offset_stats
-
-    page0_map, page0_stats = fetch_approle_map_with_mode(config, endpoint, headers, base_params, "page", page_start=0)
-    page1_map, page1_stats = fetch_approle_map_with_mode(config, endpoint, headers, base_params, "page", page_start=1)
-    best_map, best_stats = max(
-        [(offset_map, offset_stats), (page0_map, page0_stats), (page1_map, page1_stats)],
-        key=lambda item: item[1].unique_label_ids,
-    )
-    return best_map, best_stats
+    return fetch_approle_map_pages(config, endpoint, headers, base_params)
 
 
 def normalize_protocol_name(protocol_name: str | None) -> str | None:
@@ -1178,7 +1125,8 @@ def post_guardicore_json(
     endpoint_suffix: str,
     payload: JsonDict,
     error_message: str,
-) -> None:
+) -> Any:
+    """Post a JSON payload and return the JSON answer, None for an answer that is no JSON."""
     endpoint = config.base_url.rstrip("/") + endpoint_suffix
     headers = {
         "Authorization": f"Bearer {config.token}",
@@ -1192,17 +1140,32 @@ def post_guardicore_json(
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
             raise GuardicoreRuleProvisioningError(f"{error_message}: {exc}") from exc
+    try:
+        return response.json()
+    except ValueError:
+        return None
 
 
-def post_guardicore_revision(config: GuardicoreConfig, rulesets: list[str], comments: str) -> None:
+def build_revision_payload(rulesets: list[str], comments: str) -> JsonDict:
+    """
+    Return the body of a publish that only includes the given rulesets, so that changes others made in the Centra UI
+    and did not publish yet stay unpublished.
+    """
+    return {"comments": comments, "rulesets": rulesets}
+
+
+def post_guardicore_revision(config: GuardicoreConfig, rulesets: list[str], comments: str) -> int | None:
+    """Publish the given rulesets and return the number of the new revision, None if nothing was published."""
     if not rulesets:
-        return
-    post_guardicore_json(
+        return None
+    result = post_guardicore_json(
         config,
         DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,
-        {"comments": comments},
+        build_revision_payload(rulesets, comments),
         "Guardicore publish failed",
     )
+    revision = cast("JsonDict", result).get("revision") if isinstance(result, dict) else None
+    return revision if isinstance(revision, int) else None
 
 
 def build_runtime_configs(
@@ -1242,7 +1205,7 @@ def log_approle_map_stats(logger: logging.Logger, approle_map_stats: AppRoleMapS
     logger.info(
         "Fetched Guardicore AppRole/NetworkArea labels: total=%s, unique_label_ids=%s, full_value_keys=%s, "
         "role_name_keys=%s, role_id_keys=%s, total_map_keys=%s, pages_fetched=%s, "
-        "raw_label_objects_seen=%s, label_candidates_seen=%s, approle_candidates_seen=%s, pagination_mode=%s.",
+        "raw_label_objects_seen=%s, label_candidates_seen=%s, approle_candidates_seen=%s.",
         approle_map_stats.total_approle_labels,
         approle_map_stats.unique_label_ids,
         approle_map_stats.unique_full_value_keys,
@@ -1253,7 +1216,6 @@ def log_approle_map_stats(logger: logging.Logger, approle_map_stats: AppRoleMapS
         approle_map_stats.raw_label_objects_seen,
         approle_map_stats.label_candidates_seen,
         approle_map_stats.approle_candidates_seen,
-        approle_map_stats.pagination_mode,
     )
     logger.info(
         "Policy label map diagnostics: non_approle_candidates=%s, duplicate_label_id_candidates=%s, "
@@ -1342,9 +1304,11 @@ def publish_revision_if_needed(
     rulesets: list[str],
 ) -> None:
     if args.dry_run:
-        logger.info("Dry run publish payload: %s", json.dumps({"comments": args.publish_comments}))
+        logger.info("Dry run publish payload: %s", json.dumps(build_revision_payload(rulesets, args.publish_comments)))
         return
-    post_guardicore_revision(guardicore_config, rulesets, args.publish_comments)
+    revision = post_guardicore_revision(guardicore_config, rulesets, args.publish_comments)
+    if rulesets:
+        logger.info("Published revision %s of the rulesets %s.", revision, ", ".join(rulesets))
 
 
 def main() -> int:  # pragma: no cover

@@ -81,11 +81,14 @@ namespace FWO.Test
             Assert.That(RulesetNameFormats.IsValid(format), Is.EqualTo(expected));
         }
 
-        [TestCase("04 Allow Exchange (COM-1611)", "Exchange (COM-1611)")]
-        [TestCase("04 Allow ComSvc COM-1611", "ComSvc COM-1611")]
+        [TestCase("05 Allow Exchange (COM-1611)", "Exchange (COM-1611)")]
+        [TestCase("05 Allow ComSvc COM-1611", "ComSvc COM-1611")]
+        [TestCase("05 Allow", "")]
+        [TestCase("04 Allow Exchange (COM-1611)", "Exchange (COM-1611)", Description = "imported before the upgrade to 10.0.1")]
         [TestCase("04 Allow", "")]
-        [TestCase("06 Block Exchange (COM-1611)", null)]
-        [TestCase("04 Allowed", null)]
+        [TestCase("04 Override Block Exchange (COM-1611)", null)]
+        [TestCase("08 Block Exchange (COM-1611)", null)]
+        [TestCase("05 Allowed", null)]
         [TestCase(null, null)]
         public void RulesetOfRulebase_ReadsTheRulesetOfAllowRulebases(string? rulebaseName, string? expected)
         {

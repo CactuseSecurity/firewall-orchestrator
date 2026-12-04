@@ -177,8 +177,12 @@ def build_rule_payload(source_label_id: str, destination_label_id: str, port: in
 
 
 # Step 3. create rules
+def build_ruleset_name(source_label_id: str, destination_label_id: str) -> str:
+    return f"load-test-{source_label_id}-to-{destination_label_id}"
+
+
 def create_rules(config: GuardicoreConfig, source_label_id: str, destination_label_id: str) -> int:
-    ruleset_name = f"load-test-{source_label_id}-to-{destination_label_id}"
+    ruleset_name = build_ruleset_name(source_label_id, destination_label_id)
     for port in LOAD_TEST_PORTS:
         payload = build_rule_payload(source_label_id, destination_label_id, port, ruleset_name)
         post_guardicore_json(
@@ -191,11 +195,12 @@ def create_rules(config: GuardicoreConfig, source_label_id: str, destination_lab
 
 
 # Step 4. publish
-def publish(config: GuardicoreConfig) -> None:
+def publish(config: GuardicoreConfig, ruleset_name: str) -> None:
+    """Publish the load test ruleset only, so that changes others made in the Centra UI stay unpublished."""
     post_guardicore_json(
         config,
         DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,
-        {"comments": "published guardicore load test rules"},
+        {"comments": "published guardicore load test rules", "rulesets": [ruleset_name]},
         "Guardicore publish failed",
     )
 
@@ -221,7 +226,7 @@ def main() -> int:  # pragma: no cover
         created_rules = create_rules(config, source_label_id, destination_label_id)
 
         logger.info("Step 4/4: Publish")
-        publish(config)
+        publish(config, build_ruleset_name(source_label_id, destination_label_id))
 
         stop_time = time.time()
         elapsed_time = stop_time - start_time

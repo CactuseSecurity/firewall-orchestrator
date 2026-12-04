@@ -18,6 +18,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static readonly ImmutableArray<string> SideKeys = ["source", "destination"];
         private static readonly ImmutableArray<string> TextKeys = ["section_position", "action", "ruleset_name", "comments"];
         private const string kScope = "scope";
+        private const string kDeletedState = "DELETED";
+
+        /// <summary>Network profile of a rule that names none: the corporate network, as the rule edit sets it.</summary>
+        private const string kDefaultNetworkProfile = "CORPORATE";
 
         /// <summary>
         /// The fields of a rule that the rule edit (PUT, PolicyRuleEditScheme) takes as the rule list returns them; the
@@ -124,6 +128,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             return protocols.Count == 1 && string.Equals(protocols[0], protocol, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>Whether a rule is deleted but not yet published (state DELETED); the next revision removes it.</summary>
+        public static bool IsDeleted(JsonNode? rule) =>
+            string.Equals(GuardicoreLabelCriteria.Text(rule?["state"]), kDeletedState, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
         /// Returns a rule as the rule list returns it in the form the rule edit (PUT) takes, e.g. to restore it: only the
         /// editable fields, and ids instead of the label, label group, asset and user group objects of the list (in the
@@ -180,8 +188,10 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Whether an existing rule already is as the target rule: same section, action, state, ruleset, comment, protocols,
-        /// ports and sides. Labels are compared by their ids, as AND groups in any order; a side with other fields than
-        /// labels and subnets (e.g. assets or processes) never matches.
+        /// ports and sides, and the same fields a replace resets when the target does not name them: excluded ports and
+        /// port ranges, ICMP matches, scope and attributes (all empty unless named) and network profile (corporate unless
+        /// named). Labels are compared by their ids, as AND groups in any order; a side with other fields than labels and
+        /// subnets (e.g. assets or processes) never matches.
         /// </summary>
         public static bool Matches(JsonNode existing, JsonNode target)
         {
@@ -200,8 +210,16 @@ namespace FWO.ExternalSystems.FirewallWrite
             canonical["enabled"] = rule["enabled"] is JsonValue enabled && enabled.TryGetValue(out bool isEnabled) ? isEnabled : true;
             canonical["ip_protocols"] = Sorted(Texts(rule["ip_protocols"]).Select(protocol => protocol.ToUpperInvariant()));
             canonical["ports"] = Sorted(Texts(rule["ports"]));
-            canonical["port_ranges"] = Sorted(Items(rule["port_ranges"]).Select(range =>
-                $"{GuardicoreLabelCriteria.Text(range?["start"])}-{GuardicoreLabelCriteria.Text(range?["end"])}"));
+            canonical["port_ranges"] = PortRanges(rule["port_ranges"]);
+            canonical["exclude_ports"] = Sorted(Texts(rule["exclude_ports"]));
+            canonical["exclude_port_ranges"] = PortRanges(rule["exclude_port_ranges"]);
+            canonical["icmp_matches"] = Sorted(Items(rule["icmp_matches"]).Select(CanonicalJson));
+            string networkProfile = GuardicoreLabelCriteria.Text(rule["network_profile"]).ToUpperInvariant();
+            canonical["network_profile"] = networkProfile.Length > 0 ? networkProfile : kDefaultNetworkProfile;
+            canonical["attributes"] = Sorted(rule["attributes"] is JsonObject attributes
+                ? attributes.Where(attribute => IsFilled(attribute.Value)).Select(attribute => $"{attribute.Key}={CanonicalJson(attribute.Value)}")
+                : []);
+            canonical[kScope] = Sorted(Items(rule[kScope]).Select(ReferenceId));
             foreach (string side in SideKeys)
             {
                 canonical[side] = CanonicalSide(rule[side]);
@@ -223,6 +241,19 @@ namespace FWO.ExternalSystems.FirewallWrite
                 ["other"] = Sorted(otherFields)
             };
         }
+
+        private static JsonArray PortRanges(JsonNode? ranges) => Sorted(Items(ranges).Select(range =>
+            $"{GuardicoreLabelCriteria.Text(range?["start"])}-{GuardicoreLabelCriteria.Text(range?["end"])}"));
+
+        /// <summary>A JSON value with the properties of its objects sorted, so that the order of the properties does not matter.</summary>
+        private static string CanonicalJson(JsonNode? node) => node switch
+        {
+            JsonObject obj => "{" + string.Join(",", obj.OrderBy(property => property.Key, StringComparer.Ordinal)
+                .Select(property => $"\"{property.Key}\":{CanonicalJson(property.Value)}")) + "}",
+            JsonArray array => "[" + string.Join(",", array.Select(CanonicalJson)) + "]",
+            null => "null",
+            _ => node.ToJsonString()
+        };
 
         /// <summary>The id of a reference (a label, label group, asset or user group): the id itself, or an object with the id.</summary>
         private static string ReferenceId(JsonNode? reference) => reference is JsonObject label ? Id(label) : GuardicoreLabelCriteria.Text(reference);

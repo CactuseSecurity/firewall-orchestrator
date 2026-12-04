@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 EXPECTED_PROTOCOL_PAYLOADS = 2
 EXPECTED_PUBLISH_TIMEOUT = 15
+REVISION_NUMBER = 21
 EXPECTED_SECOND_OFFSET = 2
 EXPECTED_PAGINATED_LABEL_COUNT = 3
 TEST_GUARDICORE_TOKEN = (
@@ -756,7 +757,7 @@ def test_post_guardicore_revision_skips_http_call_for_empty_rulesets(monkeypatch
     module.post_guardicore_revision(build_guardicore_config(module), [], "comment")
 
 
-def test_post_guardicore_revision_posts_once_with_comment_only(monkeypatch: MonkeyPatch):
+def test_post_guardicore_revision_posts_once_with_the_created_rulesets(monkeypatch: MonkeyPatch):
     module = load_module()
     captured_calls: list[dict[str, Any]] = []
 
@@ -774,7 +775,19 @@ def test_post_guardicore_revision_posts_once_with_comment_only(monkeypatch: Monk
     assert len(captured_calls) == 1
     assert captured_calls[0]["endpoint"] == "https://gc.local/api/v4.0/visibility/policy/revisions"
     assert captured_calls[0]["timeout"] == EXPECTED_PUBLISH_TIMEOUT
-    assert captured_calls[0]["json"] == {"comments": "published rules by NeMo"}
+    assert captured_calls[0]["json"] == {"comments": "published rules by NeMo", "rulesets": ["FWOC3", "FWOC4"]}
+
+
+def test_post_guardicore_revision_returns_the_revision_number(monkeypatch: MonkeyPatch):
+    module = load_module()
+
+    def post_handler(endpoint: str, json: dict[str, Any], timeout: int) -> StaticJsonResponse:
+        del endpoint, json, timeout
+        return StaticJsonResponse({"revision": REVISION_NUMBER})
+
+    install_session_stub(monkeypatch, module, post_handler=post_handler)
+
+    assert module.post_guardicore_revision(build_guardicore_config(module), ["FWOC3"], "c") == REVISION_NUMBER
 
 
 def test_auth_validation_and_token_helpers(monkeypatch: MonkeyPatch):
@@ -887,10 +900,7 @@ def test_label_candidate_and_pagination_helpers():
     assert module.parse_existing_labels({"objects": [item]}) == [item]
     assert module.extract_label_id_key_value_candidates({"id": "", "key": "AppRole", "value": "Role"}) == []
     assert module.extract_label_id_key_value_candidates(nested_item) == [("2", "NetworkArea", "Area (NA-1)")]
-    assert module.build_guardicore_label_query_params({}, "offset", 5, 2) == {"start_at": 5, "offset": 5}
-    assert module.build_guardicore_label_query_params({}, "page", 5, 2) == {"page": 2}
-    with pytest.raises(module.GuardicoreRuleProvisioningError, match="Unknown pagination mode"):
-        module.build_guardicore_label_query_params({}, "bad", 0, 0)
+    assert module.build_guardicore_label_query_params({}, 5) == {"start_at": 5, "offset": 5}
 
     module.update_approle_map_state(state, [item, nested_item, {"id": "3", "key": "AppZone", "value": "Zone (AZ-1)"}])
 
@@ -898,12 +908,15 @@ def test_label_candidate_and_pagination_helpers():
     assert state.app_role_map["NA-1"] == ["2"]
     assert module.extract_page_objects("bad") == (None, [])
     assert module.extract_page_objects({"objects": "bad"}) == ({"objects": "bad"}, [])
-    assert module.determine_page_progress("page", {}, [], 0, 1) == module.PageProgress(0, 2, True)
-    assert module.determine_page_progress("offset", {"next_offset": 10}, [{}], 0, 1) == module.PageProgress(10, 1, True)
+    assert module.determine_page_progress({"next_offset": 10}, [{}], 0) == module.PageProgress(1, True), (
+        "no next_offset"
+    )
+    assert module.determine_page_progress({}, [], 3) == module.PageProgress(3, False)
+    assert module.determine_page_progress({"total": 2}, [{}, {}], 0) == module.PageProgress(2, False)
+    assert module.determine_page_progress({"total_count": 3}, [{}, {}], 0) == module.PageProgress(2, True)
 
-    stats = module.build_approle_map_stats(state, page_count=1, pagination_mode="page", page_start=1)
+    stats = module.build_approle_map_stats(state, page_count=1)
     assert stats.total_approle_labels == 2
-    assert stats.pagination_mode == "page:1"
 
 
 def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch):

@@ -54,8 +54,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kEqualsOp = "EQUALS";
         private static readonly FrozenSet<string> IpOperators = [kSubnetOp, kRangeOp, kEqualsOp];
 
-        /// <summary>The properties of a criterion that are written back; ids and flags set by Guardicore are not.</summary>
-        private static readonly ImmutableArray<string> WritableProperties = ["field", "op", "argument", "compound_criteria"];
+        /// <summary>
+        /// The properties of a criterion that are written back; ids and flags set by Guardicore are not, nor are compound
+        /// criteria, which the label write of API v4 rejects (see <see cref="HasCompoundCriteria"/>).
+        /// </summary>
+        private static readonly ImmutableArray<string> WritableProperties = ["field", "op", "argument"];
+
+        private const string kCompoundCriteria = "compound_criteria";
 
         /// <summary>The criteria lists of a label that a label write sends back; each has a counter named after it.</summary>
         private static readonly ImmutableArray<string> WrittenCriteriaLists = ["dynamic_criteria", "static_criteria"];
@@ -262,6 +267,20 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
+        /// Whether a dynamic criterion of a label has compound criteria. The label write of API v4 rejects them (400
+        /// "Unknown field"), and leaving them out would delete them, as the write replaces all criteria of the label, so such
+        /// a label cannot be written. Compound criteria only come from the Centra UI or older API versions.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        public static bool HasCompoundCriteria(JsonNode? label) =>
+            CriteriaOf(label).Any(criterion => criterion[kCompoundCriteria] switch
+            {
+                JsonArray compound => compound.Count > 0,
+                JsonObject compound => compound.Count > 0,
+                _ => false
+            });
+
+        /// <summary>
         /// Reads the dynamic criteria of a label from its JSON ("dynamic_criteria": [{field, op, argument, read_only}]).
         /// </summary>
         public static List<GuardicoreCriterion> ReadCriteria(JsonNode? label) => [.. CriteriaOf(label).Select(ToCriterion)];
@@ -298,8 +317,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static JsonObject ToJson(GuardicoreCriterion criterion) =>
             new() { ["field"] = criterion.Field, ["op"] = criterion.Op, ["argument"] = criterion.Argument };
 
+        /// <exception cref="FirewallWriteException">Thrown for a criterion with compound criteria, which cannot be written (see <see cref="HasCompoundCriteria"/>).</exception>
         private static JsonObject Writable(JsonObject criterion)
         {
+            if (criterion[kCompoundCriteria] is JsonArray { Count: > 0 } or JsonObject { Count: > 0 })
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, "A criterion of the label has compound criteria, which the Guardicore API v4 cannot write.");
+            }
             JsonObject writable = [];
             foreach (string property in WritableProperties.Where(criterion.ContainsKey))
             {

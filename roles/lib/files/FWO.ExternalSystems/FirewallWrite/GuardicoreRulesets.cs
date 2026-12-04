@@ -10,7 +10,7 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// services go to a ruleset of their own named by <see cref="GlobalDeviceSpecificSettings.CommonServiceRulesetNameFormat"/>
     /// (default "ComSvc {id}", e.g. "ComSvc COM-1611"). Both formats are read with the effective settings of every write and
     /// variance analysis, so a change applies without restart. A ruleset that does not exist yet is created with its first
-    /// rule, and a new rule is appended at its end. The importer shows each ruleset as rulebase "04 Allow &lt;ruleset&gt;",
+    /// rule, and a new rule is appended at its end. The importer shows each ruleset as rulebase "05 Allow &lt;ruleset&gt;",
     /// common service rulesets first.
     /// </summary>
     public static class GuardicoreRulesets
@@ -45,17 +45,19 @@ namespace FWO.ExternalSystems.FirewallWrite
             string.Equals(ruleset?.Trim(), otherRuleset?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The ruleset of an imported rule of the Allow section from the name of its rulebase ("04 Allow &lt;ruleset&gt;"),
-        /// empty for a rule without ruleset; null for a rulebase of another section or without name.
+        /// The ruleset of an imported rule of the Allow section from the name of its rulebase ("05 Allow &lt;ruleset&gt;", or
+        /// "04 Allow &lt;ruleset&gt;" of an import before the upgrade to FWO 10.0.1), empty for a rule without ruleset; null for a
+        /// rulebase of another section or without name.
         /// </summary>
         public static string? RulesetOfRulebase(string? rulebaseName)
         {
             string name = rulebaseName ?? "";
-            if (!GuardicoreWriteDefaults.IsAllowRulebase(name))
+            string? prefix = GuardicoreWriteDefaults.AllowRulebasePrefix(name);
+            if (prefix == null)
             {
                 return null;
             }
-            return name.Length > GuardicoreWriteDefaults.kAllowRulebaseName.Length ? name[(GuardicoreWriteDefaults.kAllowRulebaseName.Length + 1)..] : "";
+            return name.Length > prefix.Length ? name[(prefix.Length + 1)..] : "";
         }
     }
 

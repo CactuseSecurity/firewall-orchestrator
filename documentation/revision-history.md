@@ -10,6 +10,12 @@
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
   - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)
   - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+- Guardicore: align importer, firewall write and provisioning scripts with the Centra API v4 (#5900)
+  - importer and firewall write read all criteria of a label (`criteria_limit`); before, the label list cut them off at 128, and writing such a label deleted the rest. A label read incompletely is not written, the importer warns
+  - deleted assets are no longer imported as asset groups nor assigned App labels; label groups are imported in their published version, a never published one empty
+  - rules created but not yet published are not imported, rules with an unpublished change or deletion are imported with a warning; rules are ordered by creation time within a rulebase; a rule without protocols has TCP and UDP; network profile and worksite are named in the rule comment
+  - the Authenticate sections are imported; upgrade note: the rulebases are renumbered in the API order (e.g. "04 Allow" becomes "05 Allow") on the first import of each Guardicore management after the upgrade
+  - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; restoring a replaced rule after a failed task works (edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
 
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the

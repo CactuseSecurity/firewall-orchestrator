@@ -20,6 +20,8 @@ internal sealed class ApprovalTaskDetailsEditorService
     private readonly ApprovalTaskDetailsMetadataEditor metadataEditor;
     private readonly ApprovalTaskDetailsElementsEditor elementsEditor;
     private readonly ApprovalTaskDetailsTimeObjectEditor timeObjectEditor;
+    /// <summary>Ticket whose zones were resolved while the view is shown; null while the view is hidden.</summary>
+    private long? zonesResolvedForTicketId;
 
     internal ApprovalTaskDetailsEditorService()
     {
@@ -282,13 +284,41 @@ internal sealed class ApprovalTaskDetailsEditorService
     internal List<FwoOwner> OwnerOptions() => metadataEditor.OwnerOptions().ToList();
     internal List<Management> ManagementOptions => metadataEditor.ManagementOptions;
 
-    internal Task InitializeAsync(ApiConnection apiConnection) => lookup.InitializeAsync(apiConnection);
+    /// <summary>
+    /// Loads the lookup data and resolves the zones of the ticket's address ranges; the zones count as resolved for the
+    /// ticket shown, see <see cref="ResolveMissingZonesOnDisplayAsync"/>.
+    /// </summary>
+    /// <param name="apiConnection">The api connection of the user.</param>
+    internal async Task InitializeAsync(ApiConnection apiConnection)
+    {
+        zonesResolvedForTicketId = context.WfHandler.ActTicket.Id;
+        await lookup.InitializeAsync(apiConnection);
+    }
 
     /// <summary>
-    /// Resolves the zones of the ticket's address ranges that are not known yet, e.g. after the ticket was changed in
-    /// another editor while the view was hidden. Does nothing when every range is known.
+    /// Resolves the zones of the ticket's address ranges that are not known yet when the view is shown again or shows
+    /// another ticket, e.g. after the ticket was changed in another editor while the view was hidden. Further parameter
+    /// updates while the view stays shown do not ask again, so that a failed resolution is not repeated on every
+    /// re-render; it is repeated when the view is shown again or after a save.
     /// </summary>
-    internal Task ResolveMissingZonesAsync() => lookup.ResolveMissingZonesAsync();
+    /// <param name="display">Whether the view is shown.</param>
+    internal async Task ResolveMissingZonesOnDisplayAsync(bool display)
+    {
+        if (!display)
+        {
+            zonesResolvedForTicketId = null;
+            return;
+        }
+
+        long ticketId = context.WfHandler.ActTicket.Id;
+        if (zonesResolvedForTicketId == ticketId)
+        {
+            return;
+        }
+        // set before resolving, so that a parameter update during the request does not ask again
+        zonesResolvedForTicketId = ticketId;
+        await lookup.ResolveMissingZonesAsync();
+    }
 
     internal IEnumerable<List<WfReqTask>> GetTaskGroups() => lookup.GetTaskGroups();
 

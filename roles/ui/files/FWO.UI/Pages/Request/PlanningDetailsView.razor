@@ -169,10 +169,7 @@
     /// </summary>
     protected override async Task OnParametersSetAsync()
     {
-        if (Display)
-        {
-            await editorService.ResolveMissingZonesAsync();
-        }
+        await editorService.ResolveMissingZonesOnDisplayAsync(Display);
     }
 
     /// <summary>Creates the display logic, visibility and editor callbacks shared by the request task bodies and the list view.</summary>

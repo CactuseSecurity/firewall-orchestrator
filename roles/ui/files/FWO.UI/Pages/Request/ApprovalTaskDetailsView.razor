@@ -514,6 +514,7 @@
     /// </summary>
     protected override async Task OnParametersSetAsync()
     {
+        await editorService.ResolveMissingZonesOnDisplayAsync(Display);
         if (!Display)
         {
             compliance.Reset();
@@ -521,7 +522,6 @@
             showOnlyNotAllowed = false;
             return;
         }
-        await editorService.ResolveMissingZonesAsync();
         await compliance.UpdateAsync(WfHandler);
     }
 

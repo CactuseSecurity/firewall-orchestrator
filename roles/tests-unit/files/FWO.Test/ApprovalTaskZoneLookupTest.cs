@@ -282,6 +282,80 @@ internal class ApprovalTaskZoneLookupTest
     }
 
     [Test]
+    public async Task ApprovalTaskDetailsView_StaysShown_DoesNotRepeatAFailedResolutionOnEveryRender()
+    {
+        FakeMiddlewareClient client = new((_, request) => Failure(request));
+        WfHandler handler = CreateEditorHandler(client);
+        await using BunitContext context = CreateViewContext(handler);
+        IRenderedComponent<ApprovalTaskDetailsView> rendered = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+        int callsWhileShown = client.Calls.Count;
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, false));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(callsWhileShown, Is.EqualTo(1));
+            Assert.That(client.Calls, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task PlanningDetailsView_StaysShown_DoesNotRepeatAFailedResolutionOnEveryRender()
+    {
+        FakeMiddlewareClient client = new((_, request) => Failure(request));
+        WfHandler handler = CreateEditorHandler(client);
+        await using BunitContext context = CreateViewContext(handler);
+        IRenderedComponent<PlanningDetailsView> rendered = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+        int callsWhileShown = client.Calls.Count;
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, false));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(callsWhileShown, Is.EqualTo(1));
+            Assert.That(client.Calls, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task EditorService_ResolveMissingZonesOnDisplayAsync_AsksAgainOnlyWhenShownAgainOrForAnotherTicket()
+    {
+        FakeMiddlewareClient client = new((_, request) => Failure(request));
+        ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 12);
+        await service.InitializeAsync(new SimulatedApiConnection());
+
+        await service.ResolveMissingZonesOnDisplayAsync(true);
+        int callsAfterFirstDisplay = client.Calls.Count;
+        await service.ResolveMissingZonesOnDisplayAsync(false);
+        await service.ResolveMissingZonesOnDisplayAsync(false);
+        int callsWhileHidden = client.Calls.Count;
+        await service.ResolveMissingZonesOnDisplayAsync(true);
+        int callsAfterShownAgain = client.Calls.Count;
+        service.WfHandler.ActTicket = new WfTicket { Id = 2, Tasks = [Task(Element("10.0.0.7"))] };
+        await service.ResolveMissingZonesOnDisplayAsync(true);
+        await service.ResolveMissingZonesOnDisplayAsync(true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(callsAfterFirstDisplay, Is.EqualTo(1));
+            Assert.That(callsWhileHidden, Is.EqualTo(1));
+            Assert.That(callsAfterShownAgain, Is.EqualTo(2));
+            Assert.That(client.Calls, Has.Count.EqualTo(3));
+            Assert.That(client.Calls[2].Select(address => address.IpRange[0]), Is.EqualTo(new List<string> { "10.0.0.7" }));
+        });
+    }
+
+    [Test]
     public void EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
     {
         FakeMiddlewareClient client = new((_, _) => throw new HttpRequestException("unreachable"));
@@ -332,6 +406,15 @@ internal class ApprovalTaskZoneLookupTest
     private static WfReqElement Element(string ip, string? ipEnd = null)
     {
         return new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = ip, IpEnd = ipEnd };
+    }
+
+    private static RestResponse<List<AddressZoneResponse>> Failure(RestRequest request)
+    {
+        return new RestResponse<List<AddressZoneResponse>>(request)
+        {
+            StatusCode = HttpStatusCode.InternalServerError,
+            ResponseStatus = ResponseStatus.Completed
+        };
     }
 
     private static RestResponse<List<AddressZoneResponse>> Success(List<AddressZoneResponse> assignments)

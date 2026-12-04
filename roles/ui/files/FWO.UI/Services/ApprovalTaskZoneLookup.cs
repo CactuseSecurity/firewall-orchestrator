@@ -119,20 +119,9 @@ public sealed class ApprovalTaskZoneLookup
             return true;
         }
 
-        List<FlowGroupResolutionParameters> failedRequests = [];
-        Dictionary<string, List<IPAddressRange>> resolved = await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, async parameters =>
-        {
-            RestResponse<FlowGroupResolutionResult> response = await middlewareClient.ResolveFlowGroupMembers(parameters);
-            if (response.IsSuccessful && response.Data != null)
-            {
-                return response.Data;
-            }
-            Log.WriteWarning("Zone Resolution", $"The members of {parameters.NetworkGroupIds.Count + parameters.NetworkGroupNames.Count} " +
-                $"catalog groups could not be resolved. Status: {(int)response.StatusCode} {response.StatusDescription}. {response.ErrorMessage}");
-            failedRequests.Add(parameters);
-            return null;
-        });
-        if (failedRequests.Count > 0)
+        CatalogGroupRequests requests = new(middlewareClient);
+        Dictionary<string, List<IPAddressRange>> resolved = await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, requests.ResolveAsync);
+        if (requests.AnyFailed)
         {
             // keep the groups unasked, so that the next resolution asks for them again
             return false;
@@ -169,4 +158,31 @@ public sealed class ApprovalTaskZoneLookup
     }
 
     private static string RangeKey(IPAddressRange range) => $"{range.Begin}-{range.End}";
+
+    /// <summary>
+    /// Sends the requests of one catalog group resolution to the middleware and remembers whether any of them failed.
+    /// </summary>
+    private sealed class CatalogGroupRequests(MiddlewareClient middlewareClient)
+    {
+        /// <summary>Whether at least one request failed; its groups then stay unresolved.</summary>
+        public bool AnyFailed { get; private set; }
+
+        /// <summary>
+        /// Resolves the members of one request of Flow groups.
+        /// </summary>
+        /// <param name="parameters">The groups of the request.</param>
+        /// <returns>The resolved groups; null if the request failed, which is logged.</returns>
+        public async Task<FlowGroupResolutionResult?> ResolveAsync(FlowGroupResolutionParameters parameters)
+        {
+            RestResponse<FlowGroupResolutionResult> response = await middlewareClient.ResolveFlowGroupMembers(parameters);
+            if (response.IsSuccessful && response.Data != null)
+            {
+                return response.Data;
+            }
+            Log.WriteWarning("Zone Resolution", $"The members of {parameters.NetworkGroupIds.Count + parameters.NetworkGroupNames.Count} " +
+                $"catalog groups could not be resolved. Status: {(int)response.StatusCode} {response.StatusDescription}. {response.ErrorMessage}");
+            AnyFailed = true;
+            return null;
+        }
+    }
 }

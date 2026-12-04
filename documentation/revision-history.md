@@ -1,5 +1,11 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.1 - 04.12.2026
+- installer: the database records which upgrade scripts were applied (table `db_upgrade_history`) and each installer run (table `installation_history`), both internal and not exposed through the API (#5838)
+  - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
+  - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)
+  - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
   basis of the Guardicore integration (issue #4949): label keys and values, a label change history

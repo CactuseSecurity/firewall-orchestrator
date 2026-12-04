@@ -45,6 +45,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string kRuleUndeletePath = kRulesPath + "/undelete";
 
         /// <summary>
+        /// Path that reverts a segmentation rule to its published version by POST with the rule id appended. It undoes the
+        /// replacement of a published rule: Centra v52.8 rejects some rule edits that would restore the rule, such as any
+        /// edit with ICMP matches (it does not accept the ICMP version it lists) or one that brings back the assets of a side.
+        /// </summary>
+        public const string kRuleRevertPath = kRulesPath + "/revert";
+
+        /// <summary>
         /// Query parameters naming the first object of a page of the label and rule lists: start_at as documented for API
         /// v4.0, offset for older releases. The label groups list would only read offset, but the client does not list them.
         /// </summary>

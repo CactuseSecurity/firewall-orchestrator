@@ -20,6 +20,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kScope = "scope";
         private const string kDeletedState = "DELETED";
 
+        /// <summary>State of a rule that is as published.</summary>
+        private const string kUnchangedState = "UNCHANGED";
+
         /// <summary>Network profile of a rule that names none: the corporate network, as the rule edit sets it.</summary>
         private const string kDefaultNetworkProfile = "CORPORATE";
 
@@ -131,6 +134,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether a rule is deleted but not yet published (state DELETED); the next revision removes it.</summary>
         public static bool IsDeleted(JsonNode? rule) =>
             string.Equals(GuardicoreLabelCriteria.Text(rule?["state"]), kDeletedState, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether a rule is as published (state UNCHANGED), so that a revert brings it back after a change.</summary>
+        public static bool IsUnchanged(JsonNode? rule) =>
+            string.Equals(GuardicoreLabelCriteria.Text(rule?["state"]), kUnchangedState, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Returns a rule as the rule list returns it in the form the rule edit (PUT) takes, e.g. to restore it: only the

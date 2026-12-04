@@ -15,7 +15,7 @@
   - deleted assets are no longer imported as asset groups nor assigned App labels; label groups are imported in their published version, a never published one empty
   - rules created but not yet published are not imported, rules with an unpublished change or deletion are imported with a warning; rules are ordered by creation time within a rulebase; a rule without protocols has TCP and UDP; network profile and worksite are named in the rule comment
   - the Authenticate sections are imported; upgrade note: the rulebases are renumbered in the API order (e.g. "04 Allow" becomes "05 Allow") on the first import of each Guardicore management after the upgrade
-  - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; restoring a replaced rule after a failed task works (edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
+  - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
 
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the

@@ -23,9 +23,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// A rule of the connection that is deleted but not yet published (state DELETED) counts as absent, so a rule step
     /// creates the rule again instead of finding it unchanged while the next revision deletes it.
     /// Every rule change is recorded with the call that undoes it. If the task fails, <see cref="Discard"/> undoes the changes
-    /// made so far in reverse order (created rules are deleted, replaced ones restored as read, in the form the rule edit
-    /// takes, see <see cref="GuardicoreRules.EditBody"/>, deleted ones undeleted), so no
-    /// half-written connection waits unpublished for the next revision.
+    /// made so far in reverse order (created rules are deleted, deleted ones undeleted, replaced ones reverted to their
+    /// published version, or, if they were unpublished changes already, restored as read by the rule edit, see
+    /// <see cref="GuardicoreRules.EditBody"/>), so no half-written connection waits unpublished for the next revision.
     /// </summary>
     public partial class GuardicoreWriteClient
     {
@@ -114,10 +114,20 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 RecordPolicyChange(existing);
                 RecordPolicyChange(body);
-                undoSteps.Add(new RuleUndo(Method.Put, RulePath(ruleId), GuardicoreRules.EditBody(existing).ToJsonString(), $"restore the rule {ruleId}"));
+                undoSteps.Add(ReplaceUndo(existing, ruleId));
             }
             return replaced;
         }
+
+        /// <summary>
+        /// The call that undoes the replacement of a rule: a published rule (state UNCHANGED) is reverted to its published
+        /// version, which Centra restores completely. A rule with unpublished changes (or without a state) has no other
+        /// copy of the content read, so it is written back by the rule edit, which Centra rejects for some rules, see
+        /// <see cref="GuardicoreWriteDefaults.kRuleRevertPath"/>.
+        /// </summary>
+        private static RuleUndo ReplaceUndo(JsonObject existing, string ruleId) => GuardicoreRules.IsUnchanged(existing)
+            ? new RuleUndo(Method.Post, RuleActionPath(GuardicoreWriteDefaults.kRuleRevertPath, ruleId), null, $"revert the rule {ruleId}")
+            : new RuleUndo(Method.Put, RulePath(ruleId), GuardicoreRules.EditBody(existing).ToJsonString(), $"restore the rule {ruleId}");
 
         /// <summary>Records how to delete a created rule again, by the id its creation answered.</summary>
         private void RecordCreatedRule(RenderedFirewallRequest request, FirewallStepResult created)

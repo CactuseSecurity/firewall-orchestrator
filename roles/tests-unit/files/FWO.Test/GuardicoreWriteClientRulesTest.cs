@@ -31,6 +31,7 @@ namespace FWO.Test
         private static readonly List<string> kIcmpRuleDeleted = [$"{kRuleDeletePath}/r-icmp"];
         private static readonly List<string> kBothRulesDeleted = [$"{kRuleDeletePath}/r-tcp", $"{kRuleDeletePath}/r-udp"];
         private static readonly List<string> kBothRulesUndeletedInReverse = [$"{kRuleUndeletePath}/r-udp", $"{kRuleUndeletePath}/r-tcp"];
+        private static readonly List<string> kTcpRuleReverted = [$"POST {kRulesPath}/revert/r-tcp"];
 
         private static FirewallWriteContext Context() =>
             FirewallWriteTestSupport.Context(FirewallVendors.kGuardicoreManagement) with { ConnectionMarker = kMarker, ExtAppId = "APP-1" };
@@ -403,12 +404,19 @@ namespace FWO.Test
             });
         }
 
-        /// <summary>
-        /// A task that fails after rule changes undoes them before anything is published: created rules are deleted, replaced
-        /// ones restored and deleted ones undeleted, so no half-written connection waits for the next revision.
-        /// </summary>
-        [Test]
-        public async Task FailedTask_UndoesItsRuleChanges()
+        /// <summary>A simulation of the given rules whose creation of a UDP rule fails, so that the task fails after its TCP rule step.</summary>
+        private static FirewallSimulation SimulationFailingOnUdp(List<JsonObject> rules)
+        {
+            FirewallSimulation simulation = Simulation(rules);
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Method == Method.Post && request.Resource == kRulesPath && request.Body!.Contains("\"UDP\"")
+                ? FirewallWriteTestSupport.Response(System.Net.HttpStatusCode.InternalServerError, "{\"error\":\"failed\"}")
+                : answer(request);
+            return simulation;
+        }
+
+        /// <summary>The TCP rule of the connection with other ports, as the rule list returns it in the given state.</summary>
+        private static JsonObject ChangedTcpRule(string state)
         {
             JsonObject changed = WrittenTcpRule("r-tcp");
             changed["ports"] = new JsonArray(8443);
@@ -416,12 +424,40 @@ namespace FWO.Test
             changed["author"] = new JsonObject { ["id"] = "u-1", ["username"] = "api-user" };
             changed["hit_count"] = 0;
             changed["read_only"] = false;
-            changed["state"] = "UNCHANGED";
-            FirewallSimulation simulation = Simulation([changed, OtherRule("r-icmp", "ICMP")]);
-            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
-            simulation.Handler = request => request.Method == Method.Post && request.Resource == kRulesPath && request.Body!.Contains("\"UDP\"")
-                ? FirewallWriteTestSupport.Response(System.Net.HttpStatusCode.InternalServerError, "{\"error\":\"failed\"}")
-                : answer(request);
+            changed["state"] = state;
+            return changed;
+        }
+
+        /// <summary>
+        /// A task that fails after rule changes undoes them before anything is published: a replaced published rule is
+        /// reverted to its published version (Centra rejects some edits that would restore it, e.g. any with ICMP matches).
+        /// </summary>
+        [Test]
+        public async Task FailedTask_RevertsAReplacedPublishedRule()
+        {
+            FirewallSimulation simulation = SimulationFailingOnUdp([ChangedTcpRule("UNCHANGED"), OtherRule("r-icmp", "ICMP")]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
+
+            List<RecordedFirewallRequest> afterFailure = [.. simulation.Requests.SkipWhile(request => !(request.Method == Method.Post && request.Body!.Contains("\"UDP\""))).Skip(1)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp"), Has.Count.EqualTo(1), "the TCP rule was replaced before the failure");
+                Assert.That(afterFailure.Select(request => $"{request.Method} {request.Resource}"), Is.EqualTo(kTcpRuleReverted), "and is reverted, not edited back");
+                Assert.That(afterFailure.Single().Body, Is.Null.Or.Empty);
+                Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Is.Empty, "nothing is published");
+            });
+        }
+
+        /// <summary>
+        /// A replaced rule that already had unpublished changes (here by someone in the Centra UI) cannot be reverted without
+        /// losing them, so it is restored as read, in the form the rule edit takes.
+        /// </summary>
+        [Test]
+        public async Task FailedTask_RestoresAReplacedUnpublishedRule()
+        {
+            FirewallSimulation simulation = SimulationFailingOnUdp([ChangedTcpRule("MODIFIED"), OtherRule("r-icmp", "ICMP")]);
 
             ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
 

@@ -82,6 +82,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public void IsUnchanged_OnlyForAPublishedRule()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(GuardicoreRules.IsUnchanged(JsonNode.Parse("""{"state":"UNCHANGED"}""")), Is.True);
+                Assert.That(GuardicoreRules.IsUnchanged(JsonNode.Parse("""{"state":"unchanged"}""")), Is.True);
+                Assert.That(GuardicoreRules.IsUnchanged(JsonNode.Parse("""{"state":"MODIFIED"}""")), Is.False);
+                Assert.That(GuardicoreRules.IsUnchanged(JsonNode.Parse("""{"state":"CREATED"}""")), Is.False);
+                Assert.That(GuardicoreRules.IsUnchanged(JsonNode.Parse("""{"id":"r-1"}""")), Is.False, "without a state, nothing says the rule is published");
+                Assert.That(GuardicoreRules.IsUnchanged(null), Is.False);
+            });
+        }
+
+        [Test]
         public void EditBody_DoesNotChangeTheListedRule()
         {
             JsonObject listed = JsonNode.Parse(kListedRule)!.AsObject();

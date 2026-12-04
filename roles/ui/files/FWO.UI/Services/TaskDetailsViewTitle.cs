@@ -13,7 +13,7 @@ namespace FWO.Ui.Services
         /// <param name="states">The workflow state names.</param>
         public static string Build(UserConfig userConfig, WfTicket ticket, WfStateDict states)
         {
-            string requester = ticket.Requester?.Name ?? "";
+            string requester = ticket.RequesterDisplayName;
             string metadata = $"{userConfig.GetText("id")}: {ticket.Id}, {userConfig.GetText("state")}: {states.GetName(ticket.StateId)}";
             if (!string.IsNullOrWhiteSpace(requester))
             {

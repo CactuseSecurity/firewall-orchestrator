@@ -369,10 +369,7 @@ namespace FWO.Test
                     AdditionalInfo = "{\"requestorName\":\"Alice Example\",\"requestorId\":\"alice\"}"
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo("Alice Example (alice)"));
         }
@@ -399,10 +396,7 @@ namespace FWO.Test
                     Tasks = [requestTask]
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo(expectedDisplay));
         }
@@ -426,10 +420,7 @@ namespace FWO.Test
                     ]
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo("Alice Example (alice)"));
         }

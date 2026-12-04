@@ -157,8 +157,9 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Adds the rule columns of the access table; the zone and owner columns hold request-task information only
-        /// and are shown with all tasks.
+        /// Adds the rule columns of the access table; the zone columns hold request-task information only and are shown
+        /// with all tasks. The owner column is also shown with implementation tasks only, which show the owner of their
+        /// request task.
         /// </summary>
         /// <param name="columns">The columns to add to.</param>
         /// <param name="allTasks">Whether request tasks are shown too.</param>
@@ -175,7 +176,7 @@ namespace FWO.Ui.Services
             columns.Add(new(ApprovalTaskListRowBuilder.kService, "service"));
             AddIf(columns, visibility.ShowValidFrom || visibility.ShowValidTo || implTimeRestriction,
                 new(ApprovalTaskListRowBuilder.kTimeRestriction, "time_restriction"));
-            AddIf(columns, allTasks && visibility.ShowOwner, new(ApprovalTaskListRowBuilder.kOwner, "owner"));
+            AddIf(columns, visibility.ShowOwner, new(ApprovalTaskListRowBuilder.kOwner, "owner"));
             columns.Add(new(ApprovalTaskListRowBuilder.kManagement, "management"));
             columns.Add(new(kDevice, "device"));
             columns.Add(new(kRulePosition, "rule_position"));
@@ -289,7 +290,10 @@ namespace FWO.Ui.Services
             return new PlanningTaskListRow(requestRow.Task, null, cells) { TaskGroup = requestRow.TaskGroup };
         }
 
-        /// <summary>Builds the row of an implementation task; management, device, free text and name open their editor if the task may be changed.</summary>
+        /// <summary>
+        /// Builds the row of an implementation task; management, device, free text and name open their editor if the task may
+        /// be changed. The owner is the one of the request task and is changed there.
+        /// </summary>
         /// <param name="taskGroup">The request tasks of the row group, whose ids are shown with only implementation tasks.</param>
         /// <param name="requestTask">The request task the implementation task belongs to.</param>
         /// <param name="implementationTask">The implementation task.</param>
@@ -306,6 +310,7 @@ namespace FWO.Ui.Services
                 [ApprovalTaskListRowBuilder.kState] = ReadOnly(states.GetName(implementationTask.StateId)),
                 [ApprovalTaskListRowBuilder.kHandler] = ReadOnly(implementationTask.CurrentHandler?.Name),
                 [ApprovalTaskListRowBuilder.kAssigned] = ReadOnly(implementationTask.AssignedGroup),
+                [ApprovalTaskListRowBuilder.kOwner] = ReadOnly(context.DisplayLogic.Owners([requestTask])),
                 [ApprovalTaskListRowBuilder.kManagement] = Cell(implLogic.ManagementName(implementationTask, requestTask),
                     canEdit ? () => implActions.EditManagement(implementationTask, requestTask) : null),
                 [ApprovalTaskListRowBuilder.kFreeText] = Cell(implementationTask.FreeText,

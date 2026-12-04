@@ -383,12 +383,14 @@ internal sealed class UiDisplayTicketRenderTest
         int resets = 0;
         IRenderedComponent<DisplayTicket> dialog = RenderTicket(context, handler, WorkflowPhases.request, resetParent: () => { resets++; return Task.CompletedTask; });
 
-        string requester = Invoke<string>(dialog.Instance, "BuildTicketRequesterDisplay");
+        string requester = handler.ActTicket.RequesterDisplayName;
+        string markup = dialog.Markup;
         await dialog.Find("button.popup-close").ClickAsync(new());
 
         Assert.Multiple(() =>
         {
             Assert.That(requester, Is.EqualTo("Jane Doe"));
+            Assert.That(markup, Does.Contain("Jane Doe"));
             Assert.That(resets, Is.EqualTo(1));
         });
     }

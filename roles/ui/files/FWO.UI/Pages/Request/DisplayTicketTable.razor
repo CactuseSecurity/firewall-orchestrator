@@ -51,9 +51,9 @@
         </Column>
         @if (TicketFieldVisibility.ShowRequester)
         {
-            <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.Requester)" Sortable="true" Filterable="true" >
+            <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.RequesterDisplayName)" Sortable="true" Filterable="true" >
                 <Template>
-                    @(context.Requester?.Name)
+                    @(context.RequesterDisplayName)
                 </Template>
             </Column>
         }

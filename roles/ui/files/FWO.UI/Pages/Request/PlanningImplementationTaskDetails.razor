@@ -59,6 +59,10 @@
                         </div>
                     }
                     <div class="form-group row">
+                    @if (ShowsOwner(implementationTask))
+                    {
+                        @ReadOnlyValue(userConfig.GetText("owner"), OwnerName())
+                    }
                     @if (IsRuleTask(implementationTask))
                     {
                         @ReadOnlyValue(userConfig.GetText("rule_action"), RuleActionName(implementationTask))
@@ -497,6 +501,16 @@
     private string OwnerName()
     {
         return RequestTask.Owners.FirstOrDefault()?.Owner.Display() ?? "";
+    }
+
+    /// <summary>
+    /// Returns whether a rule implementation task shows the owner of its request task: if owners are shown for access tasks
+    /// and the request task has one. Interface tasks show their owner with the requesting owner.
+    /// </summary>
+    /// <param name="implementationTask">The implementation task.</param>
+    private bool ShowsOwner(WfImplTask implementationTask)
+    {
+        return IsRuleImplementationTask(implementationTask) && AccessVisibility.ShowOwner && !string.IsNullOrWhiteSpace(OwnerName());
     }
 
     /// <summary>Returns the name of the device of an implementation task.</summary>

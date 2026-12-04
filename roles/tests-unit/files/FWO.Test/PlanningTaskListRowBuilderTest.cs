@@ -66,7 +66,7 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(access[1], Is.EqualTo(PlanningTaskListRowBuilder.kRequestTask));
             Assert.That(access, Does.Not.Contain(PlanningTaskListRowBuilder.kLevel));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kSourceZone));
-            Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+            Assert.That(access, Does.Contain(ApprovalTaskListRowBuilder.kOwner));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kReason));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kTitle));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kHandler));
@@ -255,6 +255,40 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(rows[1].Cell(PlanningTaskListRowBuilder.kLevel).Text, Is.EqualTo("ImplementationTask"));
             Assert.That(rows[1].RequestTask, Is.SameAs(first));
             Assert.That(rows[0].Cell(ApprovalTaskListRowBuilder.kSource).Text, Does.Contain("client-a"));
+        });
+    }
+
+    [Test]
+    public void VisibleColumns_OwnerColumnFollowsTheOwnerVisibilityInBothModes()
+    {
+        AccessTaskFieldVisibilityConfig hidden = new() { ShowOwner = false };
+
+        List<string> allTasks = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks, hidden));
+        List<string> implementationTasks = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.ImplementationTasks, hidden));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(allTasks, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+            Assert.That(implementationTasks, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+        });
+    }
+
+    [Test]
+    public void Build_ImplementationRowsShowTheOwnerOfTheirRequestTaskReadOnly()
+    {
+        WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7)]);
+        requestTask.Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 3, Name = "Owner A", ExtAppId = "APP-1" } }];
+        WfReqTask withoutOwner = AccessRequestTask(8, [AccessImplTask(81, 8)]);
+
+        List<PlanningTaskListRow> rows = CreateBuilder([requestTask, withoutOwner], true)
+            .Build(Singles(requestTask, withoutOwner), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks);
+
+        TaskListCell owner = rows.Single(row => row.Id == 71).Cell(ApprovalTaskListRowBuilder.kOwner);
+        Assert.Multiple(() =>
+        {
+            Assert.That(owner.Text, Is.EqualTo("Owner A (APP-1)"));
+            Assert.That(owner.CanEdit, Is.False);
+            Assert.That(rows.Single(row => row.Id == 81).Cell(ApprovalTaskListRowBuilder.kOwner).Text, Is.Empty);
         });
     }
 

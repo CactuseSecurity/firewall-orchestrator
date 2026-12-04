@@ -8,7 +8,7 @@
 # replaced by another one) and for a row recorded without hash. The marker table and the history row are removed again
 # in any case.
 #
-# Last, it repeats the first upgrade with tracking, which every installation from before 9.9.8 goes through. That needs
+# Last, it repeats the first upgrade with tracking, which every installation from before 10.0.1 goes through. That needs
 # an empty history, so it runs in a database of its own with only the bookkeeping tables, which is dropped afterwards:
 # the integration tests also run on production installations, whose history must never be emptied, not even briefly.
 # For the same reason that test touches no database it did not create, see run-db-upgrade-baseline-test.yml.

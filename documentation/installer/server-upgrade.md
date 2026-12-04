@@ -121,13 +121,13 @@ whose file changed since it was recorded is treated like a missed script:
   ```
 
 The scripts from the installed version on run in every upgrade anyway, so a change of them needs
-nothing of the above. Rows without a hash (written before 9.9.8 recorded hashes, or by hand) get
+nothing of the above. Rows without a hash (written before 10.0.1 recorded hashes, or by hand) get
 the hash of the current file in the next upgrade, without running the script. Rows with
 `source = 'skipped'` are never compared.
 
 ## Upgrade scripts missed before the bookkeeping started
 
-The first upgrade with this bookkeeping (9.9.8) records every script older than the installed
+The first upgrade with this bookkeeping (10.0.1) records every script older than the installed
 version as applied (`source = 'baseline'`), the same assumption the installer made before. A
 script that an installation had already missed by then is not found. Run it once by hand,
 e.g. `sudo -u postgres psql -d fworchdb -f roles/database/files/upgrade/9.9.5.sql`, and record it with

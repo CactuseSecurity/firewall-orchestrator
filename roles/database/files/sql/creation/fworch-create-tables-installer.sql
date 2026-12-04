@@ -1,7 +1,7 @@
 -- Bookkeeping of the installer (#5838), not tracked in Hasura: no API, UI or permission uses these tables.
 -- Idempotent: runs on every fresh install and on every upgrade before the upgrade scripts are selected,
 -- so that rows can be written for every script, including those older than the one introducing the tables.
--- Keep in sync with the upgrade script that introduced the tables (9.9.8.sql).
+-- Keep in sync with the upgrade script that introduced the tables (10.0.1.sql).
 
 -- one row per upgrade script that is covered on this installation
 CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS public.db_upgrade_history (
     script_hash Varchar
 );
 -- installations that created the table before it had the column and allowed 'skipped', e.g. test installations of the
--- 9.9.8 development state; one statement, so that the constraint is never missing
+-- 10.0.1 development state; one statement, so that the constraint is never missing
 ALTER TABLE public.db_upgrade_history
     ADD COLUMN IF NOT EXISTS script_hash Varchar,
     DROP CONSTRAINT IF EXISTS db_upgrade_history_source_valid,

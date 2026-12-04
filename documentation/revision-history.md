@@ -1,5 +1,12 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.1 - 04.12.2026
+
+- workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
+  - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
+  - the check result label is stored per request task with its own result
+  - request tasks that request no rule (groups, objects, deletions, new interfaces) count as compliant; deciding tasks that are only deletions now pass the check (before: not compliant); generic tasks and requested rules without source, destination or service cannot be checked and count as not compliant
+
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
   basis of the Guardicore integration (issue #4949): label keys and values, a label change history
@@ -287,10 +294,6 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
-- workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
-  - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
-  - the check result label is stored per request task with its own result
-  - request tasks that request no rule (groups, objects, deletions, new interfaces) count as compliant; deciding tasks that are only deletions now pass the check (before: not compliant); generic tasks and requested rules without source, destination or service cannot be checked and count as not compliant
 - UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
   - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
   - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)

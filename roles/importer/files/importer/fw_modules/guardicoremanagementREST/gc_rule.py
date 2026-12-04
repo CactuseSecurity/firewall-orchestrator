@@ -60,12 +60,12 @@ def get_ruleset_name(rule: GcRule) -> str:
 
 def get_rulebase_name(rule: GcRule) -> str:
     """
-    Name the rulebase of a rule after its section and ruleset (app), e.g. "05 Allow APP-1234".
+    Name the rulebase of a rule after its section and ruleset (app), e.g. "04 Allow APP-1234".
 
-    The leading section number keeps the order of the rulebases equal to the Guardicore evaluation order.
+    The leading section prefix keeps the order of the rulebases equal to the Guardicore evaluation order.
     """
     section = get_section(rule)
-    name = f"{section.number:02d} {section.name}"
+    name = f"{section.prefix} {section.name}"
     ruleset_name = get_ruleset_name(rule)
     return f"{name} {ruleset_name}" if ruleset_name else name
 
@@ -90,15 +90,15 @@ def get_ruleset_pattern(ruleset_format: str) -> re.Pattern[str]:
     return re.compile("".join(".+" if part in placeholders else re.escape(part) for part in parts))
 
 
-def get_rulebase_sort_key(rule: GcRule, common_service_pattern: re.Pattern[str]) -> tuple[int, bool, str]:
+def get_rulebase_sort_key(rule: GcRule, common_service_pattern: re.Pattern[str]) -> tuple[str, bool, str]:
     """
     Order the rulebases by section, within a section the rulesets of common services (named by the common service
-    ruleset format) first, then alphabetically by ruleset, e.g. "05 Allow ComSvc COM-1613" before
-    "05 Allow Exchange (COM-1611)".
+    ruleset format) first, then alphabetically by ruleset, e.g. "04 Allow ComSvc COM-1613" before
+    "04 Allow Exchange (COM-1611)".
     """
     ruleset_name = get_ruleset_name(rule)
     is_common_service = common_service_pattern.fullmatch(ruleset_name) is not None
-    return get_section(rule).number, not is_common_service, ruleset_name
+    return get_section(rule).prefix, not is_common_service, ruleset_name
 
 
 def get_rule_action(rule: GcRule) -> RuleAction:
@@ -281,7 +281,7 @@ def normalize_rules(
     rule_installon = get_rule_installon(mgm_details)
     common_service_pattern = get_ruleset_pattern(common_service_ruleset_format)
     rulebases: dict[str, Rulebase] = {}
-    sort_keys: dict[str, tuple[int, bool, str]] = {}
+    sort_keys: dict[str, tuple[str, bool, str]] = {}
     for rule in get_rules_to_import(native_config.rules):
         services = build_rule_services(rule)
         if len(services) == 0:

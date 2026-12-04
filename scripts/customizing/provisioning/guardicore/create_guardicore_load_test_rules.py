@@ -196,7 +196,7 @@ def create_rules(config: GuardicoreConfig, source_label_id: str, destination_lab
 
 # Step 4. publish
 def publish(config: GuardicoreConfig, ruleset_name: str) -> None:
-    """Publish the load test ruleset only, so that changes others made in the Centra UI stay unpublished."""
+    """Publish the load test ruleset only, so that unpublished changes in other rulesets stay unpublished."""
     post_guardicore_json(
         config,
         DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,

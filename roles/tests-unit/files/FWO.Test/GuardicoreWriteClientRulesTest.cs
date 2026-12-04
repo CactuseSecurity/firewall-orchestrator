@@ -499,19 +499,18 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allow APP-1234"), Is.True);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allow"), Is.True);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow APP-1234"), Is.True, "imported before the upgrade to 10.0.1");
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow APP-1234"), Is.True);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allow"), Is.True);
                 Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("01 Override Allow APP-1234"), Is.False);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Override Block APP-1234"), Is.False);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("07 Alert APP-1234"), Is.False);
-                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Allowed"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04a Authenticate APP-1234"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("05 Alert APP-1234"), Is.False);
+                Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("04 Allowed"), Is.False);
             });
         }
 
         /// <summary>
         /// The revision only publishes the rulesets the task changed (here the ruleset of the new rules and the one of a
-        /// deleted rule of the connection), so changes others made in the Centra UI stay unpublished; the step names the revision.
+        /// deleted rule of the connection), so unpublished changes in other rulesets stay unpublished; the step names the revision.
         /// </summary>
         [Test]
         public async Task Publish_IncludesOnlyTheChangedRulesetsAndNamesTheRevision()

@@ -17,8 +17,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// their ids, and a label that does not exist fails the step and is named,</item>
     /// <item>the delete step deletes the rules of the connection the rule steps did not write (all of them for rule_delete),</item>
     /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing;
-    /// the revision only holds the rulesets the task changed, so that changes others made in the Centra UI and did not publish
-    /// yet stay unpublished, and the step names the number of the revision.</item>
+    /// the revision only holds the rulesets the task changed, with all their unpublished changes (also those others made in
+    /// the Centra UI), so that unpublished changes in other rulesets stay unpublished, and the step names the number of the
+    /// revision.</item>
     /// </list>
     /// A rule of the connection that is deleted but not yet published (state DELETED) counts as absent, so a rule step
     /// creates the rule again instead of finding it unchanged while the next revision deletes it.

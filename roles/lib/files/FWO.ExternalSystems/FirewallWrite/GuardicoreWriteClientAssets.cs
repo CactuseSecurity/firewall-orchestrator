@@ -23,10 +23,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             (string key, string value) = LabelOf(request);
             IpAddressSet appServers = IpAddressSet.Of(GuardicoreLabelCriteria.ParseEntries(appServerAddresses));
             List<string> assetIds = [.. AppLabelAssets.OfApp(await ListAssets(request), appServers).Select(asset => asset.Id)];
-            LabelLookup lookup = await FindOrRenameLabel(request, key, value);
-            if (lookup.FailedRename != null)
+            LabelLookup lookup = await FindOrRenameLabel(request, key, value, label => !GuardicoreLabelCriteria.HasExactlyAssets(label, assetIds));
+            if (lookup.Failure != null)
             {
-                return lookup.FailedRename;
+                return lookup.Failure;
             }
             if (lookup.Label != null && GuardicoreLabelCriteria.HasExactlyAssets(lookup.Label, assetIds))
             {

@@ -89,29 +89,15 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Name of the rulebase the importer gives the rules of the Allow section: section number and name, followed by the
-        /// ruleset (e.g. "05 Allow APP-1234"), see get_rulebase_name of the Guardicore importer.
+        /// ruleset (e.g. "04 Allow APP-1234"), see get_rulebase_name of the Guardicore importer.
         /// </summary>
-        public const string kAllowRulebaseName = "05 Allow";
-
-        /// <summary>
-        /// Name of the Allow rulebases of imports before the Authenticate sections were numbered in (FWO 10.0.1), which the
-        /// database holds after an upgrade until the next import of the management.
-        /// </summary>
-        public const string kLegacyAllowRulebaseName = "04 Allow";
-
-        private static readonly ImmutableArray<string> AllowRulebaseNames = [kAllowRulebaseName, kLegacyAllowRulebaseName];
+        public const string kAllowRulebaseName = "04 Allow";
 
         /// <summary>Whether an imported rulebase holds rules of the Allow section.</summary>
-        public static bool IsAllowRulebase(string rulebaseName) => AllowRulebasePrefix(rulebaseName) != null;
-
-        /// <summary>
-        /// The Allow rulebase name an imported rulebase starts with (<see cref="kAllowRulebaseName"/> or
-        /// <see cref="kLegacyAllowRulebaseName"/>), null for a rulebase of another section.
-        /// </summary>
-        public static string? AllowRulebasePrefix(string rulebaseName)
+        public static bool IsAllowRulebase(string rulebaseName)
         {
             ArgumentNullException.ThrowIfNull(rulebaseName);
-            return AllowRulebaseNames.FirstOrDefault(name => rulebaseName == name || rulebaseName.StartsWith(name + " ", StringComparison.Ordinal));
+            return rulebaseName == kAllowRulebaseName || rulebaseName.StartsWith(kAllowRulebaseName + " ", StringComparison.Ordinal);
         }
 
         private const string kLabelCreateBody = """[{"key":"@@LABEL_KEY@@","value":"@@LABEL_VALUE@@","criteria":@@LABEL_CRITERIA@@}]""";

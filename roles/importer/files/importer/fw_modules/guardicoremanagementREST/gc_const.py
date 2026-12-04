@@ -63,22 +63,23 @@ GC_UNSUPPORTED_COMMENT = "Guardicore rule side field the importer cannot resolve
 
 
 class GcSection(NamedTuple):
-    number: int
+    prefix: str
     name: str
 
 
-# the policy sections in the order the Centra API v4 lists them; the section number keeps the alphabetical order of the
-# rulebases equal to this order. The Authenticate sections were numbered in with FWO 10.0.1, which renamed the rulebases of
-# the later sections (e.g. "04 Allow" became "05 Allow") on the first import after the upgrade.
+# the policy sections in the order the Centra API v4 lists them; the prefix keeps the alphabetical order of the rulebases
+# equal to this order. The rulebase name is the uid of the rulebase, so a prefix must never change: renumbering would
+# move every rule of the section to a new rulebase and record it as changed on the next import. A new section gets a
+# letter after the prefix of the section it follows, as the Authenticate sections did with FWO 10.0.1.
 GC_SECTIONS: dict[str, GcSection] = {
-    "OVERRIDE_ALLOW": GcSection(1, "Override Allow"),
-    "OVERRIDE_AUTHENTICATE": GcSection(2, "Override Authenticate"),
-    "OVERRIDE_ALERT": GcSection(3, "Override Alert"),
-    "OVERRIDE_BLOCK": GcSection(4, "Override Block"),
-    "ALLOW": GcSection(5, "Allow"),
-    "AUTHENTICATE": GcSection(6, "Authenticate"),
-    "ALERT": GcSection(7, "Alert"),
-    "BLOCK": GcSection(8, "Block"),
+    "OVERRIDE_ALLOW": GcSection("01", "Override Allow"),
+    "OVERRIDE_AUTHENTICATE": GcSection("01a", "Override Authenticate"),
+    "OVERRIDE_ALERT": GcSection("02", "Override Alert"),
+    "OVERRIDE_BLOCK": GcSection("03", "Override Block"),
+    "ALLOW": GcSection("04", "Allow"),
+    "AUTHENTICATE": GcSection("04a", "Authenticate"),
+    "ALERT": GcSection("05", "Alert"),
+    "BLOCK": GcSection("06", "Block"),
 }
 
 # rule states: a rule that is created, modified or deleted in Centra keeps its state until the next policy revision

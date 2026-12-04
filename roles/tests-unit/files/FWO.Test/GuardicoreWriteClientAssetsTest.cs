@@ -227,6 +227,48 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// An App label of the former value with compound criteria fails the step before the rename if its assets would have
+        /// to be rewritten, and is only renamed if it already has exactly the assets of the app servers.
+        /// </summary>
+        [Test]
+        public async Task RenamedAppLabel_WithCompoundCriteria_IsOnlyRenamedIfNoWriteFollows()
+        {
+            FirewallSimulation needingWrite = SimulationWithCompoundFormerLabel([Assignment("a-1")]);
+            FirewallSimulation renameOnly = SimulationWithCompoundFormerLabel([Assignment("a-1"), Assignment("a-2")]);
+            FirewallWriteContext context = AppLabelContext() with { FormerLabelName = "App: Old (APP-1)" };
+
+            ModifyFirewallResult failed = await Write(needingWrite, context, WfTaskType.group_modify);
+            ModifyFirewallResult renamed = await Write(renameOnly, context, WfTaskType.group_modify);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(needingWrite.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False,
+                    "neither renamed nor written");
+                Assert.That(renamed.Success, Is.True, renamed.Message);
+                Assert.That(renameOnly.Requests.Count(request => request.Method == Method.Put), Is.EqualTo(1), "renamed");
+                Assert.That(renameOnly.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        /// <summary>A Guardicore that has the App label only under its former value "Old (APP-1)", with compound criteria.</summary>
+        private static FirewallSimulation SimulationWithCompoundFormerLabel(JsonArray assignments)
+        {
+            JsonObject compound = new() { ["id"] = "c-9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "srv" }) };
+            JsonObject label = JsonNode.Parse(LabelList([compound], assignments))!["objects"]![0]!.AsObject();
+            label["value"] = "Old (APP-1)";
+            JsonArray objects = [label.DeepClone()];
+            string formerLabel = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation simulation = Simulation(kNoLabels);
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == "Old (APP-1)"
+                ? FirewallWriteTestSupport.Ok(formerLabel)
+                : answer(request);
+            return simulation;
+        }
+
         /// <summary>An App label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
         [Test]
         public async Task AppLabel_ReadWithoutAllItsCriteria_IsNotWritten()
@@ -241,7 +283,8 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result.Success, Is.False);
-                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.FirewallError));
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.IsRetryable, Is.False, "a later attempt reads the same criteria");
                 Assert.That(result.Message, Does.Contain("1 of 400 static_criteria"));
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });

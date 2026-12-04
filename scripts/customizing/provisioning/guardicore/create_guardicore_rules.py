@@ -8,7 +8,6 @@ import json
 import logging
 import re
 import sys
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -22,7 +21,6 @@ try:
         JsonDict,
         JsonList,
         apply_ssl_settings,
-        extract_label_items,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
@@ -37,30 +35,46 @@ except ModuleNotFoundError:
         JsonDict,
         JsonList,
         apply_ssl_settings,
-        extract_label_items,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
         resolve_ssl_verification_settings,
         run_graphql_query,
     )
+try:
+    from scripts.customizing.provisioning.guardicore.guardicore_approle_map import (
+        AppRoleMapStats,
+        fetch_guardicore_approle_map,
+    )
+except ModuleNotFoundError:
+    from guardicore_approle_map import (  # type: ignore[import-not-found]
+        AppRoleMapStats,
+        fetch_guardicore_approle_map,
+    )
+try:
+    from scripts.customizing.provisioning.guardicore.guardicore_connection_data import (
+        build_graphql_query,
+        build_graphql_variables,
+        collect_ports_and_protocols_by_protocol,
+        extract_connection_policy_groups,
+        extract_services,
+    )
+except ModuleNotFoundError:
+    from guardicore_connection_data import (  # type: ignore[import-not-found]
+        build_graphql_query,
+        build_graphql_variables,
+        collect_ports_and_protocols_by_protocol,
+        extract_connection_policy_groups,
+        extract_services,
+    )
 
 DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT: str = "/api/v4.0/"
-DEFAULT_GUARDICORE_LABELS_LIST_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}labels"
 DEFAULT_GUARDICORE_RULES_CREATE_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/rules"
 DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT: str = (
     f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/revisions"
 )
-DEFAULT_GUARDICORE_KEY_APPROLE: str = "AppRole"
-DEFAULT_GUARDICORE_KEY_NETWORKAREA: str = "NetworkArea"
 DEFAULT_FWO_ROLE: str = "reporter"
 DEFAULT_TIMEOUT_SECONDS: int = 60
-GUARDICORE_LABELS_PAGE_SIZE: int = 1000
-MAX_GUARDICORE_LABEL_PAGES: int = 10000
-MAX_STAGNANT_PAGES: int = 2
-PROTO_ID_ICMP: int = 1
-PROTO_ID_TCP: int = 6
-PROTO_ID_UDP: int = 17
 
 
 class GuardicoreRuleProvisioningError(Exception):
@@ -77,48 +91,6 @@ class RuleBuildResult:
 class AppRoleResolution:
     label_ids: list[str]
     missing_labels: list[str]
-
-
-@dataclass(frozen=True)
-class AppRoleMapStats:
-    total_approle_labels: int
-    unique_label_ids: int
-    unique_full_value_keys: int
-    unique_role_name_keys: int
-    unique_role_id_keys: int
-    unique_map_keys: int
-    pages_fetched: int
-    raw_label_objects_seen: int
-    label_candidates_seen: int
-    approle_candidates_seen: int
-    approle_duplicate_label_id_candidates: int
-    approle_duplicate_full_value_candidates: int
-    role_id_extractions_seen: int
-    role_id_duplicate_candidates: int
-    role_name_extractions_seen: int
-    role_name_duplicate_candidates: int
-    top_repeated_full_values: list[tuple[str, int]]
-
-
-@dataclass
-class AppRoleMapBuildState:
-    app_role_map: dict[str, list[str]]
-    full_value_keys: set[str]
-    role_name_keys: set[str]
-    role_id_keys: set[str]
-    label_ids_seen: set[str]
-    approle_full_value_counter: Counter[str]
-    role_id_extractions_seen: int = 0
-    role_name_extractions_seen: int = 0
-    raw_label_objects_seen: int = 0
-    label_candidates_seen: int = 0
-    approle_candidates_seen: int = 0
-
-
-@dataclass(frozen=True)
-class PageProgress:
-    next_offset: int
-    should_continue: bool
 
 
 def parse_app_ids(value: str) -> list[str]:
@@ -278,199 +250,6 @@ def get_guardicore_token(args: argparse.Namespace, guardicore_verify: bool | str
     )
 
 
-def build_graphql_query(filter_by_app_ids: bool) -> str:
-    owner_clause = "owner: { app_id_external: { _in: $appIds } }," if filter_by_app_ids else ""
-    query = """
-query getConnectionsForGuardicore__APPIDS_DECL__ {
-  modelling_connection(
-    where: {
-      removed: { _eq: false },
-      is_interface: { _eq: false },
-      __OWNER_CLAUSE__
-    },
-    order_by: {id: asc}
-  ) {
-    id
-    name
-    is_published
-    requested_on_fw
-    owner {
-      name
-      app_id_external
-    }
-    source_approles: nwgroup_connections(
-      where: {
-        connection_field: { _eq: 1 },
-        nwgroup: { group_type: { _eq: 20 }, is_deleted: { _eq: false } }
-      }
-    ) {
-      nwgroup {
-        id
-        name
-        id_string
-      }
-    }
-    source_areas: nwgroup_connections(
-      where: {
-        connection_field: { _eq: 1 },
-        nwgroup: { group_type: { _eq: 23 }, is_deleted: { _eq: false } }
-      }
-    ) {
-      nwgroup {
-        id
-        name
-        id_string
-      }
-    }
-    destination_approles: nwgroup_connections(
-      where: {
-        connection_field: { _eq: 2 },
-        nwgroup: { group_type: { _eq: 20 }, is_deleted: { _eq: false } }
-      }
-    ) {
-      nwgroup {
-        id
-        name
-        id_string
-      }
-    }
-    destination_areas: nwgroup_connections(
-      where: {
-        connection_field: { _eq: 2 },
-        nwgroup: { group_type: { _eq: 23 }, is_deleted: { _eq: false } }
-      }
-    ) {
-      nwgroup {
-        id
-        name
-        id_string
-      }
-    }
-    used_interface: connection {
-      source_approles: nwgroup_connections(
-        where: {
-          connection_field: { _eq: 1 },
-          nwgroup: { group_type: { _eq: 20 }, is_deleted: { _eq: false } }
-        }
-      ) {
-        nwgroup {
-          id
-          name
-          id_string
-        }
-      }
-      source_areas: nwgroup_connections(
-        where: {
-          connection_field: { _eq: 1 },
-          nwgroup: { group_type: { _eq: 23 }, is_deleted: { _eq: false } }
-        }
-      ) {
-        nwgroup {
-          id
-          name
-          id_string
-        }
-      }
-      destination_approles: nwgroup_connections(
-        where: {
-          connection_field: { _eq: 2 },
-          nwgroup: { group_type: { _eq: 20 }, is_deleted: { _eq: false } }
-        }
-      ) {
-        nwgroup {
-          id
-          name
-          id_string
-        }
-      }
-      destination_areas: nwgroup_connections(
-        where: {
-          connection_field: { _eq: 2 },
-          nwgroup: { group_type: { _eq: 23 }, is_deleted: { _eq: false } }
-        }
-      ) {
-        nwgroup {
-          id
-          name
-          id_string
-        }
-      }
-      services: service_connections {
-        service {
-          id
-          name
-          proto_id
-          port
-          port_end
-          protocol: stm_ip_proto {
-            id: ip_proto_id
-            name: ip_proto_name
-          }
-        }
-      }
-      service_groups: service_group_connections {
-        service_group {
-          services: service_service_groups {
-            service {
-              id
-              name
-              proto_id
-              port
-              port_end
-              protocol: stm_ip_proto {
-                id: ip_proto_id
-                name: ip_proto_name
-              }
-            }
-          }
-        }
-      }
-    }
-    services: service_connections {
-      service {
-        id
-        name
-        proto_id
-        port
-        port_end
-        protocol: stm_ip_proto {
-          id: ip_proto_id
-          name: ip_proto_name
-        }
-      }
-    }
-    service_groups: service_group_connections {
-      service_group {
-        services: service_service_groups {
-          service {
-            id
-            name
-            proto_id
-            port
-            port_end
-            protocol: stm_ip_proto {
-              id: ip_proto_id
-              name: ip_proto_name
-            }
-          }
-        }
-      }
-    }
-  }
-}
-""".strip()
-    app_ids_decl = "($appIds: [String!]!)" if filter_by_app_ids else ""
-    return (
-        " ".join(query.splitlines()).replace("__APPIDS_DECL__", app_ids_decl).replace("__OWNER_CLAUSE__", owner_clause)
-    )
-
-
-def build_graphql_variables(app_ids: list[str] | None) -> JsonDict:
-    if app_ids is None:
-        return {}
-    return {"appIds": app_ids}
-
-
 def fetch_connections_from_fwo(
     fwo_config: FwoConfig,
     app_ids: list[str] | None,
@@ -490,445 +269,6 @@ def fetch_connections_from_fwo(
         return []
     modelling_connections = cast("JsonList", modelling_connections_obj)
     return [cast("JsonDict", item) for item in modelling_connections if isinstance(item, dict)]
-
-
-def parse_existing_labels(payload: Any) -> list[JsonDict]:
-    return extract_label_items(payload)
-
-
-def extract_id_string_from_label_value(label_value: str) -> str | None:
-    match = re.search(r"\(([^()]*)\)\s*$", label_value.strip())
-    if not match:
-        return None
-    id_string = match.group(1).strip()
-    return id_string or None
-
-
-def extract_nwgroup_name_from_label_value(label_value: str) -> str | None:
-    id_match = re.search(r"\(([^()]*)\)\s*$", label_value.strip())
-    if not id_match:
-        return None
-
-    value_without_id = label_value[: id_match.start()].strip()
-    if not value_without_id:
-        return None
-
-    nwgroup_name = value_without_id.rsplit(" - ", 1)[-1].strip() if " - " in value_without_id else value_without_id
-    return nwgroup_name or None
-
-
-def normalize_guardicore_label_key(key: str) -> str:
-    normalized = key.strip().rstrip(":").casefold()
-    return "".join(ch for ch in normalized if ch.isalnum())
-
-
-def is_guardicore_policy_label_key(key: Any) -> bool:
-    if not isinstance(key, str):
-        return False
-    normalized_key = normalize_guardicore_label_key(key)
-    return normalized_key in {
-        normalize_guardicore_label_key(DEFAULT_GUARDICORE_KEY_APPROLE),
-        normalize_guardicore_label_key(DEFAULT_GUARDICORE_KEY_NETWORKAREA),
-    }
-
-
-def is_probable_policy_label(key: Any, label_value: str) -> bool:
-    if is_guardicore_policy_label_key(key):
-        return True
-    parsed_id_string = extract_id_string_from_label_value(label_value)
-    if not parsed_id_string:
-        return False
-    normalized_id = parsed_id_string.strip().upper()
-    return normalized_id.startswith(("AR", "NA"))
-
-
-def extract_label_id_key_value_candidates(label_item: JsonDict) -> list[tuple[str, str, str]]:
-    candidates: list[tuple[str, str, str]] = []
-    candidate_objects: list[JsonDict] = [label_item]
-
-    nested_label = label_item.get("label")
-    if isinstance(nested_label, dict):
-        candidate_objects.append(cast("JsonDict", nested_label))
-
-    for candidate in candidate_objects:
-        candidate_key = candidate.get("key")
-        candidate_value = candidate.get("value")
-        candidate_id = candidate.get("id")
-        if isinstance(candidate_id, int):
-            candidate_id = str(candidate_id)
-        if (
-            not isinstance(candidate_key, str)
-            or not isinstance(candidate_value, str)
-            or not isinstance(candidate_id, str)
-        ):
-            continue
-        normalized_value = candidate_value.strip()
-        normalized_id = candidate_id.strip()
-        if not normalized_value or not normalized_id:
-            continue
-        candidates.append((normalized_id, candidate_key, normalized_value))
-    return candidates
-
-
-def build_guardicore_label_query_params(base_params: JsonDict, offset: int) -> JsonDict:
-    """Return the parameters of the label page starting at offset: start_at as documented, offset for older releases."""
-    params = dict(base_params)
-    params["start_at"] = offset
-    params["offset"] = offset
-    return params
-
-
-def fetch_guardicore_label_query_page(
-    session: requests.Session,
-    endpoint: str,
-    params: JsonDict,
-    timeout_seconds: int,
-) -> Any:
-    try:
-        response = session.get(endpoint, params=params, timeout=timeout_seconds)
-        response.raise_for_status()
-    except requests.exceptions.RequestException as exc:
-        raise GuardicoreRuleProvisioningError(f"Guardicore label query failed: {exc}") from exc
-    return response.json()
-
-
-def update_approle_map_state(state: AppRoleMapBuildState, labels: list[JsonDict]) -> None:
-    state.raw_label_objects_seen += len(labels)
-    for label in labels:
-        seen_candidate_ids: set[str] = set()
-        for label_id, key, label_value in extract_label_id_key_value_candidates(label):
-            state.label_candidates_seen += 1
-            if not is_probable_policy_label(key, label_value):
-                continue
-            state.approle_candidates_seen += 1
-            if label_id in seen_candidate_ids:
-                continue
-            seen_candidate_ids.add(label_id)
-            state.label_ids_seen.add(label_id)
-            state.approle_full_value_counter[label_value] += 1
-            state.app_role_map.setdefault(label_value, []).append(label_id)
-            state.full_value_keys.add(label_value)
-            parsed_id_string = extract_id_string_from_label_value(label_value)
-            if parsed_id_string:
-                state.role_id_extractions_seen += 1
-                state.app_role_map.setdefault(parsed_id_string, []).append(label_id)
-                state.role_id_keys.add(parsed_id_string)
-            parsed_nwgroup_name = extract_nwgroup_name_from_label_value(label_value)
-            if parsed_nwgroup_name:
-                state.role_name_extractions_seen += 1
-                state.app_role_map.setdefault(parsed_nwgroup_name, []).append(label_id)
-                state.role_name_keys.add(parsed_nwgroup_name)
-
-
-def extract_page_objects(result_obj: Any) -> tuple[JsonDict | None, list[JsonDict]]:
-    if not isinstance(result_obj, dict):
-        return None, []
-    result = cast("JsonDict", result_obj)
-    objects_obj = result.get("objects")
-    if not isinstance(objects_obj, list):
-        return result, []
-    objects = cast("JsonList", objects_obj)
-    return result, [cast("JsonDict", obj) for obj in objects if isinstance(obj, dict)]
-
-
-def determine_page_progress(result: JsonDict, objects: list[JsonDict], offset: int) -> PageProgress:
-    """
-    Return where the next label page starts and whether there is one: until the total the response names ("total" as
-    documented, "total_count" as the label list also returns it), without a total until an empty page.
-    """
-    next_offset = offset + len(objects)
-    total_obj = result.get("total", result.get("total_count"))
-    if isinstance(total_obj, int):
-        return PageProgress(next_offset=next_offset, should_continue=next_offset < total_obj)
-    return PageProgress(next_offset=next_offset, should_continue=next_offset > offset)
-
-
-def build_approle_map_stats(state: AppRoleMapBuildState, page_count: int) -> AppRoleMapStats:
-    top_repeated_full_values = [
-        (value, count) for value, count in state.approle_full_value_counter.most_common(10) if count > 1
-    ]
-    return AppRoleMapStats(
-        total_approle_labels=len(state.label_ids_seen),
-        unique_label_ids=len(state.label_ids_seen),
-        unique_full_value_keys=len(state.full_value_keys),
-        unique_role_name_keys=len(state.role_name_keys),
-        unique_role_id_keys=len(state.role_id_keys),
-        unique_map_keys=len(state.app_role_map),
-        pages_fetched=page_count,
-        raw_label_objects_seen=state.raw_label_objects_seen,
-        label_candidates_seen=state.label_candidates_seen,
-        approle_candidates_seen=state.approle_candidates_seen,
-        approle_duplicate_label_id_candidates=max(0, state.approle_candidates_seen - len(state.label_ids_seen)),
-        approle_duplicate_full_value_candidates=max(0, state.approle_candidates_seen - len(state.full_value_keys)),
-        role_id_extractions_seen=state.role_id_extractions_seen,
-        role_id_duplicate_candidates=max(0, state.role_id_extractions_seen - len(state.role_id_keys)),
-        role_name_extractions_seen=state.role_name_extractions_seen,
-        role_name_duplicate_candidates=max(0, state.role_name_extractions_seen - len(state.role_name_keys)),
-        top_repeated_full_values=top_repeated_full_values,
-    )
-
-
-def fetch_approle_map_pages(
-    config: GuardicoreConfig,
-    endpoint: str,
-    headers: dict[str, str],
-    base_params: JsonDict,
-) -> tuple[dict[str, list[str]], AppRoleMapStats]:
-    state = AppRoleMapBuildState(
-        app_role_map={},
-        full_value_keys=set(),
-        role_name_keys=set(),
-        role_id_keys=set(),
-        label_ids_seen=set(),
-        approle_full_value_counter=Counter(),
-    )
-    offset = 0
-    page_count = 0
-    stagnant_pages = 0
-
-    with requests.Session() as session:
-        apply_ssl_settings(session, config.verify_ssl)
-        session.headers.update(headers)
-        while True:
-            page_count += 1
-            if page_count > MAX_GUARDICORE_LABEL_PAGES:
-                raise GuardicoreRuleProvisioningError(
-                    "Guardicore label query exceeded maximum page limit; aborting to prevent endless pagination loop."
-                )
-            previous_unique_label_count = len(state.label_ids_seen)
-            params = build_guardicore_label_query_params(base_params, offset)
-            result_obj = fetch_guardicore_label_query_page(session, endpoint, params, config.timeout_seconds)
-            update_approle_map_state(state, parse_existing_labels(result_obj))
-            result, objects = extract_page_objects(result_obj)
-            if result is None or not objects:
-                break
-            stagnant_pages = stagnant_pages + 1 if len(state.label_ids_seen) == previous_unique_label_count else 0
-            if stagnant_pages >= MAX_STAGNANT_PAGES:
-                break
-            progress = determine_page_progress(result, objects, offset)
-            if not progress.should_continue:
-                break
-            offset = progress.next_offset
-
-    return state.app_role_map, build_approle_map_stats(state, page_count)
-
-
-def fetch_guardicore_approle_map(config: GuardicoreConfig) -> tuple[dict[str, list[str]], AppRoleMapStats]:
-    endpoint = config.base_url.rstrip("/") + DEFAULT_GUARDICORE_LABELS_LIST_ENDPOINT
-    headers = {
-        "Authorization": f"Bearer {config.token}",
-        "Content-Type": HTTP_CONTENT_TYPE_JSON,
-    }
-    base_params: JsonDict = {
-        "fields": "id,key,value,dynamic_criteria",
-        "max_results": GUARDICORE_LABELS_PAGE_SIZE,
-        "limit": GUARDICORE_LABELS_PAGE_SIZE,
-    }
-    return fetch_approle_map_pages(config, endpoint, headers, base_params)
-
-
-def normalize_protocol_name(protocol_name: str | None) -> str | None:
-    if not protocol_name:
-        return None
-    normalized = protocol_name.upper()
-    if normalized in {"TCP", "UDP", "ICMP", "SCTP", "GRE", "ESP", "AH"}:
-        return normalized
-    if normalized == "IP":
-        return None
-    return normalized
-
-
-def protocol_from_proto_id(proto_id: int | None) -> str | None:
-    if proto_id == PROTO_ID_TCP:
-        return "TCP"
-    if proto_id == PROTO_ID_UDP:
-        return "UDP"
-    if proto_id == PROTO_ID_ICMP:
-        return "ICMP"
-    return None
-
-
-def parse_protocol_id(value: Any) -> int | None:
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.isdigit():
-        return int(value)
-    return None
-
-
-def get_service_protocol(service: JsonDict, default_protocol: str) -> str:
-    protocol_object = service.get("protocol")
-    protocol_name: str | None = None
-    protocol_id: int | None = None
-    if isinstance(protocol_object, dict):
-        protocol_dict = cast("JsonDict", protocol_object)
-        protocol_raw_name = protocol_dict.get("name")
-        if isinstance(protocol_raw_name, str):
-            protocol_name = protocol_raw_name
-        protocol_id = parse_protocol_id(protocol_dict.get("id"))
-
-    normalized = normalize_protocol_name(protocol_name)
-    if normalized:
-        return normalized
-
-    service_proto_id = parse_protocol_id(service.get("proto_id"))
-    if service_proto_id is not None:
-        from_proto_id = protocol_from_proto_id(service_proto_id)
-        if from_proto_id:
-            return from_proto_id
-
-    if protocol_id is not None:
-        from_proto_id = protocol_from_proto_id(protocol_id)
-        if from_proto_id:
-            return from_proto_id
-
-    return default_protocol.upper()
-
-
-def extract_service_dicts(service_wrappers: Any) -> list[JsonDict]:
-    if not isinstance(service_wrappers, list):
-        return []
-    extracted_services: list[JsonDict] = []
-    for wrapper in cast("JsonList", service_wrappers):
-        if not isinstance(wrapper, dict):
-            continue
-        service = cast("JsonDict", wrapper).get("service")
-        if isinstance(service, dict):
-            extracted_services.append(cast("JsonDict", service))
-    return extracted_services
-
-
-def extract_service_group_services(service_groups: Any) -> list[JsonDict]:
-    if not isinstance(service_groups, list):
-        return []
-    extracted_services: list[JsonDict] = []
-    for service_group_wrapper in cast("JsonList", service_groups):
-        if not isinstance(service_group_wrapper, dict):
-            continue
-        service_group = cast("JsonDict", service_group_wrapper).get("service_group")
-        if not isinstance(service_group, dict):
-            continue
-        extracted_services.extend(extract_service_dicts(cast("JsonDict", service_group).get("services", [])))
-    return extracted_services
-
-
-def extract_services_from_container(container: JsonDict) -> list[JsonDict]:
-    services = extract_service_dicts(container.get("services", []))
-    services.extend(extract_service_group_services(container.get("service_groups", [])))
-    return services
-
-
-def extract_services(connection: JsonDict) -> list[JsonDict]:
-    services = extract_services_from_container(connection)
-    if services:
-        return services
-    used_interface = connection.get("used_interface")
-    if not isinstance(used_interface, dict):
-        return []
-    return extract_services_from_container(cast("JsonDict", used_interface))
-
-
-def extend_group_items(groups: list[JsonDict], container: JsonDict, field_names: list[str]) -> None:
-    for field_name in field_names:
-        groups_raw = container.get(field_name)
-        if not isinstance(groups_raw, list):
-            continue
-        groups_list = cast("JsonList", groups_raw)
-        groups.extend(cast("JsonDict", item) for item in groups_list if isinstance(item, dict))
-
-
-def extract_connection_policy_groups(connection: JsonDict, side: str) -> list[JsonDict]:
-    group_fields = [f"{side}_approles", f"{side}_areas"]
-    groups: list[JsonDict] = []
-    extend_group_items(groups, connection, group_fields)
-    if groups:
-        return groups
-
-    used_interface = connection.get("used_interface")
-    if not isinstance(used_interface, dict):
-        return []
-    extend_group_items(groups, cast("JsonDict", used_interface), group_fields)
-    return groups
-
-
-def extract_protocol_name_from_service(service: JsonDict) -> str | None:
-    protocol_object = service.get("protocol")
-    if not isinstance(protocol_object, dict):
-        return None
-    protocol_raw_name = cast("JsonDict", protocol_object).get("name")
-    return protocol_raw_name if isinstance(protocol_raw_name, str) else None
-
-
-def update_service_ports(
-    ports: set[int],
-    port_ranges: set[tuple[int, int]],
-    service: JsonDict,
-) -> None:
-    port = service.get("port")
-    port_end = service.get("port_end")
-    if not isinstance(port, int) or port <= 0:
-        return
-    if isinstance(port_end, int) and port_end > port:
-        port_ranges.add((port, port_end))
-        return
-    ports.add(port)
-
-
-def collect_ports_and_protocols(
-    services: list[JsonDict],
-    default_protocol: str,
-) -> tuple[list[int], list[dict[str, int]], list[str]]:
-    ports: set[int] = set()
-    port_ranges: set[tuple[int, int]] = set()
-    protocols: set[str] = set()
-
-    for service in services:
-        protocol = normalize_protocol_name(extract_protocol_name_from_service(service))
-        if protocol:
-            protocols.add(protocol)
-        update_service_ports(ports, port_ranges, service)
-
-    if not protocols:
-        protocols.add(default_protocol.upper())
-
-    sorted_ports = sorted(ports)
-    sorted_ranges = [{"start": start, "end": end} for (start, end) in sorted(port_ranges)]
-    sorted_protocols = sorted(protocols)
-    return sorted_ports, sorted_ranges, sorted_protocols
-
-
-def collect_ports_and_protocols_by_protocol(
-    services: list[JsonDict],
-    default_protocol: str,
-) -> dict[str, tuple[list[int], list[dict[str, int]]]]:
-    grouped_ports: dict[str, set[int]] = {}
-    grouped_ranges: dict[str, set[tuple[int, int]]] = {}
-
-    for service in services:
-        protocol = get_service_protocol(service, default_protocol)
-
-        grouped_ports.setdefault(protocol, set())
-        grouped_ranges.setdefault(protocol, set())
-
-        port = service.get("port")
-        port_end = service.get("port_end")
-        if isinstance(port, int) and port > 0:
-            if isinstance(port_end, int) and port_end > port:
-                grouped_ranges[protocol].add((port, port_end))
-            else:
-                grouped_ports[protocol].add(port)
-
-    if not grouped_ports and not grouped_ranges:
-        protocol = default_protocol.upper()
-        grouped_ports[protocol] = set()
-        grouped_ranges[protocol] = set()
-
-    result: dict[str, tuple[list[int], list[dict[str, int]]]] = {}
-    for protocol in sorted(set(grouped_ports.keys()) | set(grouped_ranges.keys())):
-        protocol_ports = sorted(grouped_ports.get(protocol, set()))
-        protocol_ranges = [{"start": start, "end": end} for (start, end) in sorted(grouped_ranges.get(protocol, set()))]
-        result[protocol] = (protocol_ports, protocol_ranges)
-    return result
 
 
 def format_approle_identifier(name: Any, id_string: Any) -> str | None:
@@ -1148,8 +488,8 @@ def post_guardicore_json(
 
 def build_revision_payload(rulesets: list[str], comments: str) -> JsonDict:
     """
-    Return the body of a publish that only includes the given rulesets, so that changes others made in the Centra UI
-    and did not publish yet stay unpublished.
+    Return the body of a publish that only includes the given rulesets, with all their unpublished changes (also those
+    others made in the Centra UI), so that unpublished changes in other rulesets stay unpublished.
     """
     return {"comments": comments, "rulesets": rulesets}
 
@@ -1341,7 +681,9 @@ def main() -> int:  # pragma: no cover
         )
         connections = fetch_connections_from_fwo(fwo_config, app_ids=args.app_ids)
         log_fetch_summary(logger, connections, args.app_ids)
-        approle_id_map, approle_map_stats = fetch_guardicore_approle_map(guardicore_config)
+        approle_id_map, approle_map_stats = fetch_guardicore_approle_map(
+            guardicore_config, GuardicoreRuleProvisioningError
+        )
         log_approle_map_stats(logger, approle_map_stats)
         created, skipped, sorted_rulesets = process_connections(
             args,

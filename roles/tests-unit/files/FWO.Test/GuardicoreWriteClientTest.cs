@@ -538,7 +538,8 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result.Success, Is.False);
-                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.FirewallError));
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.IsRetryable, Is.False, "a later attempt reads the same criteria");
                 Assert.That(result.Message, Does.Contain("2 of 1500 dynamic_criteria"));
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
@@ -590,6 +591,47 @@ namespace FWO.Test
                 Assert.That(result.Message, Does.Contain("'AppRole: AR4711-001'"));
                 Assert.That(simulation.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False);
             });
+        }
+
+        /// <summary>
+        /// A label of the former value with compound criteria that would need a write after the rename fails the step before
+        /// the rename, as the write could not follow; one that only needs the rename is renamed.
+        /// </summary>
+        [Test]
+        public async Task RenamedLabel_WithCompoundCriteria_IsOnlyRenamedIfNoWriteFollows()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string compoundLabel = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation needingWrite = SimulationWithCompoundFormerLabel(compoundLabel);
+            FirewallSimulation renameOnly = SimulationWithCompoundFormerLabel(compoundLabel);
+
+            ModifyFirewallResult failed = await Write(needingWrite, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.3")), RenameContext());
+            ModifyFirewallResult renamed = await Write(renameOnly, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged)), RenameContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(needingWrite.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False,
+                    "neither renamed nor written");
+                Assert.That(renamed.Success, Is.True, renamed.Message);
+                Assert.That(renameOnly.Requests.Count(request => request.Method == Method.Put), Is.EqualTo(1), "renamed");
+                Assert.That(renameOnly.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        private static FirewallSimulation SimulationWithCompoundFormerLabel(string compoundLabel)
+        {
+            FirewallSimulation simulation = SimulationWithFormerLabel("10.0.0.1/32");
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == kAppRoleName
+                ? FirewallWriteTestSupport.Ok(compoundLabel)
+                : answer(request);
+            return simulation;
         }
 
         [Test]

@@ -10,7 +10,7 @@
 
 @if (AppServerHandler != null)
 {
-    <PopUp Title="@(AppServerHandler.ReadOnly ? userConfig.GetText("app_server") : (AppServerHandler.AddMode ? userConfig.GetText("add_app_server") : userConfig.GetText("edit_app_server")))" Size=PopupSize.Medium Show="@Display" OnClose="Cancel">
+    <PopUp Title="@PopUpTitle()" Size=PopupSize.Medium Show="@Display" OnClose="Cancel">
         <Body>
             @if (Display)
             {
@@ -89,6 +89,22 @@
 {
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>
+    /// Title of the popup, depending on the read-only and add mode of the handler.
+    /// </summary>
+    private string PopUpTitle()
+    {
+        if (AppServerHandler == null)
+        {
+            return "";
+        }
+        if (AppServerHandler.ReadOnly)
+        {
+            return userConfig.GetText("app_server");
+        }
+        return userConfig.GetText(AppServerHandler.AddMode ? "add_app_server" : "edit_app_server");
+    }
 
     [Parameter]
     public bool Display { get; set; } = false;

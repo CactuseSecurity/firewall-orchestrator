@@ -5,6 +5,9 @@ query listRulesOverview(
   $rule_src_ip: [cidr!]
   $limit: Int
   $offset: Int
+  # used by the ruleLabelsAtReportTime fragment of ruleOverview
+  $import_id_start: bigint
+  $import_id_end: bigint
 ) {
   management(
     where: { mgm_id: { _in: $management_id } }

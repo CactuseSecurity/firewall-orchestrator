@@ -21,6 +21,7 @@ namespace FWO.Test
         private static readonly List<(Type Controller, string Method)> kExpensiveEndpoints =
         [
             (typeof(FlowComplianceController), nameof(FlowComplianceController.GetFlowComplianceState)),
+            (typeof(WorkflowController), nameof(WorkflowController.CheckRequestTaskCompliance)),
             (typeof(ApplicationAddressesController), nameof(ApplicationAddressesController.Get)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAvailableInterfacesForApp)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAppRolesPerApp)),

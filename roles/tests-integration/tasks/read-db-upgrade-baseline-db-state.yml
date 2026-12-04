@@ -1,0 +1,23 @@
+---
+# Reads whether a database named db_upgrade_history_test_db exists and the comment it carries. The database upgrade
+# history test tags the databases it creates with a comment, and touches no database without its tag.
+
+- name: Read whether the baseline test database exists and which tag it carries
+  community.postgresql.postgresql_query:
+    db: postgres
+    query: >-
+      SELECT count(*) AS present, max(shobj_description(oid, 'pg_database')) AS tag
+      FROM pg_database WHERE datname = %(name)s
+    named_args:
+      name: "{{ db_upgrade_history_test_db }}"
+  register: db_upgrade_history_test_db_state
+  changed_when: false
+  become: true
+  become_user: postgres
+
+- name: Set whether the baseline test database exists and which tag it carries
+  set_fact:
+    db_upgrade_history_test_db_present: "{{ db_upgrade_history_test_db_state.query_result.0.present | int > 0 }}"
+    # A database without comment yields NULL, read as the empty string.
+    db_upgrade_history_test_db_found_tag: >-
+      {{ db_upgrade_history_test_db_state.query_result.0.tag | default('', true) }}

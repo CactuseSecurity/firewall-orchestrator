@@ -9,7 +9,7 @@ namespace FWO.Config.Api
     /// </summary>
     public static class PasswordPolicyValidator
     {
-        private static readonly Regex kSpecialCharacters = new("[!?(){}=~$%&#*-+.,_]", RegexOptions.None, TimeSpan.FromSeconds(1));
+        private static readonly Regex kSpecialCharacters = new("[!?(){}=~$%&#*+.,_-]", RegexOptions.None, TimeSpan.FromSeconds(1));
 
         /// <summary>
         /// Checks a password against the policy.

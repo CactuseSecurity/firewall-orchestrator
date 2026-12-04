@@ -20,7 +20,7 @@ namespace FWO.Data
         [JsonProperty("new"), JsonPropertyName("new")]
         public FwoOwner NewOwner { get; set; } = new FwoOwner();
 
-        [JsonProperty("source_id"), JsonPropertyName("source_id")]
+        [JsonProperty(nameof(source_id)), JsonPropertyName(nameof(source_id))]
         public string source_id { get; set; } = "";
 
         public OwnerChange()

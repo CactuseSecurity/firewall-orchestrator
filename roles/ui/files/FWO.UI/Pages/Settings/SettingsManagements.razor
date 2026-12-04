@@ -1,7 +1,5 @@
-@using System.Security.Authentication
 @using FWO.Data.Logging
 @using FWO.DeviceAutoDiscovery
-@using FWO.Middleware.Client
 @using FWO.Services.Logging
 
 
@@ -10,7 +8,6 @@
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
-@inject TokenService tokenService
 
 <div class="input-group">
     <h3>@(userConfig.GetText("managements"))</h3>
@@ -311,22 +308,9 @@
     {
         try
         {
-            string? accessToken = await tokenService.GetAccessToken();
+            bool canViewSecrets = userConfig.CanViewSecrets();
 
-            if (string.IsNullOrWhiteSpace(accessToken))
-            {
-                throw new AuthenticationException("not_authorized");
-            }
-
-            JwtReader jwt = new(accessToken);
-            JwtValidationResult validationResult = await jwt.ValidateToken();
-
-            if (!validationResult.IsSuccess)
-            {
-                throw new AuthenticationException("not_authorized");
-            }
-
-            if (jwt.ContainsAllowedRole(Roles.Admin))
+            if (canViewSecrets)
             {
                 managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementsDetails);
             }
@@ -339,7 +323,7 @@
 
             deviceTypes = await apiConnection.SendQueryAsync<List<DeviceType>>(DeviceQueries.getDeviceTypeDetails);
 
-            if (jwt.ContainsAllowedRole(Roles.Admin))
+            if (canViewSecrets)
             {
                 credentials = await apiConnection.SendQueryAsync<List<Credential>>(DeviceQueries.getCredentials);
             }

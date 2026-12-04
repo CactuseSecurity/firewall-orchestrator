@@ -24,7 +24,7 @@ namespace FWO.Middleware.Server.Controllers
     [Authorize]
     [ApiController]
     [Route("api/[controller]")]
-    public class WorkflowController : ControllerBase
+    public partial class WorkflowController : ControllerBase
     {
         private readonly GlobalConfig globalConfig;
         private readonly List<Ldap> ldaps;

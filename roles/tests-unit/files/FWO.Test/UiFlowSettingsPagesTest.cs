@@ -682,6 +682,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowServiceObjectsPage_CatalogMappings_MakeLeadingWithoutRemove()
+        {
+            await using BunitContext context = CreateDuplicateResolverContext(out FlowServiceObjectsDuplicateResolverApiConn apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control[type='text']"), Is.Not.Empty));
+            component.FindAll("input.form-control[type='text']")[0].Input("Flow Service");
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Has.Count.EqualTo(2)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("U5035")));
+                Assert.That(FindButtons(component, kRemoveButtonKeys), Is.Empty);
+            });
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcobjId, bool ActiveOnMgm)> { (12, 100, true) })));
+        }
+
+        private static readonly List<string> kRemoveButtonKeys = ["remove"];
+
+        [Test]
         public async Task FlowServiceObjectsPage_ResolveDuplicateMapping_BackfillsMissingFlowName()
         {
             await using BunitContext context = CreateUnnamedDuplicateResolverContext(out FlowServiceObjectsUnnamedDuplicateResolverApiConn apiConnection);
@@ -829,6 +855,53 @@ namespace FWO.Test
                     (12, 200, true)
                 }));
             });
+        }
+
+        [Test]
+        public async Task FlowServiceGroupsPage_CatalogMappings_MakeLeadingSendsGroupMapping()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceGroups> component = RenderPage<SettingsFlowServiceGroups>(context);
+            OpenCatalogMappings(component, "200");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("U5036")));
+                Assert.That(FindButtons(component, kRemoveButtonKeys), Is.Empty);
+            });
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(apiConnection.ServiceGroupMappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcgrpId, bool ActiveOnMgm)> { (12, 200, true) })));
+        }
+
+        [Test]
+        public async Task FlowNetworkGroupsPage_CatalogMappings_MakeLeadingSendsGroupMapping()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+
+            IRenderedComponent<SettingsFlowNetworkGroups> component = RenderPage<SettingsFlowNetworkGroups>(context);
+            OpenCatalogMappings(component, "300");
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(apiConnection.NetworkGroupMappingCalls, Is.EqualTo(new List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> { (22, 300, true) })));
+        }
+
+        /// <summary>
+        /// Searches the catalog for the flow group and opens its mappings: two groups of the same management, none of
+        /// them leading.
+        /// </summary>
+        private static void OpenCatalogMappings<TComponent>(IRenderedComponent<TComponent> component, string flowGroupId)
+            where TComponent : Microsoft.AspNetCore.Components.IComponent
+        {
+            component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control[type='text']"), Is.Not.Empty));
+            component.FindAll("input.form-control[type='text']")[0].Input(flowGroupId);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Has.Count.EqualTo(2)));
         }
 
         [Test]
@@ -1766,12 +1839,17 @@ namespace FWO.Test
         {
             Queries.Add(query);
 
-            if (query == FlowMutations.upsertFlowSvcGroupMapping && typeof(QueryResponseType) == typeof(NetworkService))
+            if (query == FlowMutations.upsertFlowSvcGroupMapping)
             {
                 long serviceId = GetAnonymousProperty<long>(variables, "svcId");
                 long flowSvcgrpId = GetAnonymousProperty<long>(variables, "flowSvcgrpId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 ServiceGroupMappingCalls.Add((serviceId, flowSvcgrpId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkService))
+                {
+                    // the catalog mappings do not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkService
                 {
                     Id = serviceId,
@@ -1787,12 +1865,17 @@ namespace FWO.Test
                 });
             }
 
-            if (query == FlowMutations.upsertFlowNwGroupMapping && typeof(QueryResponseType) == typeof(NetworkObject))
+            if (query == FlowMutations.upsertFlowNwGroupMapping)
             {
                 long objectId = GetAnonymousProperty<long>(variables, "objId");
                 long flowNwgrpId = GetAnonymousProperty<long>(variables, "flowNwgrpId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 NetworkGroupMappingCalls.Add((objectId, flowNwgrpId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkObject))
+                {
+                    // the catalog mappings do not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkObject
                 {
                     Id = objectId,
@@ -2392,12 +2475,17 @@ namespace FWO.Test
                     ]
                 });
             }
-            if (query == FlowMutations.upsertFlowSvcObjectMapping && typeof(QueryResponseType) == typeof(NetworkService))
+            if (query == FlowMutations.upsertFlowSvcObjectMapping)
             {
                 long serviceId = GetAnonymousProperty<long>(variables, "svcId");
                 long flowSvcobjId = GetAnonymousProperty<long>(variables, "flowSvcobjId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 MappingCalls.Add((serviceId, flowSvcobjId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkService))
+                {
+                    // the mapping service of the custom objects and the catalog does not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkService
                 {
                     Id = serviceId,

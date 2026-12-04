@@ -79,23 +79,72 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task WithoutCandidatesOnlyOffersCreatingANewObject()
+        public async Task WithoutCandidatesSaysThatANewObjectIsNeeded()
         {
             await using BunitContext context = CreateContext();
             SimulatedUserConfig userConfig = new();
-            bool createNew = false;
 
             IRenderedComponent<FlowAssignToCustomObjectDialog> cut = context.Render<FlowAssignToCustomObjectDialog>(parameters => parameters
                 .Add(p => p.Show, true)
                 .Add(p => p.Entry, CreateEntry())
                 .Add(p => p.Candidates, [])
-                .Add(p => p.WriteAllowed, true)
-                .Add(p => p.OnCreateNew, () => createNew = true));
+                .Add(p => p.WriteAllowed, true));
 
             Assert.That(cut.Markup, Does.Contain(userConfig.GetText("U5027")));
             Assert.That(cut.Find("button.btn-primary").HasAttribute("disabled"), Is.True);
-            cut.Find("button.btn-success").Click();
-            Assert.That(createNew, Is.True);
+            Assert.That(cut.FindAll("button.btn-success"), Is.Empty);
+        }
+
+        [Test]
+        public async Task NamesObjectManagementAndProtocolAndExplainsTheProtocolFilter()
+        {
+            await using BunitContext context = CreateContext();
+            SimulatedUserConfig userConfig = new();
+            FlowSyncSkipCauseEntry entry = CreateEntry();
+            entry.Service!.Protocol = new NetworkProtocol { Id = 1, Name = "ICMP" };
+
+            IRenderedComponent<FlowAssignToCustomObjectDialog> cut = context.Render<FlowAssignToCustomObjectDialog>(parameters => parameters
+                .Add(p => p.Show, true)
+                .Add(p => p.Entry, entry)
+                .Add(p => p.Candidates, [CreateRow(false)])
+                .Add(p => p.WriteAllowed, true));
+
+            List<string> labels = [.. cut.FindAll("label.col-form-label").Select(label => label.TextContent.Trim())];
+            List<string> expectedLabels = [$"{userConfig.GetText("object")}:", "icmp-b", $"{userConfig.GetText("management")}:", "mgm A", $"{userConfig.GetText("protocol")}:", "ICMP"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(labels, Is.SupersetOf(expectedLabels));
+                Assert.That(cut.Markup, Does.Contain(userConfig.GetText("U5033").Replace("@@PROTOCOL@@", "ICMP")));
+            });
+        }
+
+        [Test]
+        public async Task TimeObjectWithoutDetailsGetsNoDetailLineAndTheGeneralExplanation()
+        {
+            await using BunitContext context = CreateContext();
+            SimulatedUserConfig userConfig = new();
+            FlowSyncSkipCauseEntry entry = new()
+            {
+                Id = 2,
+                ManagementId = 10,
+                ReasonName = nameof(FlowSyncSkipReason.TimeObjectWithoutTimes),
+                Management = new Management { Id = 10, Name = "mgm A" },
+                TimeObject = new TimeObject { Id = 13, Name = "weekend-only", Uid = "uid-13" }
+            };
+
+            IRenderedComponent<FlowAssignToCustomObjectDialog> cut = context.Render<FlowAssignToCustomObjectDialog>(parameters => parameters
+                .Add(p => p.Show, true)
+                .Add(p => p.Entry, entry)
+                .Add(p => p.Candidates, [CreateRow(false)])
+                .Add(p => p.WriteAllowed, true));
+
+            List<string> labels = [.. cut.FindAll("label.col-form-label").Select(label => label.TextContent.Trim())];
+            Assert.Multiple(() =>
+            {
+                Assert.That(labels, Does.Not.Contain($"{userConfig.GetText("protocol")}:"));
+                Assert.That(labels, Does.Not.Contain($"{userConfig.GetText("type")}:"));
+                Assert.That(cut.Markup, Does.Contain(userConfig.GetText("U5034")));
+            });
         }
 
         [Test]
@@ -109,7 +158,6 @@ namespace FWO.Test
                 .Add(p => p.Candidates, [CreateRow(false)]));
 
             Assert.That(cut.Find("button.btn-primary").HasAttribute("disabled"), Is.True);
-            Assert.That(cut.Find("button.btn-success").HasAttribute("disabled"), Is.True);
         }
     }
 }

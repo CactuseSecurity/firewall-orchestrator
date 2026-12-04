@@ -5,9 +5,10 @@ using FWO.Data.Flow;
 namespace FWO.Services
 {
     /// <summary>
-    /// Changes the mappings of normalized objects to custom flow objects in Settings > Flow: maps an object, makes it
-    /// the leading one of its management, or removes its mapping. Per management at most one mapped object of a flow
-    /// object is leading (flow_active, unique per management), so the previous leading object is reset first.
+    /// Changes the mappings of normalized objects to flow objects in Settings > Flow: maps an object, makes it the
+    /// leading one of its management, or removes its mapping. Per management at most one mapped object of a flow object
+    /// is leading (flow_active, unique per management), so the previous leading object is reset first. Groups can only
+    /// change their leading object: the flow sync maps them by their members.
     /// </summary>
     public static class FlowCustomObjectMappings
     {
@@ -15,42 +16,49 @@ namespace FWO.Services
         /// Maps the normalized object to the flow object.
         /// </summary>
         /// <param name="apiConnection">GraphQL API connection.</param>
-        /// <param name="kind">Kind of the normalized object.</param>
-        /// <param name="objectId">Id of the network object, service or time object.</param>
+        /// <param name="kind">Kind of the mapping.</param>
+        /// <param name="objectId">Id of the network object, service or time object (also of a group).</param>
         /// <param name="flowObjectId">Id of the flow object.</param>
         /// <param name="leading">True if the object becomes the leading one of its management.</param>
-        public static async Task SetMappingAsync(ApiConnection apiConnection, FlowSyncSkipCauseKind kind, long objectId, long flowObjectId, bool leading)
+        public static async Task SetMappingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId, long flowObjectId, bool leading)
         {
             (string mutation, object variables) = kind switch
             {
-                FlowSyncSkipCauseKind.Service => (FlowMutations.upsertFlowSvcObjectMapping,
+                FlowObjectMappingKind.Service => (FlowMutations.upsertFlowSvcObjectMapping,
                     (object)new { svcId = objectId, flowSvcobjId = flowObjectId, activeOnMgm = leading }),
-                FlowSyncSkipCauseKind.TimeObject => (FlowMutations.upsertFlowTimeObjectMapping,
+                FlowObjectMappingKind.ServiceGroup => (FlowMutations.upsertFlowSvcGroupMapping,
+                    new { svcId = objectId, flowSvcgrpId = flowObjectId, activeOnMgm = leading }),
+                FlowObjectMappingKind.TimeObject => (FlowMutations.upsertFlowTimeObjectMapping,
                     new { timeObjId = objectId, flowTimeobjId = flowObjectId, activeOnMgm = leading }),
-                _ => (FlowMutations.upsertFlowNwObjectMapping,
-                    new { objId = objectId, flowNwobjId = flowObjectId, activeOnMgm = leading })
+                FlowObjectMappingKind.NetworkGroup => (FlowMutations.upsertFlowNwGroupMapping,
+                    new { objId = objectId, flowNwgrpId = flowObjectId, activeOnMgm = leading }),
+                FlowObjectMappingKind.NetworkObject => (FlowMutations.upsertFlowNwObjectMapping,
+                    new { objId = objectId, flowNwobjId = flowObjectId, activeOnMgm = leading }),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown mapping kind.")
             };
             await apiConnection.SendQueryAsync<object>(mutation, variables);
         }
 
         /// <summary>
-        /// Removes the mapping of the normalized object, so that its rules are kept out of the flow data again.
+        /// Removes the mapping of the normalized object, so that its rules are kept out of the flow data again. Only
+        /// objects can be unmapped; the flow sync would map a group again by its members.
         /// </summary>
-        public static async Task RemoveMappingAsync(ApiConnection apiConnection, FlowSyncSkipCauseKind kind, long objectId)
+        public static async Task RemoveMappingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId)
         {
             (string mutation, object variables) = kind switch
             {
-                FlowSyncSkipCauseKind.Service => (FlowMutations.removeFlowSvcObjectMapping, (object)new { svcId = objectId }),
-                FlowSyncSkipCauseKind.TimeObject => (FlowMutations.removeFlowTimeObjectMapping, new { timeObjId = objectId }),
-                _ => (FlowMutations.removeFlowNwObjectMapping, new { objId = objectId })
+                FlowObjectMappingKind.Service => (FlowMutations.removeFlowSvcObjectMapping, (object)new { svcId = objectId }),
+                FlowObjectMappingKind.TimeObject => (FlowMutations.removeFlowTimeObjectMapping, new { timeObjId = objectId }),
+                FlowObjectMappingKind.NetworkObject => (FlowMutations.removeFlowNwObjectMapping, new { objId = objectId }),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only object mappings can be removed.")
             };
             await apiConnection.SendQueryAsync<object>(mutation, variables);
         }
 
         /// <summary>
-        /// Makes the mapped object the leading one of its management for the custom flow object.
+        /// Makes the mapped object the leading one of its management for the flow object.
         /// </summary>
-        public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowSyncSkipCauseKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
+        public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
             FlowObjectMappingRow? currentLeading = row.GetLeading(mapping.ManagementId);
             if (currentLeading != null && currentLeading.ObjectId != mapping.ObjectId)
@@ -64,7 +72,7 @@ namespace FWO.Services
         /// Removes the mapping of the object. If it was the leading one, the next mapped object of the same management
         /// becomes leading.
         /// </summary>
-        public static async Task RemoveAsync(ApiConnection apiConnection, FlowSyncSkipCauseKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
+        public static async Task RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
             await RemoveMappingAsync(apiConnection, kind, mapping.ObjectId);
             FlowObjectMappingRow? successor = FlowCustomObjectRows.GetSuccessor(row, mapping);

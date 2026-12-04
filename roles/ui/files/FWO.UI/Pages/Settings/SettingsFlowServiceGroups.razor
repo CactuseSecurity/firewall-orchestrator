@@ -21,7 +21,7 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
 </div>
-<div class="text-muted small mb-2">@DuplicateGroups.Count</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
 @if (DuplicateGroups.Count > 0)
 {
@@ -77,6 +77,8 @@ else
     </div>
 </div>
 
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
+
 <FlowObjectTable TItem="FlowSvcGroup"
                  FilteredItems="FilteredFlowSvcGroups"
                  FilteredCount="FilteredFlowSvcGroups.Count"
@@ -88,9 +90,14 @@ else
     <ChildContent>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("actions"))" Field="@(svcGroup => svcGroup.Id)" Sortable="false" Filterable="false" Context="svcGroup">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcGroup(svcGroup)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcGroup(svcGroup)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(svcGroup.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("id"))" Field="@(svcGroup => svcGroup.Id)" Sortable="true" Filterable="true" />
@@ -146,6 +153,9 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5036"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
 <FlowDuplicateResolver TItem="NetworkService"
                        CanResolve="WriteAllowed"
                        Title="@(userConfig.GetText("duplicate_objects"))"
@@ -187,6 +197,7 @@ else
     private List<FlowSvcGroupDuplicateGroup> duplicateGroups = [];
     private List<IpProtocol> ipProtos = [];
     private FlowSvcGroupDuplicateGroup? SelectedDuplicateGroup;
+    private FlowCustomObjectRow? catalogMappingsRow;
     private bool workInProgress = false;
 
     /// <summary>
@@ -222,6 +233,7 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcGroups, customServiceManagements);
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
 
             workInProgress = false;
         }
@@ -255,6 +267,62 @@ else
             SvcGroupMembers = [.. svcGroup.SvcGroupMembers]
         };
         EditMode = true;
+    }
+
+    /// <summary>
+    /// The row of the given flow group with the groups of all managements mapped to it.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowGroupId)
+    {
+        FlowSvcGroup? flowGroup = flowSvcGroups.FirstOrDefault(group => group.Id == flowGroupId);
+        if (flowGroup == null)
+        {
+            return null;
+        }
+        FlowCustomObjectRow row = new()
+        {
+            FlowObjectId = flowGroup.Id,
+            Name = flowGroup.Name,
+            Details = BuildFlowSvcGroupTechnicalDetails(flowGroup.Id),
+            ShowInRequestModule = flowGroup.ShowInRequestModule
+        };
+        IEnumerable<FlowObjectMappingRow> mappings = customServiceManagements.SelectMany(management => (management.Services ?? [])
+            .Where(service => service.FlowServiceGroupId == flowGroup.Id)
+            .Select(service => new FlowObjectMappingRow
+            {
+                FlowObjectId = flowGroup.Id,
+                ManagementId = management.Id,
+                ManagementName = management.Name,
+                ObjectId = service.Id,
+                ObjectName = service.Name ?? "",
+                ObjectUid = service.Uid ?? "",
+                IsLeading = service.FlowActive
+            }));
+        return FlowCustomObjectRows.Build([row], mappings).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowGroupId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowGroupId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow group {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.ServiceGroup, row, mapping);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
     }
 
     private void CloseEditor()

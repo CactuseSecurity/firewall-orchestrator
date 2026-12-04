@@ -97,9 +97,14 @@ else
     <ChildContent>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("actions"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcObject(svcObject)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcObject(svcObject)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(svcObject.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("id"))" Field="@(svcObject => svcObject.Id)" Sortable="true" Filterable="true" />
@@ -239,8 +244,11 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5035"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
 <FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="AssignCandidates" WriteAllowed="WriteAllowed"
-                                OnAssign="AssignSkipCause" OnCreateNew="CreateInsteadOfAssign" OnClose="CloseAssign" />
+                                OnAssign="AssignSkipCause" OnClose="CloseAssign" />
 
 <FlowDuplicateResolver TItem="NetworkService"
                        CanResolve="WriteAllowed"
@@ -286,6 +294,7 @@ else
     private List<CustomObjectManagementSelection> customServiceObjectSelections = [];
     private FlowSyncSkipCauseList? skipCauseList;
     private List<FlowCustomObjectRow> customObjectRows = [];
+    private FlowCustomObjectRow? catalogMappingsRow;
     private FlowSyncSkipCauseEntry? assignEntry;
     private FlowSvcObjectDuplicateGroup? SelectedDuplicateGroup;
     private FlowSvcObject NewCustomFlowSvcObject = new();
@@ -320,6 +329,7 @@ else
             await LoadServiceManagements(true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
             customObjectRows = BuildCustomObjectRows();
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
             customServiceObjectSelections = [];
 
             workInProgress = false;
@@ -405,8 +415,34 @@ else
     /// </summary>
     private List<FlowCustomObjectRow> BuildCustomObjectRows()
     {
+        return BuildObjectRows(ExistingCustomFlowSvcObjects);
+    }
+
+    /// <summary>
+    /// The row of the given flow object with its mapped objects, e.g. for the mappings of the catalog.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowObjectId)
+    {
+        return flowObjectId == null ? null : BuildObjectRows(flowSvcObjects.Where(flowObject => flowObject.Id == flowObjectId)).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowObjectId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowObjectId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    /// <summary>
+    /// Rows of the given flow objects with the objects mapped to them.
+    /// </summary>
+    private List<FlowCustomObjectRow> BuildObjectRows(IEnumerable<FlowSvcObject> flowObjects)
+    {
         return FlowCustomObjectRows.Build(
-            ExistingCustomFlowSvcObjects.Select(flowObject => new FlowCustomObjectRow
+            flowObjects.Select(flowObject => new FlowCustomObjectRow
             {
                 FlowObjectId = flowObject.Id,
                 Name = flowObject.Name ?? "",
@@ -443,15 +479,6 @@ else
         assignEntry = null;
     }
 
-    private async Task CreateInsteadOfAssign()
-    {
-        FlowSyncSkipCauseEntry? entry = assignEntry;
-        assignEntry = null;
-        if (entry != null)
-        {
-            await CreateForSkipCause(entry);
-        }
-    }
 
     /// <summary>
     /// Maps the service of the selected entry to an existing custom service object. If its management already has a
@@ -467,7 +494,7 @@ else
             }
             int ownerManagementId = namingServiceManagements
                 .FirstOrDefault(management => (management.Services ?? []).Any(service => service.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.SetMappingAsync(apiConnection, FlowSyncSkipCauseKind.Service, assignEntry.ObjectId, row.FlowObjectId,
+            await FlowCustomObjectMappings.SetMappingAsync(apiConnection, FlowObjectMappingKind.Service, assignEntry.ObjectId, row.FlowObjectId,
                 !HasActiveServiceMapping(ownerManagementId, row.FlowObjectId));
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
@@ -492,8 +519,8 @@ else
     {
         try
         {
-            FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowSyncSkipCauseKind.Service, row, mapping);
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.Service, row, mapping);
             await Refresh();
         }
         catch (Exception exception)
@@ -507,7 +534,7 @@ else
         try
         {
             FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowSyncSkipCauseKind.Service, row, mapping);
+            await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.Service, row, mapping);
             await RequestFlowSync([mapping.ManagementId]);
             await Refresh();
         }
@@ -598,6 +625,7 @@ else
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
             customObjectRows = BuildCustomObjectRows();
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
             workInProgress = false;
         }
         catch (Exception exception)

@@ -116,6 +116,59 @@ namespace FWO.Test
 
             Assert.That(GetPollCancellation(component.Instance), Is.Not.Null);
         }
+
+        private static FlowSyncSkipCauseEntry CreateEntry(long id, string name, FlowSyncSkipReason reason)
+        {
+            return new FlowSyncSkipCauseEntry
+            {
+                Id = id,
+                ManagementId = 10,
+                ReasonName = reason.ToString(),
+                Management = new Management { Id = 10, Name = "Management" },
+                Service = new NetworkService { Id = id, Name = name, Uid = $"uid-{id}" }
+            };
+        }
+
+        [Test]
+        public async Task HideNotMappable_ShowsOnlyObjectsThatCanBeMapped()
+        {
+            FlowSyncProgressApiConn apiConnection = new()
+            {
+                SkipCauses =
+                [
+                    CreateEntry(1, "icmp-a", FlowSyncSkipReason.ServiceWithoutPorts),
+                    CreateEntry(2, "empty-group", FlowSyncSkipReason.GroupWithoutMembers)
+                ]
+            };
+            await using BunitContext context = CreateContext(apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<FlowSyncSkipCauseList> component = context.Render<FlowSyncSkipCauseList>(parameters => parameters
+                .Add(parameter => parameter.Kind, FlowSyncSkipCauseKind.Service));
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("empty-group")));
+            Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("hide_not_mappable")} (1)"));
+
+            component.Find("input[type='checkbox']").Change(true);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Not.Contain("empty-group"));
+                Assert.That(component.Markup, Does.Contain("icmp-a"));
+            });
+        }
+
+        [Test]
+        public async Task HideNotMappable_IsNotOfferedWhenAllObjectsCanBeMapped()
+        {
+            FlowSyncProgressApiConn apiConnection = new() { SkipCauses = [CreateEntry(1, "icmp-a", FlowSyncSkipReason.ServiceWithoutPorts)] };
+            await using BunitContext context = CreateContext(apiConnection);
+
+            IRenderedComponent<FlowSyncSkipCauseList> component = context.Render<FlowSyncSkipCauseList>(parameters => parameters
+                .Add(parameter => parameter.Kind, FlowSyncSkipCauseKind.Service));
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("icmp-a")));
+
+            Assert.That(component.FindAll("input[type='checkbox']"), Is.Empty);
+        }
     }
 
     /// <summary>
@@ -124,6 +177,7 @@ namespace FWO.Test
     /// </summary>
     internal sealed class FlowSyncProgressApiConn : SimulatedApiConnection
     {
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
         public int FailingPolls { get; set; }
         public bool AlwaysPending { get; set; }
         public int RequestQueries { get; private set; }
@@ -135,7 +189,7 @@ namespace FWO.Test
         {
             if (query == FlowQueries.getFlowSyncSkipCauses)
             {
-                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>());
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
             }
             if (query == FlowQueries.getFlowSelectableManagements)
             {

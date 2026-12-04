@@ -53,60 +53,8 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_custom_objects"))</div>
 }
 
-<PopUp Title="@(userConfig.GetText("mappings"))" Show="@(selectedRow != null)" Size=PopupSize.Large OnClose="CloseMappings">
-    <Body>
-        @if (selectedRow != null)
-        {
-            <div class="mb-2">
-                <span class="fw-bold">@selectedRow.Name</span>
-                <span class="text-muted small">@selectedRow.Details</span>
-            </div>
-            <div class="text-muted small mb-2">@(userConfig.GetText("U5025"))</div>
-            <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
-                   TableItem="FlowObjectMappingRow"
-                   Items="selectedRow.Mappings"
-                   PageSize="10"
-                   ColumnReorder="false">
-                <Column TableItem="FlowObjectMappingRow" Title="@(userConfig.GetText("management"))" Field="@(mapping => mapping.ManagementName)" Sortable="true" Filterable="true" />
-                <Column TableItem="FlowObjectMappingRow" Title="@(userConfig.GetText("name"))" Field="@(mapping => mapping.ObjectName)" Sortable="true" Filterable="true" />
-                <Column TableItem="FlowObjectMappingRow" Title="@(userConfig.GetText("uid"))" Field="@(mapping => mapping.ObjectUid)" Sortable="true" Filterable="true" />
-                <Column TableItem="FlowObjectMappingRow" Title="@(userConfig.GetText("leading_object"))" Field="@(mapping => mapping.IsLeading)" Sortable="true" Context="mapping">
-                    <Template>
-                        @mapping.IsLeading.ShowAsHtml()
-                    </Template>
-                </Column>
-                <Column TableItem="FlowObjectMappingRow" Title="@(userConfig.GetText("actions"))" Field="@(mapping => mapping.ObjectId)" Sortable="false" Filterable="false" Context="mapping">
-                    <Template>
-                        @if (WriteAllowed)
-                        {
-                            <div class="btn-group">
-                                @if (!mapping.IsLeading)
-                                {
-                                    <button type="button" class="btn btn-sm btn-warning" disabled="@workInProgress" @onclick="() => MakeLeading(mapping)">
-                                        @(DisplayService.DisplayButton(userConfig, "make_leading", Icons.Check))
-                                    </button>
-                                }
-                                <button type="button" class="btn btn-sm btn-danger" disabled="@workInProgress" @onclick="() => AskRemoveMapping(mapping)">
-                                    @(DisplayService.DisplayButton(userConfig, "remove", Icons.Unlink))
-                                </button>
-                            </div>
-                        }
-                    </Template>
-                </Column>
-                <Pager ShowPageNumber="true" ShowTotalCount="true" />
-            </Table>
-        }
-    </Body>
-    <Footer>
-        <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseMappings">
-            @(DisplayService.DisplayButton(userConfig, "close", Icons.Close))
-        </button>
-    </Footer>
-</PopUp>
-
-<ConfirmDelete @bind-Display="removeMappingMode" PerformAction="RemoveMapping" Remove="true"
-               Title="@(userConfig.GetText("remove_mapping"))"
-               DeleteMessage="@(userConfig.GetText("U5026").Replace("@@OBJECT@@", mappingToRemove?.ObjectName ?? "").Replace("@@FLOW_OBJECT@@", selectedRow?.Name ?? ""))" />
+<FlowObjectMappingsDialog Row="selectedRow" WriteAllowed="WriteAllowed" AllowRemove="true"
+                          OnMakeLeading="OnMakeLeading" OnRemoveMapping="OnRemoveMapping" OnClose="CloseMappings" />
 
 @code
 {
@@ -160,9 +108,6 @@ else
     public EventCallback<FlowObjectMappingRow> OnRemoveMapping { get; set; }
 
     private FlowCustomObjectRow? selectedRow;
-    private FlowObjectMappingRow? mappingToRemove;
-    private bool removeMappingMode = false;
-    private bool workInProgress = false;
 
     protected override void OnParametersSet()
     {
@@ -180,30 +125,5 @@ else
     private void CloseMappings()
     {
         selectedRow = null;
-    }
-
-    private async Task MakeLeading(FlowObjectMappingRow mapping)
-    {
-        workInProgress = true;
-        await OnMakeLeading.InvokeAsync(mapping);
-        workInProgress = false;
-    }
-
-    private void AskRemoveMapping(FlowObjectMappingRow mapping)
-    {
-        mappingToRemove = mapping;
-        removeMappingMode = true;
-    }
-
-    private async Task RemoveMapping()
-    {
-        if (mappingToRemove == null)
-        {
-            return;
-        }
-        workInProgress = true;
-        await OnRemoveMapping.InvokeAsync(mappingToRemove);
-        mappingToRemove = null;
-        workInProgress = false;
     }
 }

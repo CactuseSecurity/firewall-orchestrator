@@ -36,9 +36,16 @@
 }
 else if (entries.Count > 0)
 {
+    @if (NotMappableCount > 0)
+    {
+        <div class="form-check mb-2">
+            <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
+            <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({NotMappableCount})")</small></label>
+        </div>
+    }
     <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
            TableItem="FlowSyncSkipCauseEntry"
-           Items="entries"
+           Items="shownEntries"
            PageSize="10"
            ColumnReorder="true">
         <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("actions"))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
@@ -176,6 +183,17 @@ else
     private FlowSyncSkipCauseEntry? selectedEntry;
     private List<Rule> selectedRules = [];
     private bool loading = true;
+    private bool hideNotMappable = false;
+
+    /// <summary>
+    /// Number of listed objects whose reason rules out a manual mapping, e.g. groups without members.
+    /// </summary>
+    private int NotMappableCount => entries.Count(entry => !entry.IsMappable);
+
+    /// <summary>
+    /// The listed objects, without those that cannot be mapped if the user hides them.
+    /// </summary>
+    private List<FlowSyncSkipCauseEntry> shownEntries = [];
     private CancellationTokenSource? pollCancellation;
 
     protected override async Task OnInitializedAsync()
@@ -192,6 +210,7 @@ else
         {
             loading = true;
             entries = await apiConnection.SendQueryAsync<List<FlowSyncSkipCauseEntry>>(FlowQueries.getFlowSyncSkipCauses, new { where = BuildKindFilter() }) ?? [];
+            UpdateShownEntries();
             await LoadProgress();
         }
         catch (Exception exception)
@@ -217,6 +236,11 @@ else
         {
             DisplayMessageInUi(exception, userConfig.GetText("update_flow_data_now"), "", true);
         }
+    }
+
+    private void UpdateShownEntries()
+    {
+        shownEntries = hideNotMappable ? [.. entries.Where(entry => entry.IsMappable)] : entries;
     }
 
     public void Dispose()

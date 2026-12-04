@@ -1,3 +1,4 @@
+@using FWO.Basics
 @using FWO.Data.Flow
 
 @inject UserConfig userConfig
@@ -6,10 +7,22 @@
     <Body>
         @if (Show && Entry != null)
         {
-            <div class="mb-2">
-                <span class="fw-bold">@Entry.ObjectName</span>
-                <span class="text-muted small">@FormatEntryContext(Entry)</span>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("object")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm fw-bold">@Entry.ObjectName</label>
             </div>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("management")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm">@Entry.ManagementName</label>
+            </div>
+            @if (DetailLabelKey != null)
+            {
+                <div class="form-group row">
+                    <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText(DetailLabelKey)):</label>
+                    <label class="col-sm-8 col-form-label col-form-label-sm">@Details</label>
+                </div>
+            }
+            <div class="text-muted small mt-2 mb-2">@CandidateExplanation</div>
             @if (Candidates.Count == 0)
             {
                 <div class="text-muted small mb-2">@(userConfig.GetText("U5027"))</div>
@@ -45,9 +58,6 @@
                     <Loading CssClass="me-1" />
                 }
                 @(DisplayService.DisplayButton(userConfig, "assign", Icons.Assign))
-            </button>
-            <button type="button" class="btn btn-sm btn-success" disabled="@(!WriteAllowed || workInProgress)" @onclick="CreateNew">
-                @(DisplayService.DisplayButton(userConfig, "create_new_instead", Icons.Add))
             </button>
             <button type="button" class="btn btn-sm btn-secondary" @onclick="Close">
                 @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))
@@ -89,12 +99,6 @@
     public EventCallback<FlowCustomObjectRow> OnAssign { get; set; }
 
     /// <summary>
-    /// Closes this dialog and opens the one that creates a new custom object for the object.
-    /// </summary>
-    [Parameter]
-    public EventCallback OnCreateNew { get; set; }
-
-    /// <summary>
     /// Closes the dialog.
     /// </summary>
     [Parameter]
@@ -120,13 +124,33 @@
     }
 
     /// <summary>
-    /// Management and technical details of the object, without a placeholder if there are no details.
+    /// The technical data that decides which custom objects fit: protocol of a service, type of a network object or
+    /// service group. Time objects that block rules have none.
     /// </summary>
-    private static string FormatEntryContext(FlowSyncSkipCauseEntry entry)
+    private string Details => Entry == null ? "" : FlowSyncSkipCauseDisplay.FormatTechnicalDetails(Entry);
+
+    /// <summary>
+    /// Text key of the label of <see cref="Details"/>, or null if there are no details to show.
+    /// </summary>
+    private string? DetailLabelKey
     {
-        string details = FlowSyncSkipCauseDisplay.FormatTechnicalDetails(entry);
-        return string.IsNullOrWhiteSpace(details) || details == "-" ? entry.ManagementName : $"{entry.ManagementName}, {details}";
+        get
+        {
+            if (Entry == null || string.IsNullOrWhiteSpace(Details) || Details == "-")
+            {
+                return null;
+            }
+            bool isServiceProtocol = Entry.Kind == FlowSyncSkipCauseKind.Service && !string.Equals(Details, ServiceType.Group, StringComparison.OrdinalIgnoreCase);
+            return isServiceProtocol ? "protocol" : "type";
+        }
     }
+
+    /// <summary>
+    /// Says which custom objects the dropdown offers: for a service those with its protocol, otherwise all.
+    /// </summary>
+    private string CandidateExplanation => DetailLabelKey == "protocol"
+        ? userConfig.GetText("U5033").Replace("@@PROTOCOL@@", Details)
+        : userConfig.GetText("U5034");
 
     private async Task Assign()
     {
@@ -137,11 +161,6 @@
         workInProgress = true;
         await OnAssign.InvokeAsync(selectedRow);
         workInProgress = false;
-    }
-
-    private async Task CreateNew()
-    {
-        await OnCreateNew.InvokeAsync();
     }
 
     private void Close()

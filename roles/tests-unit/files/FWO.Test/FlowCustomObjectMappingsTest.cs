@@ -33,9 +33,9 @@ namespace FWO.Test
         {
             MappingApiConn apiConn = new();
 
-            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowSyncSkipCauseKind.NetworkObject, 1, 5, true);
-            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowSyncSkipCauseKind.Service, 2, 5, false);
-            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowSyncSkipCauseKind.TimeObject, 3, 5, true);
+            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowObjectMappingKind.NetworkObject, 1, 5, true);
+            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowObjectMappingKind.Service, 2, 5, false);
+            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowObjectMappingKind.TimeObject, 3, 5, true);
 
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
             {
@@ -47,13 +47,56 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SetMappingAsync_UsesTheGroupMutationsForGroups()
+        {
+            MappingApiConn apiConn = new();
+
+            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowObjectMappingKind.NetworkGroup, 1, 5, true);
+            await FlowCustomObjectMappings.SetMappingAsync(apiConn, FlowObjectMappingKind.ServiceGroup, 2, 5, false);
+
+            Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
+            {
+                FlowMutations.upsertFlowNwGroupMapping, FlowMutations.upsertFlowSvcGroupMapping
+            }));
+            Assert.That(apiConn.Calls[0].Variables, Is.EqualTo(new Dictionary<string, object?> { ["objId"] = 1L, ["flowNwgrpId"] = 5L, ["activeOnMgm"] = true }));
+            Assert.That(apiConn.Calls[1].Variables, Is.EqualTo(new Dictionary<string, object?> { ["svcId"] = 2L, ["flowSvcgrpId"] = 5L, ["activeOnMgm"] = false }));
+        }
+
+        [Test]
+        public async Task MakeLeadingAsync_ForAServiceGroupResetsThePreviousLeadingGroupFirst()
+        {
+            MappingApiConn apiConn = new();
+            FlowObjectMappingRow previous = Mapping(1, 10, true);
+            FlowObjectMappingRow next = Mapping(2, 10, false);
+            FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [previous, next] };
+
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.ServiceGroup, row, next);
+
+            Assert.That(apiConn.Calls.Select(call => (call.Query, call.Variables["svcId"], call.Variables["activeOnMgm"])), Is.EqualTo(new List<(string, object?, object?)>
+            {
+                (FlowMutations.upsertFlowSvcGroupMapping, 1L, false),
+                (FlowMutations.upsertFlowSvcGroupMapping, 2L, true)
+            }));
+        }
+
+        [TestCase(FlowObjectMappingKind.NetworkGroup)]
+        [TestCase(FlowObjectMappingKind.ServiceGroup)]
+        public void RemoveMappingAsync_RefusesGroups(FlowObjectMappingKind kind)
+        {
+            MappingApiConn apiConn = new();
+
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.RemoveMappingAsync(apiConn, kind, 1));
+            Assert.That(apiConn.Calls, Is.Empty);
+        }
+
+        [Test]
         public async Task RemoveMappingAsync_UsesTheMutationAndVariablesOfTheKind()
         {
             MappingApiConn apiConn = new();
 
-            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowSyncSkipCauseKind.NetworkObject, 1);
-            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowSyncSkipCauseKind.Service, 2);
-            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowSyncSkipCauseKind.TimeObject, 3);
+            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowObjectMappingKind.NetworkObject, 1);
+            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowObjectMappingKind.Service, 2);
+            await FlowCustomObjectMappings.RemoveMappingAsync(apiConn, FlowObjectMappingKind.TimeObject, 3);
 
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
             {
@@ -70,7 +113,7 @@ namespace FWO.Test
             FlowObjectMappingRow next = Mapping(12, 10, false);
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [previous, next, Mapping(21, 20, true)] };
 
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowSyncSkipCauseKind.Service, row, next);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.Service, row, next);
 
             Assert.That(apiConn.Calls.Select(call => (call.Variables["svcId"], call.Variables["activeOnMgm"])),
                 Is.EqualTo(new List<(object?, object?)> { (11L, false), (12L, true) }));
@@ -83,7 +126,7 @@ namespace FWO.Test
             FlowObjectMappingRow mapping = Mapping(12, 10, false);
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [mapping] };
 
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowSyncSkipCauseKind.TimeObject, row, mapping);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.TimeObject, row, mapping);
 
             Assert.That(apiConn.Calls.Single().Variables["activeOnMgm"], Is.EqualTo(true));
         }
@@ -95,7 +138,7 @@ namespace FWO.Test
             FlowObjectMappingRow leading = Mapping(11, 10, true);
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [leading, Mapping(12, 10, false)] };
 
-            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowSyncSkipCauseKind.NetworkObject, row, leading);
+            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, leading);
 
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
             {
@@ -112,7 +155,7 @@ namespace FWO.Test
             FlowObjectMappingRow additional = Mapping(12, 10, false);
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [Mapping(11, 10, true), additional] };
 
-            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowSyncSkipCauseKind.NetworkObject, row, additional);
+            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, additional);
 
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string> { FlowMutations.removeFlowNwObjectMapping }));
         }

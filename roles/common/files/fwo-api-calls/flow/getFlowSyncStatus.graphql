@@ -1,0 +1,8 @@
+query getFlowSyncStatus {
+  flow_sync_status(order_by: { mgm_id: asc }) {
+    mgm_id
+    last_started_at
+    last_finished_at
+    last_succeeded
+  }
+}

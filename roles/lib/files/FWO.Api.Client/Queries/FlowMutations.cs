@@ -22,6 +22,11 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateFlowSvcObjects;
         public static readonly string updateFlowTimeObject;
         public static readonly string updateFlowTimeObjects;
+        public static readonly string requestFlowSync;
+        public static readonly string requestFlowSyncNow;
+        public static readonly string removeFlowNwObjectMapping;
+        public static readonly string removeFlowSvcObjectMapping;
+        public static readonly string removeFlowTimeObjectMapping;
 
         static FlowMutations()
         {
@@ -29,6 +34,11 @@ namespace FWO.Api.Client.Queries
             {
                 insertFlowNwObject = GetQueryText("flow/mutations/insertFlowNwObject.graphql");
                 resetFlowDB = GetQueryText("flow/mutations/resetFlowDB.graphql");
+                requestFlowSync = GetQueryText("flow/mutations/requestFlowSync.graphql");
+                requestFlowSyncNow = GetQueryText("flow/mutations/requestFlowSyncNow.graphql");
+                removeFlowNwObjectMapping = GetQueryText("flow/mutations/removeFlowNwObjectMapping.graphql");
+                removeFlowSvcObjectMapping = GetQueryText("flow/mutations/removeFlowSvcObjectMapping.graphql");
+                removeFlowTimeObjectMapping = GetQueryText("flow/mutations/removeFlowTimeObjectMapping.graphql");
                 upsertFlowNwObjectMapping = GetQueryText("flow/mutations/upsertFlowNwObjectMapping.graphql");
                 upsertFlowNwGroupMapping = GetQueryText("flow/mutations/upsertFlowNwGroupMapping.graphql");
                 upsertFlowSvcObjectMapping = GetQueryText("flow/mutations/upsertFlowSvcObjectMapping.graphql");

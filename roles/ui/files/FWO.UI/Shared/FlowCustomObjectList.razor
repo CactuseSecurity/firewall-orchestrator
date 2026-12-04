@@ -1,0 +1,129 @@
+@using BlazorTable
+@using FWO.Data.Flow
+
+@inject UserConfig userConfig
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
+    <h4 class="mb-0">@Title</h4>
+    @if (WriteAllowed && OnCreate.HasDelegate)
+    {
+        <button type="button" class="btn btn-sm btn-success" @onclick="OnCreate">
+            @(DisplayService.DisplayButton(userConfig, CreateTextKey, Icons.Add))
+        </button>
+    }
+</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5024"))</div>
+
+@if (Rows.Count > 0)
+{
+    <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+           TableItem="FlowCustomObjectRow"
+           Items="Rows"
+           PageSize="10"
+           ColumnReorder="true">
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("actions"))" Field="@(row => row.FlowObjectId)" Sortable="false" Filterable="false" Context="row">
+            <Template>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => OnEdit.InvokeAsync(row)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ShowMappings(row)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
+            </Template>
+        </Column>
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("name"))" Field="@(row => row.Name)" Sortable="true" Filterable="true" DefaultSortColumn="true" />
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("details"))" Field="@(row => row.Details)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("mapped_objects"))" Field="@(row => row.SearchText)" Sortable="false" Filterable="true" Context="row">
+            <Template>
+                @row.FormatMappingSummary(userConfig.GetText("leading"), userConfig.GetText("none"))
+            </Template>
+        </Column>
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("show_in_request_module"))" Field="@(row => row.ShowInRequestModule)" Sortable="true" Context="row">
+            <Template>
+                @row.ShowInRequestModule.ShowAsHtml()
+            </Template>
+        </Column>
+        <Pager ShowPageNumber="true" ShowTotalCount="true" />
+    </Table>
+}
+else
+{
+    <div class="text-muted small mb-3">@(userConfig.GetText("no_custom_objects"))</div>
+}
+
+<FlowObjectMappingsDialog Row="selectedRow" WriteAllowed="WriteAllowed" AllowRemove="true"
+                          OnMakeLeading="OnMakeLeading" OnRemoveMapping="OnRemoveMapping" OnClose="CloseMappings" />
+
+@code
+{
+    /// <summary>
+    /// Header of the list.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    /// <summary>
+    /// Text key of the button that creates a new custom object. Without <see cref="OnCreate"/> there is no button.
+    /// </summary>
+    [Parameter]
+    public string CreateTextKey { get; set; } = "";
+
+    /// <summary>
+    /// The custom objects with their mapped objects.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public List<FlowCustomObjectRow> Rows { get; set; } = [];
+
+    /// <summary>
+    /// True if the user may create custom objects and change their mappings.
+    /// </summary>
+    [Parameter]
+    public bool WriteAllowed { get; set; }
+
+    /// <summary>
+    /// Opens the dialog that creates a new custom object.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCreate { get; set; }
+
+    /// <summary>
+    /// Opens the editor of the custom object (name, show in request module).
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowCustomObjectRow> OnEdit { get; set; }
+
+    /// <summary>
+    /// Makes the mapped object the leading one of its management. The page reloads the rows afterwards.
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowObjectMappingRow> OnMakeLeading { get; set; }
+
+    /// <summary>
+    /// Removes the mapping of the object, which keeps its rules out of the flow data again. The page reloads the rows
+    /// afterwards.
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowObjectMappingRow> OnRemoveMapping { get; set; }
+
+    private FlowCustomObjectRow? selectedRow;
+
+    protected override void OnParametersSet()
+    {
+        if (selectedRow != null)
+        {
+            selectedRow = Rows.FirstOrDefault(row => row.FlowObjectId == selectedRow.FlowObjectId);
+        }
+    }
+
+    private void ShowMappings(FlowCustomObjectRow row)
+    {
+        selectedRow = row;
+    }
+
+    private void CloseMappings()
+    {
+        selectedRow = null;
+    }
+}

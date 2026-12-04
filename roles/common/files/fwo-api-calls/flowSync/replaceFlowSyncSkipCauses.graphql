@@ -1,0 +1,8 @@
+mutation replaceFlowSyncSkipCauses($mgmId: Int!, $causes: [flow_sync_skip_cause_insert_input!]!) {
+  delete_flow_sync_skip_cause(where: { mgm_id: { _eq: $mgmId } }) {
+    affected_rows
+  }
+  insert_flow_sync_skip_cause(objects: $causes) {
+    affected_rows
+  }
+}

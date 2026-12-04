@@ -19,7 +19,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing.</item>
     /// </list>
     /// Every rule change is recorded with the call that undoes it. If the task fails, <see cref="Discard"/> undoes the changes
-    /// made so far in reverse order (created rules are deleted, replaced ones restored, deleted ones undeleted), so no
+    /// made so far in reverse order (created rules are deleted, replaced ones restored as read, in the form the rule edit
+    /// takes, see <see cref="GuardicoreRules.EditBody"/>, deleted ones undeleted), so no
     /// half-written connection waits unpublished for the next revision.
     /// </summary>
     public partial class GuardicoreWriteClient
@@ -65,14 +66,6 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>The path of a rule below a rules path, e.g. <see cref="GuardicoreWriteDefaults.kRuleDeletePath"/>.</summary>
         private static string RuleActionPath(string rulesPath, string ruleId) => $"{rulesPath}/{Uri.EscapeDataString(ruleId)}";
 
-        /// <summary>A rule as it can be created again: without its id.</summary>
-        private static string WithoutId(JsonObject rule)
-        {
-            JsonObject copy = rule.DeepClone().AsObject();
-            copy.Remove("id");
-            return copy.ToJsonString();
-        }
-
         private async Task<FirewallStepResult> WriteRule(RenderedFirewallRequest request)
         {
             string marker = StepText(request, FirewallWritePlaceholders.RuleComment);
@@ -111,7 +104,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             if (replaced.Success)
             {
                 policyChanged = true;
-                undoSteps.Add(new RuleUndo(Method.Put, RulePath(ruleId), WithoutId(existing), $"restore the rule {ruleId}"));
+                undoSteps.Add(new RuleUndo(Method.Put, RulePath(ruleId), GuardicoreRules.EditBody(existing).ToJsonString(), $"restore the rule {ruleId}"));
             }
             return replaced;
         }

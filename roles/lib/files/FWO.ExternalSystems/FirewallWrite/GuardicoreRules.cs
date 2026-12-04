@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -16,6 +17,32 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kAndLabels = "and_labels";
         private static readonly ImmutableArray<string> SideKeys = ["source", "destination"];
         private static readonly ImmutableArray<string> TextKeys = ["section_position", "action", "ruleset_name", "comments"];
+        private const string kScope = "scope";
+
+        /// <summary>
+        /// The fields of a rule that the rule edit (PUT, PolicyRuleEditScheme) takes as the rule list returns them; the
+        /// edit rejects all other fields of the list (e.g. author, hit_count, state) as unknown.
+        /// </summary>
+        private static readonly ImmutableArray<string> EditableKeys =
+        [
+            "section_position", "action", "enabled", "ruleset_name", "comments", "ip_protocols", "ports", "port_ranges",
+            "exclude_ports", "exclude_port_ranges", "icmp_matches", "network_profile", "attributes"
+        ];
+
+        /// <summary>The fields of a rule side that the rule edit takes as the rule list returns them.</summary>
+        private static readonly ImmutableArray<string> EditableSideKeys =
+            ["address_classification", "subnets", "domains", "processes", "windows_services", "label_group_ids", "asset_ids", "user_group_ids"];
+
+        /// <summary>
+        /// The fields of a rule side that the rule list returns as objects and the rule edit takes as ids, by the name of
+        /// the edit field.
+        /// </summary>
+        private static readonly FrozenDictionary<string, string> SideReferenceKeys = new Dictionary<string, string>
+        {
+            { "label_groups", "label_group_ids" },
+            { "assets", "asset_ids" },
+            { "user_groups", "user_group_ids" }
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
         /// <summary>The id of a rule; empty if it has none.</summary>
         public static string Id(JsonNode? rule) => GuardicoreLabelCriteria.Text(rule?["id"]);
@@ -98,6 +125,60 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
+        /// Returns a rule as the rule list returns it in the form the rule edit (PUT) takes, e.g. to restore it: only the
+        /// editable fields, and ids instead of the label, label group, asset and user group objects of the list (in the
+        /// scope and in the sides). The edit resets fields it is not given, so all editable fields are kept.
+        /// </summary>
+        /// <param name="rule">The rule as the rule list returns it.</param>
+        public static JsonObject EditBody(JsonObject rule)
+        {
+            ArgumentNullException.ThrowIfNull(rule);
+            JsonObject body = [];
+            foreach (string key in EditableKeys.Where(rule.ContainsKey))
+            {
+                body[key] = rule[key]?.DeepClone();
+            }
+            if (rule.ContainsKey(kScope))
+            {
+                body[kScope] = Ids(rule[kScope]);
+            }
+            foreach (string side in SideKeys)
+            {
+                body[side] = EditSide(rule[side]);
+            }
+            return body;
+        }
+
+        /// <summary>A rule side in the form the rule edit takes, see <see cref="EditBody"/>.</summary>
+        private static JsonObject EditSide(JsonNode? side)
+        {
+            JsonObject edit = [];
+            if (side is not JsonObject fields)
+            {
+                return edit;
+            }
+            if (fields[kLabels] is JsonObject labels)
+            {
+                JsonArray andGroups = [.. Items(labels[kOrLabels]).Select(group => (JsonNode?)new JsonObject { [kAndLabels] = Ids(group?[kAndLabels]) })];
+                edit[kLabels] = new JsonObject { [kOrLabels] = andGroups };
+            }
+            foreach (string key in EditableSideKeys.Where(fields.ContainsKey))
+            {
+                edit[key] = fields[key]?.DeepClone();
+            }
+            foreach ((string readKey, string editKey) in SideReferenceKeys.Where(reference => fields.ContainsKey(reference.Key)))
+            {
+                IEnumerable<string> ids = Texts(edit[editKey]).Concat(Items(fields[readKey]).Select(ReferenceId)).Distinct(StringComparer.Ordinal);
+                edit[editKey] = new JsonArray([.. ids.Select(id => (JsonNode?)JsonValue.Create(id))]);
+            }
+            return edit;
+        }
+
+        /// <summary>The ids of a list of references (objects with an id, or ids).</summary>
+        private static JsonArray Ids(JsonNode? references) =>
+            [.. Items(references).Select(ReferenceId).Select(id => (JsonNode?)JsonValue.Create(id))];
+
+        /// <summary>
         /// Whether an existing rule already is as the target rule: same section, action, state, ruleset, comment, protocols,
         /// ports and sides. Labels are compared by their ids, as AND groups in any order; a side with other fields than
         /// labels and subnets (e.g. assets or processes) never matches.
@@ -131,7 +212,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static JsonObject CanonicalSide(JsonNode? side)
         {
             IEnumerable<string> andGroups = Items(side?[kLabels]?[kOrLabels]).Select(group =>
-                string.Join("&", Items(group?[kAndLabels]).Select(LabelId).Order(StringComparer.Ordinal)));
+                string.Join("&", Items(group?[kAndLabels]).Select(ReferenceId).Order(StringComparer.Ordinal)));
             IEnumerable<string> otherFields = side is JsonObject fields
                 ? fields.Where(field => field.Key != kLabels && field.Key != kSubnets && IsFilled(field.Value)).Select(field => field.Key)
                 : [];
@@ -143,8 +224,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             };
         }
 
-        /// <summary>The id of a label reference: the id itself, or an object with the id.</summary>
-        private static string LabelId(JsonNode? reference) => reference is JsonObject label ? Id(label) : GuardicoreLabelCriteria.Text(reference);
+        /// <summary>The id of a reference (a label, label group, asset or user group): the id itself, or an object with the id.</summary>
+        private static string ReferenceId(JsonNode? reference) => reference is JsonObject label ? Id(label) : GuardicoreLabelCriteria.Text(reference);
 
         private static bool IsFilled(JsonNode? value) => value switch
         {

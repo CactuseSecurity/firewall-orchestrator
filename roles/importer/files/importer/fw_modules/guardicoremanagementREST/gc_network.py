@@ -15,6 +15,7 @@ if TYPE_CHECKING:
         GcAsset,
         GcLabel,
         GcLabelGroup,
+        GcLabelGroupVersion,
         GcOrLabels,
         GcRuleSide,
         GuardicoreConfig,
@@ -63,6 +64,14 @@ def build_cidr_object(cidr: IPNetwork) -> NetworkObject:
         obj_color=fwo_const.DEFAULT_COLOR,
         obj_typ="host" if is_host else "network",
     )
+
+
+LABEL_GROUP_COMMENT = "Guardicore label group"
+
+
+def get_label_group_name(version: GcLabelGroupVersion) -> str:
+    """Return the name of a label group version, else "key: value"."""
+    return version.name or f"{version.key}{gc_const.GC_LABEL_NAME_SEPARATOR}{version.value}"
 
 
 def is_deleted_asset(asset: GcAsset) -> bool:
@@ -182,13 +191,25 @@ class GcNetworkObjectCollector:
         return ip_set
 
     def add_label_group(self, group_ref: GcObjectRef) -> str:
+        """
+        Add the group of a label group in the version Centra enforces (its published version), not its draft.
+
+        A label group that was never published is imported empty, as Centra does not enforce it yet.
+        """
         group = self.label_groups_by_id.get(group_ref.id)
         if group is None:
             FWOLogger.warning(f"Guardicore label group {group_ref.id} is referenced but unknown, importing it empty")
             return self.add_group(group_ref.id, group_ref.name or group_ref.id, IPSet())
-        ip_set = self.get_or_labels_ip_set(group.include_labels) - self.get_or_labels_ip_set(group.exclude_labels)
-        name = group.name or f"{group.key}{gc_const.GC_LABEL_NAME_SEPARATOR}{group.value}"
-        return self.add_group(group.id, name, ip_set, "Guardicore label group")
+        draft_name = get_label_group_name(group)
+        published = group.get_published_version()
+        if published is None:
+            FWOLogger.info(f"Guardicore label group {draft_name} ({group.id}) was never published, importing it empty")
+            return self.add_group(group.id, draft_name, IPSet(), LABEL_GROUP_COMMENT)
+        ip_set = self.get_or_labels_ip_set(published.include_labels) - self.get_or_labels_ip_set(
+            published.exclude_labels
+        )
+        name = get_label_group_name(published) if published.name or published.key else draft_name
+        return self.add_group(group.id, name, ip_set, LABEL_GROUP_COMMENT)
 
     def add_asset_groups(self) -> None:
         """

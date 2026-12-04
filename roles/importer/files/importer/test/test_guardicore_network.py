@@ -4,6 +4,7 @@ import fwo_const
 from fw_modules.guardicoremanagementREST import gc_const
 from fw_modules.guardicoremanagementREST.gc_models import (
     GcAndLabels,
+    GcLabelGroup,
     GcLabelRef,
     GcObjectRef,
     GcRuleSide,
@@ -12,6 +13,7 @@ from fw_modules.guardicoremanagementREST.gc_models import (
 from fw_modules.guardicoremanagementREST.gc_network import (
     GcNetworkObjectCollector,
     build_cidr_object,
+    get_label_group_name,
     get_label_name,
     parse_ip_set,
 )
@@ -51,6 +53,27 @@ def build_config(extra_assets: list[dict[str, Any]] | None = None) -> Guardicore
                     "exclude_labels": {"or_labels": [{"and_labels": [{"id": "l-prod"}]}]},
                 },
                 {"id": "lg-2", "key": "Group", "value": "2"},
+                {
+                    # edited in Centra, not yet published: the top level holds the draft
+                    "id": "lg-3",
+                    "name": "Group: 3 draft",
+                    "state": "MODIFIED",
+                    "include_labels": {"or_labels": [{"and_labels": [{"id": "l-asset"}]}]},
+                    "published_version": {
+                        "key": "Group",
+                        "value": "3",
+                        "name": "Group: 3",
+                        "include_labels": {"or_labels": [{"and_labels": ["l-web"]}]},
+                        "exclude_labels": {"or_labels": [{"and_labels": ["l-prod"]}]},
+                    },
+                },
+                {
+                    "id": "lg-new",
+                    "name": "Group: new",
+                    "state": "CREATED",
+                    "include_labels": {"or_labels": [{"and_labels": [{"id": "l-web"}]}]},
+                    "published_version": None,
+                },
             ],
             "assets": [
                 {
@@ -192,6 +215,48 @@ class TestCollector:
         assert collector.network_objects[collector.add_label_group(GcObjectRef(id="lg-2"))].obj_name == "Group: 2"
         unknown_uid = collector.add_label_group(GcObjectRef(id="lg-x", name="X"))
         assert collector.network_objects[unknown_uid].obj_name == "X"
+
+    def test_label_group_is_imported_in_its_published_version(self) -> None:
+        collector = GcNetworkObjectCollector(build_config())
+        group = collector.network_objects[collector.add_label_group(GcObjectRef(id="lg-3"))]
+        assert group.obj_name == "Group: 3"
+        refs = group.obj_member_refs
+        assert refs is not None
+        assert "10.0.0.0/25" in refs.split(fwo_const.LIST_DELIMITER), (
+            "the published include, not the draft (l-asset only)"
+        )
+        assert "10.0.0.128/25" not in refs.split(fwo_const.LIST_DELIMITER), "the published exclude applies"
+        assert "192.0.2.1/32" in refs.split(fwo_const.LIST_DELIMITER), "l-web includes the address of asset a-1"
+        assert "2001:db8::1/128" in refs.split(fwo_const.LIST_DELIMITER)
+
+    def test_label_group_never_published_is_imported_empty(self, mocker: MockerFixture) -> None:
+        collector = GcNetworkObjectCollector(build_config())
+        info = mocker.patch.object(FWOLogger, "info")
+        group = collector.network_objects[collector.add_label_group(GcObjectRef(id="lg-new"))]
+        assert group.obj_name == "Group: new"
+        assert group.obj_member_refs is None
+        assert group.obj_comment == "Guardicore label group"
+        assert "never published" in info.call_args.args[0]
+
+    def test_published_version_of_label_groups(self) -> None:
+        without_field = GcLabelGroup.model_validate({"id": "g", "name": "G"})
+        never_published = GcLabelGroup.model_validate({"id": "g", "name": "G", "published_version": None})
+        published = GcLabelGroup.model_validate(
+            {"id": "g", "name": "Draft", "published_version": {"key": "K", "value": "V"}}
+        )
+        assert without_field.get_published_version() is without_field, "older releases: the top level is published"
+        assert never_published.get_published_version() is None
+        published_version = published.get_published_version()
+        assert published_version is not None
+        assert get_label_group_name(published_version) == "K: V"
+
+    def test_published_version_without_name_keeps_the_draft_name(self) -> None:
+        config = build_config()
+        config.label_groups.append(
+            GcLabelGroup.model_validate({"id": "lg-4", "name": "Group: 4", "published_version": {}})
+        )
+        collector = GcNetworkObjectCollector(config)
+        assert collector.network_objects[collector.add_label_group(GcObjectRef(id="lg-4"))].obj_name == "Group: 4"
 
     def test_assets_subnets_and_classifications(self) -> None:
         collector = GcNetworkObjectCollector(build_config())

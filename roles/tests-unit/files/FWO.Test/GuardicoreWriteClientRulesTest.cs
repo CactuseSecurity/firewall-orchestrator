@@ -411,6 +411,11 @@ namespace FWO.Test
         {
             JsonObject changed = WrittenTcpRule("r-tcp");
             changed["ports"] = new JsonArray(8443);
+            // read-only fields of the rule list, which the rule edit rejects as unknown
+            changed["author"] = new JsonObject { ["id"] = "u-1", ["username"] = "api-user" };
+            changed["hit_count"] = 0;
+            changed["read_only"] = false;
+            changed["state"] = "UNCHANGED";
             FirewallSimulation simulation = Simulation([changed, OtherRule("r-icmp", "ICMP")]);
             Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
             simulation.Handler = request => request.Method == Method.Post && request.Resource == kRulesPath && request.Body!.Contains("\"UDP\"")
@@ -420,12 +425,15 @@ namespace FWO.Test
             ModifyFirewallResult result = await Write(simulation, AccessTask(WfTaskType.rule_modify));
 
             List<RecordedFirewallRequest> afterFailure = [.. simulation.Requests.SkipWhile(request => !(request.Method == Method.Post && request.Body!.Contains("\"UDP\""))).Skip(1)];
+            JsonObject restored = JsonNode.Parse(afterFailure.Single(request => request.Method == Method.Put).Body!)!.AsObject();
             Assert.Multiple(() =>
             {
                 Assert.That(result.Success, Is.False);
                 Assert.That(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp"), Has.Count.EqualTo(2), "the TCP rule was replaced before the failure, then restored");
                 Assert.That(afterFailure.Single(request => request.Method == Method.Put).Resource, Is.EqualTo($"{kRulesPath}/r-tcp"), "and is restored");
-                Assert.That(JsonNode.Parse(afterFailure.Single(request => request.Method == Method.Put).Body!)!["ports"]!.ToJsonString(), Is.EqualTo("[8443]"));
+                Assert.That(restored["ports"]!.ToJsonString(), Is.EqualTo("[8443]"));
+                Assert.That(restored.Select(field => field.Key), Has.None.AnyOf("id", "author", "hit_count", "read_only", "state"), "only editable fields");
+                Assert.That(restored["source"]!["labels"]!["or_labels"]![0]!["and_labels"]!.ToJsonString(), Is.EqualTo("""["lab-1"]"""), "label ids, not objects");
                 Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Is.Empty, "nothing is published");
             });
         }

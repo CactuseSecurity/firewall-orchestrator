@@ -206,6 +206,26 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>An App label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
+        [Test]
+        public async Task AppLabel_ReadWithoutAllItsCriteria_IsNotWritten()
+        {
+            JsonObject label = JsonNode.Parse(LabelList([], [Assignment("a-1")]))!["objects"]![0]!.AsObject();
+            label["static_criteria_counter"] = 400;
+            JsonArray objects = [label.DeepClone()];
+            FirewallSimulation simulation = Simulation(new JsonObject { ["objects"] = objects }.ToJsonString());
+
+            ModifyFirewallResult result = await Write(simulation, AppLabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.FirewallError));
+                Assert.That(result.Message, Does.Contain("1 of 400 static_criteria"));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
         /// <summary>
         /// A plain group task cannot write a label of the App key with IP criteria: App labels are assigned to the assets of
         /// the app servers of their app only, by the App label task, whose app the data source checks.

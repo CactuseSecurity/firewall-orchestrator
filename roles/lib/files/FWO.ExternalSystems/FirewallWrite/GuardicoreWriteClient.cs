@@ -19,7 +19,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// former value is then renamed in place (PUT of key and value by label id), so that the rules keep referencing it,</item>
     /// <item>the IP criteria of an existing label are set to the target addresses (see <see cref="GuardicoreLabelCriteria.TargetIpCriteria"/>)
     /// by the bulk update, which replaces all criteria of the label, so the criteria FWO does not manage are written back
-    /// unchanged; a label that already has the target addresses is left alone,</item>
+    /// unchanged; a label that already has the target addresses is left alone, and a label read with fewer criteria than
+    /// Guardicore counts for it is not written at all (see <see cref="GuardicoreLabelCriteria.IncompleteCriteria"/>),</item>
     /// <item>the static asset assignments of the labels FWO owns (app roles, app zones, network areas) are removed when the
     /// label is written, those of other labels are kept; addresses to remove that no IP criterion holds fail the task
     /// (see <see cref="GuardicoreLabelCriteria.PlanUpdate"/>),</item>
@@ -132,6 +133,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             string? formerValue = request.Step.FormerLabelValue;
             if (label != null || string.IsNullOrWhiteSpace(formerValue))
             {
+                if (label != null)
+                {
+                    EnsureCompleteCriteria(label, request.Step.TargetName);
+                }
                 return new(label, "", null);
             }
             JsonObject? formerLabel = await FindLabel(request, key, formerValue);
@@ -139,6 +144,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return new(null, "", null);
             }
+            EnsureCompleteCriteria(formerLabel, $"{key}{DynamicIpLabel.kKeyValueSeparator}{formerValue}");
             FirewallStepResult renamed = await RenameLabel(request, formerLabel, key, value);
             if (!renamed.Success)
             {
@@ -240,6 +246,23 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
+        /// Fails the step if the label was read with fewer criteria than Guardicore counts for it: the label write replaces
+        /// all criteria of the label, so it would delete the criteria that were not read.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown if a criteria list of the label is incomplete.</exception>
+        private static void EnsureCompleteCriteria(JsonObject label, string labelName)
+        {
+            List<GuardicoreCriteriaCount> incomplete = GuardicoreLabelCriteria.IncompleteCriteria(label);
+            if (incomplete.Count == 0)
+            {
+                return;
+            }
+            string counts = string.Join(", ", incomplete.Select(count => $"{count.Read} of {count.Counted} {count.List}"));
+            throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError,
+                $"Guardicore returned only {counts} of the label '{labelName}'. The label is not written, as this would delete the criteria not returned.");
+        }
+
+        /// <summary>
         /// Looks a label up by key and value; null if it does not exist. The API may cap the page size below the requested
         /// limit, so paging goes on until the total the response names is reached; only without a total a short page ends it.
         /// </summary>
@@ -251,6 +274,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 RestRequest listRequest = new(GuardicoreWriteDefaults.kLabelsPath, Method.Get);
                 listRequest.AddQueryParameter("key", key);
                 listRequest.AddQueryParameter("value", value);
+                listRequest.AddQueryParameter(GuardicoreWriteDefaults.kCriteriaLimitParameter,
+                    GuardicoreWriteDefaults.kCriteriaLimit.ToString(CultureInfo.InvariantCulture));
                 AddPaging(listRequest, readCount);
                 RestResponse response = await SendAuthenticated(listRequest);
                 if (!response.IsSuccessful)

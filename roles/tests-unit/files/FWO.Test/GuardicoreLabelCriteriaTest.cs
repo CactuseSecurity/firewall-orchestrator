@@ -236,5 +236,28 @@ namespace FWO.Test
             Assert.That(GuardicoreLabelCriteria.AssetAssignmentJson("App", "APP-1", null, kAssetsA1A2), Is.EqualTo(
                 """[{"key":"App","value":"APP-1","criteria":[{"field":"id","op":"EQUALS","argument":"a-1"},{"field":"id","op":"EQUALS","argument":"a-2"}]}]"""));
         }
+
+        [Test]
+        public void IncompleteCriteria_NamesTheListsWithFewerCriteriaThanTheirCounter()
+        {
+            const string kTwoCriteria = """[{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32"},{"field":"name","op":"CONTAINS","argument":"srv"}]""";
+            const string kOneAssignment = """[{"field":"id","op":"EQUALS","argument":"a-1"}]""";
+            JsonNode cutOff = JsonNode.Parse($$"""{"dynamic_criteria":{{kTwoCriteria}},"dynamic_criteria_counter":1500,"static_criteria":{{kOneAssignment}},"static_criteria_counter":3,"implicit_criteria":[],"implicit_criteria_counter":9}""")!;
+            JsonNode complete = JsonNode.Parse($$"""{"dynamic_criteria":{{kTwoCriteria}},"dynamic_criteria_counter":2,"static_criteria":{{kOneAssignment}},"static_criteria_counter":1}""")!;
+
+            List<GuardicoreCriteriaCount> incomplete = GuardicoreLabelCriteria.IncompleteCriteria(cutOff);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(incomplete, Is.EqualTo((List<GuardicoreCriteriaCount>)[new("dynamic_criteria", 2, 1500), new("static_criteria", 1, 3)]),
+                    "the implicit criteria are not written back, so their counter does not matter");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(complete), Is.Empty);
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(AssetLabel(kTwoCriteria, kOneAssignment)), Is.Empty, "a label without counters");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(JsonNode.Parse("""{"dynamic_criteria_counter":"many"}""")), Is.Empty, "a counter that is no number");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(JsonNode.Parse("""{"dynamic_criteria_counter":4}""")),
+                    Is.EqualTo((List<GuardicoreCriteriaCount>)[new("dynamic_criteria", 0, 4)]), "a label without its criteria list");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(null), Is.Empty);
+            });
+        }
     }
 }

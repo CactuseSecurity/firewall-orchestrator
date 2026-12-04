@@ -24,6 +24,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         public bool WritesNothing => !IpCriteriaChange && !RemovesStaticAssignments;
     }
 
+    /// <summary>A criteria list of a label that was read with fewer criteria than Guardicore counts for it.</summary>
+    /// <param name="List">Name of the list, e.g. dynamic_criteria.</param>
+    /// <param name="Read">Number of criteria read.</param>
+    /// <param name="Counted">Number of criteria Guardicore counts for the list.</param>
+    public sealed record GuardicoreCriteriaCount(string List, int Read, int Counted);
+
     /// <summary>
     /// IP criteria of Guardicore labels: one criterion per address entry, "SUBNET" with a CIDR block ("1.2.3.4/32",
     /// "2.3.4.0/24") or "RANGE" with "start-end" for other ranges. FWO manages the IP criteria that are not read-only;
@@ -50,6 +56,11 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>The properties of a criterion that are written back; ids and flags set by Guardicore are not.</summary>
         private static readonly ImmutableArray<string> WritableProperties = ["field", "op", "argument", "compound_criteria"];
+
+        /// <summary>The criteria lists of a label that a label write sends back; each has a counter named after it.</summary>
+        private static readonly ImmutableArray<string> WrittenCriteriaLists = ["dynamic_criteria", "static_criteria"];
+
+        private const string kCounterSuffix = "_counter";
 
         /// <summary>Returns the IP criterion of an address entry.</summary>
         public static GuardicoreCriterion ToCriterion(IpInterval interval)
@@ -228,6 +239,26 @@ namespace FWO.ExternalSystems.FirewallWrite
             JsonObject assignment = new() { ["key"] = key, ["value"] = value, ["criteria"] = criteria };
             JsonArray body = [assignment];
             return body.ToJsonString();
+        }
+
+        /// <summary>
+        /// Returns the criteria lists of a label that hold fewer criteria than their counter names (e.g. dynamic_criteria
+        /// and dynamic_criteria_counter), i.e. that the label list cut off. A list without a numeric counter counts as
+        /// complete.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        public static List<GuardicoreCriteriaCount> IncompleteCriteria(JsonNode? label)
+        {
+            List<GuardicoreCriteriaCount> incomplete = [];
+            foreach (string list in WrittenCriteriaLists)
+            {
+                int read = label?[list] is JsonArray criteria ? criteria.Count : 0;
+                if (label?[list + kCounterSuffix] is JsonValue counter && counter.TryGetValue(out int counted) && read < counted)
+                {
+                    incomplete.Add(new GuardicoreCriteriaCount(list, read, counted));
+                }
+            }
+            return incomplete;
         }
 
         /// <summary>

@@ -58,6 +58,14 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateImportControlForFlowSync;
         public static readonly string updateFlowMappingsForRemoved;
         public static readonly string updateFlowHashes;
+        public static readonly string replaceFlowSyncSkipCauses;
+        public static readonly string getFlowSyncRequests;
+        public static readonly string deleteFlowSyncRequests;
+        public static readonly string getFlowSyncSkipCauses;
+        public static readonly string getFlowSyncSkipCauseRules;
+        public static readonly string setFlowSyncStarted;
+        public static readonly string setFlowSyncFinished;
+        public static readonly string getFlowSyncStatus;
 
         static FlowQueries()
         {
@@ -170,6 +178,14 @@ namespace FWO.Api.Client.Queries
                 updateImportControlForFlowSync = GetQueryText("flowSync/updateImportControlForFlowSync.graphql");
                 updateFlowMappingsForRemoved = GetQueryText("flowSync/updateFlowMappingsForRemoved.graphql");
                 updateFlowHashes = GetQueryText("flowSync/updateFlowHashes.graphql");
+                replaceFlowSyncSkipCauses = GetQueryText("flowSync/replaceFlowSyncSkipCauses.graphql");
+                getFlowSyncRequests = GetQueryText("flowSync/getFlowSyncRequests.graphql");
+                deleteFlowSyncRequests = GetQueryText("flowSync/deleteFlowSyncRequests.graphql");
+                getFlowSyncSkipCauses = GetQueryText("flow/getFlowSyncSkipCauses.graphql");
+                getFlowSyncSkipCauseRules = GetQueryText("flow/getFlowSyncSkipCauseRules.graphql");
+                setFlowSyncStarted = GetQueryText("flowSync/setFlowSyncStarted.graphql");
+                setFlowSyncFinished = GetQueryText("flowSync/setFlowSyncFinished.graphql");
+                getFlowSyncStatus = GetQueryText("flow/getFlowSyncStatus.graphql");
             }
             catch (Exception exception)
             {

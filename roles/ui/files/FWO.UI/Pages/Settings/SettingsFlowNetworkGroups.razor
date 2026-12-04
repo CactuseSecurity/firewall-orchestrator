@@ -45,7 +45,7 @@
         <Column TableItem="FlowNwGroupDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -167,7 +167,7 @@ else
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Field="@(nwObject => nwObject.Name)" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(nwObject) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(nwObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
                 </span>
             </Template>

@@ -1,18 +1,19 @@
 using FWO.Data;
+using FWO.Data.Flow;
 
 namespace FWO.Services
 {
     /// <summary>
-    /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines
-    /// and the description of a monitoring log entry.
+    /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines,
+    /// the description of the flow sync alert, and the rows stored for Settings > Flow.
     /// The aggregate skip count alone does not tell an admin what to map; this report names the objects, most
-    /// blocking first, with a few example rules and the place where they can be mapped manually.
+    /// blocking first.
     /// </summary>
     internal sealed class FlowSyncSkipReport
     {
         internal const int kMaxReportedCauses = 20;
         internal const int kMaxExampleRules = 3;
-        internal const int kMaxMonitoringCauses = 5;
+        internal const int kMaxAlertCauses = 5;
 
         private readonly Dictionary<FlowSyncSkipCause, CauseEntry> entries = [];
 
@@ -28,14 +29,19 @@ namespace FWO.Services
         {
             SkippedRuleCount++;
             string ruleLabel = DescribeRule(rule);
-            foreach (var cause in causes.Distinct())
+            List<FlowSyncSkipCause> distinctCauses = [.. causes.Distinct()];
+            foreach (var cause in distinctCauses)
             {
                 if (!entries.TryGetValue(cause, out var entry))
                 {
                     entry = new CauseEntry(cause);
                     entries.Add(cause, entry);
                 }
-                entry.RuleCount++;
+                entry.RuleIds.Add(rule.Id);
+                if (distinctCauses.Count == 1)
+                {
+                    entry.SoleBlockerRuleCount++;
+                }
                 if (entry.ExampleRules.Count < kMaxExampleRules)
                 {
                     entry.ExampleRules.Add(ruleLabel);
@@ -44,8 +50,8 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds the log lines for the report: a header, one line per object (most blocked rules first, at most
-        /// <see cref="kMaxReportedCauses"/>), and a closing line if more objects were found. Empty if no rule was skipped.
+        /// Builds the log lines for the report: a summary line, then one line per object (most blocked rules first, at
+        /// most <see cref="kMaxReportedCauses"/>), and a closing line if more objects were found. Empty if no rule was skipped.
         /// </summary>
         public List<string> BuildLogLines(int mgmId)
         {
@@ -72,12 +78,13 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds the description of the monitoring log entry: the number of skipped rules and the objects blocking the
-        /// most rules (at most <see cref="kMaxMonitoringCauses"/>), without example rules. The text only depends on the
-        /// skipped rules and their objects, so an unchanged situation gives the same text in every sync.
-        /// Empty if no rule was skipped.
+        /// Builds the description of the flow sync alert: the management, the number of skipped rules and blocking
+        /// objects, and the objects blocking the most rules (at most <see cref="kMaxAlertCauses"/>) by name with their
+        /// rule counts. The text only depends on the management name, the skipped rules and their objects, so an
+        /// unchanged situation gives the same text in every sync. Empty if no rule was skipped.
         /// </summary>
-        public string BuildMonitoringDescription()
+        /// <param name="managementName">Name of the management, shown because the alert pages list only its id.</param>
+        public string BuildAlertDescription(string managementName)
         {
             if (SkippedRuleCount == 0)
             {
@@ -85,16 +92,63 @@ namespace FWO.Services
             }
 
             List<CauseEntry> orderedEntries = GetOrderedEntries();
+            string objectCount = orderedEntries.Count == 1 ? "1 object" : $"{orderedEntries.Count} objects";
             IEnumerable<string> shownEntries = orderedEntries
-                .Take(kMaxMonitoringCauses)
-                .Select(entry => $"{DescribeObject(entry.Cause)} blocks {DescribeRuleCount(entry.RuleCount)}: {DescribeReason(entry.Cause)}");
-            string description = $"{DescribeRuleCount(SkippedRuleCount)} of this management cannot be added to the flow data. " +
-                $"Objects blocking the most rules: {string.Join(" ", shownEntries)}";
-            if (orderedEntries.Count > kMaxMonitoringCauses)
+                .Take(kMaxAlertCauses)
+                .Select(entry => $"{DescribeObjectShort(entry.Cause)} ({DescribeRuleCount(entry.RuleCount)})");
+            return $"{DescribeRuleCount(SkippedRuleCount)} of management \"{managementName}\" cannot be added to the flow data, " +
+                $"blocked by {objectCount}. Most blocking: {string.Join(", ", shownEntries)}. " +
+                "Settings > Flow lists all of them under Network Objects, Service Objects and Time Objects.";
+        }
+
+        /// <summary>
+        /// Builds the rows stored in flow.sync_skip_cause for the management, one per blocking object with its blocked
+        /// rules. Causes without an object (empty rule field, unknown) cannot be stored and are left out.
+        /// </summary>
+        /// <param name="mgmId">Management of the blocked rules.</param>
+        public List<FlowSyncSkipCauseInsert> BuildSkipCauseInserts(int mgmId)
+        {
+            List<FlowSyncSkipCauseInsert> inserts = [];
+            foreach (CauseEntry entry in GetOrderedEntries().Where(entry => entry.Cause.HasObject))
             {
-                description += $" {orderedEntries.Count - kMaxMonitoringCauses} more objects are listed in the middleware log.";
+                FlowSyncSkipCauseInsert insert = new()
+                {
+                    ManagementId = mgmId,
+                    Reason = entry.Cause.Reason.ToString(),
+                    BlockedRuleCount = entry.RuleCount,
+                    SoleBlockerRuleCount = entry.SoleBlockerRuleCount,
+                    Rules = new FlowSyncSkipCauseRuleData { Data = [.. entry.RuleIds.Select(ruleId => new FlowSyncSkipCauseRuleInsert { RuleId = ruleId })] }
+                };
+                if (!TrySetObjectId(insert, entry.Cause))
+                {
+                    continue;
+                }
+                inserts.Add(insert);
             }
-            return description;
+            return inserts;
+        }
+
+        /// <summary>
+        /// Sets the object column that matches the kind of the cause. Returns false for an unknown kind.
+        /// </summary>
+        private static bool TrySetObjectId(FlowSyncSkipCauseInsert insert, FlowSyncSkipCause cause)
+        {
+            switch (cause.ObjectKind)
+            {
+                case FlowSyncSkipCauseFinder.kKindService:
+                case FlowSyncSkipCauseFinder.kKindServiceGroup:
+                    insert.ServiceId = cause.ObjectId;
+                    return true;
+                case FlowSyncSkipCauseFinder.kKindNetworkObject:
+                case FlowSyncSkipCauseFinder.kKindNetworkGroup:
+                    insert.NetworkObjectId = cause.ObjectId;
+                    return true;
+                case FlowSyncSkipCauseFinder.kKindTimeObject:
+                    insert.TimeObjectId = cause.ObjectId;
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         /// <summary>
@@ -131,7 +185,7 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Describes the object of a cause by kind, name, id and uid.
+        /// Describes the object of a cause by kind, database id, uid and protocol for the middleware log.
         /// </summary>
         private static string DescribeObject(FlowSyncSkipCause cause)
         {
@@ -145,6 +199,22 @@ namespace FWO.Services
             }
             string protocol = string.IsNullOrEmpty(cause.Protocol) ? "" : $", protocol {cause.Protocol}";
             return $"{Capitalize(cause.ObjectKind)} \"{cause.ObjectName}\" (id {cause.ObjectId}, uid \"{cause.ObjectUid}\"{protocol})";
+        }
+
+        /// <summary>
+        /// Describes the object of a cause by kind and name for the alert, where admins find it in Settings > Flow.
+        /// </summary>
+        private static string DescribeObjectShort(FlowSyncSkipCause cause)
+        {
+            if (cause.Reason == FlowSyncSkipReason.Unknown)
+            {
+                return "an unknown object";
+            }
+            if (cause.Reason == FlowSyncSkipReason.RuleFieldEmpty)
+            {
+                return $"the empty rule {cause.ObjectKind}";
+            }
+            return $"{cause.ObjectKind} \"{cause.ObjectName}\"";
         }
 
         /// <summary>
@@ -182,12 +252,14 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Counts the rules blocked by one cause and keeps a few of them as examples.
+        /// Collects the rules blocked by one cause, how many of them only this cause blocks, and a few examples.
         /// </summary>
         private sealed class CauseEntry(FlowSyncSkipCause cause)
         {
             public FlowSyncSkipCause Cause { get; } = cause;
-            public int RuleCount { get; set; }
+            public List<long> RuleIds { get; } = [];
+            public int RuleCount => RuleIds.Count;
+            public int SoleBlockerRuleCount { get; set; }
             public List<string> ExampleRules { get; } = [];
         }
     }

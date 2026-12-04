@@ -45,7 +45,7 @@
         <Column TableItem="FlowSvcGroupDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -167,7 +167,7 @@ else
         <Column TableItem="NetworkService" Title="@(userConfig.GetText("uid"))" Field="@(service => service.Uid)" Sortable="true" Filterable="true" />
         <Column TableItem="NetworkService" Title="@(userConfig.GetText("name"))" Field="@(service => service.Name)" Sortable="false" Filterable="false" Context="service">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(service) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(service) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkServiceTechnicalDetails(service, false)
                 </span>
             </Template>

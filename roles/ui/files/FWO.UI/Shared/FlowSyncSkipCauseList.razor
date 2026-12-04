@@ -1,0 +1,436 @@
+@using BlazorTable
+@using FWO.Api.Client.Queries
+@using FWO.Basics
+@using FWO.Data
+@using FWO.Data.Flow
+@using FWO.Services
+
+@inject ApiConnection apiConnection
+@inject UserConfig userConfig
+
+@implements IDisposable
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
+    <h4 class="mb-0">@(userConfig.GetText("flow_sync_blocking_objects"))</h4>
+    <button type="button" class="btn btn-sm btn-primary" disabled="@(!WriteAllowed || loading)" @onclick="RequestUpdateNow">
+        @(DisplayService.DisplayButton(userConfig, "update_flow_data_now", Icons.Refresh))
+    </button>
+</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5021"))</div>
+<div class="d-flex align-items-start gap-2 small mb-2">
+    @if (progress.IsUpdating)
+    {
+        <Loading />
+    }
+    <div>
+        @foreach (string line in BuildProgressLines())
+        {
+            <div>@line</div>
+        }
+    </div>
+</div>
+
+@if (loading)
+{
+    <Loading />
+}
+else if (entries.Count > 0)
+{
+    <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+           TableItem="FlowSyncSkipCauseEntry"
+           Items="entries"
+           PageSize="10"
+           ColumnReorder="true">
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("actions"))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
+            <Template>
+                <div class="btn-group">
+                    @if (WriteAllowed && FlowSyncSkipCauseDisplay.CanMap(entry))
+                    {
+                        <button type="button" class="btn btn-sm btn-warning" @onclick="() => OnAssign.InvokeAsync(entry)">
+                            @(DisplayService.DisplayButton(userConfig, "assign_to_existing", Icons.Assign))
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success" @onclick="() => OnCreate.InvokeAsync(entry)">
+                            @(DisplayService.DisplayButton(userConfig, "create_new", Icons.Add))
+                        </button>
+                    }
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ShowRules(entry)">
+                        @(DisplayService.DisplayButton(userConfig, "rules", Icons.Display))
+                    </button>
+                </div>
+            </Template>
+        </Column>
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("management"))" Field="@(entry => entry.ManagementName)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("name"))" Field="@(entry => entry.ObjectName)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("uid"))" Field="@(entry => entry.ObjectUid)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("details"))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
+            <Template>
+                @FlowSyncSkipCauseDisplay.FormatTechnicalDetails(entry)
+            </Template>
+        </Column>
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("reason"))" Field="@(entry => entry.ReasonName)" Sortable="true" Filterable="true" Context="entry">
+            <Template>
+                @(userConfig.GetText(FlowSyncSkipCauseDisplay.GetReasonTextKey(entry.Reason)))
+            </Template>
+        </Column>
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("blocked_rules"))" Field="@(entry => entry.BlockedRuleCount)" Sortable="true" Filterable="true" DefaultSortDescending="true" DefaultSortColumn="true" />
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("solely_blocked_rules"))" Field="@(entry => entry.SoleBlockerRuleCount)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("state"))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
+            <Template>
+                @(userConfig.GetText(FlowSyncSkipCauseDisplay.GetStatusTextKey(entry)))
+            </Template>
+        </Column>
+        <Pager ShowPageNumber="true" ShowTotalCount="true" />
+    </Table>
+}
+else
+{
+    <div class="text-muted small mb-3">@(userConfig.GetText("no_flow_sync_blocking_objects"))</div>
+}
+
+<PopUp Title="@(userConfig.GetText("blocked_rules"))" Show="@(selectedEntry != null)" Size=PopupSize.Large OnClose="CloseRules">
+    <Body>
+        @if (selectedEntry != null)
+        {
+            <div class="mb-2">
+                <span class="fw-bold">@selectedEntry.ObjectName</span>
+                <span class="text-muted small">@($"{selectedEntry.ManagementName}, {selectedEntry.BlockedRuleCount} {userConfig.GetText("rules")}")</span>
+            </div>
+            @if (selectedEntry.BlockedRuleCount > kMaxShownRules)
+            {
+                <div class="text-muted small mb-2">@(userConfig.GetText("U5022").Replace("@@COUNT@@", kMaxShownRules.ToString()))</div>
+            }
+            <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+                   TableItem="Rule"
+                   Items="selectedRules"
+                   PageSize="10"
+                   ColumnReorder="false">
+                <Column TableItem="Rule" Title="@(userConfig.GetText("number"))" Field="@(rule => rule.RuleNumNumeric)" Sortable="true" Filterable="true" />
+                <Column TableItem="Rule" Title="@(userConfig.GetText("name"))" Field="@(rule => rule.Name)" Sortable="true" Filterable="true" />
+                <Column TableItem="Rule" Title="@(userConfig.GetText("uid"))" Field="@(rule => rule.Uid)" Sortable="true" Filterable="true" />
+                <Pager ShowPageNumber="true" ShowTotalCount="true" />
+            </Table>
+        }
+    </Body>
+    <Footer>
+        <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseRules">
+            @(DisplayService.DisplayButton(userConfig, "close", Icons.Close))
+        </button>
+    </Footer>
+</PopUp>
+
+@code
+{
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>
+    /// Which kind of objects the list shows.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public FlowSyncSkipCauseKind Kind { get; set; }
+
+    /// <summary>
+    /// True if the user may map objects and request an update of the flow data.
+    /// </summary>
+    [Parameter]
+    public bool WriteAllowed { get; set; }
+
+    /// <summary>
+    /// Called when the user wants to assign an object to an existing custom flow object.
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowSyncSkipCauseEntry> OnAssign { get; set; }
+
+    /// <summary>
+    /// Called when the user wants to create a new custom flow object for an object.
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowSyncSkipCauseEntry> OnCreate { get; set; }
+
+    /// <summary>
+    /// Called after a requested update of the flow data finished, so that the page can reload its flow objects.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnUpdated { get; set; }
+
+    /// <summary>
+    /// How often the progress is reloaded while an update waits or runs. The default is well above the usual keep-alive
+    /// timeout of the web server in front of the API (5 s), so a poll does not reuse a connection the server is just
+    /// closing.
+    /// </summary>
+    [Parameter]
+    public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Number of polls in a row that may fail, e.g. because a connection to the API was closed, before the polling stops
+    /// with an error.
+    /// </summary>
+    private const int kMaxFailedPolls = 3;
+    private const int kMaxShownRules = 500;
+    private const string kTimeFormat = "HH:mm:ss";
+    private const string kDateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+
+    private List<FlowSyncSkipCauseEntry> entries = [];
+    private Dictionary<int, string> managementNames = [];
+    private FlowSyncProgress progress = new();
+    private FlowSyncSkipCauseEntry? selectedEntry;
+    private List<Rule> selectedRules = [];
+    private bool loading = true;
+    private CancellationTokenSource? pollCancellation;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Refresh();
+    }
+
+    /// <summary>
+    /// Loads the objects stored by the last flow sync of each management and the progress of requested updates.
+    /// </summary>
+    public async Task Refresh()
+    {
+        try
+        {
+            loading = true;
+            entries = await apiConnection.SendQueryAsync<List<FlowSyncSkipCauseEntry>>(FlowQueries.getFlowSyncSkipCauses, new { where = BuildKindFilter() }) ?? [];
+            await LoadProgress();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("flow_sync_blocking_objects"), "", true);
+        }
+        loading = false;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Requests a re-sync of the given managements after a mapping, so that their rules reach the flow data without
+    /// waiting for the next firewall change, and shows the progress until the update finished.
+    /// </summary>
+    public async Task RequestUpdate(IEnumerable<int> managementIds)
+    {
+        try
+        {
+            await FlowSyncRequestService.RequestAsync(apiConnection, managementIds);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("update_flow_data_now"), "", true);
+        }
+    }
+
+    public void Dispose()
+    {
+        StopPolling();
+    }
+
+    private object BuildKindFilter()
+    {
+        object notNull = new { _is_null = false };
+        return Kind switch
+        {
+            FlowSyncSkipCauseKind.Service => new { svc_id = notNull },
+            FlowSyncSkipCauseKind.TimeObject => new { time_obj_id = notNull },
+            _ => new { obj_id = notNull }
+        };
+    }
+
+    /// <summary>
+    /// Loads the open requests and the recorded syncs, and polls them while an update waits or runs.
+    /// </summary>
+    private async Task LoadProgress()
+    {
+        progress = await QueryProgress();
+        if (managementNames.Count == 0 && (progress.IsUpdating || progress.FailedManagementIds.Count > 0))
+        {
+            List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements) ?? [];
+            managementNames = managements.ToDictionary(management => management.Id, management => management.Name);
+        }
+        if (progress.IsUpdating)
+        {
+            StartPolling();
+        }
+    }
+
+    private async Task<FlowSyncProgress> QueryProgress()
+    {
+        List<FlowSyncRequest> requests = await FlowSyncRequestService.GetRequestsAsync(apiConnection);
+        List<FlowSyncStatus> statuses = await apiConnection.SendQueryAsync<List<FlowSyncStatus>>(FlowQueries.getFlowSyncStatus) ?? [];
+        return FlowSyncProgress.Build(requests, statuses, DateTime.UtcNow);
+    }
+
+    private void StartPolling()
+    {
+        if (pollCancellation != null)
+        {
+            return;
+        }
+        pollCancellation = new CancellationTokenSource();
+        _ = PollAsync(pollCancellation.Token);
+    }
+
+    private void StopPolling()
+    {
+        pollCancellation?.Cancel();
+        pollCancellation?.Dispose();
+        pollCancellation = null;
+    }
+
+    /// <summary>
+    /// Reloads the progress until no update waits or runs any more, then reloads the list and tells the page.
+    /// </summary>
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        int failedPolls = 0;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(PollInterval, cancellationToken);
+                FlowSyncProgress? polledProgress = await TryQueryProgress(failedPolls + 1);
+                if (polledProgress == null)
+                {
+                    failedPolls++;
+                    continue;
+                }
+                failedPolls = 0;
+                progress = polledProgress;
+                if (!progress.IsUpdating)
+                {
+                    await InvokeAsync(FinishUpdate);
+                    return;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the page was left
+        }
+        catch (Exception exception)
+        {
+            await InvokeAsync(() =>
+            {
+                EndPolling();
+                DisplayMessageInUi(exception, userConfig.GetText("update_flow_data_now"), "", true);
+            });
+        }
+    }
+
+    /// <summary>
+    /// Loads the progress. A failed attempt only logs a warning and returns null, so that the next poll tries again;
+    /// the last allowed attempt rethrows the error.
+    /// </summary>
+    private async Task<FlowSyncProgress?> TryQueryProgress(int attempt)
+    {
+        try
+        {
+            return await QueryProgress();
+        }
+        catch (Exception exception) when (attempt < kMaxFailedPolls)
+        {
+            Log.WriteWarning("Flow Sync Progress",
+                $"Loading the progress of the flow data update failed (attempt {attempt} of {kMaxFailedPolls}), trying again: {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Forgets the finished polling, so that a later update can start it again.
+    /// </summary>
+    private void EndPolling()
+    {
+        pollCancellation?.Dispose();
+        pollCancellation = null;
+    }
+
+    private async Task FinishUpdate()
+    {
+        EndPolling();
+        DisplayMessageInUi(null, userConfig.GetText("update_flow_data_now"), userConfig.GetText("U5029"), false);
+        await Refresh();
+        await OnUpdated.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Describes the running and waiting updates, or the end of the last update, and failed managements.
+    /// </summary>
+    private List<string> BuildProgressLines()
+    {
+        List<string> lines = [];
+        List<FlowSyncPendingUpdate> running = [.. progress.PendingUpdates.Where(update => update.State == FlowSyncUpdateState.Running)];
+        List<FlowSyncPendingUpdate> waiting = [.. progress.PendingUpdates.Where(update => update.State == FlowSyncUpdateState.Waiting)];
+        if (running.Count > 0)
+        {
+            lines.Add($"{userConfig.GetText("flow_sync_update_running")}: " + string.Join(", ", running.Select(update =>
+                $"{GetManagementName(update.ManagementId)} ({userConfig.GetText("since")} {FormatTime(update.TimeUtc, kTimeFormat)})")));
+        }
+        if (waiting.Count > 0)
+        {
+            lines.Add($"{userConfig.GetText("flow_sync_update_pending")}: " + string.Join(", ", waiting.Select(update =>
+                $"{GetManagementName(update.ManagementId)} ({userConfig.GetText("starts_at_latest")} {FormatTime(update.TimeUtc, kTimeFormat)})")));
+        }
+        if (!progress.IsUpdating && progress.LastFinishedUtc != null)
+        {
+            lines.Add($"{userConfig.GetText("flow_sync_last_update")}: {FormatTime(progress.LastFinishedUtc.Value, kDateTimeFormat)}");
+        }
+        if (progress.FailedManagementIds.Count > 0)
+        {
+            lines.Add($"{userConfig.GetText("flow_sync_update_failed")}: {string.Join(", ", progress.FailedManagementIds.Select(GetManagementName))}");
+        }
+        return lines;
+    }
+
+    private string GetManagementName(int managementId)
+    {
+        return managementNames.GetValueOrDefault(managementId) ?? $"#{managementId}";
+    }
+
+    private static string FormatTime(DateTime timeUtc, string format)
+    {
+        return timeUtc.ToLocalTime().ToString(format);
+    }
+
+    private async Task RequestUpdateNow()
+    {
+        try
+        {
+            List<int> managementIds = await GetAllManagementIds();
+            await FlowSyncRequestService.RequestAsync(apiConnection, managementIds, true);
+            DisplayMessageInUi(null, userConfig.GetText("update_flow_data_now"), userConfig.GetText("U5023"), false);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("update_flow_data_now"), "", true);
+        }
+    }
+
+    private async Task<List<int>> GetAllManagementIds()
+    {
+        List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements) ?? [];
+        managementNames = managements.ToDictionary(management => management.Id, management => management.Name);
+        return [.. managements.Select(management => management.Id)];
+    }
+
+    private async Task ShowRules(FlowSyncSkipCauseEntry entry)
+    {
+        try
+        {
+            List<FlowSyncSkipCauseRule> causeRules = await apiConnection.SendQueryAsync<List<FlowSyncSkipCauseRule>>(FlowQueries.getFlowSyncSkipCauseRules,
+                new { skipCauseId = entry.Id, limit = kMaxShownRules }) ?? [];
+            selectedRules = [.. causeRules.Select(causeRule => causeRule.Rule)];
+            selectedEntry = entry;
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("blocked_rules"), "", true);
+        }
+    }
+
+    private void CloseRules()
+    {
+        selectedEntry = null;
+        selectedRules = [];
+    }
+}

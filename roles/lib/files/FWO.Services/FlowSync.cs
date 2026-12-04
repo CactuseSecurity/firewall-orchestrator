@@ -20,7 +20,9 @@ namespace FWO.Services
         private readonly ApiConnection apiConnection;
         private readonly GlobalConfig globalConfig;
         private readonly FlowHashRecalculator flowHashRecalculator;
-        private readonly FlowSyncMonitoringLog flowSyncMonitoringLog;
+        private readonly FlowSyncSkipStore flowSyncSkipStore;
+        private readonly FlowSyncAlert flowSyncAlert;
+        private readonly FlowSyncStatusStore flowSyncStatusStore;
 
         /// <summary>
         /// Creates a new flow sync service with API access.
@@ -30,7 +32,9 @@ namespace FWO.Services
             this.apiConnection = apiConnection;
             this.globalConfig = globalConfig;
             flowHashRecalculator = new FlowHashRecalculator(apiConnection);
-            flowSyncMonitoringLog = new FlowSyncMonitoringLog(apiConnection);
+            flowSyncSkipStore = new FlowSyncSkipStore(apiConnection);
+            flowSyncAlert = new FlowSyncAlert(apiConnection);
+            flowSyncStatusStore = new FlowSyncStatusStore(apiConnection);
         }
 
         /// <summary>
@@ -97,95 +101,135 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Main entry point: discovers pending imports and synchronizes each management.
+        /// Main entry point of scheduled and manual runs: synchronizes the managements with pending imports and with due
+        /// re-sync requests.
         /// </summary>
         /// <param name="cancellationToken">Stops before the next management or sync phase; imports of completely synchronized managements are still marked as done.</param>
-        public async Task<bool> Run(CancellationToken cancellationToken = default)
+        public Task<bool> Run(CancellationToken cancellationToken = default)
+        {
+            return Run(FlowSyncRunMode.ImportsAndRequests, cancellationToken);
+        }
+
+        /// <summary>
+        /// Synchronizes the managements the run mode selects: with <see cref="FlowSyncRunMode.ImportsAndRequests"/> those
+        /// with pending imports or due re-sync requests, with <see cref="FlowSyncRunMode.RequestsOnly"/> only those with due
+        /// re-sync requests (<see cref="FlowSyncRequestService"/>), e.g. after manual mappings.
+        /// </summary>
+        /// <param name="mode">What the run works on.</param>
+        /// <param name="cancellationToken">Stops before the next management or sync phase; imports of completely synchronized managements are still marked as done.</param>
+        /// <returns>True if at least one management was synchronized.</returns>
+        public async Task<bool> Run(FlowSyncRunMode mode, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var pendingImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FlowQueries.getPendingFlowSyncImports);
+            DateTime runStartUtc = DateTime.UtcNow;
+            List<FlowSyncRequest> requests = await FlowSyncRequestService.GetRequestsAsync(apiConnection);
+            List<int> dueRequestedManagementIds = FlowSyncRequestTiming.GetDueManagementIds(requests, runStartUtc);
+            if (mode == FlowSyncRunMode.RequestsOnly && dueRequestedManagementIds.Count == 0)
+            {
+                return false;
+            }
 
-            if (pendingImports == null || pendingImports.Count == 0)
+            var pendingImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FlowQueries.getPendingFlowSyncImports) ?? [];
+            if (pendingImports.Count == 0 && dueRequestedManagementIds.Count == 0)
             {
                 Log.WriteInfo(LogMessageTitle, "No pending flow sync imports found.");
                 return false;
             }
+            var mgmIdsBySuperMgmId = await apiConnection.SendQueryAsync<List<SuperMgmToMgmsMapping>>(DeviceQueries.getMgmIdsBySuperMgmId) ?? [];
+            FlowSyncRunPlan plan = FlowSyncRunPlan.Build(mode, pendingImports, dueRequestedManagementIds, mgmIdsBySuperMgmId, globalConfig.FlowNamingSourceManagementRanking);
 
-            List<(int MgmId, long MaxImportId)> pendingImportsByManagement = [.. pendingImports
-                .Where(import => import.MgmId.HasValue)
-                .GroupBy(import => import.MgmId!.Value)
-                .Select(group => (group.Key, group.Max(import => import.ControlId)))];
-
-            if (pendingImportsByManagement.Count == 0)
+            if (plan.IsEmpty)
             {
                 Log.WriteWarning(LogMessageTitle, "Pending imports do not contain a management id.");
                 return false;
             }
-
-            var mgmIdsBySuperMgmId = await apiConnection.SendQueryAsync<List<SuperMgmToMgmsMapping>>(DeviceQueries.getMgmIdsBySuperMgmId) ?? [];
-            var superMgmToSubMgmIds = mgmIdsBySuperMgmId.ToDictionary(mgm => mgm.SuperMgmId, mgm => mgm.SubMgmIds.Select(sub => sub.MgmId).ToList());
-            HashSet<int> allSubManagementIds = [.. superMgmToSubMgmIds.Values.SelectMany(subMgmIds => subMgmIds)];
-            List<int> managementIdsToSync = [.. pendingImportsByManagement
-                .Select(import => import.MgmId)
-                .Concat(pendingImportsByManagement.SelectMany(import => superMgmToSubMgmIds.GetValueOrDefault(import.MgmId, [])))
-                .Distinct()];
-
-            List<int> configuredManagementRanking = FlowNamingHelper.ParseManagementRanking(globalConfig.FlowNamingSourceManagementRanking);
-            List<int> preferredManagementRanking = FlowNamingHelper.NormalizeManagementRanking(
-                configuredManagementRanking,
-                managementIdsToSync);
-            bool useManagementNamesForFlow = configuredManagementRanking.Count > 0;
-            if (useManagementNamesForFlow)
-            {
-                Dictionary<int, int> rankingPositions = preferredManagementRanking
-                    .Select((managementId, index) => new { managementId, index })
-                    .ToDictionary(item => item.managementId, item => item.index);
-
-                managementIdsToSync = [.. managementIdsToSync
-                    .OrderBy(mgmId => rankingPositions.GetValueOrDefault(mgmId, int.MaxValue))];
-            }
-            managementIdsToSync = [.. managementIdsToSync.OrderBy(allSubManagementIds.Contains)];
+            Log.WriteInfo(LogMessageTitle, BuildRunStartMessage(plan));
 
             HashSet<int> successfullySyncedManagementIds = [];
 
             try
             {
-                foreach (int mgmId in managementIdsToSync)
+                foreach (int mgmId in plan.ManagementIdsToSync)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    if (await SyncManagementWithStatusAsync(mgmId, plan.UseManagementNamesForFlow, cancellationToken))
                     {
-                        if (await SyncManagementAsync(mgmId, useManagementNamesForFlow, cancellationToken))
-                        {
-                            successfullySyncedManagementIds.Add(mgmId);
-                        }
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception exception)
-                    {
-                        Log.WriteError(LogMessageTitle, $"Flow sync failed for management {mgmId}.", exception);
+                        successfullySyncedManagementIds.Add(mgmId);
                     }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // a partially synchronized management stays pending and is synchronized again in the next run
-                await CompletePendingImportsAsync(pendingImportsByManagement, superMgmToSubMgmIds, successfullySyncedManagementIds);
+                await CompletePendingImportsAsync(plan.PendingImportsByManagement, plan.SuperMgmToSubMgmIds, successfullySyncedManagementIds);
                 throw;
             }
 
-            await CompletePendingImportsAsync(pendingImportsByManagement, superMgmToSubMgmIds, successfullySyncedManagementIds);
+            await CompletePendingImportsAsync(plan.PendingImportsByManagement, plan.SuperMgmToSubMgmIds, successfullySyncedManagementIds);
+            await CompleteRequestsAsync(plan.RequestedManagementIds, runStartUtc);
             bool hasSuccessfulSync = successfullySyncedManagementIds.Count > 0;
 
-            if (hasSuccessfulSync)
-            {
-                Log.WriteInfo(LogMessageTitle, "Flow sync completed.");
-            }
+            List<int> failedManagementIds = [.. plan.ManagementIdsToSync.Where(mgmId => !successfullySyncedManagementIds.Contains(mgmId))];
+            Log.WriteInfo(LogMessageTitle, $"Flow sync completed after {(DateTime.UtcNow - runStartUtc).TotalSeconds:F0} s for managements " +
+                $"{string.Join(", ", successfullySyncedManagementIds)}" + (failedManagementIds.Count > 0 ? $", failed for {string.Join(", ", failedManagementIds)}." : "."));
 
             return hasSuccessfulSync;
+        }
+
+        /// <summary>
+        /// Describes which managements a run synchronizes and why.
+        /// </summary>
+        private static string BuildRunStartMessage(FlowSyncRunPlan plan)
+        {
+            string message = $"Flow sync started for managements {string.Join(", ", plan.ManagementIdsToSync)}";
+            return plan.RequestedManagementIds.Count == 0
+                ? message + " (new imports)."
+                : message + $" (requested in Settings > Flow for {string.Join(", ", plan.RequestedManagementIds)}, e.g. after a mapping).";
+        }
+
+        /// <summary>
+        /// Synchronizes a management and records start and end in flow.sync_status, so that Settings > Flow shows the
+        /// progress of a requested update. A failure is logged and does not stop the run.
+        /// </summary>
+        /// <returns>True if the management was synchronized.</returns>
+        private async Task<bool> SyncManagementWithStatusAsync(int mgmId, bool useManagementNamesForFlow, CancellationToken cancellationToken)
+        {
+            DateTime startedAtUtc = DateTime.UtcNow;
+            await flowSyncStatusStore.MarkStartedAsync(mgmId, startedAtUtc);
+            bool synced = false;
+            try
+            {
+                synced = await SyncManagementAsync(mgmId, useManagementNamesForFlow, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await flowSyncStatusStore.MarkFinishedAsync(mgmId, DateTime.UtcNow, false);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(LogMessageTitle, $"Flow sync failed for management {mgmId}.", exception);
+            }
+            await flowSyncStatusStore.MarkFinishedAsync(mgmId, DateTime.UtcNow, synced);
+            Log.WriteInfo(LogMessageTitle, $"Flow sync of management {mgmId} {(synced ? "finished" : "failed")} after {(DateTime.UtcNow - startedAtUtc).TotalSeconds:F0} s.");
+            return synced;
+        }
+
+        /// <summary>
+        /// Removes the handled re-sync requests, also of managements whose sync failed: the failure is logged, and
+        /// retrying a failing management every few seconds would only repeat it. The next import or mapping requests
+        /// the management again.
+        /// </summary>
+        private async Task CompleteRequestsAsync(List<int> requestedManagementIds, DateTime runStartUtc)
+        {
+            try
+            {
+                await FlowSyncRequestService.CompleteAsync(apiConnection, requestedManagementIds, runStartUtc);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(LogMessageTitle, $"Could not remove the handled flow sync requests of managements {string.Join(", ", requestedManagementIds)}.", exception);
+            }
         }
 
         /// <summary>
@@ -228,7 +272,7 @@ namespace FWO.Services
             cancellationToken.ThrowIfCancellationRequested();
             flowData = await GetFlowSyncDataAsync(mgmId);
             // Finally, process accesses which reference all object types
-            await ProcessRulesAsync(mgmId, managementData.Rules, flowData);
+            await ProcessRulesAsync(mgmId, managementData.Name, managementData.Rules, flowData);
 
             // remove flow mappings from all normalized entries that are set to removed
             cancellationToken.ThrowIfCancellationRequested();
@@ -840,7 +884,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow accesses and updates normalized rule mappings.
         /// </summary>
-        private async Task ProcessRulesAsync(int mgmId, IEnumerable<Rule> rules, FlowSyncFlowData flowData)
+        private async Task ProcessRulesAsync(int mgmId, string managementName, IEnumerable<Rule> rules, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowAccessInsert> pendingAccessInserts = [];
             Dictionary<string, List<FlowRuleMappingUpdate>> newFlowMappings = [];
@@ -871,8 +915,12 @@ namespace FWO.Services
             }
 
             LogSkipped(mgmId, skipReport.SkippedRuleCount, "rules", "no deterministic hash for one of the referenced objects");
-            skipReport.BuildLogLines(mgmId).ForEach(line => Log.WriteInfo(LogMessageTitle, line));
-            await flowSyncMonitoringLog.UpdateAsync(mgmId, skipReport);
+            // the summary line as info, the line per object as debug: Settings > Flow lists the objects
+            List<string> skipLogLines = skipReport.BuildLogLines(mgmId);
+            skipLogLines.Take(1).ToList().ForEach(line => Log.WriteInfo(LogMessageTitle, line));
+            skipLogLines.Skip(1).ToList().ForEach(line => Log.WriteDebug(LogMessageTitle, line));
+            bool? hadStoredCausesBefore = await flowSyncSkipStore.ReplaceAsync(mgmId, skipReport);
+            await flowSyncAlert.UpdateAsync(mgmId, managementName, skipReport, hadStoredCausesBefore);
 
             // update normalized rules with flow mappings
             if (newFlowMappings.Count != 0)

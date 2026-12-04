@@ -1,0 +1,151 @@
+@using FWO.Data.Flow
+
+@inject UserConfig userConfig
+
+<PopUp Title="@(userConfig.GetText("assign_to_existing"))" Show="@Show" Size=PopupSize.Medium OnClose="Close">
+    <Body>
+        @if (Show && Entry != null)
+        {
+            <div class="mb-2">
+                <span class="fw-bold">@Entry.ObjectName</span>
+                <span class="text-muted small">@FormatEntryContext(Entry)</span>
+            </div>
+            @if (Candidates.Count == 0)
+            {
+                <div class="text-muted small mb-2">@(userConfig.GetText("U5027"))</div>
+            }
+            else
+            {
+                <div class="form-group row">
+                    <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("custom_object")):</label>
+                    <div class="col-sm-8">
+                        <Dropdown ElementType="FlowCustomObjectRow" @bind-SelectedElement="selectedRow" Nullable="true"
+                                  ElementToString="@(row => $"{row.Name} (#{row.FlowObjectId})")" Elements="Candidates">
+                            <ElementTemplate Context="row">
+                                <div>
+                                    <div>@($"{row.Name} (#{row.FlowObjectId})")</div>
+                                    <div class="text-muted small">@row.FormatMappingSummary(userConfig.GetText("leading"), userConfig.GetText("none"))</div>
+                                </div>
+                            </ElementTemplate>
+                        </Dropdown>
+                    </div>
+                </div>
+                @if (LeadingOfManagement != null)
+                {
+                    <div class="text-muted small mt-2">@(userConfig.GetText("U5028").Replace("@@OBJECT@@", LeadingOfManagement.ObjectName))</div>
+                }
+            }
+        }
+    </Body>
+    <Footer>
+        <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(!WriteAllowed || selectedRow == null || workInProgress)" @onclick="Assign">
+                @if (workInProgress)
+                {
+                    <Loading CssClass="me-1" />
+                }
+                @(DisplayService.DisplayButton(userConfig, "assign", Icons.Assign))
+            </button>
+            <button type="button" class="btn btn-sm btn-success" disabled="@(!WriteAllowed || workInProgress)" @onclick="CreateNew">
+                @(DisplayService.DisplayButton(userConfig, "create_new_instead", Icons.Add))
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="Close">
+                @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))
+            </button>
+        </div>
+    </Footer>
+</PopUp>
+
+@code
+{
+    /// <summary>
+    /// True while the dialog is shown.
+    /// </summary>
+    [Parameter]
+    public bool Show { get; set; }
+
+    /// <summary>
+    /// The object that keeps rules out of the flow data and is to be assigned.
+    /// </summary>
+    [Parameter]
+    public FlowSyncSkipCauseEntry? Entry { get; set; }
+
+    /// <summary>
+    /// The custom objects the object can be assigned to, e.g. those with the same protocol.
+    /// </summary>
+    [Parameter]
+    public List<FlowCustomObjectRow> Candidates { get; set; } = [];
+
+    /// <summary>
+    /// True if the user may change mappings.
+    /// </summary>
+    [Parameter]
+    public bool WriteAllowed { get; set; }
+
+    /// <summary>
+    /// Maps the object to the chosen custom object.
+    /// </summary>
+    [Parameter]
+    public EventCallback<FlowCustomObjectRow> OnAssign { get; set; }
+
+    /// <summary>
+    /// Closes this dialog and opens the one that creates a new custom object for the object.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCreateNew { get; set; }
+
+    /// <summary>
+    /// Closes the dialog.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private FlowCustomObjectRow? selectedRow;
+    private FlowSyncSkipCauseEntry? shownEntry;
+    private bool workInProgress = false;
+
+    /// <summary>
+    /// The object of the same management that already leads the chosen custom object; the assigned object then is an
+    /// additional one.
+    /// </summary>
+    private FlowObjectMappingRow? LeadingOfManagement => Entry == null ? null : selectedRow?.GetLeading(Entry.ManagementId);
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(shownEntry, Entry))
+        {
+            shownEntry = Entry;
+            selectedRow = Candidates.Count == 1 ? Candidates[0] : null;
+        }
+    }
+
+    /// <summary>
+    /// Management and technical details of the object, without a placeholder if there are no details.
+    /// </summary>
+    private static string FormatEntryContext(FlowSyncSkipCauseEntry entry)
+    {
+        string details = FlowSyncSkipCauseDisplay.FormatTechnicalDetails(entry);
+        return string.IsNullOrWhiteSpace(details) || details == "-" ? entry.ManagementName : $"{entry.ManagementName}, {details}";
+    }
+
+    private async Task Assign()
+    {
+        if (selectedRow == null)
+        {
+            return;
+        }
+        workInProgress = true;
+        await OnAssign.InvokeAsync(selectedRow);
+        workInProgress = false;
+    }
+
+    private async Task CreateNew()
+    {
+        await OnCreateNew.InvokeAsync();
+    }
+
+    private void Close()
+    {
+        OnClose.InvokeAsync();
+    }
+}

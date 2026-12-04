@@ -91,6 +91,17 @@ namespace FWO.Middleware.Server.Services
         protected virtual string DisabledLogMessage =>
             "Job disabled (sleep time <= 0) - job kept without trigger for manual runs";
 
+        /// <summary>
+        /// Schedules further triggers of the job that do not depend on the configured interval, e.g. a frequent check.
+        /// Called on every reschedule once the durable job exists, also when the interval trigger is disabled.
+        /// </summary>
+        /// <param name="scheduler">The Quartz scheduler.</param>
+        /// <param name="jobKey">Key of the durable job.</param>
+        protected virtual Task ScheduleAdditionalTriggersAsync(IScheduler scheduler, JobKey jobKey)
+        {
+            return Task.CompletedTask;
+        }
+
         private void OnStarted()
         {
             FireAndForget(HandleStartedAsync(), "Startup failed");
@@ -166,6 +177,8 @@ namespace FWO.Middleware.Server.Services
                 await scheduler.AddJob(durableJob, new AddJobOptions { Replace = true });
                 Log.WriteInfo(options.SchedulerName, "Added durable job for manual triggering");
             }
+
+            await ScheduleAdditionalTriggersAsync(scheduler, jobKey);
 
             // Remove existing trigger (if any) but keep the job
             bool unscheduled = await scheduler.UnscheduleJob(triggerKey);

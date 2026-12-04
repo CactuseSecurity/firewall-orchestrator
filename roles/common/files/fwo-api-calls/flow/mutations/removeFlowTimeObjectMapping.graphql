@@ -1,0 +1,18 @@
+mutation removeFlowTimeObjectMapping($timeObjId: bigint!) {
+  update_time_object_by_pk(
+    pk_columns: { time_obj_id: $timeObjId }
+    _set: {
+      flow_timeobj_id: null
+      flow_active: false
+    }
+  ) {
+    time_obj_id
+    time_obj_name
+    time_obj_uid
+    start_time
+    end_time
+    removed
+    flow_timeobj_id
+    flow_active
+  }
+}

@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
@@ -14,6 +15,9 @@ namespace FWO.Ui.Services;
 /// </summary>
 internal sealed class ApprovalTaskDetailsLookupService
 {
+    private static readonly IReadOnlyList<string> kZoneResolutionRoles =
+        [.. Roles.ZoneResolutionRolesList.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+
     private readonly ApprovalTaskDetailsEditorContext context;
     private readonly ApprovalTaskDetailsEditorState state;
 
@@ -53,12 +57,14 @@ internal sealed class ApprovalTaskDetailsLookupService
     /// <summary>
     /// Resolves the zones of the designated zone matrix for the address ranges of the ticket that are not known yet.
     /// The middleware resolves them, as the workflow roles may not read the zone matrix. Without a designated zone
-    /// matrix or a middleware client no zones are shown.
+    /// matrix, without a middleware client, or for a user who may not resolve zones (e.g. a requester only, see
+    /// <see cref="Roles.ZoneResolutionRolesList"/>) no zones are shown.
     /// </summary>
     internal async Task ResolveMissingZonesAsync()
     {
         MiddlewareClient? middlewareClient = context.WfHandler.MiddlewareClient;
-        if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null)
+        if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null
+            || !context.UserConfig.CanUseAnyRole(kZoneResolutionRoles))
         {
             return;
         }

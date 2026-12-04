@@ -1,9 +1,16 @@
+using Bunit;
+using FWO.Api.Client;
+using FWO.Basics;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
+using FWO.Ui.Pages.Request;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
+using Microsoft.Extensions.DependencyInjection;
 using NetTools;
 using NUnit.Framework;
 using RestSharp;
@@ -209,6 +216,71 @@ internal class ApprovalTaskZoneLookupTest
         });
     }
 
+    [TestCase(Roles.Requester, false)]
+    [TestCase(Roles.Modeller, false)]
+    [TestCase(Roles.Approver, true)]
+    [TestCase(Roles.Planner, true)]
+    [TestCase(Roles.Implementer, true)]
+    [TestCase(Roles.Reviewer, true)]
+    [TestCase(Roles.Auditor, true)]
+    [TestCase(Roles.Admin, true)]
+    public async Task EditorService_InitializeAsync_AsksTheMiddlewareOnlyForRolesThatMayResolveZones(string role, bool expectedCall)
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([new AddressZoneResponse { AddressIndex = 0, ZoneId = 10, ZoneName = "dmz" }]));
+        ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 12, role);
+        await service.InitializeAsync(new SimulatedApiConnection());
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.Calls, Has.Count.EqualTo(expectedCall ? 1 : 0));
+            Assert.That(service.zoneLookup.ZoneNames(kHost), expectedCall ? Is.EqualTo(new List<string> { "dmz" }) : Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task EditorService_InitializeAsync_AsksTheMiddlewareForARequesterWhoAlsoApproves()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]));
+        ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 12, Roles.Requester, Roles.Approver);
+        await service.InitializeAsync(new SimulatedApiConnection());
+        Assert.That(client.Calls, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_ShownAgain_ResolvesOnlyTheRangesAddedWhileItWasHidden()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]));
+        WfHandler handler = CreateEditorHandler(client);
+        await using BunitContext context = CreateViewContext(handler);
+        IRenderedComponent<ApprovalTaskDetailsView> rendered = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, false));
+        handler.ActTicket.Tasks[0].Elements.Add(Element("10.0.0.6"));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+
+        Assert.That(client.Calls.Select(call => string.Join(", ", call.Select(address => address.IpRange[0]))),
+            Is.EqualTo(new List<string> { "10.0.0.5", "10.0.0.6" }));
+    }
+
+    [Test]
+    public async Task PlanningDetailsView_ShownAgain_ResolvesOnlyTheRangesAddedWhileItWasHidden()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]));
+        WfHandler handler = CreateEditorHandler(client);
+        await using BunitContext context = CreateViewContext(handler);
+        IRenderedComponent<PlanningDetailsView> rendered = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, false));
+        handler.ActTicket.Tasks[0].Elements.Add(Element("10.0.0.6"));
+        rendered.Render(parameters => parameters.Add(parameter => parameter.Display, true));
+
+        Assert.That(client.Calls.Select(call => string.Join(", ", call.Select(address => address.IpRange[0]))),
+            Is.EqualTo(new List<string> { "10.0.0.5", "10.0.0.6" }));
+    }
+
     [Test]
     public void EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
     {
@@ -219,9 +291,30 @@ internal class ApprovalTaskZoneLookupTest
         Assert.That(service.zoneLookup.Count, Is.Zero);
     }
 
-    private static ApprovalTaskDetailsEditorService CreateEditorService(MiddlewareClient client, int designatedMatrixId)
+    private static WfHandler CreateEditorHandler(MiddlewareClient client)
+    {
+        SimulatedUserConfig userConfig = new() { DesignatedZoneMatrixId = 12 };
+        userConfig.User.Roles = [Roles.Approver];
+        return new WfHandler((_, _, _, _) => { }, userConfig, new ClaimsPrincipal(), new SimulatedApiConnection(), client, WorkflowPhases.approval)
+        {
+            ActTicket = new WfTicket { Id = 1, Tasks = [Task(Element("10.0.0.5"))] }
+        };
+    }
+
+    private static BunitContext CreateViewContext(WfHandler handler)
+    {
+        BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddSingleton(handler.userConfig);
+        context.Services.AddSingleton<DomEventService>();
+        context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+        return context;
+    }
+
+    private static ApprovalTaskDetailsEditorService CreateEditorService(MiddlewareClient client, int designatedMatrixId, params string[] roles)
     {
         SimulatedUserConfig userConfig = new() { DesignatedZoneMatrixId = designatedMatrixId };
+        userConfig.User.Roles = roles.Length > 0 ? [.. roles] : [Roles.Approver];
         WfHandler handler = new((_, _, _, _) => { }, userConfig, new ClaimsPrincipal(), new SimulatedApiConnection(), client, WorkflowPhases.approval)
         {
             ActTicket = new WfTicket { Tasks = [Task(Element("10.0.0.5"))] }

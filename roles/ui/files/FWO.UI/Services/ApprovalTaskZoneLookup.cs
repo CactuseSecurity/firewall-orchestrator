@@ -119,7 +119,7 @@ public sealed class ApprovalTaskZoneLookup
             return true;
         }
 
-        bool success = true;
+        List<FlowGroupResolutionParameters> failedRequests = [];
         Dictionary<string, List<IPAddressRange>> resolved = await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, async parameters =>
         {
             RestResponse<FlowGroupResolutionResult> response = await middlewareClient.ResolveFlowGroupMembers(parameters);
@@ -129,18 +129,21 @@ public sealed class ApprovalTaskZoneLookup
             }
             Log.WriteWarning("Zone Resolution", $"The members of {parameters.NetworkGroupIds.Count + parameters.NetworkGroupNames.Count} " +
                 $"catalog groups could not be resolved. Status: {(int)response.StatusCode} {response.StatusDescription}. {response.ErrorMessage}");
-            success = false;
+            failedRequests.Add(parameters);
             return null;
         });
-        if (success)
+        if (failedRequests.Count > 0)
         {
-            foreach (WfReqElement element in groupElements)
-            {
-                string key = RequestElementRanges.CatalogGroupKey(element);
-                SetCatalogGroup(key, resolved.TryGetValue(key, out List<IPAddressRange>? ranges) ? ranges : []);
-            }
+            // keep the groups unasked, so that the next resolution asks for them again
+            return false;
         }
-        return success;
+
+        foreach (WfReqElement element in groupElements)
+        {
+            string key = RequestElementRanges.CatalogGroupKey(element);
+            SetCatalogGroup(key, resolved.TryGetValue(key, out List<IPAddressRange>? ranges) ? ranges : []);
+        }
+        return true;
     }
 
     private async Task<bool> ResolveChunkAsync(MiddlewareClient middlewareClient, IPAddressRange[] ranges)

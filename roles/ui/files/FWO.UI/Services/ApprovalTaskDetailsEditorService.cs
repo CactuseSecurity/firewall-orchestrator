@@ -284,6 +284,12 @@ internal sealed class ApprovalTaskDetailsEditorService
 
     internal Task InitializeAsync(ApiConnection apiConnection) => lookup.InitializeAsync(apiConnection);
 
+    /// <summary>
+    /// Resolves the zones of the ticket's address ranges that are not known yet, e.g. after the ticket was changed in
+    /// another editor while the view was hidden. Does nothing when every range is known.
+    /// </summary>
+    internal Task ResolveMissingZonesAsync() => lookup.ResolveMissingZonesAsync();
+
     internal IEnumerable<List<WfReqTask>> GetTaskGroups() => lookup.GetTaskGroups();
 
     internal static bool IsAccessTask(WfReqTask task) => task.TaskType == WfTaskType.access.ToString();

@@ -44,6 +44,7 @@ namespace FWO.Test
             public int UpdateNotificationsLastSentAffectedRows { get; set; }
             public List<int> UpdatedNotificationLastSentIds { get; private set; } = [];
             public bool ThrowOnAddAlert { get; set; }
+            public List<Alert> OpenAlerts { get; set; } = [];
 
             /// <summary>
             /// Lets the record of the executed state change fail the way a transient api error would.
@@ -118,6 +119,10 @@ namespace FWO.Test
                     }
                     RecordedStateChangeVariables.Add(variables);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == MonitorQueries.getOpenAlerts)
+                {
+                    return Task.FromResult((T)(object)OpenAlerts);
                 }
                 if (query == MonitorQueries.addAlert)
                 {
@@ -3943,7 +3948,66 @@ namespace FWO.Test
                 Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
                 Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
                 Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(1));
             });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_RaisesTheAlertOnlyWhileNoneIsOpen()
+        {
+            WfTicket ticket = CreateTicket(CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1"), CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2"));
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new();
+            ActionHandler handler = new(apiConn, new WfHandler());
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":13}"
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+            object? alertVariables = apiConn.Variables[apiConn.Queries.IndexOf(MonitorQueries.addAlert)];
+            string alertTitle = GetVariable<string>(alertVariables, "title");
+            string alertDescription = GetVariable<string>(alertVariables, "description");
+            apiConn.OpenAlerts =
+            [
+                new Alert
+                {
+                    Id = 1,
+                    AlertCode = AlertCode.WorkflowAlert,
+                    Title = alertTitle,
+                    Description = alertDescription
+                }
+            ];
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(alertTitle, Is.EqualTo(ActionHandler.kCleanZonesWithoutMatrixAlertTitle));
+                Assert.That(alertDescription, Does.Contain("'Bundle'").And.Contain("designated zone matrix"));
+                Assert.That(GetVariable<int>(alertVariables, "alertCode"), Is.EqualTo((int)AlertCode.WorkflowAlert));
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.getOpenAlerts), Is.EqualTo(3));
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_KeepsBundlingUsableWhenTheAlertFails()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            WfTicket ticket = CreateTicket(first, CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2"));
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new() { ThrowOnAddAlert = true };
+            ActionHandler handler = new(apiConn, new WfHandler());
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = new BundleTasksActionParams { CleanZones = true }.ToExternalParams()
+            };
+
+            Assert.DoesNotThrowAsync(async () => await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null));
+            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
         }
 
         [Test]

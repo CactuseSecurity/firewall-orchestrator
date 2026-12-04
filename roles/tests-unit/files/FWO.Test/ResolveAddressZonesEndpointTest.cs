@@ -29,7 +29,7 @@ internal class ResolveAddressZonesEndpointTest
     private const string kHasMoreHeader = "X-Has-More";
 
     [Test]
-    public void Endpoint_IsOpenToAdminAuditorAndTheWorkflowRolesAndRateLimited()
+    public void Endpoint_IsOpenToAdminAuditorAndTheWorkflowRolesExceptTheRequesterAndRateLimited()
     {
         MethodInfo endpoint = typeof(ComplianceZoneController).GetMethod(nameof(ComplianceZoneController.ResolveAddressZones))!;
         List<string> roles = [.. endpoint.GetCustomAttribute<AuthorizeAttribute>()!.Roles!
@@ -39,8 +39,9 @@ internal class ResolveAddressZonesEndpointTest
         {
             Assert.That(roles, Is.EquivalentTo(
             [
-                Roles.Admin, Roles.Auditor, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer
+                Roles.Admin, Roles.Auditor, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer
             ]));
+            Assert.That(roles, Has.No.Member(Roles.Requester));
             Assert.That(endpoint.GetCustomAttribute<HttpPostAttribute>()!.Template, Is.EqualTo("designatedZoneMatrix/resolveAddressZones"));
             Assert.That(endpoint.GetCustomAttribute<AggregatedValidationErrorsAttribute>(), Is.Not.Null);
             Assert.That(endpoint.GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName, Is.EqualTo(ApiRateLimiting.kExpensivePolicy));

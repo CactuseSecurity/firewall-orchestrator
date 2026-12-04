@@ -70,15 +70,16 @@ public class ComplianceZoneController(DesignatedZoneMatrixService designatedZone
     /// </summary>
     /// <remarks>
     /// Resolves with the rights of the middleware server, as the workflow roles may not read the zone matrix. The answer
-    /// names the zones only, never their ranges. Each address block gets one entry per zone it lies in fully or partly,
-    /// and none if it lies in no zone. Without a configured designated zone matrix the result is empty.
+    /// names the zones only, not their ranges. Each address block gets one entry per zone it lies in fully or partly,
+    /// and none if it lies in no zone. Without a configured designated zone matrix the result is empty. Open to admin,
+    /// auditor, approver, planner, implementer and reviewer, not to the requester (see <see cref="Roles.ZoneResolutionRolesList"/>).
     /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> entries (default 10000), ordered by
     /// address index, zone name and zone id; the <c>X-Has-More</c> response header is <c>true</c> when further entries follow.
     /// </remarks>
     /// <param name="request">Address blocks and options of the resolution.</param>
     /// <returns>The zone assignments of the address blocks.</returns>
     [HttpPost("designatedZoneMatrix/resolveAddressZones")]
-    [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.WorkflowRolesList}")]
+    [Authorize(Roles = Roles.ZoneResolutionRolesList)]
     [AggregatedValidationErrors]
     [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
     [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]

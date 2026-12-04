@@ -734,37 +734,6 @@ namespace FWO.Services.Workflow
                 + $"{string.Join(", ", unresolvedTaskIds)} because source or destination IPs could not be resolved to configured matrix zones.";
         }
 
-        /// <summary>
-        /// Loads the zones clean-zone bundling compares: the zones of the designated zone matrix, the same matrix the
-        /// task lists, rule positioning and path analysis resolve zones with.
-        /// </summary>
-        /// <param name="action">The executed bundle action.</param>
-        /// <param name="bundleParams">Parameters of the action.</param>
-        /// <returns>The zones of the designated zone matrix; empty without clean-zone bundling or without that matrix. With clean
-        /// zones on, no zones means no task can be bundled.</returns>
-        private async Task<List<NetworkZone>> LoadBundleNetworkZones(WfStateAction action, BundleTasksActionParams bundleParams)
-        {
-            if (!bundleParams.CleanZones)
-            {
-                return [];
-            }
-
-            int matrixId = wfHandler.userConfig.DesignatedZoneMatrixId;
-            if (matrixId <= 0)
-            {
-                Log.WriteWarning("Bundle Tasks", $"Task bundling action '{action.Name}' bundles no tasks: clean zones need a designated zone matrix, but none is set.");
-                return [];
-            }
-
-            List<NetworkZone> zones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
-                NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId }) ?? [];
-            if (zones.Count == 0)
-            {
-                Log.WriteWarning("Bundle Tasks", $"Task bundling action '{action.Name}' bundles no tasks: clean zones need zones, but the designated zone matrix {matrixId} has none.");
-            }
-            return zones;
-        }
-
         /// <summary>Whether a person triggered the action by a button instead of a state change.</summary>
         private static bool IsOfferedAsButton(WfStateAction action)
         {

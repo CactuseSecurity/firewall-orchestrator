@@ -10,6 +10,11 @@
   - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
 
 ## 10.0.1 - 04.12.2026
+
+- workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
+  - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
+  - the check result label is stored per request task with its own result
+  - request tasks that request no rule (groups, objects, deletions, new interfaces) count as compliant; deciding tasks that are only deletions now pass the check (before: not compliant); generic tasks and requested rules without source, destination or service cannot be checked and count as not compliant
 - installer: the database records which upgrade scripts were applied (table `db_upgrade_history`) and each installer run (table `installation_history`), both internal and not exposed through the API (#5838)
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
   - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)

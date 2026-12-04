@@ -912,7 +912,21 @@ namespace FWO.Services.Workflow
 
         private List<WfReqTask> GetBundledRequestTasks(WfReqTask reqTask, int? stateId = null)
         {
-            if (!userConfig.ReqConsiderBundling)
+            return GetBundledRequestTasks(ActTicket.Tasks, reqTask, userConfig.ReqConsiderBundling, stateId);
+        }
+
+        /// <summary>
+        /// Returns the request tasks of the bundle the request task belongs to, including the request task itself.
+        /// </summary>
+        /// <param name="ticketTasks">The request tasks of the ticket of the request task.</param>
+        /// <param name="reqTask">The request task.</param>
+        /// <param name="considerBundling">Whether bundles are considered; otherwise the request task is returned alone.</param>
+        /// <param name="stateId">If set, only the bundled tasks in this state are returned.</param>
+        /// <returns>The bundled request tasks, or only the request task if it belongs to no bundle.</returns>
+        internal static List<WfReqTask> GetBundledRequestTasks(IEnumerable<WfReqTask> ticketTasks, WfReqTask reqTask, bool considerBundling,
+            int? stateId = null)
+        {
+            if (!considerBundling)
             {
                 return [reqTask];
             }
@@ -920,7 +934,7 @@ namespace FWO.Services.Workflow
             string bundleId = reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
             return string.IsNullOrWhiteSpace(bundleId)
                 ? [reqTask]
-                : [.. ActTicket.Tasks.Where(task => task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId
+                : [.. ticketTasks.Where(task => task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId
                     && (!stateId.HasValue || task.StateId == stateId.Value))];
         }
 

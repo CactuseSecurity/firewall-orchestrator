@@ -13,7 +13,8 @@ namespace FWO.Ai.Harness.Providers;
 /// know (HTTP 404) could not be told from a model it does not know otherwise. Likewise it logs a successful answer to a
 /// streamed request that is no event stream, with its content type, which the SDKs read as a stream without data. The
 /// URL is logged without user info, query and fragment, which may carry credentials; headers and the content of the
-/// request are never logged.
+/// request are never logged. Only the start of the answer's content is decoded for the log, and the content of an answer
+/// stating a length above <see cref="kMaxReadContentLength"/> is not read at all.
 /// </summary>
 internal sealed class ProviderErrorLog
 {
@@ -38,9 +39,22 @@ internal sealed class ProviderErrorLog
     /// <summary>Appended to content cut at <see cref="kMaxContentLength"/>.</summary>
     internal const string kTruncationMark = "...";
 
+    /// <summary>
+    /// Maximum number of bytes decoded from the start of the answer's content: enough for <see cref="kMaxContentLength"/>
+    /// characters in any encoding, also after white space, which the log entry drops.
+    /// </summary>
+    internal const int kMaxDecodedContentLength = 16 * 1024;
+
+    /// <summary>
+    /// Maximum length in bytes an answer may state for its content to have it read for the log entry. The content of a
+    /// longer answer is not read, so that the log does not buffer it.
+    /// </summary>
+    internal const long kMaxReadContentLength = 1024 * 1024;
+
     private const int kFirstErrorStatus = 400;
     private const int kMaxContentTypeLength = 200;
     private const char kSeparator = ' ';
+    private const char kCharsetQuote = '"';
 
     private readonly ILogger logger;
     private readonly AiProvider provider;
@@ -81,7 +95,8 @@ internal sealed class ProviderErrorLog
     /// <param name="method">HTTP method of the request</param>
     /// <param name="requestUri">URL of the request; logged without user info, query and fragment</param>
     /// <param name="status">HTTP status of the answer</param>
-    /// <param name="content">Content of the answer; null if it could not be read</param>
+    /// <param name="content">Content of the answer or its start (see <see cref="DecodeContentStart"/>), or the note that it
+    /// was not read (see <see cref="DescribeTooLongContent"/>); null if it could not be read</param>
     internal void LogErrorAnswer(string method, Uri? requestUri, int status, string? content)
     {
         logger.LogWarning("The AI provider {Provider} answered {Method} {Url} for the model {Model} with HTTP {Status} {ReasonPhrase}: {Content}",
@@ -96,7 +111,8 @@ internal sealed class ProviderErrorLog
     /// <param name="requestUri">URL of the request; logged without user info, query and fragment</param>
     /// <param name="status">HTTP status of the answer</param>
     /// <param name="contentType">Content type of the answer; null if it names none</param>
-    /// <param name="content">Content of the answer; null if it could not be read</param>
+    /// <param name="content">Content of the answer or its start (see <see cref="DecodeContentStart"/>), or the note that it
+    /// was not read (see <see cref="DescribeTooLongContent"/>); null if it could not be read</param>
     internal void LogAnswerWithoutEventStream(string method, Uri? requestUri, int status, string? contentType, string? content)
     {
         logger.LogWarning("The AI provider {Provider} answered the streamed request {Method} {Url} for the model {Model} with HTTP {Status} {ReasonPhrase} "
@@ -139,6 +155,63 @@ internal sealed class ProviderErrorLog
             return kUnreadableContent;
         }
         return ToSingleLine(content, kMaxContentLength) ?? kNoContent;
+    }
+
+    /// <summary>
+    /// Returns the note logged instead of the content of an answer that states a length above
+    /// <see cref="kMaxReadContentLength"/>. Content without stated length is read, as the SDKs read it as well.
+    /// </summary>
+    /// <param name="contentLength">Length in bytes the answer states for its content; null if it states none</param>
+    /// <returns>The note; null if the content is to be read.</returns>
+    internal static string? DescribeTooLongContent(long? contentLength)
+    {
+        if (contentLength is not long length || length <= kMaxReadContentLength)
+        {
+            return null;
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"(content of {length} bytes not read)");
+    }
+
+    /// <summary>
+    /// Decodes the start of the answer's content, at most <see cref="kMaxDecodedContentLength"/> bytes, so that long
+    /// content is not decoded as a whole only to be cut for the log entry. If the content is longer than the decoded
+    /// start, the text ends with <see cref="kTruncationMark"/> and without the bytes of a character the cut split.
+    /// </summary>
+    /// <param name="contentStart">Bytes at the start of the content, possibly all of them</param>
+    /// <param name="contentLength">Length of the whole content in bytes</param>
+    /// <param name="encoding">Encoding of the content</param>
+    internal static string DecodeContentStart(ReadOnlySpan<byte> contentStart, long contentLength, Encoding encoding)
+    {
+        ReadOnlySpan<byte> decodedBytes = contentStart.Length > kMaxDecodedContentLength ? contentStart[..kMaxDecodedContentLength] : contentStart;
+        bool isCut = contentLength > decodedBytes.Length;
+        // without flush, the decoder keeps back the bytes of a character the cut split instead of decoding them as invalid
+        Decoder decoder = encoding.GetDecoder();
+        char[] characters = new char[decoder.GetCharCount(decodedBytes, flush: !isCut)];
+        int characterCount = decoder.GetChars(decodedBytes, characters, flush: !isCut);
+        string text = new(characters, 0, characterCount);
+        return isCut ? text + kTruncationMark : text;
+    }
+
+    /// <summary>
+    /// Returns the encoding the charset of a content type names; UTF-8 if it names none or one that is not known.
+    /// </summary>
+    /// <param name="charset">Charset of the content type, possibly quoted; null if it names none</param>
+    internal static Encoding GetContentEncoding(string? charset)
+    {
+        string? name = charset?.Trim(kCharsetQuote);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return Encoding.UTF8;
+        }
+        try
+        {
+            return Encoding.GetEncoding(name);
+        }
+        catch (ArgumentException)
+        {
+            // an unknown charset is decoded as UTF-8, the default of HTTP content
+            return Encoding.UTF8;
+        }
     }
 
     /// <summary>

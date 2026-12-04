@@ -57,6 +57,9 @@ internal class HarnessProviderErrorLoggingTest
     private const string kReasoningEffortError = "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. "
         + "To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
     private const string kGatewayErrorEventStream = $"data: {{\"error\": \"{kReasoningEffortError}\", \"object\": \"error\"}}\n\ndata: [DONE]\n\n";
+    private const string kUmlautContent = "Zugriff verweigert: Größe überschritten ";
+    private const char kFiller = 'x';
+    private const long kTooLongContentLength = ProviderErrorLog.kMaxReadContentLength + 1;
     private const int kContextWindowTokens = 8192;
     private const long kTokenLifetimeSeconds = 3600;
     private const int kFirstChatRequest = 0;
@@ -476,6 +479,80 @@ internal class HarnessProviderErrorLoggingTest
     }
 
     /// <summary>
+    /// Verifies that the handler logs the start of long content of an error answer, decoded with the charset of its
+    /// content type, and leaves the whole content readable for the SDK, as text and as stream.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Handler_WithLongContent_LogsStartAndKeepsWholeContent(bool readAsStream)
+    {
+        string longContent = kUmlautContent + new string(kFiller, ProviderErrorLog.kMaxDecodedContentLength);
+        RecordingLogger logger = new();
+        ProviderErrorLog errorLog = new(logger, AiProvider.Ollama, kModel);
+        using HttpClient httpClient = new(new ProviderErrorLoggingHandler(errorLog,
+            new AnswerHandler(() => new StringContent(longContent, Encoding.Latin1, kHtmlContentType), HttpStatusCode.BadGateway)));
+
+        using HttpResponseMessage response = await httpClient.SendAsync(new HttpRequestMessage(HttpMethod.Post, kPipelineUri),
+            HttpCompletionOption.ResponseHeadersRead);
+
+        string contentForSdk = readAsStream ? await ReadStreamToEnd(response.Content, Encoding.Latin1) : await response.Content.ReadAsStringAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(logger.Entries.Single().Message, Does.EndWith($"HTTP 502 Bad Gateway: {ProviderErrorLog.DescribeContent(longContent)}"));
+            Assert.That(contentForSdk, Is.EqualTo(longContent));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the handler does not read the content of an error answer that states a length above the maximum,
+    /// logs a note instead and passes the answer on.
+    /// </summary>
+    [Test]
+    public async Task Handler_WithTooLongContent_LogsNoteWithoutReadingContent()
+    {
+        RecordingLogger logger = new();
+        ProviderErrorLog errorLog = new(logger, AiProvider.Google, kModel);
+        TrackingStream content = new();
+        using HttpClient httpClient = new(new ProviderErrorLoggingHandler(errorLog,
+            new AnswerHandler(() => CreateTooLongContent(content), HttpStatusCode.BadGateway)));
+
+        using HttpResponseMessage response = await httpClient.SendAsync(new HttpRequestMessage(HttpMethod.Post, kPipelineUri),
+            HttpCompletionOption.ResponseHeadersRead);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadGateway));
+            Assert.That(logger.Entries.Single().Message, Does.EndWith(
+                $"HTTP 502 Bad Gateway: {ProviderErrorLog.DescribeTooLongContent(kTooLongContentLength)}"));
+            Assert.That(content.ReadCount, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the policy does not read the content of an answer that states a length above the maximum and logs
+    /// a note instead, on the synchronous and the asynchronous path.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Policy_WithTooLongContent_LogsNoteWithoutReadingContent(bool isAsync)
+    {
+        RecordingLogger logger = new();
+        TrackingStream content = new();
+        ClientPipeline pipeline = CreatePipeline(logger, () => CreateTooLongContent(content), HttpStatusCode.BadGateway);
+        using PipelineMessage message = CreateMessage(pipeline);
+        message.BufferResponse = false;
+
+        await Send(pipeline, message, isAsync);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(logger.Entries.Single().Message, Does.EndWith(
+                $"HTTP 502 Bad Gateway: {ProviderErrorLog.DescribeTooLongContent(kTooLongContentLength)}"));
+            Assert.That(content.ReadCount, Is.Zero);
+        });
+    }
+
+    /// <summary>
     /// Verifies that the handler neither reads the content of an error answer nor logs it while warnings are not logged.
     /// </summary>
     [Test]
@@ -679,6 +756,26 @@ internal class HarnessProviderErrorLoggingTest
         message.Request.Method = HttpMethod.Post.Method;
         message.Request.Uri = new Uri(kPipelineUri);
         return message;
+    }
+
+    /// <summary>
+    /// Creates content over the stream that states a length above the maximum the error log reads.
+    /// </summary>
+    private static StreamContent CreateTooLongContent(Stream stream)
+    {
+        StreamContent content = new(stream);
+        content.Headers.ContentLength = kTooLongContentLength;
+        return content;
+    }
+
+    /// <summary>
+    /// Reads the content as stream to its end, as an SDK reading a streamed answer does.
+    /// </summary>
+    private static async Task<string> ReadStreamToEnd(HttpContent content, Encoding encoding)
+    {
+        Stream stream = await content.ReadAsStreamAsync();
+        using StreamReader reader = new(stream, encoding);
+        return await reader.ReadToEndAsync();
     }
 
     /// <summary>

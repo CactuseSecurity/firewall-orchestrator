@@ -1,5 +1,7 @@
 using System.ClientModel.Primitives;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text;
 
 namespace FWO.Ai.Harness.Providers;
 
@@ -10,10 +12,13 @@ namespace FWO.Ai.Harness.Providers;
 /// a stream without data, see <see cref="StreamAnswerGuardChatClient"/>. Added per try, so it runs after the retry and the
 /// authentication policy and logs each attempt, also an answer 401 after which <see cref="OAuthBearerPolicy"/> sends the
 /// request again with a new token. The content of a logged answer is buffered for the log, so that the SDK still reads
-/// it. Requests that fail without answer are not logged here; the failed run is logged with its exception.
+/// it, and only its start is decoded; the content of an answer stating a length above
+/// <see cref="ProviderErrorLog.kMaxReadContentLength"/> is not read. Requests that fail without answer are not logged
+/// here; the failed run is logged with its exception.
 /// </summary>
 internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
 {
+    private const string kContentLengthHeader = "Content-Length";
     private const string kContentTypeHeader = "Content-Type";
     private const string kEventStreamMediaType = "text/event-stream";
     private const char kMediaTypeParameterSeparator = ';';
@@ -102,14 +107,32 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
     }
 
     /// <summary>
-    /// Buffers the content of the answer and returns it as text; null if it could not be read, e.g. because the
-    /// connection broke, in which case the SDK fails to read it as well.
+    /// Returns the length the answer states for its content; null if it states none.
+    /// </summary>
+    private static long? GetContentLength(PipelineResponse response)
+    {
+        if (response.Headers.TryGetValue(kContentLengthHeader, out string? value)
+            && long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out long length))
+        {
+            return length;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Buffers the content of the answer and returns its start as text, or the note that it is too long to be read;
+    /// null if it could not be read, e.g. because the connection broke, in which case the SDK fails to read it as well.
     /// </summary>
     private static string? ReadContent(PipelineResponse response, CancellationToken cancellationToken)
     {
+        string? tooLongNote = ProviderErrorLog.DescribeTooLongContent(GetContentLength(response));
+        if (tooLongNote != null)
+        {
+            return tooLongNote;
+        }
         try
         {
-            return response.BufferContent(cancellationToken).ToString();
+            return DecodeContentStart(response.BufferContent(cancellationToken));
         }
         catch (IOException)
         {
@@ -119,19 +142,35 @@ internal sealed class ProviderErrorLoggingPolicy : PipelinePolicy
     }
 
     /// <summary>
-    /// Buffers the content of the answer and returns it as text; null if it could not be read.
+    /// Buffers the content of the answer and returns its start as text, or the note that it is too long to be read;
+    /// null if it could not be read.
     /// </summary>
     private static async Task<string?> ReadContentAsync(PipelineResponse response, CancellationToken cancellationToken)
     {
+        string? tooLongNote = ProviderErrorLog.DescribeTooLongContent(GetContentLength(response));
+        if (tooLongNote != null)
+        {
+            return tooLongNote;
+        }
         try
         {
             BinaryData content = await response.BufferContentAsync(cancellationToken);
-            return content.ToString();
+            return DecodeContentStart(content);
         }
         catch (IOException)
         {
             // an answer is logged without its content if the content cannot be read
             return null;
         }
+    }
+
+    /// <summary>
+    /// Decodes the start of the buffered content as UTF-8 (see <see cref="ProviderErrorLog.DecodeContentStart"/>), the
+    /// encoding of the OpenAI API, without decoding the whole content.
+    /// </summary>
+    private static string DecodeContentStart(BinaryData content)
+    {
+        ReadOnlySpan<byte> bytes = content.ToMemory().Span;
+        return ProviderErrorLog.DecodeContentStart(bytes, bytes.Length, Encoding.UTF8);
     }
 }

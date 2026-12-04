@@ -3,6 +3,7 @@ using FWO.Data.Ai;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
+using System.Text;
 
 namespace FWO.Ai.Tests;
 
@@ -33,6 +34,8 @@ internal class HarnessProviderErrorLogTest
     private const string kEmoji = "\U0001F600";
     private const string kTail = "tail";
     private const char kFiller = 'x';
+    private const string kUmlauts = "üß";
+    private const string kUtf8WebName = "utf-8";
 
     /// <summary>
     /// Verifies the warning of an error answer: provider, method, URL, model, status with its reason phrase and the
@@ -190,6 +193,71 @@ internal class HarnessProviderErrorLogTest
         string described = ProviderErrorLog.DescribeContent(fillerBeforeEmoji + kEmoji + kTail);
 
         Assert.That(described, Is.EqualTo(fillerBeforeEmoji + ProviderErrorLog.kTruncationMark));
+    }
+
+    /// <summary>
+    /// Verifies that content not longer than the decoded maximum is decoded as a whole.
+    /// </summary>
+    [Test]
+    public void DecodeContentStart_WithShortContent_DecodesAll()
+    {
+        byte[] content = Encoding.UTF8.GetBytes(kErrorContent + kUmlauts);
+
+        string decoded = ProviderErrorLog.DecodeContentStart(content, content.Length, Encoding.UTF8);
+
+        Assert.That(decoded, Is.EqualTo(kErrorContent + kUmlauts));
+    }
+
+    /// <summary>
+    /// Verifies that only the start of longer content is decoded and marked as cut, and that the first byte of a
+    /// character the cut split is dropped instead of decoded as invalid character.
+    /// </summary>
+    [Test]
+    public void DecodeContentStart_WithLongContent_DecodesStartWithoutSplitCharacter()
+    {
+        string fillerBeforeUmlaut = new(kFiller, ProviderErrorLog.kMaxDecodedContentLength - 1);
+        byte[] content = Encoding.UTF8.GetBytes(fillerBeforeUmlaut + kUmlauts + kTail);
+
+        string decoded = ProviderErrorLog.DecodeContentStart(content, content.Length, Encoding.UTF8);
+
+        Assert.That(decoded, Is.EqualTo(fillerBeforeUmlaut + ProviderErrorLog.kTruncationMark));
+    }
+
+    /// <summary>
+    /// Verifies that the start of content, as the handler reads it, is marked as cut if the content is longer.
+    /// </summary>
+    [Test]
+    public void DecodeContentStart_WithStartOfLongerContent_MarksCut()
+    {
+        byte[] contentStart = Encoding.UTF8.GetBytes(kErrorContent);
+
+        string decoded = ProviderErrorLog.DecodeContentStart(contentStart, contentStart.Length + kTail.Length, Encoding.UTF8);
+
+        Assert.That(decoded, Is.EqualTo(kErrorContent + ProviderErrorLog.kTruncationMark));
+    }
+
+    /// <summary>
+    /// Verifies the encoding of the content: the one the charset names, also quoted, and UTF-8 for none or an unknown one.
+    /// </summary>
+    [TestCase(null, kUtf8WebName)]
+    [TestCase(" ", kUtf8WebName)]
+    [TestCase("ISO-8859-1", "iso-8859-1")]
+    [TestCase("\"utf-16\"", "utf-16")]
+    [TestCase("no-such-charset", kUtf8WebName)]
+    public void GetContentEncoding_ReturnsEncodingOfCharsetOrUtf8(string? charset, string expectedWebName)
+    {
+        Assert.That(ProviderErrorLog.GetContentEncoding(charset).WebName, Is.EqualTo(expectedWebName));
+    }
+
+    /// <summary>
+    /// Verifies that only content stating a length above the maximum is described as not read.
+    /// </summary>
+    [TestCase(null, null)]
+    [TestCase(ProviderErrorLog.kMaxReadContentLength, null)]
+    [TestCase(ProviderErrorLog.kMaxReadContentLength + 1, "(content of 1048577 bytes not read)")]
+    public void DescribeTooLongContent_ReturnsNoteForTooLongContentOnly(long? contentLength, string? expectedNote)
+    {
+        Assert.That(ProviderErrorLog.DescribeTooLongContent(contentLength), Is.EqualTo(expectedNote));
     }
 
     /// <summary>

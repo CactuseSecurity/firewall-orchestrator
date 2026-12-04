@@ -181,6 +181,30 @@ namespace FWO.Test
         }
 
         [Test]
+        public void GenerateInstance_AcceptsProbabilitiesWithRoundingError()
+        {
+            // 0.7 + 0.2 + 0.1 is 0.9999999999999999 as double
+            TestDataGenerator<ModellingConnection> testDataGenerator = new();
+            string json = "{ \"config\": [ { \"set\": { \"Name\": { \"a\": 0.7, \"b\": 0.2, \"c\": 0.1 } } } ] }";
+
+            TestDataGenerationResult<ModellingConnection> result = testDataGenerator.GenerateInstance(json);
+
+            Assert.That(result.ProcessSuccessful, Is.True);
+            Assert.That(result.SingleInstance?.Name, Is.AnyOf("a", "b", "c"));
+        }
+
+        [Test]
+        public void GenerateInstance_FailsForProbabilitiesNotSummingToOne()
+        {
+            TestDataGenerator<ModellingConnection> testDataGenerator = new();
+            string json = "{ \"config\": [ { \"set\": { \"Name\": { \"a\": 0.7, \"b\": 0.2 } } } ] }";
+
+            TestDataGenerationResult<ModellingConnection> result = testDataGenerator.GenerateInstance(json);
+
+            Assert.That(result.ProcessSuccessful, Is.False);
+        }
+
+        [Test]
         public void GenerateInstance_UsesProbabilitySelection()
         {
             // ARRANGE

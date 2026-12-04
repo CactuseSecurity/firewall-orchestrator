@@ -374,8 +374,8 @@ namespace FWO.Test
 
         private static List<Rule>[] BuildFixedRuleChunksParallel(int numberOfChunks, int numberOfRulesPerChunk, int startRuleId = 1, int? maxDegreeOfParallelism = null)
         {
-            if (numberOfChunks <= 0) throw new ArgumentOutOfRangeException(nameof(numberOfChunks));
-            if (numberOfRulesPerChunk < 0) throw new ArgumentOutOfRangeException(nameof(numberOfRulesPerChunk));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(numberOfChunks);
+            ArgumentOutOfRangeException.ThrowIfNegative(numberOfRulesPerChunk);
 
             var ruleChunks = new List<Rule>[numberOfChunks];
 

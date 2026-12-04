@@ -64,6 +64,7 @@ namespace FWO.Test
             "settings/recertificationgeneral",
             "settings/compliance",
             "settings/modelling",
+            "settings/labels",
             "settings/modellingnotifications",
             "settings/logging",
             "settings/stateactions",

@@ -177,4 +177,4 @@ app.MapFallbackToPage("/_Host");
 
 #endregion
 
-app.Run();
+await app.RunAsync();

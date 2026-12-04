@@ -62,8 +62,7 @@
         <Column TableItem="UiUser" Title="@(userConfig.GetText("tenant"))" Field="@(x => x.Tenant)" Sortable="true">
             <Template>
                 <div data-toggle="tooltip" title="@(userConfig.PureLine("H5273"))">
-                    @(context.Tenant != null ? (context.Tenant.Id == GlobalConst.kTenant0Id && context.LdapConnection.GlobalTenantName != null &&
-                        context.LdapConnection.GlobalTenantName != "" ? context.LdapConnection.GlobalTenantName : context.Tenant.Name) : "" )
+                    @(DisplayTenantName(context))
                 </div>
             </Template>
         </Column>
@@ -284,6 +283,23 @@
 {
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>
+    /// Name of the user's tenant. For tenant0 the global tenant name of the user's LDAP is shown, if one is set.
+    /// </summary>
+    private static string DisplayTenantName(UiUser user)
+    {
+        if (user.Tenant == null)
+        {
+            return "";
+        }
+        string? globalTenantName = user.LdapConnection.GlobalTenantName;
+        if (user.Tenant.Id == GlobalConst.kTenant0Id && !string.IsNullOrEmpty(globalTenantName))
+        {
+            return globalTenantName;
+        }
+        return user.Tenant.Name;
+    }
 
     private SettingsUsersHandler Handler { get; set; } = default!;
 

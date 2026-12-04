@@ -395,8 +395,6 @@ RETURNS SETOF changelog_rule AS $$
 
         IF t_id IS NULL THEN
             RAISE EXCEPTION 'No tenant id found in hasura session';
-        -- ELSIF t_id != 1 THEN
-        --     RAISE EXCEPTION 'Tenant id in hasura session is not 1 (admin). Tenant simulation not allowed.';
         ELSIF tenant = 1 THEN
             RAISE EXCEPTION 'Tenant 1 (admin) cannot be simulated.';
         ELSE
@@ -416,8 +414,6 @@ RETURNS SETOF firewall.nw_object AS $$
 
         IF t_id IS NULL THEN
             RAISE EXCEPTION 'No tenant id found in hasura session'; --> only happens when using auth via x-hasura-admin-secret (no tenant id is set)
-        -- ELSIF t_id != 1 THEN
-        --     RAISE EXCEPTION 'Tenant id in hasura session is not 1 (admin). Tenant simulation not allowed.';
         ELSIF tenant = 1 THEN
             RAISE EXCEPTION 'Tenant 1 (admin) cannot be simulated.';
         ELSE

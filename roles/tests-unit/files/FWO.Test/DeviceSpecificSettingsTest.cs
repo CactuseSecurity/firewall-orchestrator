@@ -99,6 +99,7 @@ namespace FWO.Test
                 Assert.That((int)ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, Is.EqualTo(5));
                 Assert.That((int)ProvisioningPositioningAlgorithm.AllowCategoryEndOfAppSectionDistinguishCommonServices, Is.EqualTo(6));
                 Assert.That((int)ProvisioningPositioningAlgorithm.CheckPointLayerGuardEndOfZonePairSection, Is.EqualTo(7));
+                Assert.That((int)ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices, Is.EqualTo(8));
             });
         }
     }

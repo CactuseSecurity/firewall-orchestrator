@@ -1,5 +1,6 @@
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
@@ -62,6 +63,38 @@ namespace FWO.Test
             List<ModellingConnection> connections = [connection];
             List<ModellingConnection> toRequest = ModellingRequestConnectionSelector.ForRegularRequests(connections, userConfig, kDummyAppRoleId);
             return await CreateAnalysis(userConfig).AnalyseModelledConnectionsForRequest(toRequest);
+        }
+
+        /// <summary>
+        /// The status analysis flags a connection whose labels do not fit the label modelling mode (e.g. after it was
+        /// changed), so that its owner adapts it, and clears the flag of a connection that fits.
+        /// </summary>
+        [Test]
+        public async Task LabelsNotFittingTheLabelModellingMode_AreFlaggedInTheStatus()
+        {
+            SimulatedUserConfig standardMode = CreateUserConfig(true, kGroupNameRecogOpt);
+            standardMode.LabelBasedModelling = true;
+            SimulatedUserConfig labelsOff = CreateUserConfig(true, kGroupNameRecogOpt);
+            ModellingConnection staleFlag = SimulatedVarianceConnections.WithDeletedAppServer();
+            staleFlag.AddProperty(ConState.LabelsNotFittingMode.ToString());
+
+            ModellingConnection withoutAppLabel = await RunStatus(WithWindowsLabel(), standardMode);
+            ModellingConnection whileLabelsOff = await RunStatus(WithWindowsLabel(), labelsOff);
+            ModellingConnection unlabelled = await RunStatus(staleFlag, standardMode);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutAppLabel.GetBoolProperty(ConState.LabelsNotFittingMode.ToString()), Is.True);
+                Assert.That(whileLabelsOff.GetBoolProperty(ConState.LabelsNotFittingMode.ToString()), Is.False);
+                Assert.That(unlabelled.GetBoolProperty(ConState.LabelsNotFittingMode.ToString()), Is.False);
+            });
+        }
+
+        private static ModellingConnection WithWindowsLabel()
+        {
+            ModellingConnection connection = SimulatedVarianceConnections.WithDeletedAppServer();
+            connection.SourceLabels = [new() { LabelId = 1, Label = new() { Id = 1, Value = "Windows", Key = new() { Name = "OS" } } }];
+            return connection;
         }
 
         [Test]

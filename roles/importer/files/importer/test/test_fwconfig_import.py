@@ -9,11 +9,14 @@ import fwo_globals
 import pytest
 from fwo_exceptions import FwoImporterError, ImportInterruptionError
 from model_controllers.fwconfig_import import FwConfigImport
+from model_controllers.fwconfig_import_label import FwConfigImportLabel
+from model_controllers.fwconfig_import_rule_label import FwConfigImportRuleLabel
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from model_controllers.management_controller import ManagementController
 from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
+from models.label import LabelNormalized
 from models.rulebase import Rulebase
 from models.rulebase_link import RulebaseLinkUidBased
 
@@ -341,6 +344,20 @@ class TestUpdateDiffs:
         rule_updater.assert_called_once_with(previous_config)
         gateway_updater.assert_called_once_with()
 
+    def test_upserts_labels_of_the_config(self, importer: FwConfigImport, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setattr(fwo_globals, "shutdown_requested", False)
+        labels = [LabelNormalized(key_name="AppRole", value="AR1")]
+        importer.normalized_config = FwConfigNormalized(labels=labels)
+        with (
+            patch.object(FwConfigImportLabel, "upsert_labels") as label_upserter,
+            patch.object(importer._fw_config_import_object, "update_object_diffs"),
+            patch.object(importer._fw_config_import_rule, "update_rulebase_diffs"),
+            patch.object(importer._fw_config_import_gateway, "update_gateway_diffs"),
+        ):
+            importer.update_diffs(FwConfigNormalized(), None, make_manager())
+
+        label_upserter.assert_called_once_with(labels)
+
     def test_shutdown_after_object_diffs_interrupts(self, importer: FwConfigImport, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(fwo_globals, "shutdown_requested", True)
         with (
@@ -516,6 +533,15 @@ class TestSortListsAndConsistency:
             importer.consistency_check_config_against_db()
         assert db_config.gateways == []
 
+    def test_consistency_check_ignores_labels(self, importer: FwConfigImport):
+        importer.normalized_config = FwConfigNormalized(labels=[LabelNormalized(key_name="Stage", value="Prod")])
+        with (
+            patch.object(FwConfigImport, "get_latest_config_from_db", return_value=FwConfigNormalized()),
+            patch("model_controllers.fwconfig_import.FWOLogger.warning") as warning_logger,
+        ):
+            importer.consistency_check_config_against_db()
+        warning_logger.assert_not_called()
+
     def test_consistency_check_logs_differences(self, importer: FwConfigImport):
         importer.normalized_config = FwConfigNormalized(rulebases=[make_rulebase("rb-a")])
         with patch.object(FwConfigImport, "get_latest_config_from_db", return_value=FwConfigNormalized()):
@@ -587,6 +613,34 @@ class TestFixObjectsAndRules:
         }
         importer.fix_rules_in_db(["rule-1", "rule-2"])
         assert importer.import_state.state.stats.statistics.inconsistent_rule_delete_count == 2
+
+    def test_fix_rules_closes_label_assignments_of_labelled_rules(self, importer: FwConfigImport):
+        api_call_mock(importer).call.return_value = {
+            "data": {
+                "update_firewall_rule": {
+                    "returning": [
+                        {"rule_id": 1, "rule_src_labels": [{"Stage": "Prod"}], "rule_dst_labels": None},
+                        {"rule_id": 2, "rule_src_labels": None, "rule_dst_labels": None},
+                        {"rule_id": 3, "rule_src_labels": None, "rule_dst_labels": [{"OS": "Linux"}]},
+                    ]
+                }
+            }
+        }
+        with patch.object(FwConfigImportRuleLabel, "write_rule_label_assignments") as label_writer:
+            importer.fix_rules_in_db(["rule-1", "rule-2", "rule-3"])
+        label_writer.assert_called_once_with({}, [1, 3])
+
+    def test_fix_rules_without_labels_writes_no_label_change(self, importer: FwConfigImport):
+        api_call_mock(importer).call.return_value = {
+            "data": {
+                "update_firewall_rule": {
+                    "returning": [{"rule_id": 1, "rule_src_labels": None, "rule_dst_labels": None}]
+                }
+            }
+        }
+        with patch.object(FwConfigImportRuleLabel, "write_rule_label_assignments") as label_writer:
+            importer.fix_rules_in_db(["rule-1"])
+        label_writer.assert_not_called()
 
     def test_fix_rules_failure_raises(self, importer: FwConfigImport):
         api_call_mock(importer).call.side_effect = Exception("api down")

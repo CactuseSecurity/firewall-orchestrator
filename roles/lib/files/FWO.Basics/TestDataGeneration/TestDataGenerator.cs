@@ -7,6 +7,9 @@ namespace FWO.Basics.TestDataGeneration
 {
     public class TestDataGenerator<T> where T : class, new()
     {
+        // Allowed rounding error of the probability sum, e.g. 0.7 + 0.2 + 0.1 is 0.9999999999999999 as double.
+        private const double kProbabilitySumTolerance = 1e-9;
+
         public TestDataGenerationResult<T> ImportInstance(string json)
         {
             TestDataGenerationResult<T> result = new();
@@ -194,7 +197,7 @@ namespace FWO.Basics.TestDataGeneration
 
             // validates correct probability config
             double total = valuesWithProbabilities.Values.Sum();
-            if (total != 1)
+            if (Math.Abs(total - 1) > kProbabilitySumTolerance)
             {
                 throw new InvalidOperationException("The sum of the probabilities has to be equal 1.");
             }

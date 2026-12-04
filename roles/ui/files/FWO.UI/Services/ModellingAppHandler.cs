@@ -107,7 +107,9 @@ namespace FWO.Ui.Services
             {
                 CancellationToken = CancellationToken
             };
-            await varianceAnalysis.AnalyseConnsForStatus(connections, dummyAppRoleId, allowWait: true);
+            // The page token only cancels the wait for the mapping run (see CancellationToken above).
+            // The analysis itself is not cancelled, so a page closing mid-run does not surface an error.
+            await varianceAnalysis.AnalyseConnsForStatus(connections, dummyAppRoleId, allowWait: true, cancellationToken: CancellationToken.None);
         }
 
         public static async Task<WfTicket?> GetLatestFWRequestTicket(FwoOwner application, ApiConnection apiConnection)

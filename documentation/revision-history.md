@@ -5,6 +5,8 @@
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
   - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)
   - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
+  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
@@ -293,8 +295,6 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
-- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
-  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 - UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
   - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
   - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)

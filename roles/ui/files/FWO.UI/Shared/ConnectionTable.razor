@@ -386,6 +386,9 @@
                     case nameof(ConState.ForeignNonProdObjects):
                         relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9030")}\">{Exclamation()}</span>");
                         break;
+                    case nameof(ConState.LabelsNotFittingMode):
+                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9035")}\">{Exclamation()}</span>");
+                        break;
                     default:
                         break;
                 }

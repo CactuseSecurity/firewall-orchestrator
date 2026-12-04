@@ -38,5 +38,30 @@ namespace FWO.Data.Workflow
             }
             return string.Join(", ", actionNames);
         }
+
+        /// <summary>
+        /// Returns whether "Create external requests" runs before "Create implementation tasks" when the state is set: both
+        /// with event OnSet and the same scope, in the order the actions are executed (sort order, then action id). The
+        /// provisioning then finds no implementation tasks yet and writes nothing, and nothing starts it again later.
+        /// </summary>
+        public bool CreatesExtRequestsBeforeImplTasks()
+        {
+            List<WfStateAction> onSetActions = [.. Actions
+                .OrderBy(stateAction => stateAction.SortOrder)
+                .ThenBy(stateAction => stateAction.Action.Id)
+                .Select(stateAction => stateAction.Action)
+                .Where(action => action.Event == nameof(StateActionEvents.OnSet))];
+            foreach (IGrouping<string, WfStateAction> scopeActions in onSetActions.GroupBy(action => action.Scope))
+            {
+                List<string> actionTypes = [.. scopeActions.Select(action => action.ActionType)];
+                int firstExtRequests = actionTypes.IndexOf(nameof(StateActionTypes.CreateExtRequests));
+                int lastImplTasks = actionTypes.LastIndexOf(nameof(StateActionTypes.CreateImplTasks));
+                if (firstExtRequests >= 0 && firstExtRequests < lastImplTasks)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

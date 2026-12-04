@@ -4,6 +4,15 @@ using System.Text.Json.Serialization;
 namespace FWO.Basics
 {
     /// <summary>
+    /// Serializer options shared by all <see cref="TreeItem{TItem}"/> types. Kept outside the generic class,
+    /// which would otherwise hold a separate instance per item type.
+    /// </summary>
+    internal static class TreeItemJson
+    {
+        internal static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
+    }
+
+    /// <summary>
     /// A generic class to build tree structures.
     /// </summary>
     /// <typeparam name="TItem"></typeparam>
@@ -112,12 +121,7 @@ namespace FWO.Basics
         {
             var rootNode = BuildSerializableNode(this);
 
-            var options = new JsonSerializerOptions
-            {
-                WriteIndented = true
-            };
-
-            return JsonSerializer.Serialize(rootNode, options);
+            return JsonSerializer.Serialize(rootNode, TreeItemJson.kIndentedJsonSerializerOptions);
         }
 
         /// <summary>

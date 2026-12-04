@@ -51,6 +51,10 @@ CREATE UNIQUE index if not exists owner_responsible_owner_dn_type_unique on owne
 CREATE index if not exists owner_responsible_dn_idx on owner_responsible(dn);
 CREATE UNIQUE index if not exists owner_responsible_type_name_unique on owner_responsible_type(name);
 CREATE UNIQUE INDEX IF NOT EXISTS request_workflow_configuration_single_active ON request.workflow_configuration (is_active) WHERE is_active;
+-- a static external state (names of enum ExtStates) is translated by the middleware into exactly one internal state;
+-- manual external states may name several internal states
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_ext_state_static_name ON request.ext_state (name) WHERE name IN ('Done', 'Rejected', 'ExtReqInitialized', 'ExtReqFailed', 'ExtReqRequested', 'ExtReqInProgress', 'ExtReqRejected',
+    'ExtReqDone', 'ExtReqAckRejected', 'ExtReqAcknowledged', 'ExtReqDiscarded');
 -- at most one active (not yet finished) external request per ticket, so concurrent calls cannot start the request chain
 -- of a ticket twice; the middleware sets finish_date when closing a request, before it creates the next one
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_ext_request_one_active_per_ticket ON ext_request (ticket_id) WHERE finish_date IS NULL;
@@ -187,7 +191,7 @@ Create index idx_flow_svcgroup_member_svcobj on flow.svcgroup_member (svcobj_id)
 
 Create unique index if not exists service_flow_svcobj_id_active_only_one_per_mgm on firewall.nw_service (mgm_id, flow_svcobj_id) where flow_active = true;
 Create unique index if not exists service_flow_svcgrp_id_active_only_one_per_mgm on firewall.nw_service (mgm_id, flow_svcgrp_id) where flow_active = true;
-Create unique index if not exists time_object_flow_timeobj_id_active_only_one_per_mgm on time_object (mgm_id, flow_timeobj_id) where flow_active = true;
+Create unique index if not exists time_object_flow_timeobj_id_active_only_one_per_mgm on firewall.time_object (mgm_id, flow_timeobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwobj_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwgrp_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwgrp_id) where flow_active = true;
 
@@ -206,6 +210,50 @@ CREATE INDEX IF NOT EXISTS idx_change_history_audit_proof ON change_history (cha
 -- leads with owner_id and cannot answer it.
 CREATE INDEX IF NOT EXISTS idx_log_entry_source ON logging.log_entry (source);
 CREATE INDEX IF NOT EXISTS idx_log_entry_destination ON logging.log_entry (destination);
+
+-- labelling
+CREATE INDEX IF NOT EXISTS idx_labelling_label_value_owner ON labelling.label_value (owner_id) WHERE owner_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_label_change_event_import_control ON labelling.label_change_event (import_control_id) WHERE import_control_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_label_change_event_request ON labelling.label_change_event (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_label_change_event_connection ON labelling.label_change_event (connection_id) WHERE connection_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_label_change_event_actor ON labelling.label_change_event (actor_id) WHERE actor_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_rule_source_label_active_unique ON labelling.rule_source_label (rule_id, label_id, and_group) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_source_label_label_id ON labelling.rule_source_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_source_label_created_event ON labelling.rule_source_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_source_label_removed_event ON labelling.rule_source_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_rule_destination_label_active_unique ON labelling.rule_destination_label (rule_id, label_id, and_group) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_destination_label_label_id ON labelling.rule_destination_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_destination_label_created_event ON labelling.rule_destination_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_destination_label_removed_event ON labelling.rule_destination_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_rule_label_active_unique ON labelling.rule_label (rule_id, label_id, label_source) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_label_label_id ON labelling.rule_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_label_created_event ON labelling.rule_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_rule_label_removed_event ON labelling.rule_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_connection_source_label_active_unique ON labelling.connection_source_label (connection_id, label_id, and_group) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_source_label_label_id ON labelling.connection_source_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_source_label_created_event ON labelling.connection_source_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_source_label_removed_event ON labelling.connection_source_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_connection_destination_label_active_unique ON labelling.connection_destination_label (connection_id, label_id, and_group) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_destination_label_label_id ON labelling.connection_destination_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_destination_label_created_event ON labelling.connection_destination_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_destination_label_removed_event ON labelling.connection_destination_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_connection_label_active_unique ON labelling.connection_label (connection_id, label_id) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_label_label_id ON labelling.connection_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_label_created_event ON labelling.connection_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_connection_label_removed_event ON labelling.connection_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_labelling_access_flow_label_label_id ON labelling.access_flow_label (label_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_owner_network_label_active_unique ON labelling.owner_network_label (owner_network_id, label_id) WHERE removed_event_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_label_id ON labelling.owner_network_label (label_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_created_event ON labelling.owner_network_label (created_event_id);
+CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_removed_event ON labelling.owner_network_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
 
 -- generic schema: one active version per item, active items per management, owner and due-date lookups
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_generic_config_item_active_uid ON generic.config_item (mgm_id, item_uid) WHERE removed IS NULL;

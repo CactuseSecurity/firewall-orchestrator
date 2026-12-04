@@ -202,6 +202,11 @@
   import_tasks: test-upgrade-source-version-guard.yml
   when: "'databaseserver' in group_names"
 
+# On the database host because that is where the database role runs the upgrade scripts.
+- name: Database upgrade history testing
+  import_tasks: test-db-upgrade-history.yml
+  when: "'databaseserver' in group_names"
+
 # On the API host because that is where roles/common runs this guard.
 - name: Docker API guard testing
   import_tasks: test-api-docker-guard.yml

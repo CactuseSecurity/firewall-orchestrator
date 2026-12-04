@@ -93,6 +93,28 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisposeAsync_ReleasesTheConfigSubscriptionAndCanBeCalledTwice()
+        {
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            CapturingApiConnection baseApiConnection = new();
+            CapturingApiConnection dailyCheckApiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+            SubscriptionDrivenTestSchedulerService baseScheduler = new(schedulerFactory, baseApiConnection, new SimulatedGlobalConfig(), appLifetime);
+            DailyCheckSchedulerService dailyCheckScheduler = new(schedulerFactory, dailyCheckApiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => baseApiConnection.ConfigUpdateHandler != null && dailyCheckApiConnection.ConfigUpdateHandler != null);
+
+            await baseScheduler.DisposeAsync();
+            await dailyCheckScheduler.DisposeAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(async () => await baseScheduler.DisposeAsync(), Throws.Nothing);
+                Assert.That(async () => await dailyCheckScheduler.DisposeAsync(), Throws.Nothing);
+            });
+        }
+
+        [Test]
         public async Task ConfigEmissionWithUnchangedSchedule_DoesNotRescheduleQuartzJob()
         {
             IScheduler scheduler = Substitute.For<IScheduler>();

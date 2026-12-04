@@ -138,7 +138,7 @@ namespace FWO.Test
             return string.Concat("Input", marker, 123);
         }
 
-        private static GlobalConfig CreateGlobalConfig()
+        private static SimulatedGlobalConfig CreateGlobalConfig()
         {
             return new SimulatedGlobalConfig
             {

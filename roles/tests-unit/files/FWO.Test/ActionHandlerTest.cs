@@ -169,7 +169,11 @@ namespace FWO.Test
                 {
                     return Task.FromResult((T)(object)new List<UiUser>());
                 }
-                if (query == RequestQueries.updateTicketState || query == RequestQueries.updateRequestTaskState)
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateRequestTaskState)
                 {
                     long id = GetVariable<long>(variables, "id");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
@@ -362,6 +366,18 @@ namespace FWO.Test
             FieldInfo? field = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance);
             StateMatrixDict dict = (StateMatrixDict)(field?.GetValue(handler) ?? new StateMatrixDict());
             dict.Matrices[taskType] = new StateMatrix();
+        }
+
+        /// <summary>
+        /// Sets a matrix for every task type, like the initialized handler. The request tasks following an auto-promoted
+        /// ticket need them.
+        /// </summary>
+        private static void SetAllMatrices(WfHandler handler)
+        {
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
+            {
+                SetMatrix(handler, taskType.ToString());
+            }
         }
 
         private static TValue GetVariable<TValue>(object? variables, string propertyName)
@@ -2897,35 +2913,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_ReturnsConfiguredFixedState()
+        public async Task GetAutoPromoteDecision_ReturnsConfiguredFixedState()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = ["5", new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.EqualTo(5));
+            Assert.That(decision.ToStateId, Is.EqualTo(5));
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_MapsAutomaticSentinelToFallback()
+        public async Task GetAutoPromoteDecision_MapsAutomaticSentinelToFallback()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = [WfStateAction.AutomaticStateId.ToString(), new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.Null);
+            Assert.That(decision.ToStateId, Is.Null);
         }
 
         [Test]
-        public void GetAutoPromoteTargetState_ThrowsForInvalidExternalParams()
+        public void GetAutoPromoteDecision_ThrowsForInvalidExternalParams()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
 
             Assert.ThrowsAsync<JsonException>(async () => await task);
         }
@@ -2939,10 +2955,10 @@ namespace FWO.Test
                 ToBeCalled = (ToBeCalled)999
             };
 
-            Task<bool> task = (Task<bool>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
-            bool result = await task;
+            Task<ConditionalCheckResult> task = (Task<ConditionalCheckResult>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
+            ConditionalCheckResult result = await task;
 
-            Assert.That(result, Is.False);
+            Assert.That(result.Passed, Is.False);
         }
 
         private static readonly int[] kConditionalPolicyIds = [5, 7, 9];
@@ -3212,6 +3228,7 @@ namespace FWO.Test
             ActionHandlerTestApiConn apiConn = new();
             WfHandler wfHandler = new(UserConfig.ForTextOnly(new SimulatedGlobalConfig(), false), apiConn, WorkflowPhases.request, null, policyChecker);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
+            SetAllMatrices(wfHandler);
             List<WfState> states =
             [
                 new WfState { Id = 1, Actions = [.. stateActions.Select(stateAction => new WfStateActionDataHelper { Action = stateAction })] },
@@ -3533,6 +3550,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(11));
@@ -3562,6 +3580,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(12));
@@ -3585,6 +3604,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(13));
@@ -3607,6 +3627,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(14));
@@ -3629,6 +3650,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfReqTask eligibleTask = CreateEligibleRequestTask(15);
@@ -3680,6 +3702,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new(UserConfig.ForTextOnly(globalConfig, false), apiConn, WorkflowPhases.request, null, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(17));

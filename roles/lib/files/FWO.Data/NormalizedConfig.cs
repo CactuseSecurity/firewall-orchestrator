@@ -5,7 +5,7 @@ namespace FWO.Data
 {
     public class NormalizedConfig
     {
-        [JsonProperty("ConfigFormat"), JsonPropertyName("ConfigFormat")]
+        [JsonProperty(nameof(ConfigFormat)), JsonPropertyName(nameof(ConfigFormat))]
         public string ConfigFormat { get; set; } = "";
 
         [JsonProperty("action"), JsonPropertyName("action")]

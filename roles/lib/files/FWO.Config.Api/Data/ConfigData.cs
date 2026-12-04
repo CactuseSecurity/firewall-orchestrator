@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Data.Enums;
@@ -25,7 +26,7 @@ namespace FWO.Config.Api.Data
 
         public readonly bool Editable;
 
-        [JsonProperty("DefaultLanguage"), JsonPropertyName("DefaultLanguage")]
+        [JsonProperty(nameof(DefaultLanguage)), JsonPropertyName(nameof(DefaultLanguage))]
         public virtual string DefaultLanguage { get; set; } = GlobalConst.kEnglish;
 
         [JsonProperty("uiHostName"), JsonPropertyName("uiHostName")]
@@ -63,6 +64,27 @@ namespace FWO.Config.Api.Data
 
         [JsonProperty("elementsPerFetch"), JsonPropertyName("elementsPerFetch"), UserConfigData]
         public int ElementsPerFetch { get; set; } = 100;
+
+        [JsonProperty("ruleLabelDisplayMode"), JsonPropertyName("ruleLabelDisplayMode")]
+        public RuleLabelDisplayMode RuleLabelDisplayMode { get; set; } = RuleLabelDisplayMode.LabelColumns;
+
+        [JsonProperty("showRuleLevelLabels"), JsonPropertyName("showRuleLevelLabels")]
+        public bool ShowRuleLevelLabels { get; set; } = true;
+
+        [JsonProperty("appLabelKey"), JsonPropertyName("appLabelKey")]
+        public string AppLabelKey { get; set; } = "App";
+
+        [JsonProperty("appLabelValueFormat"), JsonPropertyName("appLabelValueFormat")]
+        public string AppLabelValueFormat { get; set; } = LabelValueFormat.kDefault;
+
+        [JsonProperty("groupLabelValueFormat"), JsonPropertyName("groupLabelValueFormat")]
+        public string GroupLabelValueFormat { get; set; } = LabelValueFormat.kDefault;
+
+        [JsonProperty("labelBasedModelling"), JsonPropertyName("labelBasedModelling")]
+        public bool LabelBasedModelling { get; set; } = false;
+
+        [JsonProperty("labelModellingMode"), JsonPropertyName("labelModellingMode")]
+        public LabelModellingMode LabelModellingMode { get; set; } = LabelModellingMode.Standard;
 
         [JsonProperty("maxInitialFetchesRightSidebar"), JsonPropertyName("maxInitialFetchesRightSidebar")]
         public int MaxInitialFetchesRightSidebar { get; set; } = 10;
@@ -161,6 +183,12 @@ namespace FWO.Config.Api.Data
         [JsonProperty("externalRequestStartAt"), JsonPropertyName("externalRequestStartAt")]
         public DateTime ExternalRequestStartAt { get; set; } = DateTime.Now;
 
+        /// <summary>
+        /// Interval in minutes in which the middleware performs the state actions with event "While set".
+        /// </summary>
+        [JsonProperty("whileSetActionSleepTime"), JsonPropertyName("whileSetActionSleepTime")]
+        public int WhileSetActionSleepTime { get; set; } = 10;
+
         [JsonProperty("recertificationMode"), JsonPropertyName("recertificationMode")]
         public RecertificationMode RecertificationMode { get; set; } = RecertificationMode.RuleByRule;
 
@@ -229,7 +257,7 @@ namespace FWO.Config.Api.Data
         public bool RecRefreshDaily { get; set; } = false;
 
         [JsonProperty("pwMinLength"), JsonPropertyName("pwMinLength")]
-        public int PwMinLength { get; set; } = 10;
+        public int PwMinLength { get; set; } = 15;
 
         [JsonProperty("pwUpperCaseRequired"), JsonPropertyName("pwUpperCaseRequired")]
         public bool PwUpperCaseRequired { get; set; } = false;
@@ -495,16 +523,16 @@ namespace FWO.Config.Api.Data
         [JsonProperty("defaultLogTimeRangeInSeconds"), JsonPropertyName("defaultLogTimeRangeInSeconds")]
         public int DefaultLogTimeRangeInSeconds { get; set; } = GlobalConst.kDefaultLogTimeRangeInSeconds;
 
-        [JsonProperty("OwnerSoruceMappingID"), JsonPropertyName("OwnerSoruceMappingID")]
+        [JsonProperty(nameof(OwnerSoruceMappingID)), JsonPropertyName(nameof(OwnerSoruceMappingID))]
         public int OwnerSoruceMappingID { get; set; } = 0;
 
-        [JsonProperty("CustomFieldOwnerKey"), JsonPropertyName("CustomFieldOwnerKey")]
+        [JsonProperty(nameof(CustomFieldOwnerKey)), JsonPropertyName(nameof(CustomFieldOwnerKey))]
         public string CustomFieldOwnerKey { get; set; } = "";
 
         [JsonProperty("ruleOwnerMappingLogLevel"), JsonPropertyName("ruleOwnerMappingLogLevel")]
         public RuleOwnerMappingLogLevel RuleOwnerMappingLogLevel { get; set; } = RuleOwnerMappingLogLevel.Warning;
 
-        [JsonProperty("CustomFieldChangeIdKey"), JsonPropertyName("CustomFieldChangeIdKey")]
+        [JsonProperty(nameof(CustomFieldChangeIdKey)), JsonPropertyName(nameof(CustomFieldChangeIdKey))]
         public string CustomFieldChangeIdKey { get; set; } = GlobalConst.kDefaultChangeIdKeys;
 
         [JsonProperty("rolesWithAppDataImport"), JsonPropertyName("rolesWithAppDataImport")]
@@ -617,9 +645,6 @@ namespace FWO.Config.Api.Data
 
         [JsonProperty("modRolloutActive"), JsonPropertyName("modRolloutActive")]
         public bool ModRolloutActive { get; set; } = true;
-
-        [JsonProperty("modRolloutResolveServiceGroups"), JsonPropertyName("modRolloutResolveServiceGroups")]
-        public bool ModRolloutResolveServiceGroups { get; set; } = true;
 
         [JsonProperty("modRolloutBundleTasks"), JsonPropertyName("modRolloutBundleTasks")]
         public bool ModRolloutBundleTasks { get; set; } = false;

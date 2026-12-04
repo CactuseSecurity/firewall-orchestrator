@@ -19,9 +19,19 @@ namespace FWO.Services.Workflow
         /// <param name="ticket">The ticket.</param>
         public bool IsBlockedByFourEyes(WfTicket ticket)
         {
+            return !SystemContext && IsUserBlockedByFourEyes(ticket);
+        }
+
+        /// <summary>
+        /// Returns whether the four eyes principle keeps the user of the handler from reviewing a ticket, also if the handler
+        /// runs in the system context: the workflow API runs its handler there, but acts on behalf of its caller, whose
+        /// identity it sets as user. A user without dn, e.g. the middleware itself, is never the recorded planner.
+        /// </summary>
+        /// <param name="ticket">The ticket.</param>
+        public bool IsUserBlockedByFourEyes(WfTicket ticket)
+        {
             return userConfig.ReqReviewFourEyes
                 && Phase == WorkflowPhases.review
-                && !SystemContext
                 && MasterStateMatrix.PhaseActive.TryGetValue(WorkflowPhases.planning, out bool planningActive) && planningActive
                 && ticket.Tasks.Any(IsPlannedByCurrentUser);
         }

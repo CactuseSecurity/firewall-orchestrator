@@ -14,10 +14,14 @@ namespace FWO.Services.Workflow
         private HashSet<long> selectedTicketIds = [];
 
         /// <summary>
-        /// The tickets of the current selection, a subset of <see cref="TicketList"/>. Taken from the ticket list on each
-        /// access, as reloaded tickets replace their entries there; so the selection shows their current data.
+        /// Gets the tickets of the current selection, a subset of <see cref="TicketList"/>. Taken from the ticket list on each
+        /// call, as reloaded tickets replace their entries there; so the selection shows their current data.
         /// </summary>
-        public List<WfTicket> SelectedTickets => [.. TicketList.Where(ticket => selectedTicketIds.Contains(ticket.Id))];
+        /// <returns>A new list of the selected tickets.</returns>
+        public List<WfTicket> GetSelectedTickets()
+        {
+            return [.. TicketList.Where(ticket => selectedTicketIds.Contains(ticket.Id))];
+        }
 
         /// <summary>
         /// Selects the tickets and implementation tasks of the loaded tickets that match all filters of a selection.

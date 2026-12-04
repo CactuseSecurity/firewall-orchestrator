@@ -370,7 +370,8 @@ namespace FWO.Middleware.Server.Controllers
         private static bool IsRefusedByFourEyes(WfHandler wfHandler, WorkflowActionParameters parameters, WfObjectScopes scope,
             WorkflowPhases phase, WfStatefulObject statefulObject, WfTicket ticket)
         {
-            if (!wfHandler.IsBlockedByFourEyes(ticket))
+            // the handler runs in the system context, but on behalf of the caller
+            if (!wfHandler.IsUserBlockedByFourEyes(ticket))
             {
                 return false;
             }

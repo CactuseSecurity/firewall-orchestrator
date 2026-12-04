@@ -203,6 +203,53 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task PromoteReqTask_DoesNotLetThePlannerPromoteTheRequestTask()
+        {
+            WfHandler handler = CreateHandler();
+            List<string> messages = CaptureMessages(handler);
+            handler.ActReqTask = handler.ActTicket.Tasks[0];
+
+            await handler.PromoteReqTask(new WfReqTask { StateId = kStateInPhase + 1 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicket.Tasks[0].StateId, Is.EqualTo(kStateInPhase));
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kStateInPhase));
+                Assert.That(messages, Is.EqualTo(new List<string> { handler.userConfig.GetText("E5115") }));
+            });
+        }
+
+        /// <summary>The changes of a ticket, e.g. of the owner of a request task, tell the planner why they are refused.</summary>
+        [Test]
+        public async Task ChangeOwner_TellsThePlannerThatTheFourEyesPrincipleRefusesIt()
+        {
+            WfHandler handler = CreateHandler();
+            List<string> messages = CaptureMessages(handler);
+            handler.ActReqTask = handler.ActTicket.Tasks[0];
+
+            await handler.ChangeOwner();
+
+            Assert.That(messages, Is.EqualTo(new List<string> { handler.userConfig.GetText("E5115") }));
+        }
+
+        /// <summary>
+        /// The workflow API runs its handler in the system context, but on behalf of its caller: the caller is still kept from
+        /// reviewing a ticket they planned, while the engine's own work is not.
+        /// </summary>
+        [Test]
+        public void IsUserBlockedByFourEyes_AlsoBlocksThePlannerInTheSystemContext()
+        {
+            WfHandler handler = CreateHandler();
+            typeof(WfHandler).GetProperty(nameof(WfHandler.SystemContext))!.SetValue(handler, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.IsUserBlockedByFourEyes(handler.ActTicket), Is.True);
+                Assert.That(handler.IsBlockedByFourEyes(handler.ActTicket), Is.False);
+            });
+        }
+
+        [Test]
         public async Task ChangeImplTask_MakesThePlannerHandlerAndRecordsThem()
         {
             WfHandler handler = CreatePlanningHandler();

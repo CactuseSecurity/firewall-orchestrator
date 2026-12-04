@@ -67,7 +67,7 @@ namespace FWO.Test
 
         private static List<long> TaskIds(WfHandler handler) => [.. handler.AllVisibleImplTasks.Select(task => task.Id)];
 
-        private static List<long> TicketIds(WfHandler handler) => [.. handler.SelectedTickets.Select(ticket => ticket.Id)];
+        private static List<long> TicketIds(WfHandler handler) => [.. handler.GetSelectedTickets().Select(ticket => ticket.Id)];
 
         [Test]
         public void SelectTasksByOwners_AllOwnersSelectWhatTheSingleOwnersSelect()
@@ -99,7 +99,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SelectedTickets_ShowTheReloadedTicketsOfTheSelection()
+        public void GetSelectedTickets_ShowsTheReloadedTicketsOfTheSelection()
         {
             WfHandler handler = CreateHandler();
             handler.TicketList = [CreateTicket(1, CreateReqTask(10, kOwnerA, CreateImplTask(1))), CreateTicket(2, CreateReqTask(20, kOwnerB, CreateImplTask(2)))];
@@ -109,7 +109,7 @@ namespace FWO.Test
             reloaded.StateId = kStateAfterPhase;
             handler.TicketList[0] = reloaded;
 
-            Assert.That(handler.SelectedTickets.Single(), Is.SameAs(reloaded));
+            Assert.That(handler.GetSelectedTickets().Single(), Is.SameAs(reloaded));
         }
 
         [Test]

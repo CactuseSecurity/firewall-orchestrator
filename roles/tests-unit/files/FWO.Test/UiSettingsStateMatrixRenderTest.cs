@@ -321,7 +321,7 @@ internal sealed class UiSettingsStateMatrixRenderTest
         await page.FindAll("button.btn-secondary").Last(button => button.TextContent.Trim() == texts.GetText("cancel")).ClickAsync(new());
         bool closedByCancel = !Member<bool>(page.Instance, "LinkTransitionGroupMode");
         await Click(page, texts, "link_transition_group", 1);
-        await page.FindAll("button.popup-close").First().ClickAsync(new());
+        await page.FindAll("button.popup-close")[0].ClickAsync(new());
 
         Assert.Multiple(() =>
         {
@@ -373,7 +373,7 @@ internal sealed class UiSettingsStateMatrixRenderTest
         bool removed = !derivedStates.ContainsKey(kApproved);
         bool offersSave = Buttons(page, texts, "save").Count == 1;
         await Click(page, texts, "add_derived_state", 0);
-        await page.FindAll("button.popup-close").First().ClickAsync(new());
+        await page.FindAll("button.popup-close")[0].ClickAsync(new());
         bool closedByCloseButton = !Member<bool>(page.Instance, "EditDerivedStateMode");
         await Click(page, texts, "add_derived_state", 0);
         await page.FindAll("button.btn-secondary").Last(button => button.TextContent.Trim() == texts.GetText("cancel")).ClickAsync(new());

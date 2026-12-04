@@ -258,7 +258,7 @@ internal sealed class UiSettingsStatesRenderTest
 
         await Buttons(page, Texts(context), "add_action").Single().ClickAsync(new());
         // the select popup is the last one opened
-        await page.FindAll("button.popup-close").Last().ClickAsync(new());
+        await page.FindAll("button.popup-close")[^1].ClickAsync(new());
         bool closedByCloseButton = !Member<bool>(page.Instance, "SelectActionMode");
         await Buttons(page, Texts(context), "add_action").Single().ClickAsync(new());
         await Buttons(page, Texts(context), "cancel").Last().ClickAsync(new());

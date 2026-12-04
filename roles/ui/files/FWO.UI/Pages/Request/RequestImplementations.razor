@@ -20,7 +20,7 @@
 
     @if(DisplayTickets)
     {
-        <DisplayTicketTable Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" Tickets="wfHandler.SelectedTickets"
+        <DisplayTicketTable Phase="WorkflowPhases.implementation" States="states" WfHandler="wfHandler" Tickets="wfHandler.GetSelectedTickets()"
             ResetParent="ResetAndSelect" StartImplPhase="StartImplementTask"/>
     }
     else

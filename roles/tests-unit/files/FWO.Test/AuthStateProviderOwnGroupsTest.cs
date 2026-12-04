@@ -2,6 +2,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator;
+using FWO.Test.Helpers;
 using FWO.Test.Mocks;
 using FWO.Ui.Auth;
 using FWO.Ui.Services;
@@ -27,9 +28,16 @@ namespace FWO.Test
 
             public HttpStatusCode Status { get; set; } = status;
 
+            /// <summary>Thrown instead of answering, as if the middleware could not be reached.</summary>
+            public Exception? Failure { get; set; }
+
             public override Task<RestResponse<List<string>>> GetOwnGroupMemberships()
             {
                 Calls++;
+                if (Failure != null)
+                {
+                    throw Failure;
+                }
                 bool success = Status == HttpStatusCode.OK;
                 return Task.FromResult(new RestResponse<List<string>>(new RestRequest())
                 {
@@ -87,6 +95,40 @@ namespace FWO.Test
             {
                 Assert.That(groups, Is.Null);
                 Assert.That(middlewareClient.Calls, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task GetOwnGroups_ReportsGroupsThatCanNotBeLoadedWhenTheMiddlewareFails()
+        {
+            OwnGroupsMiddlewareClient middlewareClient = new(HttpStatusCode.OK) { Failure = new HttpRequestException("connection refused") };
+            List<string>? groups = null;
+
+            string log = await ConsoleOutput.CaptureAsync(async () => groups = await GetOwnGroups(middlewareClient, UiRequestCoverageTest.CreateUserConfig(Roles.Reviewer)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(groups, Is.Null);
+                Assert.That(middlewareClient.Calls, Is.EqualTo(1));
+                Assert.That(log, Does.Contain("Could not load the groups of the user."));
+            });
+        }
+
+        [Test]
+        public async Task GetOwnGroupsOfSession_TriesAgainAfterTheMiddlewareFailed()
+        {
+            AuthStateProvider provider = CreateProvider();
+            OwnGroupsMiddlewareClient middlewareClient = new(HttpStatusCode.OK) { Failure = new HttpRequestException("connection refused") };
+
+            List<string> failed = await GetOwnGroupsOfSession(provider, middlewareClient, CreateReviewerConfig());
+            middlewareClient.Failure = null;
+            List<string> retried = await GetOwnGroupsOfSession(provider, middlewareClient, CreateReviewerConfig());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed, Is.Empty);
+                Assert.That(retried, Is.EqualTo(kGroups));
+                Assert.That(middlewareClient.Calls, Is.EqualTo(2));
             });
         }
 

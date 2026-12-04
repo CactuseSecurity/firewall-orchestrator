@@ -120,7 +120,7 @@ namespace FWO.Test
 
             ImplTaskViewOptions.Select(handler, userConfig, new ImplTaskFilter { Owner = 1, Gateway = 11 }, [new() { Id = 1 }, new() { Id = 2 }]);
 
-            Assert.That(handler.SelectedTickets.Select(ticket => ticket.Id), Is.EqualTo(kTicketsOfOwnerOne));
+            Assert.That(handler.GetSelectedTickets().Select(ticket => ticket.Id), Is.EqualTo(kTicketsOfOwnerOne));
         }
 
         [Test]

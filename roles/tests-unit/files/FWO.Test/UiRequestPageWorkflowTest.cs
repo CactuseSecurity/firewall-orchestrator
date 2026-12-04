@@ -204,7 +204,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(handler.SelectedTickets.Select(ticket => ticket.Id), Is.EqualTo(new List<long> { 7 }));
+                Assert.That(handler.GetSelectedTickets().Select(ticket => ticket.Id), Is.EqualTo(new List<long> { 7 }));
                 Assert.That(handler.AllVisibleImplTasks.Select(task => task.Id), Is.EqualTo(new List<long> { 21 }));
             });
         }

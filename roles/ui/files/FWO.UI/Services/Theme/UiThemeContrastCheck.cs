@@ -64,7 +64,7 @@ namespace FWO.Ui.Services.Theme
                 {
                     bool needsDarker = UiThemeColor.RelativeLuminance(chosen) < UiThemeColor.RelativeLuminance(counter);
                     findings.Add(new UiThemeContrastFinding(pair.Slot, pair.TextKey, ratio, pair.Minimum,
-                        ratio < kLargeTextMinimum || pair.Minimum == kLargeTextMinimum, needsDarker));
+                        ratio < kLargeTextMinimum || pair.Minimum <= kLargeTextMinimum, needsDarker));
                 }
             }
             return findings;

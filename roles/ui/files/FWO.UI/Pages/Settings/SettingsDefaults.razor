@@ -424,23 +424,9 @@ else
 
                 configData.DefaultLanguage = selectedLanguage.Name;
                 configData.AutoDiscoverStartAt = autoDiscStartDate.Date.Add(autoDiscStartTime.TimeOfDay);
-                availableModules = [];
-                foreach (Module module in modulesVisibleDict.Keys)
-                {
-                    if (modulesVisibleDict[module])
-                    {
-                        availableModules.Add(module);
-                    }
-                }
+                availableModules = [.. modulesVisibleDict.Where(entry => entry.Value).Select(entry => entry.Key)];
                 configData.AvailableModules = JsonSerializer.Serialize(availableModules);
-                dailyCheckModules = [];
-                foreach (DailyCheckModule module in dailyCheckModulesVisibleDict.Keys)
-                {
-                    if (dailyCheckModulesVisibleDict[module])
-                    {
-                        dailyCheckModules.Add(module);
-                    }
-                }
+                dailyCheckModules = [.. dailyCheckModulesVisibleDict.Where(entry => entry.Value).Select(entry => entry.Key)];
                 configData.DailyCheckModules = JsonSerializer.Serialize(dailyCheckModules);
                 // an import script is waited for with a timeout in milliseconds which has to fit
                 // into an int, a larger value would let every scripted import fail immediately

@@ -376,24 +376,28 @@ body {
 .btn-success {
     --fwo-btn-base: var(--fwo-success);
     --fwo-btn-fg: var(--fwo-success-fg);
+    --fwo-btn-emphasis: var(--bs-success-text-emphasis);
     --bs-btn-focus-shadow-rgb: var(--bs-success-rgb);
 }
 
 .btn-warning {
     --fwo-btn-base: var(--fwo-warning);
     --fwo-btn-fg: var(--fwo-warning-fg);
+    --fwo-btn-emphasis: var(--bs-warning-text-emphasis);
     --bs-btn-focus-shadow-rgb: var(--bs-warning-rgb);
 }
 
 .btn-danger {
     --fwo-btn-base: var(--fwo-danger);
     --fwo-btn-fg: var(--fwo-danger-fg);
+    --fwo-btn-emphasis: var(--bs-danger-text-emphasis);
     --bs-btn-focus-shadow-rgb: var(--bs-danger-rgb);
 }
 
 .btn-info {
     --fwo-btn-base: var(--fwo-info);
     --fwo-btn-fg: var(--fwo-info-fg);
+    --fwo-btn-emphasis: var(--bs-info-text-emphasis);
     --bs-btn-focus-shadow-rgb: var(--bs-info-rgb);
 }
 
@@ -404,22 +408,6 @@ body {
 }
 
 /* the status variants follow the eye-friendly mode; save (primary) and dark stay filled */
-.btn-success {
-    --fwo-btn-emphasis: var(--bs-success-text-emphasis);
-}
-
-.btn-warning {
-    --fwo-btn-emphasis: var(--bs-warning-text-emphasis);
-}
-
-.btn-danger {
-    --fwo-btn-emphasis: var(--bs-danger-text-emphasis);
-}
-
-.btn-info {
-    --fwo-btn-emphasis: var(--bs-info-text-emphasis);
-}
-
 .btn-success,
 .btn-warning,
 .btn-danger,

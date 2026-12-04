@@ -1,3 +1,5 @@
+from typing import Any
+
 import fwo_const
 from fw_modules.guardicoremanagementREST import gc_const
 from fw_modules.guardicoremanagementREST.gc_models import (
@@ -13,10 +15,12 @@ from fw_modules.guardicoremanagementREST.gc_network import (
     get_label_name,
     parse_ip_set,
 )
+from fwo_log import FWOLogger
 from netaddr import IPNetwork, IPSet
+from pytest_mock import MockerFixture
 
 
-def build_config() -> GuardicoreConfig:
+def build_config(extra_assets: list[dict[str, Any]] | None = None) -> GuardicoreConfig:
     return GuardicoreConfig.model_validate(
         {
             "labels": [
@@ -55,9 +59,27 @@ def build_config() -> GuardicoreConfig:
                     "nics": [{"ip_addresses": ["192.0.2.1", "2001:db8::1"]}],
                     "labels": [{"id": "l-asset"}, {"id": "l-web"}],
                 }
-            ],
+            ]
+            + (extra_assets or []),
         }
     )
+
+
+# Centra lists deleted assets without labels; the label here checks that the importer would ignore it anyway
+DELETED_ASSET: dict[str, Any] = {
+    "id": "a-del",
+    "name": "old-srv",
+    "status": "deleted",
+    "nics": [{"ip_addresses": ["192.0.2.9"]}],
+    "labels": [{"id": "l-web"}],
+}
+SWITCHED_OFF_ASSET: dict[str, Any] = {
+    "id": "a-off",
+    "name": "off-srv",
+    "status": "off",
+    "nics": [{"ip_addresses": ["192.0.2.5"]}],
+    "labels": [{"id": "l-prod"}],
+}
 
 
 class TestHelpers:
@@ -108,6 +130,23 @@ class TestCollector:
         assert group.obj_name == "srv-1"
         assert group.obj_comment == "Guardicore asset"
         assert group.obj_member_refs == fwo_const.LIST_DELIMITER.join(["192.0.2.1/32", "2001:db8::1/128"])
+
+    def test_deleted_assets_are_left_out_and_switched_off_assets_kept(self) -> None:
+        collector = GcNetworkObjectCollector(build_config([DELETED_ASSET, SWITCHED_OFF_ASSET]))
+        collector.add_asset_groups()
+        assert gc_const.GC_ASSET_UID_PREFIX + "a-del" not in collector.network_objects
+        assert "192.0.2.9/32" not in collector.label_ip_sets["l-web"]
+        off_group = collector.network_objects[gc_const.GC_ASSET_UID_PREFIX + "a-off"]
+        assert off_group.obj_member_refs == "192.0.2.5/32"
+        assert "192.0.2.5/32" in collector.label_ip_sets["l-prod"]
+
+    def test_deleted_asset_referenced_by_a_rule_becomes_group_without_ips(self, mocker: MockerFixture) -> None:
+        collector = GcNetworkObjectCollector(build_config([{**DELETED_ASSET, "status": "DELETED"}]))
+        warning = mocker.patch.object(FWOLogger, "warning")
+        group = collector.network_objects[collector.add_asset("a-del")]
+        assert group.obj_name == "old-srv"
+        assert group.obj_member_refs is None
+        assert "deleted" in warning.call_args.args[0]
 
     def test_unknown_label_becomes_empty_group(self) -> None:
         collector = GcNetworkObjectCollector(build_config())

@@ -54,6 +54,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         public static readonly ImmutableArray<string> PageSizeParameters = ["max_results", "limit"];
 
         /// <summary>
+        /// Status of a deleted asset: Centra keeps deleted assets in the asset list, without labels. The status filter of
+        /// the list takes one value only, so the client reads all assets and leaves out the deleted ones.
+        /// </summary>
+        public const string kAssetStatusDeleted = "deleted";
+
+        /// <summary>
         /// Query parameter of the label list that caps the criteria returned per label. Without it, Centra returns at most
         /// 128 criteria per label, while its criteria counters name the real number.
         /// </summary>

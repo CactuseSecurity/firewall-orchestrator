@@ -27,18 +27,22 @@ namespace FWO.Test
         private static readonly List<string> kOnlyStartAtAndMaxResults = ["max_results", "start_at"];
         private static readonly List<string> kAssetPageStarts = ["0", "2"];
 
-        /// <summary>Assets: a-1 on an app server, a-2 with one of two addresses in the app server range, a-3 elsewhere.</summary>
+        /// <summary>
+        /// Assets: a-1 on an app server, a-2 (switched off) with one of two addresses in the app server range, a-3 elsewhere,
+        /// a-4 deleted with the address of an app server, which Centra still lists.
+        /// </summary>
         private static readonly JsonArray Assets =
         [
-            Asset("a-1", "srv-1", "10.0.0.1"),
-            Asset("a-2", "srv-2", "192.0.2.9", "10.1.0.5"),
-            Asset("a-3", "other", "10.9.9.9")
+            Asset("a-1", "srv-1", "on", "10.0.0.1"),
+            Asset("a-2", "srv-2", "off", "192.0.2.9", "10.1.0.5"),
+            Asset("a-3", "other", "on", "10.9.9.9"),
+            Asset("a-4", "old-srv-1", "deleted", "10.0.0.1")
         ];
 
-        private static JsonObject Asset(string id, string name, params string[] addresses)
+        private static JsonObject Asset(string id, string name, string status, params string[] addresses)
         {
             JsonArray nics = [new JsonObject { ["ip_addresses"] = new JsonArray([.. addresses.Select(address => (JsonNode)JsonValue.Create(address))]) }];
-            return new JsonObject { ["id"] = id, ["name"] = name, ["nics"] = nics };
+            return new JsonObject { ["id"] = id, ["name"] = name, ["status"] = status, ["nics"] = nics };
         }
 
         private static IpInterval Interval(string notation, string? end = null)
@@ -110,7 +114,8 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(bulk.QueryParameters, Is.Empty, "a missing label is created, not overridden");
                 Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["field"]!.GetValue<string>()), Is.All.EqualTo("id"), "no IP criteria");
-                Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["argument"]!.GetValue<string>()), Is.EqualTo(kAppServerAssets));
+                Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["argument"]!.GetValue<string>()), Is.EqualTo(kAppServerAssets),
+                    "the switched-off asset a-2 is assigned, the deleted asset a-4 on an app server address is not");
                 Assert.That(assetPages.Select(page => page.QueryParameters["start_at"]), Is.EqualTo(kAssetPageStarts), "paged until the total");
                 Assert.That(assetPages[0].QueryParameters.Keys.Order(), Is.EqualTo(kOnlyStartAtAndMaxResults));
                 Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message, Does.Contain("2 assets"));

@@ -65,6 +65,11 @@ def build_cidr_object(cidr: IPNetwork) -> NetworkObject:
     )
 
 
+def is_deleted_asset(asset: GcAsset) -> bool:
+    """Tell whether Centra lists an asset as deleted: it carries no labels and no longer counts as a member of any."""
+    return (asset.status or "").lower() == gc_const.GC_ASSET_STATUS_DELETED
+
+
 class GcNetworkObjectCollector:
     """
     Turns Guardicore labels and rule sides into FWO network objects.
@@ -93,6 +98,8 @@ class GcNetworkObjectCollector:
             self.label_ip_sets[label.id] = ip_set
         # assets list the labels they carry, no matter whether assigned statically, dynamically or implicitly
         for asset in native_config.assets:
+            if is_deleted_asset(asset):
+                continue
             asset_ip_set = self.get_asset_ip_set(asset)
             for label_ref in asset.labels:
                 self.label_ip_sets[label_ref.id] = self.label_ip_sets.get(label_ref.id, IPSet()) | asset_ip_set
@@ -185,19 +192,29 @@ class GcNetworkObjectCollector:
 
     def add_asset_groups(self) -> None:
         """
-        Add one group per Guardicore asset (uid "asset:<id>"), also for assets no rule references.
+        Add one group per Guardicore asset (uid "asset:<id>"), also for assets no rule references, except deleted ones.
 
-        FWO assigns the App label of an app to the assets of its app servers, which it finds by these groups.
+        FWO assigns the App label of an app to the assets of its app servers, which it finds by these groups, so a
+        deleted asset whose address now belongs to another asset must not be among them.
         """
         for asset in self.assets_by_id.values():
-            self.add_asset(asset.id)
+            if not is_deleted_asset(asset):
+                self.add_asset(asset.id)
 
     def add_asset(self, asset_id: str, asset_name: str | None = None) -> str:
+        """Add the group of an asset; an unknown or deleted asset that a rule references becomes a group without IPs."""
         asset = self.assets_by_id.get(asset_id)
-        ip_set = self.get_asset_ip_set(asset) if asset is not None else IPSet()
         name = (asset.name if asset is not None else None) or asset_name or asset_id
         if asset is None:
             FWOLogger.warning(f"Guardicore asset {asset_id} is referenced but unknown, importing it without IPs")
+            ip_set = IPSet()
+        elif is_deleted_asset(asset):
+            FWOLogger.warning(
+                f"Guardicore asset {asset_id} ({name}) is referenced but deleted, importing it without IPs"
+            )
+            ip_set = IPSet()
+        else:
+            ip_set = self.get_asset_ip_set(asset)
         return self.add_group(gc_const.GC_ASSET_UID_PREFIX + asset_id, name, ip_set, "Guardicore asset")
 
     def add_subnet(self, subnet: str) -> str | None:

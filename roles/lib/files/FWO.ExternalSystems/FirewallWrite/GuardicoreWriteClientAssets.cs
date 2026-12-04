@@ -10,7 +10,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <summary>
     /// The App labels FWO maintains in Guardicore: the App label of an app is assigned statically to exactly the assets
     /// (agents) with an address among the app servers of the app (see <see cref="AppLabelAssets"/>), which the client reads
-    /// from the asset list when the step runs. The label is created if it does not exist, renamed from a former value if
+    /// from the asset list when the step runs. Deleted assets, which the asset list still holds, are left out, so that the
+    /// label does not go to a deleted asset whose address now belongs to another one; switched-off assets are kept, as
+    /// they keep their labels. The label is created if it does not exist, renamed from a former value if
     /// the step names one, and holds no IP criteria; its criteria FWO does not manage are written back unchanged.
     /// </summary>
     public partial class GuardicoreWriteClient
@@ -75,11 +77,12 @@ namespace FWO.ExternalSystems.FirewallWrite
             throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError, $"Listing the assets did not end after {kMaxPages} pages.");
         }
 
-        /// <summary>An asset of the asset list with the addresses of its network interfaces; null without id.</summary>
+        /// <summary>An asset of the asset list with the addresses of its network interfaces; null without id and for a deleted asset.</summary>
         private static LabelAsset? ReadAsset(JsonObject asset)
         {
             string id = GuardicoreLabelCriteria.Text(asset["id"]);
-            if (id.Length == 0)
+            bool deleted = string.Equals(GuardicoreLabelCriteria.Text(asset["status"]), GuardicoreWriteDefaults.kAssetStatusDeleted, StringComparison.OrdinalIgnoreCase);
+            if (id.Length == 0 || deleted)
             {
                 return null;
             }

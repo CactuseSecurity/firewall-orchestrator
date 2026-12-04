@@ -39,6 +39,9 @@ GC_LABEL_NAME_SEPARATOR = ": "
 GC_AND_LABEL_NAME_SEPARATOR = " & "
 GC_AND_LABEL_UID_SEPARATOR = "&"
 GC_ASSET_UID_PREFIX = "asset:"
+# Centra keeps deleted assets in the asset list with this status and without labels; switched-off assets ("off") keep
+# their labels and still count as members of them
+GC_ASSET_STATUS_DELETED = "deleted"
 GC_ANY_OBJECT_UID = "any"
 GC_ANY_OBJECT_NAME = "Any"
 GC_ANY_SERVICE_UID = "any"

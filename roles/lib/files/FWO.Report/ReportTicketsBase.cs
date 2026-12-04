@@ -20,6 +20,7 @@ namespace FWO.Report
     public abstract class ReportTicketsBase(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType, WorkflowFilter workflowFilter)
         : ReportBase(query, userConfig, reportType)
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
         /// <inheritdoc />
         public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
@@ -118,7 +119,7 @@ namespace FWO.Report
         /// <inheritdoc />
         public override string ExportToJson()
         {
-            return JsonSerializer.Serialize(ReportData.Tickets, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(ReportData.Tickets, kIndentedJsonSerializerOptions);
         }
 
         /// <inheritdoc />

@@ -1,0 +1,38 @@
+# Records a fresh install in the installer bookkeeping (#5838): every upgrade script up to the version being
+# installed counts as applied, as the creation scripts already contain its changes.
+
+- name: select the upgrade scripts a fresh install covers
+  set_fact:
+    db_upgrade_fresh_install_versions: >-
+      {{ lookup('fileglob', 'upgrade/*.sql', wantlist=True)
+         | fwo_db_upgrade_fresh_install_versions(product_version) }}
+    db_upgrade_fresh_install_hashes: "{{ lookup('fileglob', 'upgrade/*.sql', wantlist=True) | fwo_db_upgrade_script_hashes }}"
+
+- block:
+
+  - name: record the upgrade scripts a fresh install covers
+    community.postgresql.postgresql_query:
+      db: "{{ fworch_db_name }}"
+      query: >-
+        INSERT INTO public.db_upgrade_history (script_version, script_hash, product_version, source)
+        SELECT script.version, script.hash, %(product_version)s, 'fresh_install'
+        FROM unnest(string_to_array(%(script_versions)s, ','), string_to_array(%(script_hashes)s, ','))
+          AS script(version, hash)
+        ON CONFLICT (script_version) DO NOTHING
+      named_args:
+        # comma separated strings: postgresql_query would quote the elements of a list into the array
+        script_versions: "{{ db_upgrade_fresh_install_versions | join(',') }}"
+        script_hashes: "{{ db_upgrade_fresh_install_versions | map('extract', db_upgrade_fresh_install_hashes) | join(',') }}"
+        product_version: "{{ product_version }}"
+
+  - name: record the fresh install
+    community.postgresql.postgresql_query:
+      db: "{{ fworch_db_name }}"
+      query: >-
+        INSERT INTO public.installation_history (product_version, installation_mode)
+        VALUES (%(product_version)s, 'new')
+      named_args:
+        product_version: "{{ product_version }}"
+
+  become: true
+  become_user: postgres

@@ -285,7 +285,7 @@ namespace FWO.Api.Client
             return true;
         }
 
-        private static object ReplaceChunkVariable(object variables, string propertyName, List<object?> batch)
+        private static Dictionary<string, object?> ReplaceChunkVariable(object variables, string propertyName, List<object?> batch)
         {
             Dictionary<string, object?> values = new(StringComparer.Ordinal);
 

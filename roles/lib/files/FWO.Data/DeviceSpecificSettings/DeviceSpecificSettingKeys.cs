@@ -22,6 +22,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> CheckPointLayerGuardSectionNameTemplate =
         new("checkPointLayerGuardSectionNameTemplate", AllScopeTypes);
 
+    /// <summary>Format of the ruleset of the rules of a connection by the name and id of its app, see <see cref="RulesetNameFormats"/>.</summary>
+    public static readonly DeviceSpecificSettingKey<string> RulesetNameFormat =
+        new("rulesetNameFormat", ManagerScopeTypes);
+
+    /// <summary>Format of the ruleset of the rules of a common service, see <see cref="RulesetNameFormats"/>.</summary>
+    public static readonly DeviceSpecificSettingKey<string> CommonServiceRulesetNameFormat =
+        new("commonServiceRulesetNameFormat", ManagerScopeTypes);
     public static readonly DeviceSpecificSettingKey<Dictionary<string, string>> CheckPointLayerGuardZoneNameReplacements =
         new("checkPointLayerGuardZoneNameReplacements", AllScopeTypes);
 
@@ -57,6 +64,10 @@ public static class DeviceSpecificSettingKeys
 
     public static readonly DeviceSpecificSettingKey<ProvisioningRuleImplementationMode> ImplementationModeForRules =
         new("implementationModeForRules", AllScopeTypes);
+
+    /// <summary>Implementation mode for new rules (access tasks); undefined follows implementationModeForRules.</summary>
+    public static readonly DeviceSpecificSettingKey<ProvisioningNewRuleImplementationMode> ImplementationModeForNewRules =
+        new("implementationModeForNewRules", AllScopeTypes);
 
     /// <summary>External ticket system tasks are handed to in the external ticket system mode; undefined unless overridden.</summary>
     public static readonly DeviceSpecificSettingKey<ExternalTicketSystemKind> RerouteToExternalTicketSystem =
@@ -110,6 +121,10 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> AutoPlanImplementationForRules =
         new("autoPlanImplementationForRules", AllScopeTypes);
 
+    /// <summary>Whether the planning of a request task completes automatically once all its implementation tasks were created on such targets.</summary>
+    public static readonly DeviceSpecificSettingKey<bool> AutoCompletePlanning =
+        new("autoCompletePlanning", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<bool> ModellingCreateAppZones =
         new("modellingCreateAppZones", ManagerScopeTypes);
 
@@ -125,8 +140,22 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> ModellingConnectionIdTemplate =
         new("modellingConnectionIdTemplate", ManagerScopeTypes);
 
+    /// <summary>
+    /// Whether the variance analysis requests the services of a service group directly instead of the group; always on for
+    /// managements that write labels, which know no service groups.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> ResolveServiceGroups =
+        new("resolveServiceGroups", ManagerScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<string> Templates =
         new("templates", DeviceTypeScopeTypes);
+
+    /// <summary>
+    /// Modelling object types (names of <see cref="Modelling.ModellingTypes.ModObjectType"/>) left out of the variance
+    /// analysis and of provisioning for a management.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<List<string>> ProvisioningExcludedObjectTypes =
+        new("provisioningExcludedObjectTypes", ManagerScopeTypes);
 
     /// <summary>
     /// All canonical keys, including the firewall write keys of <see cref="FirewallWriteSettingKeys"/> and the SecureChange
@@ -137,6 +166,8 @@ public static class DeviceSpecificSettingKeys
         InstallOn,
         PositioningAlgorithm,
         CheckPointLayerGuardSectionNameTemplate,
+        RulesetNameFormat,
+        CommonServiceRulesetNameFormat,
         CheckPointLayerGuardZoneNameReplacements,
         RuleLoggingOverride,
         ServiceObjectCreation,
@@ -149,6 +180,7 @@ public static class DeviceSpecificSettingKeys
         RuleZoneToOverride,
         ImplementationMode,
         ImplementationModeForRules,
+        ImplementationModeForNewRules,
         RerouteToExternalTicketSystem,
         ScUrl,
         ScCredential,
@@ -163,12 +195,15 @@ public static class DeviceSpecificSettingKeys
         SshLegacyKeyExchange,
         AutoPlanImplementation,
         AutoPlanImplementationForRules,
+        AutoCompletePlanning,
         ModellingCreateAppZones,
         ModellingImplementNetworkAreaObjects,
         ModellingDynIpLabelsVisibleAsGroups,
         ModellingConnectionIdField,
         ModellingConnectionIdTemplate,
+        ResolveServiceGroups,
         Templates,
+        ProvisioningExcludedObjectTypes,
     }.Concat(FirewallWriteSettingKeys.All).Concat(SecureChangeTemplateSettingKeys.All).ToList().AsReadOnly();
 
     public static IReadOnlyDictionary<string, DeviceSpecificSettingKey> ByDatabaseKey { get; } =

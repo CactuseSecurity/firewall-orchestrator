@@ -656,8 +656,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            WfImplTask newImplTask;
-            newImplTask = new WfImplTask(reqTask)
+            WfImplTask newImplTask = new(reqTask)
             { TaskNumber = reqTask.HighestImplTaskNumber() + 1, DeviceId = deviceId, StateId = reqTask.StateId };
             if (adaptTitle && deviceId != null)
             {

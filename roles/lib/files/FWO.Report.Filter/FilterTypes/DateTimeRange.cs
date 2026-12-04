@@ -1,3 +1,4 @@
+using System.Globalization;
 using FWO.Report.Filter.Ast;
 using FWO.Report.Filter.Exceptions;
 
@@ -23,7 +24,7 @@ namespace FWO.Report.Filter.FilterTypes
         /// <param name="referenceTime">The point in time the relative values are resolved against.</param>
         public DateTimeRange(AstNodeFilterDateTimeRange filter, DateTime referenceTime)
         {
-            bool isSingleDate = DateTime.TryParse(filter.Value.Text, out DateTime time);
+            bool isSingleDate = DateTime.TryParse(filter.Value.Text, CultureInfo.CurrentCulture, out DateTime time);
             DateTime startOfCurrentYear = new(referenceTime.Year, 1, 1, 0, 0, 0, referenceTime.Kind);
             DateTime startOfCurrentMonth = new(referenceTime.Year, referenceTime.Month, 1, 0, 0, 0, referenceTime.Kind);
 

@@ -14,6 +14,9 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.0.2 - 04.12.2026
+- Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
+
 ### 10.0.0 — 30.11.2026
 - New **labelling** schema for generic key/value labels (e.g. Guardicore labels, app roles, stages) with a full change history; labels can be assigned to rules, connections, owner networks and access flows.
 - New Akamai Guardicore Segmentation import module (Guardicore Management / Gateway): labels become network object groups, rules are split into rulebases following the Guardicore section order, and imported rules carry their source and destination labels.
@@ -23,7 +26,6 @@ For a feature-centric, thematically grouped view see
 - Label-based modelling: labels can be used as source and destination of connections, interfaces and common services, switched on by the new global setting "Label-based Modelling". The label modelling mode decides whether each label group needs the App label of the own app (Standard, default) or one side has to be restricted to an app.
 
 ### 9.9.8 - 01.12.2026
-- Admins choose one of five UI themes (one dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
 - The state action **"Create external requests"** waits for tasks a person implements (mode manual, not writable, without implementation tasks) instead of skipping them, so that no later task overtakes them; it continues once they are done, a rejection rejects the following tasks. The wait is visible as an external request marked with "WaitForPerson".
 - A manual task is written to the firewall only by a button: on that implementation task, or on the ticket or request task if the action is set to "Also write implementation tasks on targets set to manual"; otherwise such a button starts the implementation like the state does.
 - "Create implementation tasks" raises an alert for each target set to manual of a request task whose other targets get implementation tasks.

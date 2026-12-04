@@ -1,5 +1,14 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.2 - 04.12.2026
+- UI: themes with corporate design colours replace the colour scheme of the navigation bar
+  - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
+  - saved themes apply to all open sessions without reload; the help pages use the same theme
+  - new global config keys `uiTheme`, `uiThemeBrand`, `uiThemeNav`, `uiThemeHeading`, `uiThemePageBg`, `uiThemeTableHead`; the upgrade removes `colorScheme` (a green, red or purple scheme becomes the default theme)
+  - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
+  - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
+  - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
+
 ## 10.0.1 - 04.12.2026
 - installer: the database records which upgrade scripts were applied (table `db_upgrade_history`) and each installer run (table `installation_history`), both internal and not exposed through the API (#5838)
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
@@ -293,13 +302,6 @@
   - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
   - a covered task finished by hand no longer gets the rule installed on its gateway
 - workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
-- UI: themes with corporate design colours replace the colour scheme of the navigation bar
-  - settings > defaults: five themes (FWO default, Graphite, Petrol, Violet, Night as dark theme); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
-  - saved themes apply to all open sessions without reload; the help pages use the same theme
-  - new global config keys `uiTheme`, `uiThemeBrand`, `uiThemeNav`, `uiThemeHeading`, `uiThemePageBg`, `uiThemeTableHead`; the upgrade removes `colorScheme` (a green, red or purple scheme becomes the default theme)
-  - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
-  - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
-  - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
 - UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
   - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
   - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)

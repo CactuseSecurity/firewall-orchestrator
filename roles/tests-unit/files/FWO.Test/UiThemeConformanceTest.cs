@@ -297,7 +297,7 @@ namespace FWO.Test
                 .Select(file => ToRelativePath(RequireUiRoot(), file))
                 .ToList();
 
-            Assert.That(offenders, Is.Empty, "Files using text-bg-success, -warning, -danger or -info.");
+            Assert.That(offenders, Is.Empty, "Files using text-bg-success, -warning, -danger, -info or a composed text-bg-*.");
         }
 
         /// <summary>
@@ -495,7 +495,8 @@ namespace FWO.Test
         [GeneratedRegex(@"\btext-(white|dark)\b", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex FixedTextUtilityRegex();
 
-        [GeneratedRegex(@"\btext-bg-(success|warning|danger|info)\b(?!-)", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        // a class composed at runtime (text-bg-@(...), text-bg-{...}) can resolve to a status colour as well
+        [GeneratedRegex(@"\btext-bg-((success|warning|danger|info)\b(?!-)|[@{])", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex FixedStatusTextBackgroundRegex();
 
         [GeneratedRegex(@"<link\b[^>]*>", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]

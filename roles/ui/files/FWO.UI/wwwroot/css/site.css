@@ -103,11 +103,6 @@ header {
     color: var(--fwo-nav-fg);
 }
 
-/* text on the navigation colour (sidebars) */
-.text-on-nav {
-    color: var(--fwo-nav-fg);
-}
-
 /* headings on the navigation colour follow its readable text colour, not the page heading colour */
 .bg-blue h2,
 .bg-blue h3,

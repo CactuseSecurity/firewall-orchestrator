@@ -14,7 +14,7 @@ span {
     left: 50%;
     margin-left: -60px;
     background-color: var(--fwo-dark);
-    color: var(--fwo-surface);
+    color: var(--fwo-dark-fg);
     text-align: center;
     padding: 5px 0;
     border-radius: 6px;

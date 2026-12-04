@@ -1,5 +1,21 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.1 - 04.12.2026
+- flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)
+  - Settings > Flow > Network, Service and Time Objects: a table of the blocking objects per management, most blocked rules first, with reason, number of blocked rules, number of rules only this object blocks, status ("not mapped", "mapped, rules follow with the next flow sync", "cannot be mapped") and the blocked rules; objects that cannot be mapped can be hidden; all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
+  - "Assign to existing" maps the object to an existing custom object with matching technical data (for services the same protocol); "Create new" opens the custom object dialog with the object selected for its management and its name, and objects with the same name and technical data in other managements selected as suggestions; time objects without start and end can now be mapped as well
+  - new list of the custom objects per page with their mapped objects per management; "Mappings" shows which object leads in each management (flow_active, gives the name), and lets the admin choose another leading object or remove a wrong mapping
+  - duplicate objects: one "Make leading" button per object instead of select and save
+  - catalog of all flow objects and flow groups: "Mappings" shows the mapped objects or groups per management and lets the admin choose another leading one
+  - above the list, the page shows for which managements an update waits or runs, and when the last one finished or failed; once it finished, the page reloads; a failed check of the progress is retried
+  - after a mapping (also when resolving duplicates), the affected managements are synchronized again once no mapping was saved for 2 minutes, at the latest 10 minutes after the first one, also if the flow sync after imports is off; "Update flow data now" starts the sync of all managements at once; with the flow sync enabled, every management is synchronized once after the middleware starts
+  - alert per management (code 91, source flowSync) with the number of blocked rules and objects and the 5 objects blocking the most rules, written only when this changes; it replaces the previous one, and is acknowledged when no rule is blocked any more; replaces the info entry under Monitoring > All
+  - middleware log: start and end of each run and of each management with its duration and whether it was requested in Settings > Flow; one summary line per management (info), one line per object with example rules (debug)
+  - database: new tables flow.sync_skip_cause, flow.sync_skip_cause_rule, flow.sync_request and flow.sync_status
+- Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
+  - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
+  - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
   basis of the Guardicore integration (issue #4949): label keys and values, a label change history
@@ -293,20 +309,6 @@
   - the pager shows the total number of matching tickets; the count is cached and only queried again when the task type/state dropdowns or a column filter changes
   - the state column shows an icon for each default workflow state
 - dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
-- flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)
-  - Settings > Flow > Network, Service and Time Objects: a table of the blocking objects per management, most blocked rules first, with reason, number of blocked rules, number of rules only this object blocks, status ("not mapped", "mapped, rules follow with the next flow sync", "cannot be mapped") and the blocked rules; objects that cannot be mapped can be hidden; all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
-  - "Assign to existing" maps the object to an existing custom object with matching technical data (for services the same protocol); "Create new" opens the custom object dialog with the object selected for its management and its name, and objects with the same name and technical data in other managements selected as suggestions; time objects without start and end can now be mapped as well
-  - new list of the custom objects per page with their mapped objects per management; "Mappings" shows which object leads in each management (flow_active, gives the name), and lets the admin choose another leading object or remove a wrong mapping
-  - duplicate objects: one "Make leading" button per object instead of select and save
-  - catalog of all flow objects and flow groups: "Mappings" shows the mapped objects or groups per management and lets the admin choose another leading one
-  - above the list, the page shows for which managements an update waits or runs, and when the last one finished or failed; once it finished, the page reloads; a failed check of the progress is retried
-  - after a mapping (also when resolving duplicates), the affected managements are synchronized again once no mapping was saved for 2 minutes, at the latest 10 minutes after the first one, also if the flow sync after imports is off; "Update flow data now" starts the sync of all managements at once; with the flow sync enabled, every management is synchronized once after the middleware starts
-  - alert per management (code 91, source flowSync) with the number of blocked rules and objects and the 5 objects blocking the most rules, written only when this changes; it replaces the previous one, and is acknowledged when no rule is blocked any more; replaces the info entry under Monitoring > All
-  - middleware log: start and end of each run and of each management with its duration and whether it was requested in Settings > Flow; one summary line per management (info), one line per object with example rules (debug)
-  - database: new tables flow.sync_skip_cause, flow.sync_skip_cause_rule, flow.sync_request and flow.sync_status
-- Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
-  - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
-  - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 
 ## 9.9.7 - 30.11.2026
 

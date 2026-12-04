@@ -381,6 +381,18 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqPlannerEditMode"), JsonPropertyName("reqPlannerEditMode")]
         public PlannerEditMode ReqPlannerEditMode { get; set; } = PlannerEditMode.Classic;
 
+        /// <summary>Whether the list view of the planning starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqPlannerListWithRequestTasks"), JsonPropertyName("reqPlannerListWithRequestTasks")]
+        public bool ReqPlannerListWithRequestTasks { get; set; } = true;
+
+        /// <summary>Whether the list view of the implementation starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqImplementerListWithRequestTasks"), JsonPropertyName("reqImplementerListWithRequestTasks")]
+        public bool ReqImplementerListWithRequestTasks { get; set; } = false;
+
+        /// <summary>Whether the list view of the review starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqReviewerListWithRequestTasks"), JsonPropertyName("reqReviewerListWithRequestTasks")]
+        public bool ReqReviewerListWithRequestTasks { get; set; } = false;
+
         [JsonProperty("reqImplementerEditMode"), JsonPropertyName("reqImplementerEditMode")]
         public ImplementerEditMode ReqImplementerEditMode { get; set; } = ImplementerEditMode.Classic;
 

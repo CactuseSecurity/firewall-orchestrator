@@ -424,6 +424,10 @@ namespace FWO.Test
                     Assert.That(ownerCheckbox.HasAttribute("checked"), Is.True);
                     Assert.That(plannerMode, Is.Not.Null);
                     Assert.That(implementationMode, Is.Not.Null);
+                    // the list start is only offered next to a list view
+                    Assert.That(wrapper.FindAll("#cbx_planning_list_with_request_tasks"), Is.Empty);
+                    Assert.That(wrapper.FindAll("#cbx_implementation_list_with_request_tasks"), Is.Empty);
+                    Assert.That(wrapper.FindAll("#cbx_review_list_with_request_tasks"), Has.Count.EqualTo(1));
                     Assert.That(reviewMode, Is.Not.Null);
                     Assert.That(fourEyes.HasAttribute("checked"), Is.True);
                     Assert.That(wrapper.Markup, Does.Contain("sel_approval_edit_mode"));

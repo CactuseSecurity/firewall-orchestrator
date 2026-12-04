@@ -136,6 +136,7 @@
                         <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
                             WfHandler="WfHandler" States="States" Phase="Phase"
                             ListView="@(userConfig.ReqPlannerEditMode == PlannerEditMode.ListView)"
+                            ListStartsWithRequestTasks="userConfig.ReqPlannerListWithRequestTasks"
                             OfferedActions="offeredActions" PerformTicketAction="PerformAction"
                             CanPromoteTicket="@CanShowTicketPromotionButton()"
                             ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
@@ -165,6 +166,7 @@
                         <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
                             WfHandler="WfHandler" States="States" Phase="Phase" ReadOnlyContent="true"
                             ShowImplementedRules="UseReviewDetailsView" ListView="@ImplementationListView"
+                            ListStartsWithRequestTasks="ImplementationListStartsWithRequestTasks"
                             OfferedActions="offeredActions" PerformTicketAction="PerformAction"
                             CanPromoteTicket="@CanShowTicketPromotionButton()"
                             ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
@@ -330,6 +332,10 @@
         && !IsReadOnlyDisplay;
     private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView || UseImplementationDetailsView
         || UseReviewDetailsView;
+    /// <summary>Whether the list view of the implementation or review starts with the request tasks, as configured for the phase.</summary>
+    private bool ImplementationListStartsWithRequestTasks => UseReviewDetailsView
+        ? userConfig.ReqReviewerListWithRequestTasks
+        : userConfig.ReqImplementerListWithRequestTasks;
     /// <summary>Whether the implementation or review view shows the tasks as table rows instead of cards.</summary>
     private bool ImplementationListView => UseReviewDetailsView
         ? userConfig.ReqReviewerEditMode == ReviewerEditMode.ListView
@@ -448,12 +454,24 @@
             && (CheckPromoteTicket() || CanSaveTicketChangesForApprovalView());
     }
 
+    /// <summary>
+    /// Returns whether the requester's save is offered: for a ticket edited in the request phase. In the approval the approver
+    /// saves the changes allowed to approvers instead (see <see cref="CanSaveTicketChanges"/>), in the later phases the
+    /// ticket is only promoted.
+    /// </summary>
     private bool CanShowClassicTicketSaveButton()
     {
-        return WfHandler.EditTicketMode
+        return EditsTicketFreely
             && !UseTaskDetailsView
             && WfHandler.CanPromoteTicketInCurrentPhase();
     }
+
+    /// <summary>
+    /// Whether the ticket fields may be edited without restriction: in edit mode of the request phase. The later phases open
+    /// tickets in edit mode too, but the approver may only change the fields allowed to approvers, and planners,
+    /// implementers and reviewers only change the state and comment.
+    /// </summary>
+    private bool EditsTicketFreely => WfHandler.EditTicketMode && Phase == WorkflowPhases.request;
 
     private bool Cancel()
     {
@@ -691,9 +709,13 @@
         }
         // A locked ticket still allows header metadata edits; the lock protects request-task content and structure.
         return ApproverAllowedChangesAccess.CanEditTicketField(GetApproverAllowedChanges(), Phase == WorkflowPhases.approval,
-            WfHandler.EditTicketMode, WfHandler.ReadOnlyMode, fieldKey);
+            EditsTicketFreely, WfHandler.ReadOnlyMode, fieldKey);
     }
 
+    /// <summary>
+    /// Returns whether the approver's save is offered: in the classic approval, if ticket fields are allowed to be changed by
+    /// approvers. Without such fields the approver promotes the ticket by the state change instead.
+    /// </summary>
     private bool CanSaveTicketChanges()
     {
         if (UseTaskDetailsView || IsReadOnlyDisplay || !WfHandler.CanPromoteTicketInCurrentPhase())
@@ -701,7 +723,7 @@
             return false;
         }
         return ApproverAllowedChangesAccess.CanSaveTicketChanges(GetApproverAllowedChanges(), Phase == WorkflowPhases.approval,
-            WfHandler.EditTicketMode, WfHandler.ReadOnlyMode);
+            EditsTicketFreely, WfHandler.ReadOnlyMode);
     }
 
     private ApproverAllowedChangesConfig GetApproverAllowedChanges()

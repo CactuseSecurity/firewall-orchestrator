@@ -15,6 +15,7 @@
                     AddImplementationTask="OpenImplementationTaskCreation"
                     DeleteImplementationTask="OpenDeleteConfirmation"
                     PerformRequestTaskAction="PerformRequestTaskGroupAction" ReadOnlyContent="ReadOnlyContent"
+                    StartWithRequestTasks="ListStartsWithRequestTasks"
                     ShowImplementedRules="ShowImplementedRules"
                     AccessTaskButtons="ElementDisplayToggle" />
             </CascadingValue>
@@ -128,9 +129,11 @@
     /// <summary>
     /// Shows the tickets of the implementation or review phase: all tasks are read-only and implementation tasks are neither
     /// created nor deleted; the configured actions stay available, also for implementation tasks whose request task left the
-    /// phase. The list view starts with the implementation tasks only.
+    /// phase.
     /// </summary>
     [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>Whether the list view starts with all tasks or with the implementation tasks only, as configured for the phase.</summary>
+    [Parameter] public bool ListStartsWithRequestTasks { get; set; } = true;
     /// <summary>Shows the uids of the implemented rules of rule implementation tasks (review phase).</summary>
     [Parameter] public bool ShowImplementedRules { get; set; }
 

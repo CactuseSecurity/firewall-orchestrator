@@ -246,39 +246,69 @@
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="planning_edit_mode" TooltipKey="H5576c" LabelFor="dropdown-input-sel_planning_edit_mode">
-            <div class="settings-input-md">
-                <Dropdown Id="sel_planning_edit_mode" ElementType="PlannerEditMode"
-                          @bind-SelectedElement="configData!.ReqPlannerEditMode"
-                          ElementToString="PlannerEditModeText"
-                          Elements="Enum.GetValues<PlannerEditMode>()">
-                    <ElementTemplate Context="mode">
-                        @(PlannerEditModeText(mode))
-                    </ElementTemplate>
-                </Dropdown>
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_planning_edit_mode" ElementType="PlannerEditMode"
+                              @bind-SelectedElement="configData!.ReqPlannerEditMode"
+                              ElementToString="PlannerEditModeText"
+                              Elements="Enum.GetValues<PlannerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(PlannerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqPlannerEditMode == PlannerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_planning_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqPlannerListWithRequestTasks" />
+                        <label for="cbx_planning_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="implementation_edit_mode" TooltipKey="H5576g" LabelFor="dropdown-input-sel_implementation_edit_mode">
-            <div class="settings-input-md">
-                <Dropdown Id="sel_implementation_edit_mode" ElementType="ImplementerEditMode"
-                          @bind-SelectedElement="configData!.ReqImplementerEditMode"
-                          ElementToString="ImplementerEditModeText"
-                          Elements="Enum.GetValues<ImplementerEditMode>()">
-                    <ElementTemplate Context="mode">
-                        @(ImplementerEditModeText(mode))
-                    </ElementTemplate>
-                </Dropdown>
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_implementation_edit_mode" ElementType="ImplementerEditMode"
+                              @bind-SelectedElement="configData!.ReqImplementerEditMode"
+                              ElementToString="ImplementerEditModeText"
+                              Elements="Enum.GetValues<ImplementerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(ImplementerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqImplementerEditMode == ImplementerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_implementation_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqImplementerListWithRequestTasks" />
+                        <label for="cbx_implementation_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="review_edit_mode" TooltipKey="H5576e" LabelFor="dropdown-input-sel_review_edit_mode">
-            <div class="settings-input-md">
-                <Dropdown Id="sel_review_edit_mode" ElementType="ReviewerEditMode"
-                          @bind-SelectedElement="configData!.ReqReviewerEditMode"
-                          ElementToString="ReviewerEditModeText"
-                          Elements="Enum.GetValues<ReviewerEditMode>()">
-                    <ElementTemplate Context="mode">
-                        @(ReviewerEditModeText(mode))
-                    </ElementTemplate>
-                </Dropdown>
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_review_edit_mode" ElementType="ReviewerEditMode"
+                              @bind-SelectedElement="configData!.ReqReviewerEditMode"
+                              ElementToString="ReviewerEditModeText"
+                              Elements="Enum.GetValues<ReviewerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(ReviewerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqReviewerEditMode == ReviewerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_review_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqReviewerListWithRequestTasks" />
+                        <label for="cbx_review_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="reqReviewFourEyes" TooltipKey="H5576f" LabelFor="cbx_review_four_eyes">

@@ -39,9 +39,14 @@
     [Parameter] public Func<IReadOnlyList<WfReqTask>, WfStateAction, Task> PerformRequestTaskAction { get; set; } = (_, _) => Task.CompletedTask;
     /// <summary>
     /// Shows the tasks of the implementation or review phase: all tasks are read-only and implementation tasks are neither
-    /// created nor deleted; the configured actions stay available. The list starts with the implementation tasks only.
+    /// created nor deleted; the configured actions stay available.
     /// </summary>
     [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>
+    /// Whether the list starts with all tasks or with the implementation tasks only, as configured for the phase; the user
+    /// switches between both in the list.
+    /// </summary>
+    [Parameter] public bool StartWithRequestTasks { get; set; } = true;
     /// <summary>Shows the uids of the implemented rules next to the rule columns (review phase).</summary>
     [Parameter] public bool ShowImplementedRules { get; set; }
     /// <summary>Buttons for the access tasks (e.g. the element display toggle), shown in the top bar of the access table.</summary>
@@ -69,13 +74,12 @@
     });
 
     /// <summary>
-    /// Starts the implementation and the review with only the implementation tasks, as they are worked on; the planning starts
-    /// with all tasks. Loads
-    /// the rule actions, trackings and protocols displayed for implementation tasks.
+    /// Starts with all tasks or with the implementation tasks only, as configured for the phase. Loads the rule actions,
+    /// trackings and protocols displayed for implementation tasks.
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
-        if (ReadOnlyContent)
+        if (!StartWithRequestTasks)
         {
             mode = PlanningTaskListMode.ImplementationTasks;
         }

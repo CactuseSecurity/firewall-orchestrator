@@ -91,13 +91,16 @@ internal sealed class UiReviewDetailsViewTest
     }
 
     /// <summary>Renders the view; the review shows read-only content with the implemented rules.</summary>
+    /// <param name="listStartsWithRequestTasks">Whether the list view starts with all tasks; by default as configured by
+    /// default: the planning with all tasks, the implementation and the review with the implementation tasks only.</param>
     internal static IRenderedComponent<PlanningDetailsView> RenderView(BunitContext context, WfHandler handler, bool listView,
-        bool readOnlyContent, bool showImplementedRules)
+        bool readOnlyContent, bool showImplementedRules, bool? listStartsWithRequestTasks = null)
     {
         return context.Render<PlanningDetailsView>(parameters => parameters
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.ListView, listView)
             .Add(parameter => parameter.ReadOnlyContent, readOnlyContent)
+            .Add(parameter => parameter.ListStartsWithRequestTasks, listStartsWithRequestTasks ?? !readOnlyContent)
             .Add(parameter => parameter.ShowImplementedRules, showImplementedRules)
             .Add(parameter => parameter.Phase, handler.Phase)
             .Add(parameter => parameter.WfHandler, handler)
@@ -182,20 +185,23 @@ internal sealed class UiReviewDetailsViewTest
         });
     }
 
-    [TestCase(true, PlanningTaskListMode.ImplementationTasks)]
-    [TestCase(false, PlanningTaskListMode.AllTasks)]
-    public async Task ListView_StartsWithOnlyTheImplementationTasksInTheReview(bool reviewMode, PlanningTaskListMode expectedMode)
+    [TestCase(WorkflowPhases.review, false, PlanningTaskListMode.ImplementationTasks)]
+    [TestCase(WorkflowPhases.review, true, PlanningTaskListMode.AllTasks)]
+    [TestCase(WorkflowPhases.planning, true, PlanningTaskListMode.AllTasks)]
+    [TestCase(WorkflowPhases.planning, false, PlanningTaskListMode.ImplementationTasks)]
+    public async Task ListView_StartsWithTheTasksConfiguredForThePhase(WorkflowPhases phase, bool withRequestTasks, PlanningTaskListMode expectedMode)
     {
         await using BunitContext context = CreateContext();
-        WfHandler handler = CreateHandler(reviewMode ? WorkflowPhases.review : WorkflowPhases.planning, kStateInPhase);
+        WfHandler handler = CreateHandler(phase, kStateInPhase);
+        bool review = phase == WorkflowPhases.review;
 
-        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, reviewMode, reviewMode);
+        IRenderedComponent<PlanningDetailsView> cut = RenderView(context, handler, listView: true, review, review, withRequestTasks);
         PlanningTaskListView listView = cut.FindComponent<PlanningTaskListView>().Instance;
 
         Assert.Multiple(() =>
         {
             Assert.That(UiRequestWorkflowTest.GetMember<PlanningTaskListMode>(listView, "mode"), Is.EqualTo(expectedMode));
-            Assert.That(cut.FindAll($"{kAccessTable} tr.planning-task-list-impl-row"), reviewMode ? Is.Empty : Is.Not.Empty);
+            Assert.That(cut.FindAll($"{kAccessTable} tr.planning-task-list-impl-row"), withRequestTasks ? Is.Not.Empty : Is.Empty);
         });
     }
 

@@ -206,11 +206,93 @@ internal sealed class UiDisplayTicketRenderTest
         });
     }
 
+    [TestCase(Roles.Approver, false)]
+    [TestCase(Roles.Requester, true)]
+    public async Task ClassicApproval_ApproverSavesTheTicketFieldsAllowedToApprovers(string role, bool disabled)
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(role);
+        userConfig.ReqAllowedChangesByApprover = $"{{\"TicketFields\":[\"{WorkflowEditableFieldKeys.Priority}\"]}}";
+        await using BunitContext context = CreateContext(userConfig, role);
+        WfHandler handler = CreateHandler(userConfig, WorkflowPhases.approval);
+        handler.PrioList = [new WfPriority { NumPrio = 1, Name = "high" }];
+        int resets = 0;
+        IRenderedComponent<DisplayTicket> dialog = RenderTicket(context, handler, WorkflowPhases.approval, resetParent: () => { resets++; return Task.CompletedTask; });
+
+        bool priorityEditable = dialog.FindComponents<Dropdown<WfPriority>>().Count == 1;
+        bool reasonReadOnly = dialog.Find("textarea").HasAttribute("readonly");
+        AngleSharp.Dom.IElement save = Buttons(dialog, userConfig, "save_promote").Single();
+        bool saveDisabled = save.HasAttribute("disabled");
+        if (!disabled)
+        {
+            await save.ClickAsync(new());
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(priorityEditable, Is.True);
+            Assert.That(reasonReadOnly, Is.True);
+            Assert.That(saveDisabled, Is.EqualTo(disabled));
+            Assert.That(Buttons(dialog, userConfig, "change_state"), Is.Empty);
+            Assert.That(resets, Is.EqualTo(disabled ? 0 : 1));
+        });
+    }
+
+    [Test]
+    public async Task ClassicApproval_ApproverPromotesTheTicketWithoutAllowedTicketFields()
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Approver);
+        await using BunitContext context = CreateContext(userConfig, Roles.Approver);
+        WfHandler handler = CreateHandler(userConfig, WorkflowPhases.approval);
+        handler.PrioList = [new WfPriority { NumPrio = 1, Name = "high" }];
+
+        IRenderedComponent<DisplayTicket> dialog = RenderTicket(context, handler, WorkflowPhases.approval);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dialog.FindComponents<Dropdown<WfPriority>>(), Is.Empty);
+            Assert.That(dialog.Find("textarea").HasAttribute("readonly"), Is.True);
+            Assert.That(Buttons(dialog, userConfig, "save_promote"), Is.Empty);
+            Assert.That(Buttons(dialog, userConfig, "change_state").Single().HasAttribute("disabled"), Is.False);
+        });
+    }
+
+    [TestCase(WorkflowPhases.planning, Roles.Planner, true)]
+    [TestCase(WorkflowPhases.implementation, Roles.Implementer, false)]
+    [TestCase(WorkflowPhases.review, Roles.Reviewer, false)]
+    public async Task LaterPhases_OnlyPromoteAndCommentTheTicket(WorkflowPhases phase, string role, bool commentInTicket)
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(role);
+        userConfig.ReqTicketFieldVisibility = "{\"comments\":true}";
+        await using BunitContext context = CreateContext(userConfig, role);
+        WfHandler handler = CreateHandler(userConfig, phase);
+        handler.PrioList = [new WfPriority { NumPrio = 1, Name = "high" }];
+        IRenderedComponent<DisplayTicket> dialog = RenderTicket(context, handler, phase);
+
+        bool titleReadOnly = dialog.Find("#ticketTitle").HasAttribute("readonly");
+        bool deadlineReadOnly = dialog.FindAll("input[type=date]").Count == 0;
+        AngleSharp.Dom.IElement promote = Buttons(dialog, userConfig, "change_state").Single();
+        bool promoteEnabled = !promote.HasAttribute("disabled");
+        await promote.ClickAsync(new());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(titleReadOnly, Is.True);
+            Assert.That(dialog.FindComponents<Dropdown<WfPriority>>(), Is.Empty);
+            Assert.That(deadlineReadOnly, Is.True);
+            Assert.That(dialog.Find("textarea").HasAttribute("readonly"), Is.True);
+            Assert.That(Buttons(dialog, userConfig, "save_promote"), Is.Empty);
+            Assert.That(promoteEnabled, Is.True);
+            Assert.That(handler.DisplayPromoteTicketMode, Is.True);
+            Assert.That(Buttons(dialog, userConfig, "add_comment"), Has.Count.EqualTo(commentInTicket ? 1 : 0));
+        });
+    }
+
     [Test]
     public async Task PlanningPhase_HostsThePlanningView()
     {
         UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Planner);
         userConfig.ReqPlannerEditMode = PlannerEditMode.ListView;
+        userConfig.ReqPlannerListWithRequestTasks = false;
         await using BunitContext context = CreateContext(userConfig, Roles.Planner);
         WfHandler handler = CreateHandler(userConfig, WorkflowPhases.planning);
 
@@ -221,8 +303,31 @@ internal sealed class UiDisplayTicketRenderTest
         {
             Assert.That(view.Instance.Parameters.Get(planning => planning.ListView), Is.True);
             Assert.That(view.Instance.Parameters.Get(planning => planning.Phase), Is.EqualTo(WorkflowPhases.planning));
+            Assert.That(view.Instance.Parameters.Get(planning => planning.ListStartsWithRequestTasks), Is.False);
             Assert.That(dialog.FindComponents<Stub<DisplayReqTaskTable>>(), Is.Empty);
         });
+    }
+
+    [TestCase(WorkflowPhases.implementation, true)]
+    [TestCase(WorkflowPhases.implementation, false)]
+    [TestCase(WorkflowPhases.review, true)]
+    [TestCase(WorkflowPhases.review, false)]
+    public async Task ImplementationAndReview_StartTheListWithTheTasksConfiguredForThePhase(WorkflowPhases phase, bool withRequestTasks)
+    {
+        string role = phase == WorkflowPhases.review ? Roles.Reviewer : Roles.Implementer;
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(role);
+        userConfig.ReqImplementerEditMode = ImplementerEditMode.ListView;
+        userConfig.ReqReviewerEditMode = ReviewerEditMode.ListView;
+        // the setting of the other phase must not count
+        userConfig.ReqImplementerListWithRequestTasks = phase == WorkflowPhases.implementation ? withRequestTasks : !withRequestTasks;
+        userConfig.ReqReviewerListWithRequestTasks = phase == WorkflowPhases.review ? withRequestTasks : !withRequestTasks;
+        await using BunitContext context = CreateContext(userConfig, role);
+        WfHandler handler = CreateHandler(userConfig, phase);
+
+        IRenderedComponent<DisplayTicket> dialog = RenderTicket(context, handler, phase);
+
+        Assert.That(dialog.FindComponent<Stub<PlanningDetailsView>>().Instance.Parameters.Get(view => view.ListStartsWithRequestTasks),
+            Is.EqualTo(withRequestTasks));
     }
 
     [TestCase(ImplementerEditMode.Classic)]

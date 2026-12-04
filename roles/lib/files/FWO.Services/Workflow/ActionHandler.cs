@@ -6,6 +6,7 @@ using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using FWO.Services.RulePositioning;
+using NetTools;
 using RestSharp;
 using System.Text.Json;
 
@@ -675,11 +676,18 @@ namespace FWO.Services.Workflow
             }
 
             BundleTasksActionParams bundleParams = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
-            List<NetworkZone> networkZones = await LoadBundleNetworkZones(bundleParams);
+            List<NetworkZone> networkZones = await LoadBundleNetworkZones(action, bundleParams);
+            Dictionary<string, List<IPAddressRange>> catalogGroupRanges = networkZones.Count > 0
+                ? await ResolveBundleCatalogGroups(action.Name, ticket.Tasks)
+                : [];
             RequestTaskBundler bundler = new();
-            LogUnresolvedCleanZoneTasks(action, ticket.Tasks, bundleParams, networkZones, bundler);
+            List<long> unresolvedTaskIds = bundler.FindTasksWithUnresolvedCleanZones(ticket.Tasks, bundleParams.CleanZones, networkZones, catalogGroupRanges);
+            if (unresolvedTaskIds.Count > 0)
+            {
+                Log.WriteWarning("Bundle Tasks", BuildUnresolvedCleanZoneTasksWarning(action.Name, unresolvedTaskIds));
+            }
             Dictionary<long, string> bundleAssignments = bundler.BuildBundleAssignments(ticket.Tasks, bundleParams.BundleType,
-                bundleParams.CleanZones, networkZones);
+                bundleParams.CleanZones, networkZones, catalogGroupRanges);
             foreach (WfReqTask reqTask in ticket.Tasks.Where(task => task.Id > 0))
             {
                 string currentBundleId = reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
@@ -718,19 +726,6 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Logs clean-zone bundling candidates whose source or destination IPs do not resolve to configured zones.
-        /// </summary>
-        private static void LogUnresolvedCleanZoneTasks(WfStateAction action, IEnumerable<WfReqTask> requestTasks,
-            BundleTasksActionParams bundleParams, List<NetworkZone> networkZones, RequestTaskBundler bundler)
-        {
-            List<long> unresolvedTaskIds = bundler.FindTasksWithUnresolvedCleanZones(requestTasks, bundleParams.CleanZones, networkZones);
-            if (unresolvedTaskIds.Count > 0)
-            {
-                Log.WriteWarning("Bundle Tasks", BuildUnresolvedCleanZoneTasksWarning(action.Name, unresolvedTaskIds));
-            }
-        }
-
-        /// <summary>
         /// Builds the warning for clean-zone bundling candidates without resolved source or destination zones.
         /// </summary>
         private static string BuildUnresolvedCleanZoneTasksWarning(string actionName, IEnumerable<long> unresolvedTaskIds)
@@ -739,24 +734,35 @@ namespace FWO.Services.Workflow
                 + $"{string.Join(", ", unresolvedTaskIds)} because source or destination IPs could not be resolved to configured matrix zones.";
         }
 
-        private async Task<List<NetworkZone>> LoadBundleNetworkZones(BundleTasksActionParams bundleParams)
+        /// <summary>
+        /// Loads the zones clean-zone bundling compares: the zones of the designated zone matrix, the same matrix the
+        /// task lists, rule positioning and path analysis resolve zones with.
+        /// </summary>
+        /// <param name="action">The executed bundle action.</param>
+        /// <param name="bundleParams">Parameters of the action.</param>
+        /// <returns>The zones of the designated zone matrix; empty without clean-zone bundling or without that matrix. With clean
+        /// zones on, no zones means no task can be bundled.</returns>
+        private async Task<List<NetworkZone>> LoadBundleNetworkZones(WfStateAction action, BundleTasksActionParams bundleParams)
         {
-            if (!bundleParams.CleanZones || bundleParams.PolicyId == null || bundleParams.PolicyId <= 0)
+            if (!bundleParams.CleanZones)
             {
                 return [];
             }
 
-            CompliancePolicy? policy = await apiConnection.SendQueryAsync<CompliancePolicy>(ComplianceQueries.getPolicyById, new { id = bundleParams.PolicyId.Value });
-            int? matrixId = policy?.Criteria
-                .FirstOrDefault(criterion => criterion.Content.CriterionType == CriterionType.Matrix.ToString())
-                ?.Content.Id;
-            if (matrixId == null || matrixId <= 0)
+            int matrixId = wfHandler.userConfig.DesignatedZoneMatrixId;
+            if (matrixId <= 0)
             {
-                Log.WriteWarning("Bundle Tasks", $"Clean-zone bundling policy {bundleParams.PolicyId.Value} has no matrix criterion.");
+                Log.WriteWarning("Bundle Tasks", $"Task bundling action '{action.Name}' bundles no tasks: clean zones need a designated zone matrix, but none is set.");
                 return [];
             }
 
-            return await apiConnection.SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId.Value }) ?? [];
+            List<NetworkZone> zones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
+                NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId }) ?? [];
+            if (zones.Count == 0)
+            {
+                Log.WriteWarning("Bundle Tasks", $"Task bundling action '{action.Name}' bundles no tasks: clean zones need zones, but the designated zone matrix {matrixId} has none.");
+            }
+            return zones;
         }
 
         /// <summary>Whether a person triggered the action by a button instead of a state change.</summary>

@@ -4,6 +4,8 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Data.Workflow;
+using FWO.Logging;
+using FWO.Middleware.Client;
 
 namespace FWO.Ui.Services;
 
@@ -35,12 +37,6 @@ internal sealed class ApprovalTaskDetailsLookupService
                 ProtocolDisplayHelper.GetSelectableProtocols(protocols),
                 ProtocolDisplayHelper.ParseProtocolNames(context.UserConfig.ReducedProtocolSetProtocols),
                 context.UserConfig.ReducedProtocolSet);
-            if (context.UserConfig.DesignatedZoneMatrixId > 0)
-            {
-                state.NetworkZones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
-                    NetworkZoneQueries.getNetworkZonesForMatrix,
-                    new { criterionId = context.UserConfig.DesignatedZoneMatrixId }) ?? [];
-            }
         }
         catch
         {
@@ -49,6 +45,31 @@ internal sealed class ApprovalTaskDetailsLookupService
             state.Trackings = [];
             state.IpProtocols = [];
             state.SelectableIpProtocols = [];
+        }
+        state.ZoneLookup = new();
+        await ResolveMissingZonesAsync();
+    }
+
+    /// <summary>
+    /// Resolves the zones of the designated zone matrix for the address ranges of the ticket that are not known yet.
+    /// The middleware resolves them, as the workflow roles may not read the zone matrix. Without a designated zone
+    /// matrix or a middleware client no zones are shown.
+    /// </summary>
+    internal async Task ResolveMissingZonesAsync()
+    {
+        MiddlewareClient? middlewareClient = context.WfHandler.MiddlewareClient;
+        if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null)
+        {
+            return;
+        }
+        try
+        {
+            await state.ZoneLookup.ResolveMissingAsync(middlewareClient, context.WfHandler.ActTicket.Tasks);
+        }
+        catch (Exception exception)
+        {
+            // The zone columns are informational; the ticket stays usable without them.
+            Log.WriteError("Zone Resolution", "The zones of the ticket's address ranges could not be resolved.", exception);
         }
     }
 

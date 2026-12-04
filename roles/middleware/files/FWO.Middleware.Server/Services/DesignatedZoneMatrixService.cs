@@ -5,6 +5,7 @@ using FWO.Compliance.RulePositioning;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.NetworkTopology;
+using FWO.Data.Middleware;
 using FWO.Data.RulePositioning;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -69,6 +70,45 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
             .ThenBy(zone => zone.Id)
             .Select(MapDesignatedZoneResponse)
             .ToList();
+    }
+
+    /// <summary>
+    /// Returns the zones of the designated zone matrix each address block of the request lies in, fully or partly: one
+    /// entry per address block and zone, filtered and ordered by address index, zone name and zone id. Only persisted
+    /// zones are returned, never their ranges; an address block in no zone has no entry.
+    /// </summary>
+    /// <param name="request">The validated request.</param>
+    /// <returns>The zone assignments; empty if no designated zone matrix is configured.</returns>
+    public async Task<List<AddressZoneResponse>> ResolveAddressZonesAsync(ResolveAddressZonesRequest request)
+    {
+        List<IPAddressRange> ranges = PathAnalysisService.ToRanges(request.Addresses, ResolveAddressZonesValidationSchema.kAddressesPath);
+        List<NetworkZone> zones = ranges.Count == 0 ? [] : await LoadDesignatedZoneMatrixZonesAsync();
+        List<AddressZoneResponse> assignments = [];
+        for (int index = 0; index < ranges.Count && zones.Count > 0; index++)
+        {
+            List<NetworkZone> resolvedZones = NetworkZoneResolver.ResolveZones(
+                [ranges[index]],
+                zones,
+                globalConfig.AutoCalculateInternetZone,
+                globalConfig.GetText("internet_local_zone"));
+            assignments.AddRange(resolvedZones
+                .Where(IsPersistedMatrixZone)
+                .Select(zone => new AddressZoneResponse { AddressIndex = index, ZoneId = zone.Id, ZoneName = zone.Name }));
+        }
+
+        return [.. assignments
+            .Where(assignment => MatchesFilter(assignment, request.Options.Filter))
+            .OrderBy(assignment => assignment.AddressIndex)
+            .ThenBy(assignment => assignment.ZoneName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(assignment => assignment.ZoneId)];
+    }
+
+    private static bool MatchesFilter(AddressZoneResponse assignment, ResolveAddressZonesFilter? filter)
+    {
+        return filter == null
+            || ((filter.AddressIndex == null || filter.AddressIndex == assignment.AddressIndex)
+                && (filter.ZoneId == null || filter.ZoneId == assignment.ZoneId)
+                && (filter.ZoneName == null || string.Equals(filter.ZoneName, assignment.ZoneName, StringComparison.OrdinalIgnoreCase)));
     }
 
     private async Task<List<NetworkZone>> LoadDesignatedZoneMatrixZonesAsync()

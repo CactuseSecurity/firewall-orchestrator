@@ -294,6 +294,27 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Resolves the zones of the designated zone matrix that address blocks lie in, with the rights of the middleware
+        /// server, reading every page of the result.
+        /// </summary>
+        /// <param name="addresses">Address blocks, at most <see cref="ResolveAddressZonesParameters.kMaxAddresses"/>.</param>
+        /// <returns>One entry per address block and zone; the address index refers to the position in <paramref name="addresses"/>.</returns>
+        public virtual async Task<RestResponse<List<AddressZoneResponse>>> ResolveAddressZones(List<ResolveAddressZonesAddress> addresses)
+        {
+            return await ExecuteAllPagesAsync<AddressZoneResponse>(offset =>
+            {
+                ResolveAddressZonesParameters parameters = new()
+                {
+                    Addresses = addresses,
+                    Options = new() { Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Compliance/designatedZoneMatrix/resolveAddressZones", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
         /// Resolves the target managements of an object task with the rights of the middleware server.
         /// </summary>
         /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>

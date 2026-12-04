@@ -24,6 +24,7 @@ internal sealed class ApprovalTaskDetailsEditorService
     internal ApprovalTaskDetailsEditorService()
     {
         lookup = new ApprovalTaskDetailsLookupService(context, state);
+        context.ResolveMissingZones = lookup.ResolveMissingZonesAsync;
         metadataEditor = new ApprovalTaskDetailsMetadataEditor(context, state, RefreshAfterEditorOpen, GetTasksToUpdate);
         elementsEditor = new ApprovalTaskDetailsElementsEditor(context, state, RefreshAfterEditorOpen);
         timeObjectEditor = new ApprovalTaskDetailsTimeObjectEditor(
@@ -61,10 +62,10 @@ internal sealed class ApprovalTaskDetailsEditorService
         get => state.AccessElementDisplayMode;
         set => state.AccessElementDisplayMode = value;
     }
-    internal List<NetworkZone> networkZones
+    internal ApprovalTaskZoneLookup zoneLookup
     {
-        get => state.NetworkZones;
-        set => state.NetworkZones = value;
+        get => state.ZoneLookup;
+        set => state.ZoneLookup = value;
     }
     internal List<IpProtocol> ipProtocols
     {
@@ -308,7 +309,7 @@ internal sealed class ApprovalTaskDetailsEditorService
             state.RuleActions,
             state.Trackings,
             state.IpProtocols,
-            state.NetworkZones,
+            state.ZoneLookup,
             state.AccessElementDisplayMode),
         AccessTaskVisibility,
         state.IpProtocols,

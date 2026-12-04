@@ -12,7 +12,6 @@ internal sealed class PlanningTaskListRowBuilderTest
     private static readonly List<RuleAction> kRuleActions = [new RuleAction { Id = 1, Name = "accept" }];
     private static readonly List<Tracking> kTrackings = [new Tracking { Id = 2, Name = "log" }];
     private static readonly List<IpProtocol> kProtocols = [new IpProtocol { Id = 6, Name = "tcp" }];
-    private static readonly List<NetworkZone> kNoZones = [];
     private static readonly Func<WfImplTask, WfReqTask, bool> kEditable = (_, _) => true;
     private static readonly Func<WfImplTask, WfReqTask, bool> kNotEditable = (_, _) => false;
     private static readonly Func<WfImplTask, WfReqTask, string> kNoTimeRestriction = (_, _) => "";
@@ -476,7 +475,7 @@ internal sealed class PlanningTaskListRowBuilderTest
             Managements = [management],
             Devices = [new Device { Id = 8, Name = "Firewall A", Management = management }]
         };
-        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols, kNoZones,
+        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols, new ApprovalTaskZoneLookup(),
             ApprovalTaskElementDisplayMode.Resolved);
         ApprovalTaskViewContext context = new(displayLogic, visibility ?? new AccessTaskFieldVisibilityConfig(), kProtocols, new ApprovalTaskViewActions());
         PlanningImplTaskListActions implActions = new()

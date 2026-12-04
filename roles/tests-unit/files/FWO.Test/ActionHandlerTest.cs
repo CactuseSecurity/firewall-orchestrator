@@ -40,6 +40,7 @@ namespace FWO.Test
             public Dictionary<long, ModellingAppRole> AppRolesById { get; set; } = [];
             public Dictionary<int, ModellingServiceGroup> ServiceGroupsById { get; set; } = [];
             public List<NetworkZone> MatrixNetworkZones { get; set; } = [];
+            public List<int> MatrixIdsQueried { get; } = [];
             public int UpdateNotificationsLastSentAffectedRows { get; set; }
             public List<int> UpdatedNotificationLastSentIds { get; private set; } = [];
             public bool ThrowOnAddAlert { get; set; }
@@ -88,17 +89,6 @@ namespace FWO.Test
                     new ComplianceCriterionWrapper
                     {
                         Content = new ComplianceCriterion { Id = 2, Name = "FailPolicy", CriterionType = nameof(CriterionType.ForbiddenService), Content = "svc-pass" }
-                    }
-                ]
-            };
-            private readonly CompliancePolicy matrixPolicy = new()
-            {
-                Id = 13,
-                Criteria =
-                [
-                    new ComplianceCriterionWrapper
-                    {
-                        Content = new ComplianceCriterion { Id = 1301, Name = "Matrix", CriterionType = nameof(CriterionType.Matrix) }
                     }
                 ]
             };
@@ -251,12 +241,11 @@ namespace FWO.Test
                 if (query == ComplianceQueries.getPolicyById)
                 {
                     int policyId = GetVariable<int>(variables, "id");
-                    return Task.FromResult((T)(object)(policyId == compliantPolicy.Id
-                        ? compliantPolicy
-                        : policyId == matrixPolicy.Id ? matrixPolicy : nonCompliantPolicy));
+                    return Task.FromResult((T)(object)(policyId == compliantPolicy.Id ? compliantPolicy : nonCompliantPolicy));
                 }
                 if (query == NetworkZoneQueries.getNetworkZonesForMatrix)
                 {
+                    MatrixIdsQueried.Add(GetVariable<int>(variables, "criterionId"));
                     return Task.FromResult((T)(object)MatrixNetworkZones);
                 }
                 if (query == FlowQueries.getFlowSyncNwObjects)
@@ -3888,13 +3877,49 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task BundleTasks_WithCleanZones_LoadsPolicyMatrixZonesAndUpdatesBundleIds()
+        public async Task BundleTasks_WithCleanZones_LoadsDesignatedMatrixZonesAndUpdatesBundleIds()
         {
             WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
             WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
             WfReqTask differentZone = CreateBundleRequestTask(3, "10.0.0.1", "10.0.2.1");
             differentZone.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
             WfTicket ticket = CreateTicket(first, second, differentZone);
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new()
+            {
+                MatrixNetworkZones = CreateBundleNetworkZones()
+            };
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
+            // a policy id stored by earlier versions is ignored
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":13}"
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(ComplianceQueries.getPolicyById));
+                Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(apiConn.MatrixIdsQueried, Is.EqualTo(new List<int> { 21 }));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+                Assert.That(differentZone.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_RemovesExistingBundleIds()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            second.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            WfTicket ticket = CreateTicket(first, second);
             ticket.Id = 7;
             ActionHandlerTestApiConn apiConn = new()
             {
@@ -3907,22 +3932,22 @@ namespace FWO.Test
                 ExternalParams = new BundleTasksActionParams
                 {
                     BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 13
+                    CleanZones = true
                 }.ToExternalParams()
             };
 
             await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
 
-            Assert.That(apiConn.Queries, Has.Member(ComplianceQueries.getPolicyById));
-            Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
-            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
-            Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
-            Assert.That(differentZone.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
         }
 
         [Test]
-        public async Task BundleTasks_WithCleanZonesAndPolicyWithoutMatrix_RemovesExistingBundleIds()
+        public async Task BundleTasks_WithCleanZonesAndEmptyDesignatedMatrix_RemovesExistingBundleIds()
         {
             WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
             WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
@@ -3931,24 +3956,49 @@ namespace FWO.Test
             WfTicket ticket = CreateTicket(first, second);
             ticket.Id = 7;
             ActionHandlerTestApiConn apiConn = new();
-            ActionHandler handler = new(apiConn, new WfHandler());
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
             WfStateAction action = new()
             {
                 Name = "Bundle",
-                ExternalParams = new BundleTasksActionParams
-                {
-                    BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 9
-                }.ToExternalParams()
+                ExternalParams = new BundleTasksActionParams { CleanZones = true }.ToExternalParams()
             };
 
             await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
 
-            Assert.That(apiConn.Queries, Has.Member(ComplianceQueries.getPolicyById));
-            Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
-            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
-            Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithoutCleanZones_DoesNotLoadZones()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
+            WfTicket ticket = CreateTicket(first, second);
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new();
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = new BundleTasksActionParams().ToExternalParams()
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+            });
         }
 
         [Test]

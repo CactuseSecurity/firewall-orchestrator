@@ -2,6 +2,11 @@
 
 ## 10.0.1 - 04.12.2026
 
+- workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905)
+  - elements without an address of their own now show the zones of the addresses they stand for: references to object and group tasks of the ticket, groups requested in the ticket by name, and existing groups such as app roles or network areas that are not changed in the ticket; the latter are resolved through the Flow catalog (only groups visible in the request module)
+  - API: new middleware endpoint `POST /api/Compliance/designatedZoneMatrix/resolveAddressZones` (roles admin, auditor and the workflow roles; expensive rate limit; at most 500 address blocks; paged with `options.limit`/`options.offset` and `X-Has-More`); it returns the id and name of the zones each address block lies in, never their ranges
+  - clean-zone task bundling uses the designated zone matrix as well, the same zones the task lists show, including those of such group elements, instead of the first matrix of a policy selected in the bundle action; the policy selection is removed, a stored `policy_id` is ignored and dropped when the action is saved again
+  - clean zones can only be switched on while a designated zone matrix is set, otherwise the bundle action shows a warning; with clean zones on and no designated zone matrix no tasks are bundled
 - workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
   - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
   - the check result label is stored per request task with its own result

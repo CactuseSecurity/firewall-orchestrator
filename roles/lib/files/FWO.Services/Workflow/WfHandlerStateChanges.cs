@@ -131,6 +131,11 @@ namespace FWO.Services.Workflow
         /// <returns>False when the ticket state was not persisted, in particular when the ticket was changed in the meantime.</returns>
         public async Task<bool> PromoteTasksAndTicket(WfStatefulObject ticket)
         {
+            if (IsBlockedByFourEyes(ActTicket))
+            {
+                DisplayFourEyesRefusal();
+                return false;
+            }
             bool emailBundleStarted = false;
             bool emailBundleFlushAttempted = false;
             string? promotionComment = TakeOptComment(ticket);
@@ -144,6 +149,8 @@ namespace FWO.Services.Workflow
                     return false;
                 }
 
+                // the request tasks promoted with the ticket in the planning phase are planned by the user
+                HashSet<long> promotedTaskIds = [.. ActTicket.Tasks.Where(reqTask => reqTask.StateId < targetTicketStateId).Select(reqTask => reqTask.Id)];
                 BeginWorkflowEmailBundle();
                 emailBundleStarted = true;
 
@@ -152,6 +159,8 @@ namespace FWO.Services.Workflow
                 await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 ActTicket.StateId = targetTicketStateId;
                 bool promoted = await UpdateActTicketState();
+                // the request tasks are already stored in their new state, even if the ticket state was not
+                await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
 
                 emailBundleFlushAttempted = true;
                 await FlushWorkflowEmailBundle();
@@ -203,6 +212,11 @@ namespace FWO.Services.Workflow
 
         public async Task PromoteReqTask(WfStatefulObject reqTask, bool setStartedHandler = true)
         {
+            if (IsBlockedByFourEyes(ActTicket))
+            {
+                DisplayFourEyesRefusal();
+                return;
+            }
             try
             {
                 List<WfReqTask> requestTasks = GetBundledRequestTasks(ActReqTask);
@@ -242,6 +256,11 @@ namespace FWO.Services.Workflow
                 reqTask.Start = DateTime.Now;
                 reqTask.CurrentHandler = userConfig.User;
             }
+            else if (setStartedHandler && WorkMakesUserHandler)
+            {
+                // the user promoting the task handles it, even if someone else started it
+                reqTask.CurrentHandler = userConfig.User;
+            }
 
             if (reqTask.Id == ActReqTask.Id)
             {
@@ -260,6 +279,7 @@ namespace FWO.Services.Workflow
             if (Phase == WorkflowPhases.planning)
             {
                 await UpgradeImplTaskStatesToReqTask(reqTask);
+                await RecordPlanner(reqTask);
             }
         }
 
@@ -293,6 +313,11 @@ namespace FWO.Services.Workflow
 
         public async Task PromoteImplTask(WfStatefulObject implTask, NotificationPlaceholderData? placeholderData = null)
         {
+            if (IsBlockedByFourEyes(ActImplTask))
+            {
+                DisplayFourEyesRefusal();
+                return;
+            }
             try
             {
                 ActImplTask.StateId = implTask.StateId;
@@ -783,6 +808,11 @@ namespace FWO.Services.Workflow
             if (requestTaskStateChanged)
             {
                 reqTask.StateId = newReqTaskState;
+                if (WorkMakesUserHandler)
+                {
+                    // the user promoting the ticket handles its promoted tasks; saved with the state
+                    reqTask.CurrentHandler = userConfig.User;
+                }
             }
             List<WfApproval> approvalsToUpdate = GetApprovalsToUpdate(reqTask, reqTaskMatrix, newReqTaskState);
             if (!requestTaskStateChanged && approvalsToUpdate.Count == 0)

@@ -1,0 +1,113 @@
+using FWO.Data.Workflow;
+
+namespace FWO.Services.Workflow
+{
+    /// <summary>
+    /// Four eyes principle of the review phase: if activated, the user who planned a ticket may not review it. The planner of
+    /// a request task is recorded in its additional info (<see cref="AdditionalInfoKeys.Planner"/>) whenever a user works on
+    /// it in the planning phase: starts or continues it, adds, changes or deletes its implementation tasks or promotes it or
+    /// its ticket. So the last planning handler counts, independent of the view used for planning. The current handler of the
+    /// request task is no indicator, as the planning views work on the implementation tasks without taking the request task over.
+    /// </summary>
+    public partial class WfHandler
+    {
+        /// <summary>
+        /// Returns whether the four eyes principle keeps the user from reviewing a ticket: the setting is active, this is the
+        /// review phase, the planning phase is active and the user is the recorded planner of one of the request tasks. The
+        /// engine acting on its own behalf is never kept from it.
+        /// </summary>
+        /// <param name="ticket">The ticket.</param>
+        public bool IsBlockedByFourEyes(WfTicket ticket)
+        {
+            return !SystemContext && IsUserBlockedByFourEyes(ticket);
+        }
+
+        /// <summary>
+        /// Returns whether the four eyes principle keeps the user of the handler from reviewing a ticket, also if the handler
+        /// runs in the system context: the workflow API runs its handler there, but acts on behalf of its caller, whose
+        /// identity it sets as user. A user without dn, e.g. the middleware itself, is never the recorded planner.
+        /// </summary>
+        /// <param name="ticket">The ticket.</param>
+        public bool IsUserBlockedByFourEyes(WfTicket ticket)
+        {
+            return userConfig.ReqReviewFourEyes
+                && Phase == WorkflowPhases.review
+                && MasterStateMatrix.PhaseActive.TryGetValue(WorkflowPhases.planning, out bool planningActive) && planningActive
+                && ticket.Tasks.Any(IsPlannedByCurrentUser);
+        }
+
+        /// <summary>Returns whether the four eyes principle keeps the user from reviewing the ticket of an implementation task.</summary>
+        /// <param name="implTask">The implementation task.</param>
+        public bool IsBlockedByFourEyes(WfImplTask implTask)
+        {
+            WfTicket? ticket = TicketOfImplTask(implTask);
+            return ticket != null && IsBlockedByFourEyes(ticket);
+        }
+
+        /// <summary>
+        /// Returns the ticket of an implementation task: the current ticket if it is the one of the task, else the ticket from
+        /// the ticket list. Without ticket id, e.g. for a task taken from a reloaded ticket, the ticket holding its request task
+        /// is searched; if none is found, the task is regarded as one of the current ticket, so that the check is not skipped.
+        /// </summary>
+        /// <param name="implTask">The implementation task.</param>
+        private WfTicket? TicketOfImplTask(WfImplTask implTask)
+        {
+            if (implTask.TicketId == 0)
+            {
+                if (implTask.ReqTaskId == 0 || ActTicket.Tasks.Any(reqTask => reqTask.Id == implTask.ReqTaskId))
+                {
+                    return ActTicket;
+                }
+                return TicketList.FirstOrDefault(candidate => candidate.Tasks.Any(reqTask => reqTask.Id == implTask.ReqTaskId)) ?? ActTicket;
+            }
+            return ActTicket.Id == implTask.TicketId
+                ? ActTicket
+                : TicketList.FirstOrDefault(candidate => candidate.Id == implTask.TicketId);
+        }
+
+        /// <summary>Returns whether the user is the recorded planner of a request task.</summary>
+        /// <param name="reqTask">The request task.</param>
+        private bool IsPlannedByCurrentUser(WfReqTask reqTask)
+        {
+            return IsAssignedToCurrentUserDn(reqTask.GetAddInfoValue(AdditionalInfoKeys.Planner));
+        }
+
+        /// <summary>
+        /// Records the user as planner of a request task when working on it in the planning phase. The record is written only if
+        /// the planner changes, and always, independent of the setting, so that activating the setting covers the tickets
+        /// already planned. The engine acting on its own behalf plans nothing.
+        /// </summary>
+        /// <param name="reqTask">The request task worked on; the instance in the current ticket is updated as well.</param>
+        private async Task RecordPlanner(WfReqTask reqTask)
+        {
+            string plannerDn = userConfig.User.Dn;
+            if (Phase != WorkflowPhases.planning || SystemContext || ReadOnlyMode || string.IsNullOrWhiteSpace(plannerDn)
+                || IsPlannedByCurrentUser(reqTask))
+            {
+                return;
+            }
+            await SetAddInfoInReqTask(reqTask, AdditionalInfoKeys.Planner, plannerDn);
+            WfReqTask? ticketInstance = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
+            if (ticketInstance != null && !ReferenceEquals(ticketInstance, reqTask))
+            {
+                ticketInstance.SetAddInfo(AdditionalInfoKeys.Planner, plannerDn);
+            }
+        }
+
+        /// <summary>Records the user as planner of several request tasks, see <see cref="RecordPlanner(WfReqTask)"/>.</summary>
+        /// <param name="reqTasks">The request tasks worked on.</param>
+        private async Task RecordPlanner(IEnumerable<WfReqTask> reqTasks)
+        {
+            foreach (WfReqTask reqTask in reqTasks.ToList())
+            {
+                await RecordPlanner(reqTask);
+            }
+        }
+
+        /// <summary>Tells the user that the four eyes principle keeps them from reviewing the ticket.</summary>
+        private void DisplayFourEyesRefusal()
+        {
+            DisplayMessageInUi(null, userConfig.GetText("review_four_eyes"), userConfig.GetText("E5115"), true);
+        }
+    }
+}

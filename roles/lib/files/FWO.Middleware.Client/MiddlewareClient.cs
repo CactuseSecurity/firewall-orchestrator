@@ -125,7 +125,13 @@ namespace FWO.Middleware.Client
             return await ExecutePagedPostAsync<string>("Group/Memberships", parameters);
         }
 
-        public async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
+        /// <summary>Returns the group dns the authenticated user is a member of, reading all pages.</summary>
+        public virtual async Task<RestResponse<List<string>>> GetOwnGroupMemberships()
+        {
+            return await ExecuteAllPagesAsync<string>(offset => BuildPagedGetRequest("Group/OwnMemberships", offset, addEmptyBody: false));
+        }
+
+        public virtual async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
         {
             return await ExecuteAllPagesAsync<GroupGetReturnParameters>(offset => BuildPagedGetRequest("Group", offset, addEmptyBody: false));
         }

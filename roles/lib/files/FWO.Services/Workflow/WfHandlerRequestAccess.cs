@@ -24,11 +24,12 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Checks whether the active ticket may be changed. Without the request restriction this is always the case, as
-        /// the other phases decide on their own who may change a ticket.
+        /// the other phases decide on their own who may change a ticket, except for the four eyes principle of the review
+        /// (see <see cref="IsBlockedByFourEyes(WfTicket)"/>).
         /// </summary>
         public bool CanChangeActTicket()
         {
-            return !RestrictToResponsibleRequests || ActTicket.Editable;
+            return (!RestrictToResponsibleRequests || ActTicket.Editable) && !IsBlockedByFourEyes(ActTicket);
         }
 
         /// <summary>
@@ -51,7 +52,14 @@ namespace FWO.Services.Workflow
             {
                 return true;
             }
-            DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E5114"), true);
+            if (IsBlockedByFourEyes(ActTicket))
+            {
+                DisplayFourEyesRefusal();
+            }
+            else
+            {
+                DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E5114"), true);
+            }
             return false;
         }
 

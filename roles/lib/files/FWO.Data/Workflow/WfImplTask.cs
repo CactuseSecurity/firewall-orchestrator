@@ -38,6 +38,12 @@ namespace FWO.Data.Workflow
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
 
+        /// <summary>
+        /// Uids of the firewall rules found in the imported data as implementation of this task, shown in the review phase.
+        /// Not filled yet: the identification of the implemented rules is still to be defined.
+        /// </summary>
+        public List<string> ImplementedRuleUids { get; set; } = [];
+
 
         public WfImplTask()
         { }
@@ -54,6 +60,7 @@ namespace FWO.Data.Workflow
             RulePosition = implTask.RulePosition?.DeepCopy();
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
+            ImplementedRuleUids = implTask.ImplementedRuleUids;
         }
 
 

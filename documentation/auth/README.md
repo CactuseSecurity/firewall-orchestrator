@@ -221,7 +221,7 @@ whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwne
 `getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
 `getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
 `getImplTaskTargets`, `getAuditProofCriticalChanges`, `Workflow/RequestTaskCompliance`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
-`Compliance/designatedZoneMatrix/zones`, the device specific settings export, import and snapshot endpoints
+`Compliance/designatedZoneMatrix/zones`, `Compliance/designatedZoneMatrix/resolveAddressZones`, the device specific settings export, import and snapshot endpoints
 (`GET DeviceSpecificSettings`, `DeviceSpecificSettings/Import`, `DeviceSpecificSettings/Snapshots`, `Snapshots/List`,
 `GET DeviceSpecificSettings/Snapshots/{id}`), the workflow configuration list, export and import (`WorkflowConfiguration/List`,
 `WorkflowConfiguration/Export`, `WorkflowConfiguration/Import`) and the user, tenant and LDAP lists `GET User`, `User/Get`, `GET Tenant`,
@@ -264,6 +264,7 @@ are ordered:
 | `GET User`, `GET Tenant` | query parameters `limit`, `offset` | id |
 | `GET Group` | query parameters `limit`, `offset` | dn |
 | `GET Compliance/designatedZoneMatrix/zones` | query parameters `limit`, `offset` | zone id |
+| `Compliance/designatedZoneMatrix/resolveAddressZones` | `options.limit`, `options.offset` | address index, zone name, zone id |
 | `DeviceSpecificSettings/Snapshots/List` | `options.limit`, `options.offset` | newest first, then id descending |
 | `WorkflowConfiguration/List` | `options.limit`, `options.offset` | name, id |
 

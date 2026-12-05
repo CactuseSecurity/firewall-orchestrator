@@ -21,6 +21,12 @@ namespace FWO.Basics
         public const string Reviewer = "reviewer";
         public const string WorkflowRolesList = $"{Requester}, {Approver}, {Planner}, {Implementer}, {Reviewer}";
 
+        /// <summary>
+        /// Roles that may resolve address blocks to the zones of the designated zone matrix through the middleware.
+        /// The requester is excluded: the answers narrow down the zone boundaries, which requesting users may not learn.
+        /// </summary>
+        public const string ZoneResolutionRolesList = $"{Admin}, {Auditor}, {Approver}, {Planner}, {Implementer}, {Reviewer}";
+
         // Technical
         public const string MiddlewareServer = "middleware-server";
         public const string Importer = "importer";

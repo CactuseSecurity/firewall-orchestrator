@@ -36,7 +36,7 @@ namespace FWO.Ui.Services
         private readonly List<RuleAction> ruleActions;
         private readonly List<Tracking> trackings;
         private readonly List<IpProtocol> ipProtocols;
-        private readonly List<NetworkZone> networkZones;
+        private readonly ApprovalTaskZoneLookup zoneLookup;
         private readonly ApprovalTaskElementDisplayMode displayMode;
 
         /// <summary>Initializes display logic using the legacy technical/resolved switch.</summary>
@@ -45,12 +45,12 @@ namespace FWO.Ui.Services
         /// <param name="ruleActions">The configured rule actions.</param>
         /// <param name="trackings">The configured tracking options.</param>
         /// <param name="ipProtocols">The configured IP protocols.</param>
-        /// <param name="networkZones">The configured compliance zones.</param>
+        /// <param name="zoneLookup">The zones of the designated zone matrix of the ticket's address ranges.</param>
         /// <param name="technicalRuleView">Whether technical values should be shown.</param>
         public ApprovalTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig,
             List<RuleAction> ruleActions, List<Tracking> trackings, List<IpProtocol> ipProtocols,
-            List<NetworkZone> networkZones, bool technicalRuleView)
-            : this(wfHandler, userConfig, ruleActions, trackings, ipProtocols, networkZones,
+            ApprovalTaskZoneLookup zoneLookup, bool technicalRuleView)
+            : this(wfHandler, userConfig, ruleActions, trackings, ipProtocols, zoneLookup,
                 GetDisplayMode(technicalRuleView))
         {
         }
@@ -61,18 +61,18 @@ namespace FWO.Ui.Services
         /// <param name="ruleActions">The configured rule actions.</param>
         /// <param name="trackings">The configured tracking options.</param>
         /// <param name="ipProtocols">The configured IP protocols.</param>
-        /// <param name="networkZones">The configured compliance zones.</param>
+        /// <param name="zoneLookup">The zones of the designated zone matrix of the ticket's address ranges.</param>
         /// <param name="displayMode">The element display mode.</param>
         public ApprovalTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig,
             List<RuleAction> ruleActions, List<Tracking> trackings, List<IpProtocol> ipProtocols,
-            List<NetworkZone> networkZones, ApprovalTaskElementDisplayMode displayMode)
+            ApprovalTaskZoneLookup zoneLookup, ApprovalTaskElementDisplayMode displayMode)
         {
             this.wfHandler = wfHandler;
             this.userConfig = userConfig;
             this.ruleActions = ruleActions;
             this.trackings = trackings;
             this.ipProtocols = ipProtocols;
-            this.networkZones = networkZones;
+            this.zoneLookup = zoneLookup;
             this.displayMode = displayMode;
         }
 
@@ -199,7 +199,7 @@ namespace FWO.Ui.Services
         public IEnumerable<ApprovalTaskNetworkElementRow> NetworkElementRows(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
             DisplayElements(tasks, field).Select(element => BuildNetworkElementRow(element, field));
 
-        /// <summary>Returns the compliance zones overlapping the ip range of an element.</summary>
+        /// <summary>Returns the zones of the designated zone matrix the ip range of an element lies in.</summary>
         /// <param name="element">The network element.</param>
         public string ZonesOf(WfReqElement element) => Zones(element);
 
@@ -600,19 +600,12 @@ namespace FWO.Ui.Services
             return string.IsNullOrWhiteSpace(zones) ? value : $"{value} ({userConfig.GetText("zone")}: {zones})";
         }
 
+        /// <summary>
+        /// Returns the zones of an element, including those of the object or group it stands for without an address of its own.
+        /// </summary>
         private string Zones(WfReqElement element)
         {
-            var range = element.GetIpRange();
-            if (range == null)
-            {
-                return "";
-            }
-
-            return string.Join(", ", networkZones
-                .Where(zone => zone.IPRanges.Any(zoneRange => IpOperations.RangeOverlapExists(zoneRange, range)))
-                .Select(zone => zone.Name)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct());
+            return string.Join(", ", zoneLookup.ZoneNames(element, wfHandler.ActTicket.Tasks));
         }
 
         private string FormatDate(DateTime date, bool isEndDate)

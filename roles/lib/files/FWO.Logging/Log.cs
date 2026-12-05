@@ -153,7 +153,7 @@ namespace FWO.Logging
             WriteLog("Warning", Title, Text, callerFile, callerLineNumber, ConsoleColor.DarkYellow);
         }
 
-        public static void WriteError(string Title, string? Text = null, Exception? Error = null, string? User = null, string? Role = null, [CallerMemberName] string callerName = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLineNumber = 0)
+        public static void WriteError(string Title, string? Text = null, Exception? Error = null, string? User = null, string? Role = null, [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLineNumber = 0)
         {
             string DisplayText =
                 (User != null ? $"User: {User}, " : "") +
@@ -210,10 +210,9 @@ namespace FWO.Logging
         /// <param name="UserName">The name of the user performing the action.</param>
         /// <param name="UserDN">The distinguished name (DN) of the user.</param>
         /// <param name="WithSeparatorLine">Whether to append a separator line to the log entry. Default is true.</param>
-        /// <param name="callerName">The name of the calling method (automatically supplied).</param>
         /// <param name="callerFile">The file path of the calling method (automatically supplied).</param>
         /// <param name="callerLineNumber">The line number in the source file at which the method is called (automatically supplied).</param>
-        public static void WriteAudit(string Title, string Text, string UserName, string UserDN, bool WithSeparatorLine = true, [CallerMemberName] string callerName = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLineNumber = 0)
+        public static void WriteAudit(string Title, string Text, string UserName, string UserDN, bool WithSeparatorLine = true, [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLineNumber = 0)
         {
             if (!string.IsNullOrEmpty(UserName))
             {

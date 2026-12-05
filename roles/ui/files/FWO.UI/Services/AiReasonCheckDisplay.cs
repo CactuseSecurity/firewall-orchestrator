@@ -22,10 +22,10 @@ namespace FWO.Ui.Services
         public const string kDisclaimerTextKey = "U9048";
 
         /// <summary>Text key of the message for a blank or too long reason.</summary>
-        public const string kInvalidReasonTextKey = "E9032";
+        public const string kInvalidReasonTextKey = "E9046";
 
         /// <summary>Text key of the message for a run waiting for the approval of a tool call.</summary>
-        public const string kInterruptedTextKey = "E9033";
+        public const string kInterruptedTextKey = "E9047";
 
         /// <summary>Text key of the message for a run that ended without an answer.</summary>
         public const string kFailedTextKey = "E9034";

@@ -16,6 +16,7 @@ namespace FWO.Middleware.Client
         private readonly RsaSecurityKey jwtPublicKey;
         private readonly string JwtValidation = "Jwt Validation";
         private readonly string JwtNotValidated = "Jwt was not validated yet.";
+        private const string JwtExpired = "Jwt has expired.";
 
 
         public JwtReader(string jwtString)
@@ -89,6 +90,7 @@ namespace FWO.Middleware.Client
 
                 if (tokenValidationResult.Exception is SecurityTokenExpiredException)
                 {
+                    Log.WriteDebug(JwtValidation, JwtExpired);
                     return new JwtValidationResult
                     {
                         Status = JwtValidationStatus.Expired
@@ -119,6 +121,7 @@ namespace FWO.Middleware.Client
             }
             catch (SecurityTokenExpiredException)
             {
+                Log.WriteDebug(JwtValidation, JwtExpired);
                 return new JwtValidationResult
                 {
                     Status = JwtValidationStatus.Expired

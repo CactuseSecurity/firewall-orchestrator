@@ -50,7 +50,7 @@ main() {
         pip install "${pip_install_options[@]}" -r scripts/requirements.txt || return $?
     fi
     pip install "${pip_install_options[@]}" ansible || return $?
-    ansible-galaxy collection install -r collections/requirements.yml -p collections --force || return $?
+    ansible-galaxy collection install -r installer/collections/requirements.yml -p installer/collections --force || return $?
 }
 
 main "$@"

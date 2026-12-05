@@ -297,6 +297,48 @@ namespace FWO.Data.Workflow
         public bool ConfirmUiMessage { get; set; }
     }
 
+    /// <summary>
+    /// Parameters of the state action "Create external requests" (action type CreateExtRequests).
+    /// </summary>
+    public class CreateExtRequestsActionParams
+    {
+        /// <summary>
+        /// Offered as a button on a ticket or request task: implementation tasks on targets set to manual within the scope
+        /// of the button are written as well, as the person pressing it decides. False (default): the button only starts
+        /// the provisioning like a state does, and tasks on manual targets are waited for. Not used on a state or on an
+        /// implementation task, whose button always writes its task.
+        /// </summary>
+        [JsonPropertyName("write_manual_targets")]
+        public bool WriteManualTargets { get; set; }
+
+        /// <summary>
+        /// Reads the parameters of an action; empty or invalid parameters give the defaults.
+        /// </summary>
+        /// <param name="externalParams">The external parameters stored with the action.</param>
+        public static CreateExtRequestsActionParams FromExternalParams(string externalParams)
+        {
+            if (string.IsNullOrWhiteSpace(externalParams))
+            {
+                return new();
+            }
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<CreateExtRequestsActionParams>(externalParams) ?? new();
+            }
+            catch (System.Text.Json.JsonException exception)
+            {
+                Log.WriteWarning("Create External Requests", $"Configured parameters are invalid JSON. Falling back to defaults. {exception.Message}");
+                return new();
+            }
+        }
+
+        /// <summary>Serializes the parameters to be stored with the action.</summary>
+        public string ToExternalParams()
+        {
+            return System.Text.Json.JsonSerializer.Serialize(this);
+        }
+    }
+
     public class BundleTasksActionParams
     {
         [JsonPropertyName("bundle_type")]

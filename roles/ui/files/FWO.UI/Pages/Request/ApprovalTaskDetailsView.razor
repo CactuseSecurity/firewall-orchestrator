@@ -37,7 +37,7 @@
             @foreach (List<WfReqTask> taskGroup in taskGroups)
             {
                 WfReqTask task = taskGroup[0];
-                @if (IsAccessTask(task) && !accessToggleShown)
+                @if (UsesAccessBody(task) && !accessToggleShown)
                 {
                     accessToggleShown = true;
                     <div class="d-flex justify-content-end mb-3">
@@ -51,7 +51,7 @@
                 <Collapse StartToggled="@(hasAccessTasks && !IsAccessTask(task))" Style="secondary" UseHtmlTitle="true" TitleWithHtml="@TaskHeader(task, taskGroup)">
                     <div class="card-body">
                         <CascadingValue Value="@CreateTaskViewContext()">
-                            @if (IsAccessTask(task))
+                            @if (UsesAccessBody(task))
                             {
                                 <ApprovalTaskAccessBody Task="task" TaskGroup="taskGroup" />
                             }
@@ -225,8 +225,9 @@
             builder.OpenComponent<ApprovalComplianceButton>(126);
             builder.AddComponentParameter(127, nameof(ApprovalComplianceButton.Compliance), compliance.ComplianceOf(taskGroup));
             builder.AddComponentParameter(128, nameof(ApprovalComplianceButton.Loading), compliance.IsLoading);
-            builder.AddComponentParameter(129, nameof(ApprovalComplianceButton.Class), "btn-sm");
-            builder.AddComponentParameter(130, nameof(ApprovalComplianceButton.ShowReasons),
+            builder.AddComponentParameter(129, nameof(ApprovalComplianceButton.Failed), compliance.CheckFailed);
+            builder.AddComponentParameter(130, nameof(ApprovalComplianceButton.Class), "btn-sm");
+            builder.AddComponentParameter(131, nameof(ApprovalComplianceButton.ShowReasons),
                 EventCallback.Factory.Create<ApprovalTaskCompliance>(this, OpenComplianceReasons));
             builder.CloseComponent();
         }
@@ -570,12 +571,14 @@
     /// <summary>
     /// Whether the task group is displayed: with the filter for not allowed access tasks, access tasks are only displayed
     /// if they are not allowed; other tasks are always displayed. Without a configured policy check the filter button
-    /// is not offered, so the filter is ignored and nothing is hidden.
+    /// is not offered, so the filter is ignored and nothing is hidden. If the check failed, nothing is known to be allowed,
+    /// so nothing is hidden either.
     /// </summary>
     private bool IsShown(List<WfReqTask> taskGroup)
     {
         return !showOnlyNotAllowed
             || !compliance.IsConfigured
+            || compliance.CheckFailed
             || taskGroup.Count == 0
             || !IsAccessTask(taskGroup[0])
             || compliance.ComplianceOf(taskGroup)?.IsCompliant == false;
@@ -633,6 +636,10 @@
     /// <summary>Returns whether a task creates, modifies or deletes a group.</summary>
     /// <param name="task">The request task.</param>
     private static bool IsGroupTask(WfReqTask task) => ApprovalTaskDetailsEditorService.IsGroupTask(task);
+
+    /// <summary>Returns whether a task card shows the access task body: for access tasks, and read-only for rule modify and rule delete tasks.</summary>
+    /// <param name="task">The request task.</param>
+    private static bool UsesAccessBody(WfReqTask task) => IsAccessTask(task) || ApprovalTaskListRowBuilder.IsRuleChangeTask(task);
 
     /// <summary>Creates the display logic, visibility and editor callbacks shared by the task cards and the list view.</summary>
     private ApprovalTaskViewContext CreateTaskViewContext()

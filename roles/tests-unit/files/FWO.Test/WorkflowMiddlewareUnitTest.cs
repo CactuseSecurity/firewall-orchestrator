@@ -2733,7 +2733,7 @@ namespace FWO.Test
             PropertyInfo dataProperty = configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("ConfigFile.Data not found.");
             object data = dataProperty.GetValue(null)!;
-            return (string?)data.GetType().GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
+            return (string?)data.GetType().GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
         }
 
         private static void SetApiServerUri(string? apiServerUri)
@@ -2742,7 +2742,7 @@ namespace FWO.Test
             Type? configFileDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic);
             object configData = Activator.CreateInstance(configFileDataType ?? throw new MissingMemberException(configFileType.FullName, "ConfigFileData"))
                 ?? throw new InvalidOperationException("Could not create config file data.");
-            configFileDataType.GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            configFileDataType.GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
                 .SetValue(configData, apiServerUri);
             configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!
                 .SetValue(null, configData);

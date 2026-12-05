@@ -28,6 +28,8 @@ namespace FWO.Services.Workflow
 
     public partial class WfHandler
     {
+        private const string kAutoPromoteLogTitle = "AutoPromote";
+
         public string? WorkflowEmailBundleId { get; private set; }
 
         private void BeginWorkflowEmailBundle()
@@ -79,7 +81,10 @@ namespace FWO.Services.Workflow
                 BeginWorkflowEmailBundle();
                 emailBundleStarted = true;
 
+                // The ticket actions may have run in the middleware and moved the ticket, its request tasks and approvals.
+                await TakeOverStoredStatesOfActTicket();
                 await UpdateRequestTasksFromTicket(approvalComment: promotionComment);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 // In the request phase, task actions execute in middleware and
                 // may promote the task and ticket further. The UI still holds
                 // the pre-action task state here, so deriving the ticket from
@@ -117,6 +122,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Promotes lower request tasks and approvals before persisting the requested ticket state.
+        /// In the planning phase, the implementation tasks are raised to their request task state as well.
         /// </summary>
         /// <remarks>
         /// The request tasks are written before the ticket, so the ticket is first checked to be still in the state this
@@ -143,6 +149,7 @@ namespace FWO.Services.Workflow
 
                 await UpdateRequestTasksFromTicket(targetTicketStateId: targetTicketStateId,
                     approvalComment: promotionComment, storedTicket: storedTicket);
+                await UpgradeImplTaskStatesToReqTasksInPlanning(ActTicket.Tasks);
                 ActTicket.StateId = targetTicketStateId;
                 bool promoted = await UpdateActTicketState();
 
@@ -290,14 +297,7 @@ namespace FWO.Services.Workflow
             {
                 ActImplTask.StateId = implTask.StateId;
                 ActImplTask.CurrentHandler = userConfig.User;
-                if (Phase == WorkflowPhases.implementation && ActImplTask.Stop == null && ActImplTask.StateId >= ActStateMatrix.LowestEndState)
-                {
-                    ActImplTask.Stop = DateTime.Now;
-                }
-                await UpdateActImplTaskState(placeholderData: placeholderData);
-                ResetImplTaskList();
-                await UpdateReqTaskStatesFromActImplTask(placeholderData: placeholderData);
-                await UpdateActTicketStateFromReqTasks(placeholderData: placeholderData);
+                await PersistActImplTaskStateAndCascade(placeholderData);
                 DisplayPromoteImplTaskMode = false;
             }
             catch (Exception exception)
@@ -324,7 +324,7 @@ namespace FWO.Services.Workflow
             }
 
             bool promoted = await ApplyAutoPromotion(statefulObject, scope);
-            Log.WriteDebug("AutoPromote", $"Done for {scope} id {GetStatefulObjectId(statefulObject)} with state {statefulObject.StateId}, promoted: {promoted}.");
+            Log.WriteDebug(kAutoPromoteLogTitle, $"Done for {scope} id {GetStatefulObjectId(statefulObject)} with state {statefulObject.StateId}, promoted: {promoted}.");
             return promoted;
         }
 
@@ -352,7 +352,7 @@ namespace FWO.Services.Workflow
             if (toStateId.HasValue)
             {
                 statefulObject.StateId = toStateId.Value;
-                Log.WriteDebug("AutoPromote", $"Using configured target state {statefulObject.StateId} for {scope} id {GetStatefulObjectId(statefulObject)}.");
+                Log.WriteDebug(kAutoPromoteLogTitle, $"Using configured target state {statefulObject.StateId} for {scope} id {GetStatefulObjectId(statefulObject)}.");
                 return true;
             }
 
@@ -363,7 +363,7 @@ namespace FWO.Services.Workflow
             }
 
             statefulObject.StateId = possibleStates[0];
-            Log.WriteDebug("AutoPromote", $"Using fallback target state {statefulObject.StateId} for {scope} id {GetStatefulObjectId(statefulObject)} from allowed transitions [{string.Join(", ", possibleStates)}].");
+            Log.WriteDebug(kAutoPromoteLogTitle, $"Using fallback target state {statefulObject.StateId} for {scope} id {GetStatefulObjectId(statefulObject)} from allowed transitions [{string.Join(", ", possibleStates)}].");
             return true;
         }
 
@@ -391,10 +391,37 @@ namespace FWO.Services.Workflow
         {
             if (Phase == WorkflowPhases.request)
             {
-                return await PromoteTicket(statefulObject);
+                return await PromoteTicketAndFollowingTasks(statefulObject);
             }
 
             return await PromoteTasksAndTicket(statefulObject);
+        }
+
+        /// <summary>
+        /// Promotes the ticket like a manual promotion in the request phase (see <see cref="PromoteTicketAndTasks"/>): the ticket
+        /// is persisted first, then its request tasks and their pending approvals follow the ticket state.
+        /// </summary>
+        /// <remarks>
+        /// While the ticket is being created only the ticket is promoted: the creation actions of its request tasks run after
+        /// those of the ticket and require the request tasks in their created state. The creating caller lets the request tasks
+        /// follow afterwards (see <see cref="SaveTicket"/>).
+        /// </remarks>
+        /// <returns>False when the ticket state was not persisted.</returns>
+        private async Task<bool> PromoteTicketAndFollowingTasks(WfStatefulObject ticket)
+        {
+            bool ticketBeingCreated = ticket.StateChangedByCreation();
+            if (!await PromoteTicket(ticket))
+            {
+                return false;
+            }
+            if (ticketBeingCreated)
+            {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"Ticket {ActTicket.Id} is being created; its request tasks follow after their creation actions.");
+                return true;
+            }
+            // Further actions may already have moved the ticket on; the request tasks follow its current state.
+            await UpdateRequestTasksFromTicket();
+            return true;
         }
 
         private async Task PromoteRequestTask(WfStatefulObject statefulObject)
@@ -408,6 +435,7 @@ namespace FWO.Services.Workflow
             StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             await UpdateReqTaskAndApprovalStatesFromTicket(ActReqTask, reqTaskMatrix, ActReqTask.StateId);
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler);
+            await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
         }
 
@@ -416,7 +444,33 @@ namespace FWO.Services.Workflow
             SetImplTaskEnv((WfImplTask)statefulObject);
             ActImplTask.StateId = statefulObject.StateId;
             ActImplTask.CurrentHandler = statefulObject.CurrentHandler;
-            await UpdateActImplTaskState();
+            if (ActReqTask.Id != ActImplTask.ReqTaskId)
+            {
+                // Without its request task the state cannot be cascaded, and deriving the ticket from an unrelated request task would be wrong.
+                Log.WriteWarning(kAutoPromoteLogTitle, $"Request task {ActImplTask.ReqTaskId} of implementation task {ActImplTask.Id} could not be resolved; " +
+                    "the request task and ticket states are not updated.");
+                await UpdateActImplTaskState();
+                return;
+            }
+            await PersistActImplTaskStateAndCascade();
+        }
+
+        /// <summary>
+        /// Persists the state of the active implementation task and lets its request task (with bundled request tasks),
+        /// their pending approvals and the ticket follow.
+        /// </summary>
+        private async Task PersistActImplTaskStateAndCascade(NotificationPlaceholderData? placeholderData = null)
+        {
+            if (Phase == WorkflowPhases.implementation && ActImplTask.Stop == null && ActImplTask.StateId >= ActStateMatrix.LowestEndState)
+            {
+                ActImplTask.Stop = DateTime.Now;
+            }
+            await UpdateActImplTaskState(placeholderData: placeholderData);
+            ResetImplTaskList();
+            await UpdateReqTaskStatesFromActImplTask(placeholderData: placeholderData);
+            // Implementation tasks may exist before the approval phase is completed, so their promotion can bypass it.
+            await SyncPendingApprovalsToReqTaskStates(GetBundledRequestTasks(ActReqTask));
+            await UpdateActTicketStateFromReqTasks(placeholderData: placeholderData);
         }
 
         private async Task PromoteApproval(WfApproval approval)
@@ -428,7 +482,7 @@ namespace FWO.Services.Workflow
 
             await SetApprovalEnv(approval, false);
             StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
-            approval.StateId = GetApprovalStateForRequestTask(approval.StateId, approvalTaskMatrix);
+            approval.StateId = approvalTaskMatrix.GetApprovalStateForRequestTask(approval.StateId);
             await ApproveTask(approval);
         }
 
@@ -494,10 +548,10 @@ namespace FWO.Services.Workflow
             StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             int oldStateId = ActApproval.StateId;
             ActApproval.StateId = approvalTaskMatrix.ApprovalLowestEndState > 0
-                ? GetApprovalStateForRequestTask(targetStateId, approvalTaskMatrix)
+                ? approvalTaskMatrix.GetApprovalStateForRequestTask(targetStateId)
                 : targetStateId;
             if (approvalTaskMatrix.ApprovalLowestEndState > 0
-                && ActApproval.StateId >= approvalTaskMatrix.ApprovalLowestEndState)
+                && approvalTaskMatrix.IsApprovalDecision(ActApproval.StateId))
             {
                 ActApproval.ApprovalDate = DateTime.Now;
                 ActApproval.ApproverDn = CurrentUserDn();
@@ -758,21 +812,25 @@ namespace FWO.Services.Workflow
         private async Task UpdateApprovalsFromTicket(List<WfApproval> approvals, WfReqTask reqTask,
             StateMatrix reqTaskMatrix, string? approvalComment)
         {
-            int approvalState = GetApprovalStateForRequestTask(reqTask.StateId, reqTaskMatrix);
+            int approvalState = reqTaskMatrix.GetApprovalStateForRequestTask(reqTask.StateId);
             bool implicitApproval = approvalState == reqTaskMatrix.ApprovalLowestEndState
                 && reqTask.StateId > reqTaskMatrix.ApprovalLowestEndState;
             foreach (WfApproval approval in approvals)
             {
                 approval.StateId = approvalState;
-                if (approval.StateId >= reqTaskMatrix.ApprovalLowestEndState)
+                if (approval.StateId < reqTaskMatrix.ApprovalLowestEndState)
+                {
+                    continue;
+                }
+                if (reqTaskMatrix.IsApprovalDecision(approval.StateId))
                 {
                     approval.ApprovalDate = DateTime.Now;
                     // The comment identifies this as an implicit approval. Keep the
                     // actual initiating user as approver so the approval remains
                     // resolvable and visible in the UI.
                     approval.ApproverDn = CurrentUserDn();
-                    await AddApprovalPromotionComment(approval, approvalComment, implicitApproval);
                 }
+                await AddApprovalPromotionComment(approval, approvalComment, implicitApproval);
             }
         }
 
@@ -805,69 +863,6 @@ namespace FWO.Services.Workflow
                 AuditUnexpectedStateTransition(approval, WfObjectScopes.Approval, reqTaskMatrix);
                 await dbAcc.UpdateApprovalInDb(approval, ActTicket.Id, ActTicket.Requester, triggerActions, storedTicket);
             }
-        }
-
-        private static int GetApprovalStateForRequestTask(int requestTaskState, StateMatrix reqTaskMatrix)
-        {
-            if (requestTaskState < reqTaskMatrix.ApprovalLowestEndState)
-            {
-                return requestTaskState;
-            }
-
-            // Preserve a configured terminal rejection state such as 610. Any
-            // later workflow state (planning, implementation, etc.) maps to
-            // the approval phase's approved end state instead of leaking into
-            // the approval object.
-            if (reqTaskMatrix.Matrix.TryGetValue(requestTaskState, out List<int>? transitions)
-                && transitions.Count > 0
-                && transitions.All(state => state == requestTaskState)
-                && requestTaskState != reqTaskMatrix.ApprovalLowestEndState)
-            {
-                return requestTaskState;
-            }
-
-            return reqTaskMatrix.ApprovalLowestEndState;
-        }
-
-        private async Task AddImplicitApprovalComment(WfApproval approval)
-        {
-            string commentText = userConfig.ReqImplicitApprovalComment;
-            if (string.IsNullOrWhiteSpace(commentText))
-            {
-                return;
-            }
-            await AddApprovalComment(approval, commentText, SystemCommentUser());
-        }
-
-        private static UiUser SystemCommentUser()
-        {
-            return new UiUser
-            {
-                DbId = 0,
-                Name = GlobalConst.kSystemUser,
-                Dn = GlobalConst.kSystemUser
-            };
-        }
-
-        private async Task AddApprovalComment(WfApproval approval, string commentText, UiUser? creator = null)
-        {
-            WfComment comment = new()
-            {
-                Scope = WfObjectScopes.Approval.ToString(),
-                CreationDate = DateTime.Now,
-                Creator = creator ?? userConfig.User,
-                CommentText = commentText
-            };
-
-            if (dbAcc != null && approval.Id > 0)
-            {
-                long commentId = await dbAcc.AddCommentToDb(comment);
-                if (commentId != 0)
-                {
-                    await dbAcc.AssignCommentToApprovalInDb(approval.Id, commentId);
-                }
-            }
-            approval.Comments.Add(new WfCommentDataHelper(comment) { });
         }
 
         private async Task UpdateReqTaskStateFromImplTasks(WfReqTask reqTask, bool triggerActions = true, WfTicket? storedTicket = null,
@@ -917,7 +912,21 @@ namespace FWO.Services.Workflow
 
         private List<WfReqTask> GetBundledRequestTasks(WfReqTask reqTask, int? stateId = null)
         {
-            if (!userConfig.ReqConsiderBundling)
+            return GetBundledRequestTasks(ActTicket.Tasks, reqTask, userConfig.ReqConsiderBundling, stateId);
+        }
+
+        /// <summary>
+        /// Returns the request tasks of the bundle the request task belongs to, including the request task itself.
+        /// </summary>
+        /// <param name="ticketTasks">The request tasks of the ticket of the request task.</param>
+        /// <param name="reqTask">The request task.</param>
+        /// <param name="considerBundling">Whether bundles are considered; otherwise the request task is returned alone.</param>
+        /// <param name="stateId">If set, only the bundled tasks in this state are returned.</param>
+        /// <returns>The bundled request tasks, or only the request task if it belongs to no bundle.</returns>
+        internal static List<WfReqTask> GetBundledRequestTasks(IEnumerable<WfReqTask> ticketTasks, WfReqTask reqTask, bool considerBundling,
+            int? stateId = null)
+        {
+            if (!considerBundling)
             {
                 return [reqTask];
             }
@@ -925,7 +934,7 @@ namespace FWO.Services.Workflow
             string bundleId = reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
             return string.IsNullOrWhiteSpace(bundleId)
                 ? [reqTask]
-                : [.. ActTicket.Tasks.Where(task => task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId
+                : [.. ticketTasks.Where(task => task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId
                     && (!stateId.HasValue || task.StateId == stateId.Value))];
         }
 
@@ -945,22 +954,6 @@ namespace FWO.Services.Workflow
             {
                 // due to actions the impl task may not be assigned
                 ActReqTask.ImplementationTasks.Add(ActImplTask);
-            }
-        }
-
-        private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
-        {
-            if (dbAcc != null)
-            {
-                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
-                // only read the stored ticket when there is something to write, and then only once
-                WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
-                foreach (WfImplTask impltask in tasksToUpgrade)
-                {
-                    impltask.StateId = reqTask.StateId;
-                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
-                }
             }
         }
 

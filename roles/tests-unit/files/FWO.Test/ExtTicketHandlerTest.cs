@@ -666,6 +666,24 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>A wait for a person implementing a request task leaves that task to the person.</summary>
+        [Test]
+        public async Task HandleProgressIgnoresWaitsForAPerson()
+        {
+            ExtTicketHandlerTestApiConn localApiConnection = new() { ExtReqInProgressStateId = kInProgressStateId };
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+            ExternalRequest externalRequest = RequestOfFirstTask(ExtStates.ExtReqInProgress);
+            externalRequest.ExtQueryVariables = "{\"WaitForPerson\":[1],\"ManagementId\":[1]}";
+
+            await handler.HandleProgress(externalRequest);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(localApiConnection.TicketQueryCount, Is.Zero);
+                Assert.That(ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1)?.StateId, Is.Zero);
+            });
+        }
+
         private static long FirstTaskId()
         {
             return ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1)?.Id ?? throw new InvalidOperationException("Request task 1 is missing.");

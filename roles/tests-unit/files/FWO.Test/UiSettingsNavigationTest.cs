@@ -10,7 +10,7 @@ namespace FWO.Test
     internal class UiSettingsNavigationTest
     {
         private const int kSectionCount = 11;
-        private const int kEntryCount = 41;
+        private const int kEntryCount = 42;
         private const string kUnmatchableTerm = "qqzzxx";
 
         private const string kExternalDn = "uid=tester,ou=people,dc=example,dc=org";

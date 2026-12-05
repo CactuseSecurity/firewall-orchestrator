@@ -73,6 +73,9 @@
                 <a class="nav-link" href="/help/settings/modelling/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Modelling"></span> @(userConfig.GetText("modelling_general_settings"))
                 </a>
+                <a class="nav-link" href="/help/settings/labels/?lang=@($"{userConfig.GetUserLanguage()}")">
+                    <span class="@Icons.Role"></span> @(userConfig.GetText("labels"))
+                </a>
                 <a class="nav-link" href="/help/settings/modellingnotifications/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Email"></span> @(userConfig.GetText("notifications"))
                 </a>

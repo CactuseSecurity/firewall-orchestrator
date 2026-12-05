@@ -30,6 +30,9 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
     /// <summary>Rules with the gateways they take effect on, returned for the query of the enforcing gateways.</summary>
     public List<Rule> EnforcingRules { get; } = [];
 
+    /// <summary>Finished firewall writes of the ticket that covered other tasks with a shared rule.</summary>
+    public List<ExternalRequest> SharedRuleWrites { get; } = [];
+
     /// <summary>Modelling connections returned for the query of a connection by id.</summary>
     public List<FWO.Data.Modelling.ModellingConnection> Connections { get; } = [];
 
@@ -92,6 +95,34 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
         return [.. ImportedObjects
             .Where(imported => managementIds.Contains(imported.ManagementId) && objectTypes.Contains(imported.Object.Type.Name))
             .Select(imported => imported.Object)];
+    }
+
+    /// <summary>Additional info of request tasks by id, for getRequestTaskAdditionalInfo.</summary>
+    public Dictionary<long, string> RequestTaskAdditionalInfo { get; } = [];
+
+    /// <summary>Owner ids of request tasks by id, for getRequestTaskAdditionalInfo.</summary>
+    public Dictionary<long, List<int>> RequestTaskOwners { get; } = [];
+
+    /// <summary>Owners with name and external app id, returned for the owners of request tasks; others only have their id.</summary>
+    public List<FwoOwner> Owners { get; } = [];
+
+    /// <summary>App servers by owner id, for getAppServersForOwner.</summary>
+    public Dictionary<int, List<FWO.Data.Modelling.ModellingAppServer>> AppServersByOwner { get; } = [];
+
+    private List<FWO.Data.Modelling.ModellingAppServer> AppServersOfOwner(object? variables)
+    {
+        int appId = RequiredProperty<int>(RequiredVariables(variables), "appId");
+        return [.. AppServersByOwner.GetValueOrDefault(appId, [])];
+    }
+
+    private List<FWO.Data.Workflow.WfReqTask> RequestTasksById(object? variables)
+    {
+        long id = RequiredProperty<long>(RequiredVariables(variables), "id");
+        List<FwoOwnerDataHelper> owners = [.. RequestTaskOwners.GetValueOrDefault(id, [])
+            .Select(ownerId => new FwoOwnerDataHelper { Owner = Owners.Find(owner => owner.Id == ownerId) ?? new() { Id = ownerId } })];
+        return RequestTaskAdditionalInfo.TryGetValue(id, out string? additionalInfo)
+            ? [new() { Id = id, AdditionalInfo = additionalInfo, Owners = owners }]
+            : [];
     }
 
     /// <summary>Optional test hook that can pause a query after it has been recorded and before it is applied.</summary>
@@ -213,12 +244,15 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
             _ when query == RuleQueries.getRuleLayers => RuleLayers.Rules,
             _ when query == RuleQueries.getSectionLinks => RuleLayers.SectionLinks,
             _ when query == RuleQueries.getRuleEnforcingGateways => EnforcingRules,
+            _ when query == ExtRequestQueries.getSharedRuleWritesOfTicket => SharedRuleWrites,
             _ when query == DeviceSpecificSettingsQueries.upsertNode => UpsertNode(variables),
             _ when query == DeviceSpecificSettingsQueries.applyPatch => ApplyPatch(variables),
             _ when query == DeviceSpecificSettingsQueries.deleteOverrides => DeleteOverrides(variables),
             _ when query == ModellingQueries.getConnectionById => ConnectionsById(variables),
             _ when query == ModellingQueries.getNetworkAreas => NetworkAreasByIds(variables),
             _ when query == ObjectQueries.getImportedObjectsOfTypes => ImportedObjectsOfTypes(variables),
+            _ when query == RequestQueries.getRequestTaskAdditionalInfo => RequestTasksById(variables),
+            _ when query == ModellingQueries.getAppServersForOwner => AppServersOfOwner(variables),
             _ when query == MonitorQueries.getOpenAlerts => new List<Alert>(),
             _ when query == MonitorQueries.addAlert => new ReturnIdWrapper(),
             _ => throw new InvalidOperationException("Unexpected device specific settings query.")

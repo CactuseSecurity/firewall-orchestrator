@@ -33,10 +33,10 @@ namespace FWO.Ui.Services
     public sealed class AiSettingsApplyService
     {
         /// <summary>Text of settings in effect.</summary>
-        internal const string kAppliedTextKey = "U5333";
+        internal const string kAppliedTextKey = "U5336";
 
         /// <summary>Text of settings without AI provider.</summary>
-        internal const string kNotConfiguredTextKey = "U5334";
+        internal const string kNotConfiguredTextKey = "U5337";
 
         /// <summary>Text of settings the harness cannot use, followed by its reason.</summary>
         internal const string kInvalidTextKey = "E5369";

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using FWO.Api.Client;
@@ -96,6 +97,13 @@ namespace FWO.Test
         {
             WfHandler wfHandler = new((_, _, _, _) => { }, new ConditionalTextConfig(), new ClaimsPrincipal(), apiConnection,
                 new MiddlewareClient("http://localhost/"), WorkflowPhases.request);
+            // like the initialized handler: a matrix for every task type, which the request tasks following an auto-promoted ticket need
+            FieldInfo? matrixField = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance);
+            StateMatrixDict matrices = (StateMatrixDict)matrixField!.GetValue(wfHandler)!;
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
+            {
+                matrices.Matrices[taskType.ToString()] = new StateMatrix();
+            }
             ActionHandler handler = new(apiConnection, wfHandler, null, true, policyChecker) { Clock = new FixedTimeProvider(kNow) };
             await handler.Init();
             WfTicket checkedTicket = ticket ?? CreateTicket();

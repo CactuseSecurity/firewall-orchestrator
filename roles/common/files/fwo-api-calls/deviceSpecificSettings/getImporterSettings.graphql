@@ -11,7 +11,7 @@ query getImporterSettings($deviceTypeKey: String!, $managementKey: String!) {
     }
   ) {
     node_type
-    values(where: {config_key: {_in: ["importerHostName", "sshLegacyKeyExchange"]}}) {
+    values(where: {config_key: {_in: ["commonServiceRulesetNameFormat", "importerHostName", "sshLegacyKeyExchange"]}}) {
       config_key
       config_value
     }

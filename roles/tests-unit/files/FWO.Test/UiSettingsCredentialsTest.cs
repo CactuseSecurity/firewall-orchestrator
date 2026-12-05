@@ -40,23 +40,6 @@ namespace FWO.Test
         private const int kAiCredentialId = 3;
         private const string kHarnessReason = "The secret of the credential 3 of the AI provider could not be decrypted.";
         private static readonly List<int> kRemainingCredentialIds = [1, 3];
-        private static readonly FieldInfo JwtPublicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingFieldException(typeof(ConfigFile).FullName, "jwtPublicKey");
-
-        private RsaSecurityKey? originalJwtPublicKey;
-
-        [OneTimeSetUp]
-        public void OneTimeSetUp()
-        {
-            originalJwtPublicKey = (RsaSecurityKey?)JwtPublicKeyField.GetValue(null);
-        }
-
-        [OneTimeTearDown]
-        public void OneTimeTearDown()
-        {
-            JwtPublicKeyField.SetValue(null, originalJwtPublicKey);
-        }
-
         [Test]
         public async Task OnInitializedAsync_LoadsCredentialsAndShowsCleanupButtonForAdmin()
         {
@@ -90,17 +73,41 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Refresh_ShowsErrorWhenAccessTokenIsMissing()
+        public async Task Refresh_LoadsCredentialsWhenTokenStoreIsEmpty()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
-            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages, withToken: false);
+            TokenService revokedTokenStore = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
+            await revokedTokenStore.RevokeTokens();
+
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages, revokedTokenStore);
 
             Assert.Multiple(() =>
             {
-                Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0].Title, Is.EqualTo("Fetch credentials"));
-                Assert.That(messages[0].IsError, Is.True);
-                Assert.That(messages[0].Exception, Is.TypeOf<AuthenticationException>());
+                Assert.That(messages, Is.Empty);
+                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentials }));
+                Assert.That(GetMember<List<Credential>>(setup.Component, "credentials"), Has.Count.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task Refresh_LoadsCredentialsWithoutSecretsWhenStoredAccessTokenIsExpired()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            TokenService staleTokenStore = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
+            await staleTokenStore.SetTokenPair(new TokenPair
+            {
+                AccessToken = "expired-access-token",
+                RefreshToken = "",
+                AccessTokenExpires = DateTime.UtcNow.AddHours(-1),
+                RefreshTokenExpires = DateTime.UtcNow.AddHours(-1)
+            });
+
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Auditor, messages, staleTokenStore);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentialsWithoutSecrets }));
             });
         }
 
@@ -534,7 +541,7 @@ namespace FWO.Test
             RecordingCredentialsApiConnection apiConnection,
             string role,
             List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null,
-            bool withToken = true,
+            TokenService? tokenStore = null,
             IAiSettingsRefreshClient? refreshClient = null)
         {
             BunitContext context = new();
@@ -552,12 +559,10 @@ namespace FWO.Test
                 context.Services.AddSingleton(new AiSettingsApplyService(refreshClient ?? CreateRefreshClient(AiSettingsApplyResult.Applied),
                     Substitute.For<IAccessTokenSource>()));
 
-                TokenService tokenService = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
-                if (withToken)
+                if (tokenStore != null)
                 {
-                    await tokenService.SetTokenPair(CreateTokenPair(role));
+                    context.Services.AddSingleton(tokenStore);
                 }
-                context.Services.AddSingleton(tokenService);
 
                 IRenderedComponent<CascadingAuthenticationState> rendered = context.Render<CascadingAuthenticationState>(parameters => parameters
                     .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
@@ -568,14 +573,11 @@ namespace FWO.Test
                         .AddChildContent<SettingsCredentials>()));
 
                 await rendered.InvokeAsync(() => Task.CompletedTask);
-                if (withToken)
+                rendered.WaitForAssertion(() =>
                 {
-                    rendered.WaitForAssertion(() =>
-                    {
-                        SettingsCredentials component = rendered.FindComponent<SettingsCredentials>().Instance;
-                        Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(apiConnection.Credentials.Count));
-                    });
-                }
+                    SettingsCredentials component = rendered.FindComponent<SettingsCredentials>().Instance;
+                    Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(apiConnection.Credentials.Count));
+                });
 
                 return new RenderSetup(context, rendered, rendered.FindComponent<SettingsCredentials>().Instance, apiConnection);
             }
@@ -601,31 +603,6 @@ namespace FWO.Test
             IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
             refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>()).Returns(result);
             return refreshClient;
-        }
-
-        private static TokenPair CreateTokenPair(string role)
-        {
-            using RSA rsa = RSA.Create(2048);
-            RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
-            RsaSecurityKey publicKey = new(rsa.ExportParameters(false));
-            JwtPublicKeyField.SetValue(null, publicKey);
-
-            JwtWriter jwtWriter = new(privateKey);
-            string accessToken = jwtWriter.CreateJWT(new UiUser
-            {
-                Name = "settings-credentials",
-                DbId = 7,
-                Dn = "uid=settings-credentials,ou=people,dc=fworch,dc=internal",
-                Roles = [role]
-            }, TimeSpan.FromHours(1));
-
-            return new TokenPair
-            {
-                AccessToken = accessToken,
-                RefreshToken = "",
-                AccessTokenExpires = DateTime.UtcNow.AddHours(1),
-                RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
-            };
         }
 
         private static void SetMember<T>(object instance, string memberName, T value)

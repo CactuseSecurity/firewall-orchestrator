@@ -105,6 +105,7 @@
       - fworch-create-tables-network_zone.sql
       - fworch-create-tables-logging.sql
       - fworch-create-tables-compliance.sql
+      - fworch-create-tables-labelling.sql
       - fworch-create-constraints.sql
       - fworch-create-foreign-keys.sql
       - fworch-create-indices.sql
@@ -115,6 +116,7 @@
       - fworch-request-config.sql
       - fworch-views-materialized.sql
       - fworch-create-tables-jwt-refresh.sql
+      - fworch-create-tables-installer.sql
     when: installation_mode == "new"
 
   - name: add colors to the database
@@ -165,4 +167,9 @@
 
 - name: create ro db user {{ fwo_db_ro_user }}
   import_tasks: create-ro-user.yml
+  when: installation_mode == "new"
+
+# the creation scripts already contain the changes of every upgrade script up to this version
+- name: record the upgrade scripts a fresh install covers
+  import_tasks: record-fresh-install.yml
   when: installation_mode == "new"

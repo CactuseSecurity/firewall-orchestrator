@@ -145,7 +145,7 @@
     <Footer>
         <div class="btn-group">
             @* Device-visibility save writes tenant_to_management/tenant_to_device; Hasura grants those writes to admin only. *@
-            <ExecutionModeAuthorizeView Roles="admin">
+            <ExecutionModeAuthorizeView Roles="@Roles.Admin">
                 <Authorized>
                     <button type="button" class="btn btn-sm btn-success" @onclick="async () => await LeaveEditDevicesSelectedForTenantMode(cancel:false)" @onclick:preventDefault>@(userConfig.GetText("save"))</button>
                 </Authorized>

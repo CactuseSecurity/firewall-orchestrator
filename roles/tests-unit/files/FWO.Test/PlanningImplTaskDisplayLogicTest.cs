@@ -430,7 +430,7 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         };
         WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [timeObjectTask, referencingTask, namedTask] } };
         PlanningImplTaskDisplayLogic logic = CreateLogic(handler);
-        ApprovalTaskDisplayLogic requestLogic = new(handler, new SimulatedUserConfig(), [], [], [], [], false);
+        ApprovalTaskDisplayLogic requestLogic = new(handler, new SimulatedUserConfig(), [], [], [], new ApprovalTaskZoneLookup(), false);
         AccessTaskFieldVisibilityConfig visible = new();
         WfImplTask unnamedImplTask = new()
         {

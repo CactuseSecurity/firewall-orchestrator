@@ -118,14 +118,13 @@ namespace FWO.Test
             SetMember(component, "ActAction", action);
             SetMember(component, "selectedBundleTaskType", BundleTaskType.TwoOutOfThree);
             SetMember(component, "cleanBundleZones", true);
-            SetMember(component, "selectedBundlePolicy", new CompliancePolicy { Id = 12, Name = "Zone policy" });
 
             await InvokeAsync(component, "UpdateExternalParams");
 
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.BundleType, Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(parameters.CleanZones, Is.True);
-            Assert.That(parameters.PolicyId, Is.EqualTo(12));
+            Assert.That(action.ExternalParams, Does.Not.Contain("policy_id"));
         }
 
         [Test]
@@ -146,19 +145,16 @@ namespace FWO.Test
         public async Task BundleTasks_OnParametersSet_LoadsExternalParams()
         {
             EditActionBundleTasks component = new();
-            List<CompliancePolicy> policies = [new() { Id = 12, Name = "Zone policy" }];
             WfStateAction action = new()
             {
-                ExternalParams = new BundleTasksActionParams { BundleType = BundleTaskType.TwoOutOfThree, CleanZones = true, PolicyId = 12 }.ToExternalParams()
+                ExternalParams = new BundleTasksActionParams { BundleType = BundleTaskType.TwoOutOfThree, CleanZones = true }.ToExternalParams()
             };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", policies);
 
             await InvokeAsync(component, "OnParametersSet");
 
             Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.SameAs(policies[0]));
         }
 
         [Test]
@@ -196,45 +192,54 @@ namespace FWO.Test
             {
                 ExternalParams = ""
             };
-            CompliancePolicy existingPolicy = new() { Id = 9, Name = "Old policy" };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", new List<CompliancePolicy> { existingPolicy });
             SetMember(component, "selectedBundleTaskType", BundleTaskType.TwoOutOfThree);
             SetMember(component, "cleanBundleZones", true);
-            SetMember(component, "selectedBundlePolicy", existingPolicy);
 
             await InvokeAsync(component, "OnParametersSet");
 
             Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.False);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.BundleType, Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(parameters.CleanZones, Is.False);
-            Assert.That(parameters.PolicyId, Is.Null);
         }
 
         [Test]
-        public async Task BundleTasks_OnParametersSet_WhenPolicyIsMissing_KeepsSelectionNull()
+        public async Task BundleTasks_OnParametersSet_WithStoredPolicyId_IgnoresItAndDropsItOnSave()
         {
             EditActionBundleTasks component = new();
             WfStateAction action = new()
             {
-                ExternalParams = new BundleTasksActionParams
-                {
-                    BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 77
-                }.ToExternalParams()
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":77}"
             };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", new List<CompliancePolicy> { new() { Id = 12, Name = "Zone policy" } });
 
             await InvokeAsync(component, "OnParametersSet");
+            await InvokeAsync(component, "OnConfirmMessageChanged", new ChangeEventArgs { Value = "true" });
 
-            Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
-            Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
+                Assert.That(action.ExternalParams, Does.Not.Contain("policy_id"));
+                Assert.That(BundleTasksActionParams.FromExternalParams(action.ExternalParams).CleanZones, Is.True);
+            });
+        }
+
+        [TestCase(5, false, true)]
+        [TestCase(0, false, false)]
+        [TestCase(0, true, true)]
+        public void BundleTasks_CleanZonesSelectable_NeedsDesignatedMatrixUnlessAlreadyOn(int matrixId, bool cleanZones, bool expectedSelectable)
+        {
+            EditActionBundleTasks component = new();
+            SetMember(component, "userConfig", new SimulatedUserConfig { DesignatedZoneMatrixId = matrixId });
+            SetMember(component, "cleanBundleZones", cleanZones);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "CleanZonesSelectable"), Is.EqualTo(expectedSelectable));
+                Assert.That(GetMember<bool>(component, "DesignatedZoneMatrixSet"), Is.EqualTo(matrixId > 0));
+            });
         }
 
         [Test]
@@ -263,22 +268,6 @@ namespace FWO.Test
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.CleanZones, Is.True);
-        }
-
-        [Test]
-        public async Task BundleTasks_OnPolicyChanged_NullClearsPolicyAndUpdatesParams()
-        {
-            EditActionBundleTasks component = new();
-            WfStateAction action = new();
-            CompliancePolicy selectedPolicy = new() { Id = 12, Name = "Zone policy" };
-            SetMember(component, "ActAction", action);
-            SetMember(component, "selectedBundlePolicy", selectedPolicy);
-
-            await InvokeAsync(component, "OnPolicyChanged", new object?[] { null });
-
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
-            BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
-            Assert.That(parameters.PolicyId, Is.Null);
         }
 
         [Test]

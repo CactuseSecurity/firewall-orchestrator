@@ -226,7 +226,7 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
             [new RuleAction { Id = 3, Name = "allow" }],
             [new Tracking { Id = 4, Name = "log" }],
             [],
-            [],
+            new ApprovalTaskZoneLookup(),
             false);
 
         Assert.Multiple(() =>

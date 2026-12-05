@@ -15,6 +15,8 @@
   - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
   - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)
   - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
+  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the

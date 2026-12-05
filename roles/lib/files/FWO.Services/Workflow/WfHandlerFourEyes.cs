@@ -72,35 +72,37 @@ namespace FWO.Services.Workflow
             return IsAssignedToCurrentUserDn(reqTask.GetAddInfoValue(AdditionalInfoKeys.Planner));
         }
 
-        /// <summary>
-        /// Records the user as planner of a request task when working on it in the planning phase. The record is written only if
-        /// the planner changes, and always, independent of the setting, so that activating the setting covers the tickets
-        /// already planned. The engine acting on its own behalf plans nothing.
-        /// </summary>
+        /// <summary>Records the user as planner of a request task, see <see cref="RecordPlanner(IEnumerable{WfReqTask})"/>.</summary>
         /// <param name="reqTask">The request task worked on; the instance in the current ticket is updated as well.</param>
-        private async Task RecordPlanner(WfReqTask reqTask)
+        private Task RecordPlanner(WfReqTask reqTask) => RecordPlanner([reqTask]);
+
+        /// <summary>
+        /// Records the user as planner of request tasks when working on them in the planning phase. The record is written only
+        /// for the tasks whose planner changes, and always, independent of the setting, so that activating the setting covers
+        /// the tickets already planned. The engine acting on its own behalf plans nothing. The stored ticket is read once per
+        /// ticket for all its tasks, not once per task, as a promotion may record the planner of many tasks.
+        /// </summary>
+        /// <param name="reqTasks">The request tasks worked on; their instances in the current ticket are updated as well.</param>
+        private async Task RecordPlanner(IEnumerable<WfReqTask> reqTasks)
         {
             string plannerDn = userConfig.User.Dn;
-            if (Phase != WorkflowPhases.planning || SystemContext || ReadOnlyMode || string.IsNullOrWhiteSpace(plannerDn)
-                || IsPlannedByCurrentUser(reqTask))
+            if (Phase != WorkflowPhases.planning || SystemContext || ReadOnlyMode || string.IsNullOrWhiteSpace(plannerDn))
             {
                 return;
             }
-            await SetAddInfoInReqTask(reqTask, AdditionalInfoKeys.Planner, plannerDn);
-            WfReqTask? ticketInstance = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
-            if (ticketInstance != null && !ReferenceEquals(ticketInstance, reqTask))
+            List<WfReqTask> newlyPlannedTasks = [.. reqTasks.Where(reqTask => !IsPlannedByCurrentUser(reqTask))];
+            if (newlyPlannedTasks.Count == 0)
             {
-                ticketInstance.SetAddInfo(AdditionalInfoKeys.Planner, plannerDn);
+                return;
             }
-        }
-
-        /// <summary>Records the user as planner of several request tasks, see <see cref="RecordPlanner(WfReqTask)"/>.</summary>
-        /// <param name="reqTasks">The request tasks worked on.</param>
-        private async Task RecordPlanner(IEnumerable<WfReqTask> reqTasks)
-        {
-            foreach (WfReqTask reqTask in reqTasks.ToList())
+            await SetAddInfoInReqTasks(newlyPlannedTasks, AdditionalInfoKeys.Planner, plannerDn);
+            foreach (WfReqTask reqTask in newlyPlannedTasks)
             {
-                await RecordPlanner(reqTask);
+                WfReqTask? ticketInstance = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
+                if (ticketInstance != null && !ReferenceEquals(ticketInstance, reqTask))
+                {
+                    ticketInstance.SetAddInfo(AdditionalInfoKeys.Planner, plannerDn);
+                }
             }
         }
 

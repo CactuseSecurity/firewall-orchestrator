@@ -683,6 +683,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Auch die Implementierungsphase bietet die Karten- und die Listenansicht des Reviews (neue Einstellung &quot;Anzeigemodus Implementierung&quot;): Alle Auftr&auml;ge sind schreibgesch&uuml;tzt, die konfigurierten Aktionen bleiben verf&uuml;gbar. Implementierte Regeln werden noch nicht angezeigt, und es gibt kein Vier-Augen-Prinzip.</li>
     <li>Die Listenansichten von Planung, Implementierung und Review k&ouml;nnen jeweils mit allen Auftr&auml;gen oder nur den Implementierungs-Auftr&auml;gen starten (Option &quot;Mit Antrags-Auftr&auml;gen starten&quot; neben dem Anzeigemodus).</li>
     <li>Implementierungs- und Review-Seite: Die Ansicht (Tickets oder Implementierungs-Auftr&auml;ge) und die Filter nach Eigent&uuml;mer (nur bei eigent&uuml;merbasiertem Workflow), Gateway und Bearbeiter werden getrennt gew&auml;hlt; die Filter gelten gemeinsam f&uuml;r beide Ansichten. Die Seiten starten mit den Tickets. Die Implementierungs-Auftr&auml;ge werden nur angeboten, wenn die Phase Aufgaben einzeln weiterschaltet. Alle meine Eigent&uuml;mer zeigt genau die Tickets und Auftr&auml;ge der einzelnen Eigent&uuml;mer. Die Liste der Implementierungs-Auftr&auml;ge zeigt nur Auftr&auml;ge, die die Phase erreicht haben, und ber&uuml;cksichtigt die Phasen-Sichtbarkeit nach Ticketstatus.</li>
+    <li>Tickets, die f&uuml;r einen Eigent&uuml;mer registriert sind (z.B. von der Modellierung angelegt), werden auf der Implementierungs- und Review-Seite auch dann bei diesem Eigent&uuml;mer und unter &quot;Alle meine Eigent&uuml;mer&quot; angezeigt, wenn keiner ihrer Auftr&auml;ge ihm geh&ouml;rt.</li>
+    <li>Ticket-Dialog im klassischen Modus: Nur in der Antragsphase sind die Ticketfelder frei &auml;nderbar (&quot;Speichern + Status &auml;ndern&quot; f&uuml;r Antragsteller). In der Genehmigung &auml;ndert der Genehmiger nur die unter &quot;Erlaubte &Auml;nderungen durch Genehmiger&quot; freigegebenen Ticketfelder und speichert sie mit &quot;Speichern + Status &auml;ndern&quot;; sind keine freigegeben, schaltet er das Ticket mit &quot;Status &auml;ndern&quot; weiter. Planer, Implementierer und Reviewer &auml;ndern die Ticketfelder nicht mehr, sondern schalten das Ticket mit &quot;Status &auml;ndern&quot; weiter und kommentieren.</li>
     <li>Vier-Augen-Prinzip im Review (neue Einstellung): Der Planer eines Tickets kann dieses nicht reviewen, sieht es aber weiterhin. Mir zugeordnet ber&uuml;cksichtigt nun auch die Gruppen des Benutzers (neuer REST-Aufruf <code>Group/OwnMemberships</code>).</li>
     <li>Der Bearbeiter eines Antrags-Auftrags bleibt aktuell: Wer ihn ab der Genehmigungsphase &auml;ndert, seine Implementierungs-Auftr&auml;ge bearbeitet oder ihn oder sein Ticket weiterschaltet, wird sein Bearbeiter, auch in der Karten- und Listenansicht.</li>
     <li>B&uuml;ndel werden auch in der Ticket-&Uuml;bersicht und in angezeigten Tickets der Antragsphase als ein Auftrag dargestellt und in der Ticketliste sowie im Ticket-Report und seinen Exporten als ein Auftrag gez&auml;hlt.</li>
@@ -740,6 +742,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>The implementation phase offers the card view and the list view of the review as well (new setting &quot;Implementation display mode&quot;): all tasks are read-only, the configured actions remain available. Implemented rules are not shown yet, and there is no four eyes principle.</li>
     <li>The list views of planning, implementation and review can each be set to start with all tasks or with the implementation tasks only (option &quot;Start with request tasks&quot; next to the display mode).</li>
     <li>Implementation and review pages: the view (tickets or implementation tasks) and the filters by owner (only in an owner based workflow), gateway and handler are selected separately; the filters apply together to both views. The pages start with the tickets. The implementation tasks are only offered if the phase promotes individual tasks. All my owners shows exactly the tickets and tasks of the single owners. The implementation task list only shows tasks that have reached the phase and regards the phase visibility by ticket state.</li>
+    <li>Tickets registered for an owner (e.g. created by the modelling) are shown on the implementation and review pages for that owner and under &quot;All my owners&quot; also if none of their tasks belongs to it.</li>
+    <li>Ticket dialog in classic mode: only in the request phase the ticket fields can be changed freely (&quot;Save + Promote&quot; for requesters). In the approval the approver changes only the ticket fields enabled under &quot;Allowed changes by approver&quot; and saves them with &quot;Save + Promote&quot;; if none are enabled, the approver promotes the ticket with &quot;Change state&quot;. Planners, implementers and reviewers no longer change the ticket fields, they promote the ticket with &quot;Change state&quot; and comment.</li>
     <li>Four eyes principle in review (new setting): the planner of a ticket cannot review it, but still sees it. Assigned to me now also regards the groups of the user (new REST call <code>Group/OwnMemberships</code>).</li>
     <li>The handler of a request task stays current: from the approval phase on, whoever changes it, works on its implementation tasks or promotes it or its ticket becomes its handler, also in the card and list views.</li>
     <li>Bundles are also displayed as one task in the ticket overview and in displayed tickets of the request phase, and counted as one task in the ticket list as well as in the ticket report and its exports.</li>
@@ -9252,6 +9256,7 @@ INSERT INTO txt VALUES ('H6944', 'German',  'Die Workflow-REST-API stellt lesend
         <li>Bei <code>getTicket</code> schr&auml;nkt der Filter nur die zur&uuml;ckgegebenen Request Tasks ein. Filterbar sind alle einfachen Felder eines Tasks, z.B. <code>id</code>, <code>taskNumber</code>, <code>taskType</code>, <code>stateId</code>, <code>state</code>, <code>requestAction</code>, <code>managementId</code> oder <code>targetBeginDate</code>. Schlie&szlig;t der Filter alle Tasks aus, wird das Ticket mit leerer Task-Liste geliefert.</li>
         <li><code>state</code> enth&auml;lt den internen Workflow-Status, <code>status</code> den Status, den auch <code>/api/flow/getRequestStatus</code> meldet (bevorzugt der externe Statusname).</li>
         <li>Zeitstempel werden ohne Offset in der Uhrzeit der Installation geliefert, da die zugrunde liegenden Spalten keine Zeitzone speichern.</li>
+        <li>Bei <code>getTicket</code> enth&auml;lt <code>requesterName</code> den beim Anlegen des Tickets &uuml;bergebenen Antragsteller (&quot;Name (Id)&quot; bzw. das &uuml;bergebene der beiden), wie ihn der Ticket-Dialog anzeigt, und nur ohne einen solchen den Benutzernamen des Antragstellers. Der gespeicherte Antragsteller steht in <code>requesterDn</code>.</li>
         <li>Bei <code>getTicket</code> sind Request Tasks und Implementierungs-Tasks nach Task-Nummer sortiert, Elemente, Genehmigungen und Eigent&uuml;mer nach ihrer Id und Kommentare nach Erstellungszeit (&auml;lteste zuerst). Die Reihenfolge ist damit bei wiederholten Abfragen stabil.</li>
         <li>Ung&uuml;ltige Requests werden mit 400 beantwortet, eine unbekannte <code>ticketId</code> mit 404. Beide liefern alle gefundenen Fehler gemeinsam im Format <code>{"errors": [{"path": "options.filter.taskType", "message": "..."}]}</code>.</li>
     </ul>
@@ -9273,6 +9278,7 @@ INSERT INTO txt VALUES ('H6944', 'English', 'The Workflow REST API provides read
         <li>For <code>getTicket</code> the filter only restricts the returned request tasks. Every simple field of a task can be filtered, e.g. <code>id</code>, <code>taskNumber</code>, <code>taskType</code>, <code>stateId</code>, <code>state</code>, <code>requestAction</code>, <code>managementId</code> or <code>targetBeginDate</code>. If the filter excludes every task, the ticket is returned with an empty task list.</li>
         <li><code>state</code> holds the internal workflow state, <code>status</code> the status that <code>/api/flow/getRequestStatus</code> reports as well (the external state name where one is mapped).</li>
         <li>Timestamps are returned without an offset on the wall clock of the installation, because the underlying columns store no time zone.</li>
+        <li>For <code>getTicket</code>, <code>requesterName</code> holds the requestor delivered when the ticket was created (&quot;name (id)&quot;, or whichever of both was given), as the ticket dialog shows it, and only without one the user name of the requester. The stored requester is in <code>requesterDn</code>.</li>
         <li>For <code>getTicket</code>, request tasks and implementation tasks are ordered by task number, elements, approvals and owners by their id, and comments by creation time (oldest first), so repeated calls return the same order.</li>
         <li>Invalid requests are answered with 400, an unknown <code>ticketId</code> with 404. Both report every detected error together in the format <code>{"errors": [{"path": "options.filter.taskType", "message": "..."}]}</code>.</li>
     </ul>
@@ -9911,7 +9917,7 @@ INSERT INTO txt VALUES ('H8313', 'German',  'Genehmigungen (Rolle: approver), vo
     Der Workflow kann einen verpflichtenden Genehmigungsschritt vorsehen, bevor der Antrag weiter bearbeitet werden kann (<a href="/help/settings/statematrix">Status-Matrix</a>).
     Beim erstmaligen Speichern des Antrags wird automatisch pro Auftrag ein Genehmigungsobjekt angelegt.
     Konfigurierbar &uuml;ber <a href="/help/workflow/actions">Aktionen</a> k&ouml;nnen in beliebigen Phasen weitere Genehmigungen angefordert werden.
-    Der Genehmiger kann das Ticket und die Auftr&auml;ge nicht mehr inhaltlich ver&auml;ndern, lediglich einen neuen Status setzen und Kommentare hinzuf&uuml;gen.
+    Der Genehmiger kann das Ticket und die Auftr&auml;ge nicht mehr inhaltlich ver&auml;ndern, lediglich einen neuen Status setzen und Kommentare hinzuf&uuml;gen; ausgenommen sind die unter <a href="/help/settings/workflowcustomizing">Erlaubte &Auml;nderungen durch Genehmiger</a> freigegebenen Felder. Freigegebene Ticketfelder speichert er im klassischen Modus mit &quot;Speichern + Status &auml;ndern&quot;, sonst schaltet er das Ticket mit &quot;Status &auml;ndern&quot; weiter.
     Hinzu kommen gegebenenfalls weitere vorkonfigurierte eingeblendete Aktionen.
     Ein Auftrag gilt dann als genehmigt, wenn alle einzelnen Genehmigungen den entsprechenden Status erreicht haben. Danach kann der Genehmiger keine &Auml;nderungen mehr vornehmen.
 ');
@@ -9919,14 +9925,14 @@ INSERT INTO txt VALUES ('H8313', 'English', 'Approvals (Role: approver), presele
     The workflow can be designed to contain a mandatory approval step before further work on the request ticket can be done (<a href="/help/settings/statematrix">State matrix</a>).
     In the course of first saving the request ticket, an approval object is created automatically for each request task.
     Configurable in <a href="/help/workflow/actions">Actions</a>, further approvals can be requested in arbitrary phases.
-    The approver is not allowed to make changes on the content of ticket and tasks, only set a new state or add comments.
+    The approver is not allowed to make changes on the content of ticket and tasks, only set a new state or add comments, except for the fields enabled under <a href="/help/settings/workflowcustomizing">Allowed changes by approver</a>. In classic mode, enabled ticket fields are saved with &quot;Save + Promote&quot;, otherwise the ticket is promoted with &quot;Change state&quot;.
     Additionally there may be further preconfigured shown actions.
     A request task counts as approved, if all single approvals have reached the appropriate state. Henceforward the approver can not perform changes anymore.
 ');
 INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optional:
     Im Workflow kann vorgesehen werden, dass die Implementierungs-Auftr&auml;ge aus den fachlichen Auftr&auml;gen manuell von einem Planer erzeugt werden.
     Welche Implementierungs-Auftr&auml;ge die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; bereits angelegt hat, legen die <a href="/help/settings/devicespecificsettings">ger&auml;tespezifischen Einstellungen</a> (Umsetzung automatisch planen) fest; die Planungsphase spielt daf&uuml;r keine Rolle.
-    Der Planer pr&uuml;ft die vorhandenen Implementierungs-Auftr&auml;ge und erg&auml;nzt die manuell zu planenden. Er kann beliebige Implementierungs-Auftr&auml;ge erzeugen, editieren und l&ouml;schen.
+    Der Planer pr&uuml;ft die vorhandenen Implementierungs-Auftr&auml;ge und erg&auml;nzt die manuell zu planenden. Er kann beliebige Implementierungs-Auftr&auml;ge erzeugen, editieren und l&ouml;schen; sie werden jeweils sofort gespeichert. Die Ticketfelder (Titel, Priorit&auml;t, Frist, Grund) &auml;ndert er nicht, das Ticket schaltet er mit &quot;Status &auml;ndern&quot; weiter.
     Dabei werden die Felder aus den analogen Feldern des fachlichen Auftrags zwar weitgehend vorbelegt, k&ouml;nnen aber beliebig den Erfordernissen entsprechend abge&auml;ndert werden.
     F&uuml;r die Bearbeitung von Zugriffsauftr&auml;gen stehen ihm zus&auml;tzliche Funktionen zur Pfadanalyse zur Verf&uuml;gung (soweit in den <a href="/help/settings/workflowcustomizing">Einstellungen</a> aktiviert):
     Zum &Uuml;berpr&uuml;fen, f&uuml;r welche der bei der Pfadanalyse gefundenen Ger&auml;te bereits Implementierungs-Auftr&auml;ge angelegt sind,
@@ -9939,7 +9945,7 @@ INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optiona
 INSERT INTO txt VALUES ('H8314', 'English', 'Plannings (Role: planner), optional:
     The workflow can be designed to create implementation tasks from the request tasks manually by a planner.
     Which implementation tasks the action &quot;Create implementation tasks&quot; has already created is defined by the <a href="/help/settings/devicespecificsettings">device specific settings</a> (auto plan implementation); the planning phase plays no role for that.
-    The planner checks the existing implementation tasks and adds the ones planned manually. The planner can create, edit or delete arbitrarily implementation tasks.
+    The planner checks the existing implementation tasks and adds the ones planned manually. The planner can create, edit or delete arbitrarily implementation tasks; each change is saved at once. The ticket fields (title, priority, deadline, reason) are not changed, the ticket is promoted with &quot;Change state&quot;.
     When creating, the fields are largely prefilled by the corresponding fields in the request task, but can be changed according to the needs.
     For the handling of access requests further path analysis functions are offered (if activated in <a href="/help/settings/workflowcustomizing">Customizing</a>):
     To check, for which of the found devices of the path analysis there are already implementation tasks existing,
@@ -9950,24 +9956,24 @@ INSERT INTO txt VALUES ('H8314', 'English', 'Plannings (Role: planner), optional
     If the task had been assigned to oneself this way, an option for direct assigning back is shown.
 ');
 INSERT INTO txt VALUES ('H8315', 'German',  'Implementierungen (Rolle: implementer), voreingestellt:
-    Hier wird die technische Umsetzung der einzelnen Auftr&auml;ge unterst&uuml;tzt und dokumentiert. Die fachlichen Auftr&auml;ge sind im Ticket nicht sichtbar, lediglich die Implementierungs-Auftr&auml;ge.
+    Hier wird die technische Umsetzung der einzelnen Auftr&auml;ge unterst&uuml;tzt und dokumentiert. Die fachlichen Auftr&auml;ge sind im Ticket nicht sichtbar, lediglich die Implementierungs-Auftr&auml;ge. Die Ticketfelder bleiben unver&auml;ndert, das Ticket wird mit &quot;Status &auml;ndern&quot; weitergeschaltet.
     In der &Uuml;bersicht k&ouml;nnen f&uuml;r den Nutzer auch statt der Tickets direkt alle Implementierungs-Auftr&auml;ge oder nur die Implementierungs-Auftr&auml;ge f&uuml;r ein Ger&auml;t dargestellt werden.
     Die Implementierungs-Auftr&auml;ge k&ouml;nnen in dieser Phase auch anderen Nutzern oder Gruppen zugewiesen werden.
     Bei Bet&auml;tigen der entsprechenden Schaltfl&auml;che erscheint eine Auswahlliste aller Nutzer und internen Gruppen, welche den notwendigen Rollen f&uuml;r Implementierungsphase besitzen.
     Wurde einem selbst auf diese Weise der Auftrag zugewiesen, wird auch eine Option zum direkten Zur&uuml;ckzuweisen angeboten.
 ');
 INSERT INTO txt VALUES ('H8315', 'English', 'Implementations (Role: implementer), preselected:
-    Here the technical realization of the single tasks is supported and documented. Functional (request) tasks are not visible, only the implementation tasks.
+    Here the technical realization of the single tasks is supported and documented. Functional (request) tasks are not visible, only the implementation tasks. The ticket fields stay unchanged, the ticket is promoted with &quot;Change state&quot;.
     In the overview, instead of the tickets, also a list of all implementation task or the implementation tasks for a special device can be displayed.
     The implementation tasks can also be assigned to other users or groups in this phase.
     After pushing the respective button a selection list appears with all users and groups, which own the necessary roles for the implementation phase.
     If the task had been assigned to oneself this way, an option for direct assigning back is shown.
 ');
 INSERT INTO txt VALUES ('H8316', 'German',  'Reviews (Rolle: reviewer), optional:
-    Abschliessend kann der Workflow einen Review-Schritt vorsehen, um die Umsetzung des Antrags zu &uuml;berpr&uuml;fen. Dazu werden die Tickets mitsamt der Implementierungs-Auftr&auml;ge dargestellt.
+    Abschliessend kann der Workflow einen Review-Schritt vorsehen, um die Umsetzung des Antrags zu &uuml;berpr&uuml;fen. Dazu werden die Tickets mitsamt der Implementierungs-Auftr&auml;ge dargestellt. Die Ticketfelder bleiben unver&auml;ndert, das Ticket wird mit &quot;Status &auml;ndern&quot; weitergeschaltet.
 ');
 INSERT INTO txt VALUES ('H8316', 'English', 'Reviews (Role: reviewer), optional:
-    Finally the workflow can contain a review phase to check the implementation of the request. Therefore the tickets are displayed with their implementation tasks.
+    Finally the workflow can contain a review phase to check the implementation of the request. Therefore the tickets are displayed with their implementation tasks. The ticket fields stay unchanged, the ticket is promoted with &quot;Change state&quot;.
 ');
 INSERT INTO txt VALUES ('H8317', 'German',  'Weitere Phasen zum Verifizieren und Rezertifizieren sind vorbereitet, aber noch nicht implementiert.');
 INSERT INTO txt VALUES ('H8317', 'English', 'Further phases for verification and recertification are prepared but not implemented yet.');

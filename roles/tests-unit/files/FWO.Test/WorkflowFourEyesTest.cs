@@ -1,4 +1,5 @@
 using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Middleware;
@@ -313,6 +314,56 @@ namespace FWO.Test
             await (Task)method.Invoke(handler, [handler.ActTicket.Tasks[0]])!;
 
             Assert.That(Planner(handler.ActTicket.Tasks[0]), Is.Empty);
+        }
+
+        /// <summary>Counts the reads of the stored ticket; updates return the updated id, other writes an empty result.</summary>
+        private sealed class TicketReadCountingApiConnection(WfTicket storedTicket) : SimulatedApiConnection
+        {
+            public int TicketReads { get; private set; }
+            public int AdditionalInfoUpdates { get; private set; }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
+                FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RequestQueries.getTicketById)
+                {
+                    TicketReads++;
+                    return Task.FromResult((QueryResponseType)(object)storedTicket);
+                }
+                if (query == RequestQueries.updateRequestTaskAdditionalInfo)
+                {
+                    AdditionalInfoUpdates++;
+                    long id = Convert.ToInt64(variables!.GetType().GetProperty("id")!.GetValue(variables));
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedIdLong = id });
+                }
+                Type type = typeof(QueryResponseType);
+                return Task.FromResult(type.GetConstructor(Type.EmptyTypes) != null ? (QueryResponseType)Activator.CreateInstance(type)! : default!);
+            }
+        }
+
+        [Test]
+        public async Task RecordPlanner_ReadsTheStoredTicketOnceForAllNewlyPlannedTasks()
+        {
+            WfHandler handler = CreatePlanningHandler();
+            WfReqTask plannedTask = new() { Id = 13, TicketId = 7, TaskType = WfTaskType.access.ToString(), StateId = kStateInPhase };
+            plannedTask.SetAddInfo(AdditionalInfoKeys.Planner, kUserDn);
+            handler.ActTicket.Tasks.Add(new WfReqTask { Id = 12, TicketId = 7, TaskType = WfTaskType.access.ToString(), StateId = kStateInPhase });
+            handler.ActTicket.Tasks.Add(plannedTask);
+            TicketReadCountingApiConnection apiConnection = new(new WfTicket { Id = 7, Tasks = [.. handler.ActTicket.Tasks.Select(task => new WfReqTask(task))] });
+            typeof(WfHandler).GetField("dbAcc", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(handler,
+                new WfDbAccess(FWO.Services.DefaultInit.DoNothing, handler.userConfig, apiConnection, new ActionHandler(apiConnection, handler), false, WorkflowPhases.planning));
+            List<WfReqTask> copies = [.. handler.ActTicket.Tasks.Select(task => new WfReqTask(task))];
+            MethodInfo method = typeof(WfHandler).GetMethod("RecordPlanner", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(IEnumerable<WfReqTask>)])!;
+
+            await (Task)method.Invoke(handler, [copies])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.TicketReads, Is.EqualTo(1));
+                // the task already planned by the user is not written again
+                Assert.That(apiConnection.AdditionalInfoUpdates, Is.EqualTo(2));
+                Assert.That(handler.ActTicket.Tasks.Select(Planner), Is.All.EqualTo(kUserDn));
+            });
         }
 
         [Test]

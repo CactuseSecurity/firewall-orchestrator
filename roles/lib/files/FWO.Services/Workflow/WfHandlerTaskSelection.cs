@@ -37,7 +37,7 @@ namespace FWO.Services.Workflow
             AllVisibleImplTasks = [];
             foreach (WfTicket ticket in TicketList)
             {
-                foreach (WfReqTask reqTask in ticket.Tasks.Where(reqTask => BelongsToOwners(reqTask, selection.OwnerIds)))
+                foreach (WfReqTask reqTask in ticket.Tasks.Where(reqTask => BelongsToOwners(ticket, reqTask, selection.OwnerIds)))
                 {
                     foreach (WfImplTask implTask in reqTask.ImplementationTasks.Where(implTask => IsOnDevice(reqTask, implTask, selection.DeviceId)
                         && (!selection.AssignedToMe || IsAssignedToMe(implTask)) && IsListedInPhase(ticket, implTask)))
@@ -53,7 +53,7 @@ namespace FWO.Services.Workflow
         /// <summary>Returns whether a request task selects its ticket.</summary>
         private bool TicketMatches(WfTicket ticket, WfReqTask reqTask, WfTaskSelection selection)
         {
-            if (!BelongsToOwners(reqTask, selection.OwnerIds))
+            if (!BelongsToOwners(ticket, reqTask, selection.OwnerIds))
             {
                 return false;
             }
@@ -66,14 +66,16 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Returns whether a request task belongs to one of the owners: they are its owners or requested it. Without owners
-        /// given, all request tasks do.
+        /// Returns whether a request task belongs to one of the owners: they are its owners, requested it or its ticket is
+        /// registered for one of them (owner_ticket), as for the visibility of the ticket. Without owners given, all request
+        /// tasks do. The requester of a ticket is no owner, so tickets the user only requested belong to none.
         /// </summary>
-        private static bool BelongsToOwners(WfReqTask reqTask, IReadOnlyCollection<int>? ownerIds)
+        private bool BelongsToOwners(WfTicket ticket, WfReqTask reqTask, IReadOnlyCollection<int>? ownerIds)
         {
             return ownerIds == null
                 || reqTask.Owners.Any(owner => ownerIds.Contains(owner.Owner.Id))
-                || ownerIds.Contains(reqTask.GetAddInfoIntValueOrZero(AdditionalInfoKeys.ReqOwner));
+                || ownerIds.Contains(reqTask.GetAddInfoIntValueOrZero(AdditionalInfoKeys.ReqOwner))
+                || IsRegisteredForOwners(ticket.Id, ownerIds);
         }
 
         /// <summary>

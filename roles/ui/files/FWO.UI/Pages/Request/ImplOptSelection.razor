@@ -80,7 +80,7 @@
     [Parameter]
     public WfHandler WfHandler { get; set; } = new ();
 
-    private static readonly List<bool> kAssignmentOptions = [false, true];
+    private static readonly IReadOnlyList<bool> kAssignmentOptions = [false, true];
     private List<Device> deviceOptions = [];
     private List<FwoOwner> ownerOptions = [];
 

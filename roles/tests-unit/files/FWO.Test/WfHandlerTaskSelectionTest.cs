@@ -1,3 +1,5 @@
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
@@ -95,6 +97,70 @@ namespace FWO.Test
                 Assert.That(allTasks, Is.EqualTo(tasksOfA.Concat(tasksOfB)));
                 Assert.That(allTickets, Is.EqualTo(new List<long> { 1, 2 }));
                 Assert.That(handler.AllVisibleImplTasks.All(task => task.TicketId == 2 && task.ReqTaskId == 20), Is.True);
+            });
+        }
+
+        /// <summary>Returns the tickets registered for owners (owner_ticket) and records the queries.</summary>
+        private sealed class OwnerTicketApiConnection(params TicketId[] registrations) : SimulatedApiConnection
+        {
+            public List<string> Queries { get; } = [];
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
+                QueryChunkingOptions? chunkingOptions = null)
+            {
+                Queries.Add(query);
+                return query == RequestQueries.getOwnerTicketIds
+                    ? Task.FromResult((QueryResponseType)(object)registrations.ToList())
+                    : throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+        }
+
+        private static Task LoadOwnerScope(WfHandler handler, ApiConnection apiConnection, List<int> ownerIds)
+        {
+            MethodInfo method = typeof(WfHandler).GetMethod("LoadOwnerScope", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            return (Task)method.Invoke(handler, [apiConnection, ownerIds])!;
+        }
+
+        [Test]
+        public async Task SelectTasksByOwners_SelectsTicketsRegisteredForTheOwner()
+        {
+            WfHandler handler = CreateHandler();
+            // registered for owner A, e.g. by the modelling, without request task of owner A
+            handler.TicketList = [CreateTicket(5, CreateReqTask(50, null, CreateImplTask(5)))];
+            await LoadOwnerScope(handler, new OwnerTicketApiConnection(new TicketId { Id = 5, OwnerId = kOwnerA }), [.. kMyOwners]);
+
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kOwnerAOnly });
+            List<long> ticketsOfA = TicketIds(handler);
+            List<long> tasksOfA = TaskIds(handler);
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kOwnerBOnly });
+            List<long> ticketsOfB = TicketIds(handler);
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kMyOwners });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticketsOfA, Is.EqualTo(new List<long> { 5 }));
+                Assert.That(tasksOfA, Is.EqualTo(new List<long> { 5 }));
+                Assert.That(ticketsOfB, Is.Empty);
+                Assert.That(TicketIds(handler), Is.EqualTo(new List<long> { 5 }));
+                Assert.That(TaskIds(handler), Is.EqualTo(new List<long> { 5 }));
+            });
+        }
+
+        [Test]
+        public async Task LoadOwnerScope_LoadsTheRegistrationsOnlyForAnOwnerBasedWorkflow()
+        {
+            WfHandler handler = CreateHandler();
+            handler.userConfig.ReqOwnerBased = false;
+            OwnerTicketApiConnection apiConnection = new(new TicketId { Id = 5, OwnerId = kOwnerA });
+            handler.TicketList = [CreateTicket(5, CreateReqTask(50, null, CreateImplTask(5)))];
+
+            await LoadOwnerScope(handler, apiConnection, [.. kMyOwners]);
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kOwnerAOnly });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Is.Empty);
+                Assert.That(TicketIds(handler), Is.Empty);
             });
         }
 

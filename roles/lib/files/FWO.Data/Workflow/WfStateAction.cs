@@ -339,16 +339,21 @@ namespace FWO.Data.Workflow
         }
     }
 
+    /// <summary>
+    /// Parameters of the state action "Bundle tasks" (action type BundleTasks). A <c>policy_id</c> stored by earlier
+    /// versions is ignored when reading and dropped when the action is saved again.
+    /// </summary>
     public class BundleTasksActionParams
     {
         [JsonPropertyName("bundle_type")]
         public BundleTaskType BundleType { get; set; } = BundleTaskType.TwoOutOfThree;
 
+        /// <summary>
+        /// Bundles tasks only if their sources and their destinations lie in the same zones of the designated zone matrix.
+        /// Without a designated zone matrix no task is bundled.
+        /// </summary>
         [JsonPropertyName("clean_zones")]
         public bool CleanZones { get; set; }
-
-        [JsonPropertyName("policy_id")]
-        public int? PolicyId { get; set; }
 
         [JsonPropertyName("confirm_ui_message")]
         public bool ConfirmUiMessage { get; set; }

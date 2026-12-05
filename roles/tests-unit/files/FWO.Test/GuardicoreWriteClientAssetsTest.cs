@@ -27,18 +27,22 @@ namespace FWO.Test
         private static readonly List<string> kOnlyStartAtAndMaxResults = ["max_results", "start_at"];
         private static readonly List<string> kAssetPageStarts = ["0", "2"];
 
-        /// <summary>Assets: a-1 on an app server, a-2 with one of two addresses in the app server range, a-3 elsewhere.</summary>
+        /// <summary>
+        /// Assets: a-1 on an app server, a-2 (switched off) with one of two addresses in the app server range, a-3 elsewhere,
+        /// a-4 deleted with the address of an app server, which Centra still lists.
+        /// </summary>
         private static readonly JsonArray Assets =
         [
-            Asset("a-1", "srv-1", "10.0.0.1"),
-            Asset("a-2", "srv-2", "192.0.2.9", "10.1.0.5"),
-            Asset("a-3", "other", "10.9.9.9")
+            Asset("a-1", "srv-1", "on", "10.0.0.1"),
+            Asset("a-2", "srv-2", "off", "192.0.2.9", "10.1.0.5"),
+            Asset("a-3", "other", "on", "10.9.9.9"),
+            Asset("a-4", "old-srv-1", "deleted", "10.0.0.1")
         ];
 
-        private static JsonObject Asset(string id, string name, params string[] addresses)
+        private static JsonObject Asset(string id, string name, string status, params string[] addresses)
         {
             JsonArray nics = [new JsonObject { ["ip_addresses"] = new JsonArray([.. addresses.Select(address => (JsonNode)JsonValue.Create(address))]) }];
-            return new JsonObject { ["id"] = id, ["name"] = name, ["nics"] = nics };
+            return new JsonObject { ["id"] = id, ["name"] = name, ["status"] = status, ["nics"] = nics };
         }
 
         private static IpInterval Interval(string notation, string? end = null)
@@ -110,7 +114,8 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(bulk.QueryParameters, Is.Empty, "a missing label is created, not overridden");
                 Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["field"]!.GetValue<string>()), Is.All.EqualTo("id"), "no IP criteria");
-                Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["argument"]!.GetValue<string>()), Is.EqualTo(kAppServerAssets));
+                Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["argument"]!.GetValue<string>()), Is.EqualTo(kAppServerAssets),
+                    "the switched-off asset a-2 is assigned, the deleted asset a-4 on an app server address is not");
                 Assert.That(assetPages.Select(page => page.QueryParameters["start_at"]), Is.EqualTo(kAssetPageStarts), "paged until the total");
                 Assert.That(assetPages[0].QueryParameters.Keys.Order(), Is.EqualTo(kOnlyStartAtAndMaxResults));
                 Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message, Does.Contain("2 assets"));
@@ -203,6 +208,85 @@ namespace FWO.Test
                     Throws.TypeOf<FirewallWriteException>().With.Property(nameof(FirewallWriteException.Error)).With.Property(nameof(FirewallWriteError.Kind)).EqualTo(FirewallWriteErrorKind.Unsupported));
                 Assert.That(() => LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_create), AppLabelContext() with { LabelName = null }),
                     Throws.TypeOf<FirewallWriteException>().With.Property(nameof(FirewallWriteException.Error)).With.Property(nameof(FirewallWriteError.Kind)).EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+            });
+        }
+
+        [Test]
+        public async Task AppLabel_WithCompoundCriteria_IsNotWritten()
+        {
+            JsonObject compound = new() { ["id"] = "c-9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "srv" }) };
+            FirewallSimulation simulation = Simulation(LabelList([compound], [Assignment("a-1")]));
+
+            ModifyFirewallResult result = await Write(simulation, AppLabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// An App label of the former value with compound criteria fails the step before the rename if its assets would have
+        /// to be rewritten, and is only renamed if it already has exactly the assets of the app servers.
+        /// </summary>
+        [Test]
+        public async Task RenamedAppLabel_WithCompoundCriteria_IsOnlyRenamedIfNoWriteFollows()
+        {
+            FirewallSimulation needingWrite = SimulationWithCompoundFormerLabel([Assignment("a-1")]);
+            FirewallSimulation renameOnly = SimulationWithCompoundFormerLabel([Assignment("a-1"), Assignment("a-2")]);
+            FirewallWriteContext context = AppLabelContext() with { FormerLabelName = "App: Old (APP-1)" };
+
+            ModifyFirewallResult failed = await Write(needingWrite, context, WfTaskType.group_modify);
+            ModifyFirewallResult renamed = await Write(renameOnly, context, WfTaskType.group_modify);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(needingWrite.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False,
+                    "neither renamed nor written");
+                Assert.That(renamed.Success, Is.True, renamed.Message);
+                Assert.That(renameOnly.Requests.Count(request => request.Method == Method.Put), Is.EqualTo(1), "renamed");
+                Assert.That(renameOnly.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        /// <summary>A Guardicore that has the App label only under its former value "Old (APP-1)", with compound criteria.</summary>
+        private static FirewallSimulation SimulationWithCompoundFormerLabel(JsonArray assignments)
+        {
+            JsonObject compound = new() { ["id"] = "c-9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "srv" }) };
+            JsonObject label = JsonNode.Parse(LabelList([compound], assignments))!["objects"]![0]!.AsObject();
+            label["value"] = "Old (APP-1)";
+            JsonArray objects = [label.DeepClone()];
+            string formerLabel = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation simulation = Simulation(kNoLabels);
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == "Old (APP-1)"
+                ? FirewallWriteTestSupport.Ok(formerLabel)
+                : answer(request);
+            return simulation;
+        }
+
+        /// <summary>An App label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
+        [Test]
+        public async Task AppLabel_ReadWithoutAllItsCriteria_IsNotWritten()
+        {
+            JsonObject label = JsonNode.Parse(LabelList([], [Assignment("a-1")]))!["objects"]![0]!.AsObject();
+            label["static_criteria_counter"] = 400;
+            JsonArray objects = [label.DeepClone()];
+            FirewallSimulation simulation = Simulation(new JsonObject { ["objects"] = objects }.ToJsonString());
+
+            ModifyFirewallResult result = await Write(simulation, AppLabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.IsRetryable, Is.False, "a later attempt reads the same criteria");
+                Assert.That(result.Message, Does.Contain("1 of 400 static_criteria"));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
         }
 

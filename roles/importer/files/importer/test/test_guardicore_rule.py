@@ -7,17 +7,21 @@ from fw_modules.guardicoremanagementREST.gc_rule import (
     build_rulebase_links,
     convert_last_hit,
     get_rule_action,
+    get_rule_comment,
     get_rule_installon,
     get_rule_track,
     get_rulebase_name,
+    get_rules_to_import,
     get_ruleset_pattern,
     get_side_labels,
     normalize_rules,
 )
 from fwo_exceptions import FwoImporterError
+from fwo_log import FWOLogger
 from model_controllers.management_controller import ManagementController
 from models.rule import RuleAction, RuleTrack
 from models.rulebase import Rulebase
+from pytest_mock import MockerFixture
 
 if TYPE_CHECKING:
     from models.serviceobject import ServiceObject
@@ -45,10 +49,13 @@ def label_collector() -> GcNetworkObjectCollector:
 
 class TestRuleAttributes:
     def test_rulebase_name_orders_sections_and_adds_ruleset(self) -> None:
+        # the prefixes of the sections before FWO 10.0.1 are rulebase uids and must never change
         assert get_rulebase_name(build_rule(section_position="OVERRIDE_ALLOW")) == "01 Override Allow"
+        assert get_rulebase_name(build_rule(section_position="OVERRIDE_AUTHENTICATE")) == "01a Override Authenticate"
         assert get_rulebase_name(build_rule(section_position="OVERRIDE_ALERT")) == "02 Override Alert"
         assert get_rulebase_name(build_rule(section_position="OVERRIDE_BLOCK", ruleset_name="")) == "03 Override Block"
         assert get_rulebase_name(build_rule(ruleset_name="APP-2")) == "04 Allow APP-2"
+        assert get_rulebase_name(build_rule(section_position="AUTHENTICATE")) == "04a Authenticate"
         assert get_rulebase_name(build_rule(section_position="ALERT")) == "05 Alert"
         assert get_rulebase_name(build_rule(section_position="block", ruleset_name=" APP-1 ")) == "06 Block APP-1"
         with pytest.raises(FwoImporterError):
@@ -173,11 +180,86 @@ class TestNormalizeRules:
         ]
         assert list(rulebases[1].rules) == ["g1"]
         assert list(rulebases[3].rules) == ["a1", "a3"]
-        assert set(services) == {"any", "tcp", "gre"}
+        assert set(services) == {"tcp", "udp", "gre"}, "rules without the protocols field have TCP and UDP"
         rule = rulebases[0].rules["o1"]
         assert (rule.rule_src, rule.rule_dst, rule.rule_svc) == ("Any", "Any", "tcp")
         assert rule.rule_action == RuleAction.DROP
         assert rule.rule_name is None
+
+    def test_unpublished_rules_are_reported_and_created_ones_left_out(
+        self, management_controller: ManagementController, mocker: MockerFixture
+    ) -> None:
+        native_config = GuardicoreConfig.model_validate(
+            {
+                "rules": [
+                    {"id": "new", "action": "ALLOW", "section_position": "ALLOW", "state": "CREATED"},
+                    {"id": "changed", "action": "ALLOW", "section_position": "ALLOW", "state": "MODIFIED"},
+                    {"id": "gone", "action": "ALLOW", "section_position": "ALLOW", "state": "DELETED"},
+                    {"id": "kept", "action": "ALLOW", "section_position": "ALLOW", "state": "UNCHANGED"},
+                ]
+            }
+        )
+        warning = mocker.patch.object(FWOLogger, "warning")
+
+        rulebases = normalize_rules(native_config, GcNetworkObjectCollector(native_config), management_controller, {})
+
+        assert set(rulebases[0].rules) == {"changed", "gone", "kept"}
+        messages = [call.args[0] for call in warning.call_args_list]
+        assert any("new are created but not yet published, leaving them out" in message for message in messages)
+        assert any("changed are modified but not yet published" in message for message in messages)
+        assert any("gone are deleted but not yet published" in message for message in messages)
+        assert not any("kept" in message for message in messages)
+
+    def test_authenticate_sections_are_ordered_after_the_section_they_follow(
+        self, management_controller: ManagementController
+    ) -> None:
+        sections = ["ALERT", "AUTHENTICATE", "ALLOW", "OVERRIDE_BLOCK", "OVERRIDE_AUTHENTICATE", "OVERRIDE_ALLOW"]
+        native_config = GuardicoreConfig.model_validate(
+            {
+                "rules": [
+                    {"id": section, "action": "ALLOW", "section_position": section, "ip_protocols": ["TCP"]}
+                    for section in sections
+                ]
+            }
+        )
+
+        rulebases = normalize_rules(native_config, GcNetworkObjectCollector(native_config), management_controller, {})
+
+        assert [rulebase.name for rulebase in rulebases] == [
+            "01 Override Allow",
+            "01a Override Authenticate",
+            "03 Override Block",
+            "04 Allow",
+            "04a Authenticate",
+            "05 Alert",
+        ]
+
+    def test_rules_are_ordered_by_creation_time_then_id(self) -> None:
+        rules = [
+            build_rule(id="late", creation_time=1796077532724),
+            build_rule(id="b", creation_time="1700000000000"),
+            build_rule(id="a", creation_time=1700000000000),
+            build_rule(id="unknown", creation_time="2026-12-04T07:51:24"),
+            build_rule(id="none"),
+        ]
+        assert [rule.id for rule in get_rules_to_import(rules)] == ["none", "unknown", "a", "b", "late"]
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            ({"comments": "FWOC6"}, "FWOC6"),
+            ({"comments": " "}, None),
+            ({"comments": "FWOC6", "network_profile": "CORPORATE", "attributes": {}}, "FWOC6"),
+            ({"comments": "FWOC6", "network_profile": "BOTH_NETWORKS"}, "FWOC6 [network profile: BOTH_NETWORKS]"),
+            (
+                {"network_profile": "OFF_CORPORATE", "attributes": {"worksite": "ws-1"}},
+                "[network profile: OFF_CORPORATE; worksite: ws-1]",
+            ),
+            ({"comments": "x", "attributes": {"worksite": ""}}, "x"),
+        ],
+    )
+    def test_rule_comment_names_the_scope_restrictions(self, fields: dict[str, object], expected: str | None) -> None:
+        assert get_rule_comment(build_rule(**fields)) == expected
 
     def test_side_labels_keep_a_single_and_group(self, label_collector: GcNetworkObjectCollector) -> None:
         side = build_label_side([["l-web", "l-prod"]])

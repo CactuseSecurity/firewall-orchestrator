@@ -1,6 +1,6 @@
 .nav-tabs-rsb {
     top: 0 !important;
-    background-color: #054887 !important;
+    background-color: var(--fwo-brand) !important;
 }
 
 .nav-tabs-dark {
@@ -12,27 +12,32 @@
 }
 
 .nav-link-active {
-    border-color: #0d6efd;
+    border-color: var(--bs-primary);
     border-bottom-style: none;
 }
 
 .nav-link-inactive {
-    border-color: #0d6efd;
+    border-color: var(--bs-primary);
     border-right-style: none;
     border-top-style: none;
     border-left-style: none;
 }
 
+/* tab text on the brand coloured bar of the right sidebar */
+.tab-link-on-brand {
+    color: var(--fwo-brand-fg);
+}
+
 .nav-link-active-rsb {
-    background-color: #054887;
+    background-color: var(--fwo-brand);
 }
 
 .nav-link-inactive-rsb {
-    background-color: #03335E;
+    background-color: var(--fwo-brand-active);
 }
 
 .nav-link-rsb-hover:hover {
-    background-color: #054887 !important;
+    background-color: var(--fwo-brand) !important;
 }
 
 .nav-tabs-body {

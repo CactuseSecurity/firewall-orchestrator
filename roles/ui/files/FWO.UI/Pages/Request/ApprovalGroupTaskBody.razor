@@ -135,9 +135,9 @@
 
     private static string MemberBadgeClass(string requestAction) => requestAction switch
     {
-        nameof(RequestAction.delete) => "text-bg-danger",
+        nameof(RequestAction.delete) => "bg-danger",
         nameof(RequestAction.unchanged) => "text-bg-secondary",
-        _ => "text-bg-success"
+        _ => "bg-success"
     };
 
     private static RenderFragment ReadOnlyValue(string label, string value) => builder =>

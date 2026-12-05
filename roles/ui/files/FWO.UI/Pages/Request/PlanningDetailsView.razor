@@ -345,7 +345,7 @@
         builder.OpenElement(0, "span");
         builder.AddAttribute(1, "class", "d-flex align-items-center flex-wrap gap-2");
         builder.OpenElement(2, "small");
-        builder.AddAttribute(3, "class", "text-dark mr-2 text-nowrap");
+        builder.AddAttribute(3, "class", "text-body mr-2 text-nowrap");
         builder.AddContent(4, $"{userConfig.GetText("id")}: {ApprovalTaskDetailsEditorService.TaskIds(taskGroup)}");
         builder.CloseElement();
         builder.AddContent(5, RequestTaskActionButtons(taskGroup));

@@ -13,7 +13,7 @@
     {
         string timeRestriction = TimeRestriction(implementationTask);
         <div>
-            <Collapse @key="implementationTask.Id" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-dark" Class="mb-1"
+            <Collapse @key="implementationTask.Id" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-body" Class="mb-1"
                       UseHtmlTitle="true" TitleWithHtml="@ImplementationTaskHeader(implementationTask)">
                 <div class="card-body">
                     @if (IsRuleImplementationTask(implementationTask))
@@ -373,7 +373,7 @@
         builder.OpenElement(0, "span");
         builder.AddAttribute(1, "class", "d-flex align-items-center flex-wrap gap-2");
         builder.OpenElement(2, "small");
-        builder.AddAttribute(3, "class", "text-dark mr-2 text-nowrap");
+        builder.AddAttribute(3, "class", "text-body mr-2 text-nowrap");
         builder.AddContent(4, $"{userConfig.GetText("id")}: {implementationTask.Id}");
         builder.CloseElement();
         if (!CreationMode)

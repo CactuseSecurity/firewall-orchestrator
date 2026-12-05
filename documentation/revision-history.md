@@ -1,5 +1,14 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.2 - 04.12.2026
+- UI: themes with corporate design colours replace the colour scheme of the navigation bar
+  - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
+  - saved themes apply to all open sessions without reload; the help pages use the same theme
+  - new global config keys `uiTheme`, `uiThemeBrand`, `uiThemeNav`, `uiThemeHeading`, `uiThemePageBg`, `uiThemeTableHead`; the upgrade removes `colorScheme` (a green, red or purple scheme becomes the default theme)
+  - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
+  - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
+  - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
+
 ## 10.0.1 - 04.12.2026
 
 - workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905); requesters do not see these zones

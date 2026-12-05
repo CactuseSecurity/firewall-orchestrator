@@ -343,8 +343,8 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(objectRow.Cell(ApprovalTaskListRowBuilder.kContent).Text, Does.Contain("10.0.0.9"));
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("grp"));
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Values, Has.Count.EqualTo(2));
-            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0)!.CssClass, Is.EqualTo("text-bg-success"));
-            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1)!.CssClass, Is.EqualTo("text-bg-danger"));
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0)!.CssClass, Is.EqualTo("bg-success"));
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1)!.CssClass, Is.EqualTo("bg-danger"));
             Assert.That(editCalls, Is.EqualTo(new List<string> { "name:41" }));
         });
     }

@@ -14,6 +14,9 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.0.2 - 04.12.2026
+- Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
+
 ### 10.0.0 — 30.11.2026
 - New **labelling** schema for generic key/value labels (e.g. Guardicore labels, app roles, stages) with a full change history; labels can be assigned to rules, connections, owner networks and access flows.
 - New Akamai Guardicore Segmentation import module (Guardicore Management / Gateway): labels become network object groups, rules are split into rulebases following the Guardicore section order, and imported rules carry their source and destination labels.

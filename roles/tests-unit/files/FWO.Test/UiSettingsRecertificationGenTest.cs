@@ -1,4 +1,6 @@
+using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -8,6 +10,9 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -109,6 +114,157 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task SettingsRecertificationGen_OwnerRecertification_ShowsInitialSettingsAndWeekday()
+        {
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.RecertificationMode = RecertificationMode.OwnersAndRules;
+            globalConfig.RecCheckParams = JsonSerializer.Serialize(new RecertCheckParams
+            {
+                RecertCheckInterval = SchedulerInterval.Weeks,
+                RecertCheckWeekday = (int)DayOfWeek.Friday
+            });
+            await using BunitContext context = CreateContext(new SettingsRecertificationTestApiConnection(), globalConfig, Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#initialRecertifier"), Is.Not.Null));
+
+            List<string> openedMarkups = OpenAllDropdowns(wrapper);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(wrapper.Find("#initialRecertificationPeriod").GetAttribute("value"), Is.EqualTo("30"));
+                Assert.That(wrapper.FindAll("#recertificationNoticePeriod"), Is.Empty);
+                Assert.That(wrapper.FindAll("#cbx_rec_refresh_startup"), Is.Empty);
+                Assert.That(wrapper.FindAll("#recertCheckDayOfMonth"), Is.Empty);
+                Assert.That(wrapper.FindComponent<Stub<EditNotifications>>().Instance.Parameters.Get(p => p.Client), Is.EqualTo(NotificationClient.Recertification));
+                Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(RecertificationMode.OwnersAndRules))), Is.True);
+                Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(SchedulerInterval.Months))), Is.True);
+                Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(DayOfWeek.Saturday))), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task SettingsRecertificationGen_MonthlyCheck_ShowsDayOfMonth()
+        {
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.RecCheckParams = JsonSerializer.Serialize(new RecertCheckParams
+            {
+                RecertCheckInterval = SchedulerInterval.Months,
+                RecertCheckDayOfMonth = 15
+            });
+            await using BunitContext context = CreateContext(new SettingsRecertificationTestApiConnection(), globalConfig, Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() =>
+            {
+                Assert.That(wrapper.Find("#recertCheckDayOfMonth").GetAttribute("value"), Is.EqualTo("15"));
+                Assert.That(wrapper.FindComponent<Stub<EditNotifications>>().Instance.Parameters.Get(p => p.Client), Is.EqualTo(NotificationClient.RuleRecertification));
+            });
+        }
+
+        [Test]
+        public async Task SettingsRecertificationGen_RuleRecertification_SelectsPriorityAndStateAndSaves()
+        {
+            List<string> messages = [];
+            SettingsRecertificationTestApiConnection apiConnection = new()
+            {
+                States = [new WfState { Id = 1, Name = "Draft" }, new WfState { Id = 4, Name = "Approved" }]
+            };
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.ReqPriorities = JsonSerializer.Serialize(new List<WfPriority>
+            {
+                new() { NumPrio = 2, Name = "Urgent" },
+                new() { NumPrio = 3, Name = "Normal" }
+            });
+            globalConfig.RecDeleteRuleTicketPriority = 2;
+            globalConfig.RecDeleteRuleInitState = 4;
+            await using BunitContext context = CreateContext(apiConnection, globalConfig, Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_rec_refresh_startup"), Is.Not.Null));
+
+            List<string> openedMarkups = OpenAllDropdowns(wrapper);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            await wrapper.InvokeAsync(() => wrapper.Find("#recertificationPeriod").Change("400"));
+            await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(openedMarkups.Any(markup => markup.Contains("Normal")), Is.True);
+                Assert.That(openedMarkups.Any(markup => markup.Contains("Draft")), Is.True);
+                Assert.That(GetConfigValue(apiConnection.LastUpsertConfigItems, "recertificationPeriod"), Is.EqualTo("400"));
+                // the preselected priority and state are unchanged, so they are not written
+                Assert.That(apiConnection.LastUpsertConfigItems.Select(item => item.Key), Has.None.EqualTo("recDeleteRuleTicketPriority"));
+                Assert.That(apiConnection.LastUpsertConfigItems.Select(item => item.Key), Has.None.EqualTo("recDeleteRuleInitState"));
+                Assert.That(messages, Is.EqualTo(new List<string> { $"{userConfig.GetText("change_default")}|{userConfig.GetText("U5301")}|False" }));
+            });
+        }
+
+        [Test]
+        public async Task SettingsRecertificationGen_RecalcNow_ShowsLoadingAndReportsFailedRefresh()
+        {
+            List<string> messages = [];
+            SettingsRecertificationTestApiConnection apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, CreateGlobalConfig(), Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.FindAll("button.btn-info:not([disabled])"), Has.Count.EqualTo(1)));
+
+            Task recalculation = wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("recalc_now")).ClickAsync(new MouseEventArgs()));
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.FindComponents<Loading>(), Has.Count.EqualTo(1)));
+            apiConnection.OwnersGate.SetResult();
+            await recalculation;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(wrapper.FindComponents<Loading>(), Is.Empty);
+                Assert.That(wrapper.FindAll("button.btn-info:not([disabled])"), Has.Count.EqualTo(1));
+                Assert.That(messages, Is.EqualTo(new List<string> { $"{userConfig.GetText("fetch_data")}|Error during recertification refresh|True" }));
+            });
+        }
+
+        [Test]
+        public async Task SettingsRecertificationGen_ShowsLoadingAndReportsErrors_WhenConfigCannotBeRead()
+        {
+            List<string> messages = [];
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.Dispose();
+            await using BunitContext context = CreateContext(new SettingsRecertificationTestApiConnection(), globalConfig, Roles.Admin);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            wrapper.WaitForAssertion(() => Assert.That(messages, Has.Count.EqualTo(1)));
+
+            await InvokeAsync(wrapper.FindComponent<SettingsRecertificationGen>().Instance, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(wrapper.FindComponents<Loading>(), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#recertificationPeriod"), Is.Empty);
+                Assert.That(messages[0], Is.EqualTo($"{userConfig.GetText("read_config")}|{userConfig.GetText("E5301")}|False"));
+                Assert.That(messages[1], Is.EqualTo($"{userConfig.GetText("change_default")}||True"));
+            });
+        }
+
+        private static List<string> OpenAllDropdowns(IRenderedComponent<CascadingAuthenticationState> wrapper)
+        {
+            List<string> openedMarkups = [];
+            foreach (string inputId in wrapper.FindAll("input[id^='dropdown-input-']").Select(input => input.Id ?? "").ToList())
+            {
+                wrapper.InvokeAsync(() => wrapper.Find($"#{inputId}").Focus()).GetAwaiter().GetResult();
+                openedMarkups.Add(wrapper.Markup);
+            }
+            return openedMarkups;
+        }
+
+        private static IElement FindButton(IRenderedComponent<CascadingAuthenticationState> wrapper, string text)
+        {
+            return wrapper.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        }
+
         private static SimulatedGlobalConfig CreateGlobalConfig()
         {
             return new SimulatedGlobalConfig
@@ -127,8 +283,13 @@ namespace FWO.Test
             };
         }
 
-        private static BunitContext CreateContext(SettingsRecertificationTestApiConnection apiConnection, SimulatedGlobalConfig globalConfig)
+        private static BunitContext CreateContext(SettingsRecertificationTestApiConnection apiConnection, SimulatedGlobalConfig globalConfig, string? userRole = null)
         {
+            SimulatedUserConfig userConfig = new() { ModIconify = false };
+            if (userRole != null)
+            {
+                userConfig.User.Roles = [userRole];
+            }
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
@@ -136,16 +297,18 @@ namespace FWO.Test
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton<ApiConnection>(apiConnection);
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddSingleton<AuthenticationStateProvider>(new SettingsRecertificationAuthStateProvider(Roles.Admin));
             context.Services.AddLocalization();
             return context;
         }
 
-        private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context)
+        private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context, List<string>? messages = null)
         {
             return context.Render<CascadingAuthenticationState>(parameters => parameters
-                .AddChildContent<SettingsRecertificationGen>());
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(p => p.Value, (_, title, text, isError) => messages?.Add($"{title}|{text}|{isError}"))
+                    .AddChildContent<SettingsRecertificationGen>()));
         }
 
         private static void SetMember(object instance, string memberName, object? value)
@@ -217,12 +380,21 @@ namespace FWO.Test
         {
             public List<ConfigItem> LastUpsertConfigItems { get; private set; } = [];
             public List<WfState> States { get; set; } = [];
+            /// <summary>
+            /// Holds back the owner query of a recertification refresh, which then fails.
+            /// </summary>
+            public TaskCompletionSource OwnersGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 if (query == RequestQueries.getStates && typeof(QueryResponseType) == typeof(List<WfState>))
                 {
                     return Task.FromResult((QueryResponseType)(object)States);
+                }
+
+                if (query == OwnerQueries.getOwners)
+                {
+                    return FailAfterOwnersGate<QueryResponseType>();
                 }
 
                 if (query == ConfigQueries.upsertConfigItems)
@@ -235,6 +407,12 @@ namespace FWO.Test
                 }
 
                 throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+
+            private async Task<QueryResponseType> FailAfterOwnersGate<QueryResponseType>()
+            {
+                await OwnersGate.Task;
+                throw new InvalidOperationException("owners not available");
             }
         }
     }

@@ -279,14 +279,19 @@ else
 
     private async Task StartComplianceStatusPolling()
     {
-        compliancePollingCts?.CancelAsync();
-        compliancePollingTimer?.Dispose();
+        StopComplianceStatusPolling();
 
         compliancePollingCts = new CancellationTokenSource();
         compliancePollingTimer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        CancellationToken pollingToken = compliancePollingCts.Token;
 
         await RefreshComplianceStatus();
-        _ = PollComplianceStatus(compliancePollingCts.Token);
+
+        // the first refresh already stops the polling when the job has finished or its status cannot be read
+        if (compliancePollingCts != null)
+        {
+            _ = PollComplianceStatus(pollingToken);
+        }
     }
 
     private async Task PollComplianceStatus(CancellationToken token)

@@ -1,14 +1,40 @@
+using AngleSharp.Dom;
+using Bunit;
+using Bunit.TestDoubles;
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
+using FWO.Middleware.Client;
+using FWO.Services.EventMediator.Interfaces;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 
 namespace FWO.Test
 {
     [TestFixture]
+    [NonParallelizable]
     internal class UiSettingsOwnerTest
     {
+        private const string kUserDn = "CN=Max Mustermann,OU=Users,DC=example,DC=com";
+        private readonly List<(Exception? Exception, string Title, string Message, bool Error)> messages = [];
+
+        [SetUp]
+        public void SetUp()
+        {
+            messages.Clear();
+        }
+
         private static MethodInfo GetPrivateMethod(string name)
         {
             return typeof(SettingsOwner).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)
@@ -394,6 +420,352 @@ namespace FWO.Test
             bool result = (bool)GetPrivateMethod("MatchesOwnerSearch").Invoke(component, [owner])!;
 
             Assert.That(result, Is.False);
+        }
+        [Test]
+        public async Task Render_ShowsOwnersWithLifeCycleResponsiblesAndTenant()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            TenantMiddlewareHandler middleware = new() { Tenants = [new TenantGetReturnParameters { Id = 7, Name = "Shared Services" }] };
+            await using BunitContext context = CreatePageContext(apiConn, middleware, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain("Payments")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain("Production"));
+                Assert.That(page.Markup, Does.Contain("Max Mustermann"));
+                Assert.That(page.Markup, Does.Contain("Shared Services"));
+                Assert.That(page.Markup, Does.Contain("Main"));
+                Assert.That(page.Markup, Does.Not.Contain("Legacy"));
+                Assert.That(FindButtons(page, userConfig.GetText("add_owner")), Has.Count.EqualTo(1));
+                Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Has.Count.EqualTo(1));
+                Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(3));
+                Assert.That(FindButtons(page, userConfig.GetText("edit")), Has.Count.EqualTo(3));
+                // the default owner cannot be deleted
+                Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2));
+                Assert.That(FindButtons(page, userConfig.GetText("delete")).All(button => !button.HasAttribute("disabled")), Is.True);
+                Assert.That(GetPrivateField<List<Tenant>>(page.Instance, "Tenants").Single().Name, Is.EqualTo("Shared Services"));
+            });
+        }
+
+        [Test]
+        public async Task Render_ShowsLoadingUntilOwnersAreFetched()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            apiConn.PendingFetch = new TaskCompletionSource<bool>();
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out _);
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+            await page.InvokeAsync(() => apiConn.PendingFetch.SetResult(true));
+            page.WaitForAssertion(() => Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Is.Empty));
+        }
+
+        [Test]
+        public async Task Render_TenantFetchFailureIsReported()
+        {
+            TenantMiddlewareHandler middleware = new() { GetStatus = HttpStatusCode.InternalServerError };
+            await using BunitContext context = CreatePageContext(CreateApiConn(), middleware, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain("Payments")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<Tenant>>(page.Instance, "Tenants"), Is.Empty);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("get_tenant_data") && message.Message == userConfig.GetText("E5284")));
+            });
+        }
+
+        [Test]
+        public async Task Render_OwnerFetchErrorIsReported()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            apiConn.ThrowOnQuery = OwnerQueries.getOwners;
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("owner_mapping")), Has.Count.EqualTo(1)));
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("fetch_data")));
+        }
+
+        [Test]
+        public async Task Render_AuditorSeesDisabledDeleteButtons()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConn(), new TenantMiddlewareHandler(), Roles.Auditor, out EditOwnerTestUserConfig userConfig);
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2)));
+            Assert.That(FindButtons(page, userConfig.GetText("delete")).All(button => button.HasAttribute("disabled")), Is.True);
+        }
+
+        [Test]
+        public async Task Render_WithoutManualOwnerAdminOnlyShowsDetails()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConn(), new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            userConfig.AllowManualOwnerAdmin = false;
+
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(3)));
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindButtons(page, userConfig.GetText("add_owner")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("edit")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("delete")), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SearchInput_FiltersOwners()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConn(), new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(3)));
+
+            await page.InvokeAsync(() => page.Find("#searchOwner").Input("payments"));
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(1)));
+            Assert.That(page.Markup, Does.Not.Contain($"Sample{GlobalConst.k_demo}"));
+        }
+
+        [Test]
+        public async Task AddDetailsAndEditButtons_OpenOwnerEditor()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConn(), new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(3)));
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_owner")).Single().Click());
+            IRenderedComponent<Stub<EditOwner>> editor = page.FindComponent<Stub<EditOwner>>();
+            Assert.Multiple(() =>
+            {
+                Assert.That(editor.Instance.Parameters.Get(x => x.Display), Is.True);
+                Assert.That(editor.Instance.Parameters.Get(x => x.Readonly), Is.False);
+                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).Id, Is.EqualTo(0));
+                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).OwnerResponsibles, Is.Not.Null);
+            });
+            await page.InvokeAsync(() => editor.Instance.Parameters.Get(x => x.OnCancel).InvokeAsync());
+            Assert.That(GetPrivateField<bool>(page.Instance, "EditOwnerMode"), Is.False);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("details"))[1].Click());
+            editor = page.FindComponent<Stub<EditOwner>>();
+            Assert.Multiple(() =>
+            {
+                Assert.That(editor.Instance.Parameters.Get(x => x.Readonly), Is.True);
+                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).Name, Is.EqualTo("Payments"));
+            });
+            await page.InvokeAsync(() => editor.Instance.Parameters.Get(x => x.OnCancel).InvokeAsync());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit"))[1].Click());
+            editor = page.FindComponent<Stub<EditOwner>>();
+            Assert.Multiple(() =>
+            {
+                Assert.That(editor.Instance.Parameters.Get(x => x.Display), Is.True);
+                Assert.That(editor.Instance.Parameters.Get(x => x.Readonly), Is.False);
+                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).Name, Is.EqualTo("Payments"));
+            });
+            await page.InvokeAsync(() => editor.Instance.Parameters.Get(x => x.OnSaved).InvokeAsync());
+            Assert.That(GetPrivateField<bool>(page.Instance, "EditOwnerMode"), Is.False);
+        }
+
+        [Test]
+        public async Task OwnerMappingButton_OpensOwnerMapping()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConn(), new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("owner_mapping")), Has.Count.EqualTo(1)));
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("owner_mapping")).Single().Click());
+
+            Assert.That(page.FindComponent<Stub<OwnerMapping>>().Instance.Parameters.Get(x => x.Display), Is.True);
+        }
+
+        [Test]
+        public async Task DeleteButton_ConfirmDeletesOwner()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2)));
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete"))[0].Click());
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain(userConfig.GetText("U5217") + "Payments?")));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<bool>(page.Instance, "DeleteOwnerMode"), Is.False));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeletedOwnerIds, Is.EqualTo(new List<int> { 2 }));
+                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners").Any(owner => owner.Name == "Payments"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task DeleteOwner_ApiErrorIsReported()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            apiConn.ThrowOnQuery = OwnerQueries.deleteOwner;
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2)));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete"))[0].Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners"), Has.Count.EqualTo(3));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Exception != null && message.Title == userConfig.GetText("delete_owner")));
+            });
+        }
+
+        [Test]
+        public async Task RemoveSampleDataButton_ConfirmDeletesSampleOwners()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Has.Count.EqualTo(1)));
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("remove_sample_data")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain(userConfig.GetText("U5218"))));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Is.Empty));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeletedOwnerIds, Is.EqualTo(new List<int> { 3 }));
+                Assert.That(GetPrivateField<bool>(page.Instance, "CleanupMode"), Is.False);
+                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners").Select(owner => owner.Id).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
+            });
+        }
+
+        [Test]
+        public void GetTenantName_ReturnsEmptyForOwnerWithoutOrWithUnknownTenant()
+        {
+            SettingsOwner component = new();
+            SetPrivateField(component, "Tenants", new List<Tenant> { new() { Id = 7, Name = "Shared Services" } });
+
+            string withoutTenant = (string)GetPrivateMethod("GetTenantName").Invoke(component, [new FwoOwner { TenantId = null }])!;
+            string unknownTenant = (string)GetPrivateMethod("GetTenantName").Invoke(component, [new FwoOwner { TenantId = 99 }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutTenant, Is.Empty);
+                Assert.That(unknownTenant, Is.Empty);
+            });
+        }
+
+        private static SettingsOwnerTestApiConn CreateApiConn()
+        {
+            FwoOwner defaultOwner = new() { Id = 1, Name = "Default", IsDefault = true };
+            FwoOwner payments = new() { Id = 2, Name = "Payments", OwnerLifeCycleStateId = 5, TenantId = 7, ExtAppId = "APP-2" };
+            payments.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kUserDn);
+            FwoOwner sample = new() { Id = 3, Name = $"Sample{GlobalConst.k_demo}" };
+            return new SettingsOwnerTestApiConn
+            {
+                Owners = [defaultOwner, payments, sample],
+                LifeCycleStates = [new OwnerLifeCycleState { Id = 5, Name = "Production", ActiveState = true }],
+                ResponsibleTypes =
+                [
+                    new OwnerResponsibleType { Id = GlobalConst.kOwnerResponsibleTypeMain, Name = "Main", Active = true, SortOrder = 10 },
+                    new OwnerResponsibleType { Id = 99, Name = "Legacy", Active = false, SortOrder = 20 }
+                ]
+            };
+        }
+
+        private IRenderedComponent<SettingsOwner> RenderPage(BunitContext context)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, error) => messages.Add((exception, title, message, error));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsOwner>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static BunitContext CreatePageContext(ApiConnection apiConn, TenantMiddlewareHandler middleware, string role, out EditOwnerTestUserConfig userConfig)
+        {
+            BunitContext context = new();
+            // the owner editor and the owner mapping popup have tests of their own
+            context.ComponentFactories.AddStub<EditOwner>();
+            context.ComponentFactories.AddStub<OwnerMapping>();
+            userConfig = new() { ModIconify = false, AllowManualOwnerAdmin = true };
+            userConfig.User.Roles = [role];
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(middleware);
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton(apiConn);
+            context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<IEventMediator>(new RecordingEventMediator());
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
+        }
+
+        private static List<IElement> FindButtons(IRenderedComponent<SettingsOwner> page, string text)
+        {
+            return [.. page.FindAll("button").Where(button => button.TextContent.Trim() == text)];
+        }
+
+        /// <summary>
+        /// API connection answering the owner, life cycle state and responsible type queries of the owner settings page.
+        /// </summary>
+        private sealed class SettingsOwnerTestApiConn : SimulatedApiConnection
+        {
+            public List<FwoOwner> Owners { get; set; } = [];
+            public List<OwnerLifeCycleState> LifeCycleStates { get; set; } = [];
+            public List<OwnerResponsibleType> ResponsibleTypes { get; set; } = [];
+            public List<int> DeletedOwnerIds { get; } = [];
+            public string? ThrowOnQuery { get; set; }
+            public TaskCompletionSource<bool>? PendingFetch { get; set; }
+
+            public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == ThrowOnQuery)
+                {
+                    throw new InvalidOperationException($"Simulated failure of {query}");
+                }
+                if (query == OwnerQueries.getOwners && PendingFetch != null)
+                {
+                    await PendingFetch.Task;
+                }
+                return Answer<QueryResponseType>(query, variables);
+            }
+
+            private QueryResponseType Answer<QueryResponseType>(string query, object? variables)
+            {
+                if (query == OwnerQueries.getOwners)
+                {
+                    return (QueryResponseType)(object)Owners.Select(owner => new FwoOwner(owner)).ToList();
+                }
+                if (query == OwnerQueries.getOwnerLifeCycleStates)
+                {
+                    return (QueryResponseType)(object)LifeCycleStates;
+                }
+                if (query == OwnerQueries.getOwnerResponsibleTypes)
+                {
+                    return (QueryResponseType)(object)ResponsibleTypes;
+                }
+                if (query == OwnerQueries.deleteOwner)
+                {
+                    int id = (int)variables!.GetType().GetProperty("id")!.GetValue(variables)!;
+                    DeletedOwnerIds.Add(id);
+                    return (QueryResponseType)(object)new ReturnId { DeletedId = id };
+                }
+                throw new NotImplementedException($"Unhandled query {query}");
+            }
         }
     }
 }

@@ -15,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Reflection;
+using Microsoft.AspNetCore.Components;
 
 namespace FWO.Test
 {
@@ -136,8 +138,151 @@ namespace FWO.Test
             Assert.That(NavigationMenu.GetSectionPath(pagePath), Is.EqualTo(expectedSection));
         }
 
+        [Test]
+        public async Task NavigationMenu_LogoAlertAndCollapseButtonUpdateTheVisibleMenu()
+        {
+            await using BunitContext context = CreateContext(kAdminRoles, true, true, out _, out _);
+            SimulatedGlobalConfig globalConfig = (SimulatedGlobalConfig)context.Services.GetRequiredService<GlobalConfig>();
+            globalConfig.UseCustomLogo = true;
+            globalConfig.CustomLogoData = "logo-data";
+            IRenderedComponent<NavigationMenu> menu = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<NavigationMenu>(child => child
+                    .Add(p => p.ShowAlert, true)
+                    .Add(p => p.ShowAlertChanged, _ => { })))
+                .FindComponent<NavigationMenu>();
+            menu.WaitForElement("img[src^='data:image/png;base64']");
+
+            Assert.That(menu.Find("a[href='/monitoring/main']").QuerySelector($"span.{Icons.Alarm.Split(' ')[0]}"), Is.Not.Null);
+            Assert.That(menu.Find("div.navbar-collapse").ClassList, Does.Contain("collapse"));
+            menu.Find("button.navbar-toggler").Click();
+            Assert.That(menu.Find("div.navbar-collapse").ClassList, Does.Not.Contain("collapse"));
+        }
+
+        [Test]
+        public async Task NavigationMenu_ExecutionModeSelectsTheFirstAvailableWorkflowPage()
+        {
+            await using BunitContext context = CreateContext(
+                [Roles.Admin, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer],
+                true, true, out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+
+            userConfig.SetExecutionMode(Roles.Admin);
+            apiConnection.RaiseExecutionModeChanged(Roles.Admin);
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview")));
+
+            userConfig.SetExecutionMode(GlobalConst.kUserRolesSelection);
+            apiConnection.RaiseExecutionModeChanged(GlobalConst.kUserRolesSelection);
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/tickets")));
+        }
+
+        [TestCase(Roles.Approver, "/request/approvals")]
+        [TestCase(Roles.Planner, "/request/plannings")]
+        [TestCase(Roles.Implementer, "/request/implementations")]
+        [TestCase(Roles.Reviewer, "/request/reviews")]
+        public async Task NavigationMenu_ChoosesTheFirstActivePhaseForEachRole(string role, string expectedPage)
+        {
+            await using BunitContext context = CreateContext([role], true, true,
+                out NavigationMenuTestApiConnection apiConnection, out _);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+            menu.WaitForAssertion(() => Assert.That(apiConnection.QueryRoles, Has.Count.EqualTo(2)));
+
+            StateMatrix matrix = GetStateMatrix(menu);
+            matrix.PhaseActive[WorkflowPhases.implementation] = true;
+            matrix.PhaseActive[WorkflowPhases.review] = true;
+            apiConnection.RaiseExecutionModeChanged(GlobalConst.kUserRolesSelection);
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo(expectedPage)));
+        }
+
+        [Test]
+        public async Task NavigationMenu_ConfigChangeFiltersModulesAndDisposalStopsUpdates()
+        {
+            await using BunitContext context = CreateContext(kAdminRoles, true, true,
+                out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+            menu.WaitForElement("a[href='/report/generation']");
+
+            userConfig.AvailableModules = JsonSerializer.Serialize(new[] { FWO.Basics.Module.Report });
+            userConfig.SetExecutionMode(Roles.Admin);
+            menu.WaitForAssertion(() =>
+            {
+                Assert.That(menu.FindAll("a[href='/report/generation']"), Has.Count.EqualTo(1));
+                Assert.That(menu.FindAll("a[href='/request/ticketsoverview']"), Is.Empty);
+            });
+
+            menu.Instance.Dispose();
+            Assert.DoesNotThrow(() => apiConnection.RaiseExecutionModeChanged(Roles.Requester));
+            Assert.DoesNotThrow(() => userConfig.SetExecutionMode(Roles.Admin));
+        }
+
+        [Test]
+        public async Task NavigationMenu_InvalidModuleConfigurationReportsInitializationError()
+        {
+            await using BunitContext context = CreateContext(kAdminRoles, true, true, out _, out SimulatedUserConfig userConfig);
+            userConfig.AvailableModules = "invalid-json";
+            List<string> messages = [];
+            Action<Exception?, string, string, bool> display = (_, title, _, isError) =>
+            {
+                if (isError)
+                    messages.Add(title);
+            };
+
+            IRenderedComponent<NavigationMenu> menu = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(p => p.Value, display)
+                    .AddChildContent<NavigationMenu>()))
+                .FindComponent<NavigationMenu>();
+
+            menu.WaitForAssertion(() => Assert.That(messages, Has.Count.EqualTo(1)));
+            Assert.That(menu.Markup, Does.Contain("monitoring"));
+        }
+
+        [Test]
+        public async Task NavigationMenu_DisposedHandlersAndTranslationFallbackAreSafe()
+        {
+            ThrowingNavigationUserConfig configuredUserConfig = new();
+            await using BunitContext context = CreateContext(kAdminRoles, true, true,
+                out _, out SimulatedUserConfig userConfig, configuredUserConfig);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+            menu.WaitForElement("nav#navbar");
+            MethodInfo text = typeof(NavigationMenu).GetMethod("GetTextOrDefault", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo change = typeof(NavigationMenu).GetMethod("OnChange", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo executionMode = typeof(NavigationMenu).GetMethod("OnExecutionModeChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.That(text.Invoke(menu.Instance, ["init_environment"]), Is.Not.Null);
+
+            menu.Instance.Dispose();
+            change.Invoke(menu.Instance, [userConfig, Array.Empty<ConfigItem>()]);
+            executionMode.Invoke(menu.Instance, [null, Roles.Admin]);
+            configuredUserConfig.ThrowTranslations = true;
+            Assert.That(text.Invoke(menu.Instance, ["init_environment"]), Is.EqualTo("init_environment"));
+        }
+
+        private sealed class ThrowingNavigationUserConfig : SimulatedUserConfig
+        {
+            public bool ThrowTranslations { get; set; }
+
+            public override string GetText(string key)
+            {
+                if (ThrowTranslations)
+                    throw new ObjectDisposedException(nameof(ThrowingNavigationUserConfig));
+                return base.GetText(key);
+            }
+        }
+
+        private static string GetFirstWorkflowPage(IRenderedComponent<NavigationMenu> menu)
+        {
+            return (string)(typeof(NavigationMenu).GetField("firstWorkflowPage", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(NavigationMenu), "firstWorkflowPage")).GetValue(menu.Instance)!;
+        }
+
+        private static StateMatrix GetStateMatrix(IRenderedComponent<NavigationMenu> menu)
+        {
+            return (StateMatrix)(typeof(NavigationMenu).GetField("stateMatrix", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(NavigationMenu), "stateMatrix")).GetValue(menu.Instance)!;
+        }
+
         private static BunitContext CreateContext(IEnumerable<string> roles, bool approvalActive, bool planningActive,
-            out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig)
+            out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig,
+            SimulatedUserConfig? configuredUserConfig = null)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -146,14 +291,9 @@ namespace FWO.Test
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
 
             apiConnection = new NavigationMenuTestApiConnection(approvalActive, planningActive);
-            userConfig = new SimulatedUserConfig
-            {
-                User =
-                {
-                    Name = "approverplanner",
-                    Roles = roles.ToList()
-                }
-            };
+            userConfig = configuredUserConfig ?? new SimulatedUserConfig();
+            userConfig.User.Name = "approverplanner";
+            userConfig.User.Roles = roles.ToList();
 
             context.Services.AddSingleton<ApiConnection>(apiConnection);
             context.Services.AddSingleton<UserConfig>(userConfig);
@@ -228,6 +368,11 @@ namespace FWO.Test
             public string ActiveRole { get; private set; } = "";
             public List<string> LastTargetRoles { get; private set; } = [];
             public List<string> QueryRoles { get; } = [];
+
+            public void RaiseExecutionModeChanged(string role)
+            {
+                InvokeOnExecutionModeChanged(this, role);
+            }
 
             public NavigationMenuTestApiConnection(bool approvalActive, bool planningActive)
             {

@@ -1,6 +1,10 @@
 using Bunit;
 using FWO.Api.Client;
+using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
+using FWO.Config.File;
+using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator;
@@ -8,15 +12,23 @@ using FWO.Test.Mocks;
 using FWO.Ui.Auth;
 using FWO.Ui.Pages;
 using FWO.Ui.Services;
+using GraphQL;
+using GraphQL.Client.Http;
+using GraphQL.Client.Serializer.SystemTextJson;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NUnit.Framework;
 using RestSharp;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace FWO.Test;
 
@@ -188,6 +200,122 @@ public sealed class UiLoginLogoutTest
     }
 
     [Test]
+    public async Task Login_ChangePasswordHandlesAuthenticationStateFailure()
+    {
+        GlobalConfig globalConfig = new();
+        UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
+        using BunitContext context = CreateContext(globalConfig, userConfig, out _, out _);
+        Login component = context.Render<Login>().Instance;
+        SetPrivateField(component, "showPasswordChangeForm", true);
+        SetPrivateField(component, "oldPassword", "OldPassword123!");
+        SetPrivateField(component, "newPassword1", "NewPassword123!");
+        SetPrivateField(component, "newPassword2", "NewPassword123!");
+        SetPrivateField<ClaimsPrincipal?>(context.Services.GetRequiredService<AuthenticationStateProvider>(), "user", null);
+
+        await InvokePrivateTask(component, "ChangePassword");
+
+        Assert.That(GetPrivateField<string>(component, "chgPwErrorMessage"), Does.Contain("not authenticated"));
+    }
+
+    [Test]
+    public async Task Login_SuccessfulAuthenticationOpensRequiredPasswordChangeForm()
+    {
+        FieldInfo publicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)!;
+        RsaSecurityKey? oldPublicKey = (RsaSecurityKey?)publicKeyField.GetValue(null);
+        using RSA rsa = RSA.Create(2048);
+        RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
+        publicKeyField.SetValue(null, new RsaSecurityKey(rsa.ExportParameters(false)));
+
+        try
+        {
+            JwtSecurityToken jwt = new(
+                issuer: FWO.Basics.JwtConstants.Issuer,
+                audience: FWO.Basics.JwtConstants.Audience,
+                claims:
+                [
+                    new Claim("role", Roles.Reporter),
+                    new Claim("x-hasura-user-id", "42"),
+                    new Claim("x-hasura-allowed-roles", JsonSerializer.Serialize(new[] { Roles.Reporter }))
+                ],
+                expires: DateTime.UtcNow.AddMinutes(10),
+                signingCredentials: new SigningCredentials(privateKey, SecurityAlgorithms.RsaSha256));
+            string accessToken = new JwtSecurityTokenHandler().WriteToken(jwt);
+            TokenPair pair = new()
+            {
+                AccessToken = accessToken,
+                RefreshToken = "refresh-token",
+                AccessTokenExpires = DateTime.UtcNow.AddMinutes(10),
+                RefreshTokenExpires = DateTime.UtcNow.AddHours(1)
+            };
+            GlobalConfig globalConfig = new();
+            SimulatedUserConfig userConfig = new();
+            using BunitContext context = CreateContext(globalConfig, userConfig, out MockMiddlewareClient middlewareClient, out _, new PasswordChangeLoginApiConnection());
+            middlewareClient.AuthenticateUserResponse = CreateAuthenticationResponse(HttpStatusCode.OK, JsonSerializer.Serialize(pair));
+            IRenderedComponent<Login> rendered = context.Render<Login>();
+            Login component = rendered.Instance;
+
+            await rendered.InvokeAsync(() => InvokePrivateTask(component, "LoginSubmit"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(middlewareClient.AuthenticateUserCallCount, Is.EqualTo(1));
+                Assert.That(GetPrivateField<bool>(component, "showLoginForm"), Is.False);
+                Assert.That(GetPrivateField<bool>(component, "showPasswordChangeForm"), Is.True);
+                Assert.That(GetPrivateField<bool>(component, "loginInProgress"), Is.False);
+                Assert.That(GetPrivateField<string>(component, "errorMessage"), Is.Empty);
+            });
+        }
+        finally
+        {
+            publicKeyField.SetValue(null, oldPublicKey);
+        }
+    }
+
+    [Test]
+    public void Login_ProgressAndErrorAreRenderedDuringAuthentication()
+    {
+        GlobalConfig globalConfig = new();
+        UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
+        using BunitContext context = CreateContext(globalConfig, userConfig, out _, out _);
+        IRenderedComponent<Login> rendered = context.Render<Login>();
+        SetPrivateField(rendered.Instance, "loginInProgress", true);
+        SetPrivateField(rendered.Instance, "errorMessage", "invalid credentials");
+
+        RenderedComponentRenderExtensions.Render(rendered, _ => { });
+
+        Assert.That(rendered.FindAll(".spinner-border"), Has.Count.EqualTo(1));
+        Assert.That(rendered.Markup, Does.Contain("invalid credentials"));
+        Assert.That(rendered.FindAll("button[type='submit']"), Is.Empty);
+    }
+
+    [Test]
+    public void Login_PasswordChangeFormShowsFieldsAndProgress()
+    {
+        GlobalConfig globalConfig = new();
+        UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
+        using BunitContext context = CreateContext(globalConfig, userConfig, out _, out _);
+        IRenderedComponent<Login> rendered = context.Render<Login>();
+        SetPrivateField(rendered.Instance, "showLoginForm", false);
+        SetPrivateField(rendered.Instance, "showPasswordChangeForm", true);
+        SetPrivateField(rendered.Instance, "chgPwErrorMessage", "password too short");
+
+        RenderedComponentRenderExtensions.Render(rendered, _ => { });
+        Assert.Multiple(() =>
+        {
+            Assert.That(rendered.FindAll("#OldPasswordInput"), Has.Count.EqualTo(1));
+            Assert.That(rendered.FindAll("#NewPasswordInput1"), Has.Count.EqualTo(1));
+            Assert.That(rendered.FindAll("#NewPasswordInput2"), Has.Count.EqualTo(1));
+            Assert.That(rendered.FindAll(".password-change-card button"), Has.Count.EqualTo(1));
+            Assert.That(rendered.Markup, Does.Contain("password too short"));
+        });
+
+        SetPrivateField(rendered.Instance, "passwordChangeInProgress", true);
+        RenderedComponentRenderExtensions.Render(rendered, _ => { });
+        Assert.That(rendered.FindAll(".password-change-card .spinner-border"), Has.Count.EqualTo(1));
+        Assert.That(rendered.FindAll(".password-change-card button"), Is.Empty);
+    }
+
+    [Test]
     public void Logout_FirstRender_RevokesStoredTokensAndNavigatesToLogin()
     {
         GlobalConfig globalConfig = new();
@@ -209,8 +337,22 @@ public sealed class UiLoginLogoutTest
         Assert.That(context.Services.GetRequiredService<TestNavigationManager>().Uri, Is.EqualTo("http://localhost/"));
     }
 
+    [Test]
+    public async Task Logout_SubsequentRenderDoesNotRevokeTokensAgain()
+    {
+        GlobalConfig globalConfig = new();
+        UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
+        using BunitContext context = CreateContext(globalConfig, userConfig, out MockMiddlewareClient middlewareClient, out _);
+        Logout page = context.Render<Logout>().Instance;
+        int revocations = middlewareClient.RevokeRefreshTokenCallCount;
+
+        await InvokePrivateTask(page, "OnAfterRenderAsync", false);
+
+        Assert.That(middlewareClient.RevokeRefreshTokenCallCount, Is.EqualTo(revocations));
+    }
+
     private static BunitContext CreateContext(GlobalConfig globalConfig, UserConfig userConfig,
-        out MockMiddlewareClient middlewareClient, out TokenService tokenService)
+        out MockMiddlewareClient middlewareClient, out TokenService tokenService, ApiConnection? apiConnection = null)
     {
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -224,7 +366,7 @@ public sealed class UiLoginLogoutTest
 
         context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
         context.Services.AddSingleton<AuthenticationStateProvider>(authStateProvider);
-        context.Services.AddSingleton<ApiConnection>(new MockApiConnection());
+        context.Services.AddSingleton<ApiConnection>(apiConnection ?? new MockApiConnection());
         context.Services.AddSingleton(globalConfig);
         context.Services.AddSingleton(userConfig);
         context.Services.AddSingleton(new UiClientAddress());
@@ -248,6 +390,32 @@ public sealed class UiLoginLogoutTest
         protected override void NavigateToCore(string uri, NavigationOptions options)
         {
             Uri = ToAbsoluteUri(uri).ToString();
+        }
+    }
+
+    private sealed class PasswordChangeLoginApiConnection : SimulatedApiConnection
+    {
+        public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            if (typeof(T) == typeof(UiUser[]))
+            {
+                UiUser user = new() { DbId = 42, Name = "alice", Language = "English", PasswordMustBeChanged = true };
+                return Task.FromResult((T)(object)new[] { user });
+            }
+            throw new InvalidOperationException($"Unexpected query: {query}");
+        }
+
+        public override GraphQlApiSubscription<T> GetSubscription<T>(Action<Exception> exceptionHandler,
+            GraphQlApiSubscription<T>.SubscriptionUpdate subscriptionUpdateHandler, string subscription,
+            object? variables = null, string? operationName = null)
+        {
+            if (typeof(T) == typeof(ConfigItem[]))
+            {
+                subscriptionUpdateHandler((T)(object)Array.Empty<ConfigItem>());
+            }
+            return new SimulatedApiSubscription<T>(this,
+                new GraphQLHttpClient(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new HttpClient()),
+                new GraphQLRequest(subscription, variables, operationName), exceptionHandler, subscriptionUpdateHandler);
         }
     }
 

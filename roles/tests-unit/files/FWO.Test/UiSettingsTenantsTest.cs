@@ -574,7 +574,7 @@ namespace FWO.Test
             Assert.That(GetField<bool>(page.Instance, "EditDevicesSelectedForTenantMode"), Is.False);
 
             await page.InvokeAsync(() => page.Find("button.w-content").Click());
-            await page.InvokeAsync(() => page.FindAll("button.popup-close").Last().Click());
+            await page.InvokeAsync(() => page.FindAll("button.popup-close")[^1].Click());
             Assert.Multiple(() =>
             {
                 Assert.That(GetField<bool>(page.Instance, "EditDevicesSelectedForTenantMode"), Is.False);

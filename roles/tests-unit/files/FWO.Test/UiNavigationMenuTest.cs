@@ -262,8 +262,7 @@ namespace FWO.Test
 
             public override string GetText(string key)
             {
-                if (ThrowTranslations)
-                    throw new ObjectDisposedException(nameof(ThrowingNavigationUserConfig));
+                ObjectDisposedException.ThrowIf(ThrowTranslations, this);
                 return base.GetText(key);
             }
         }

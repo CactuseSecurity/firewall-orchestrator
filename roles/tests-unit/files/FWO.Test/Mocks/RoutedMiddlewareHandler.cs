@@ -24,11 +24,17 @@ namespace FWO.Test.Mocks
             return this;
         }
 
+        /// <summary>
+        /// Counts the recorded calls of the given method on the given resource, ignoring the case of the path.
+        /// </summary>
         public int CountRequests(HttpMethod method, string path)
         {
             return Requests.Count(request => request.Method == method && string.Equals(request.Path, path, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// Records the request and answers it with the configured route, or fails it when no route is configured.
+        /// </summary>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);

@@ -26,6 +26,9 @@ namespace FWO.Test.Mocks
         public int PublishCount { get; private set; }
         public List<string> UnsubscribedNames { get; } = [];
 
+        /// <summary>
+        /// Records the handler when it handles rule owner mapping events; other subscriptions are ignored.
+        /// </summary>
         public void Subscribe<TEvent>(string name, Action<TEvent> handler) where TEvent : class, IEvent
         {
             // subscriptions to other event types must not discard the recorded owner mapping handler
@@ -35,6 +38,10 @@ namespace FWO.Test.Mocks
             }
         }
 
+        /// <summary>
+        /// Counts the publication and, for a rule owner mapping event, records its arguments and completes its
+        /// request with the configured <see cref="Outcome"/> instead of running the mapping.
+        /// </summary>
         public void Publish<TEvent>(string name, TEvent @event) where TEvent : class, IEvent
         {
             PublishCount++;
@@ -60,6 +67,9 @@ namespace FWO.Test.Mocks
             }
         }
 
+        /// <summary>
+        /// Records the name of the removed subscription and reports it as removed.
+        /// </summary>
         public bool Unsubscribe<TEvent>(string name) where TEvent : class, IEvent
         {
             UnsubscribedNames.Add(name);

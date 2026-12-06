@@ -156,6 +156,7 @@ else
     private ComplianceCheckJobStatus? violationsDeleteStatus;
     private PeriodicTimer? compliancePollingTimer;
     private CancellationTokenSource? compliancePollingCts;
+    private bool disposed;
 
     private static string DeleteAllQuery => ComplianceQueries.deleteAllViolations;
 
@@ -295,6 +296,12 @@ else
 
     private async Task StartComplianceStatusPolling()
     {
+        // the page may have been left while the start request was running: nothing would dispose a new timer
+        if (disposed)
+        {
+            return;
+        }
+
         StopComplianceStatusPolling();
 
         compliancePollingCts = new CancellationTokenSource();
@@ -407,6 +414,7 @@ else
     /// </summary>
     public void Dispose()
     {
+        disposed = true;
         StopComplianceStatusPolling();
     }
 }

@@ -286,6 +286,29 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task RunComplianceCheck_StartAnsweredAfterDisposeStartsNoPolling()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                StartComplianceCheckResponse = CreateStartResponse("job-14"),
+                ComplianceCheckStatusResponse = CreateStatusResponse(ComplianceCheckExecutionStatus.Running)
+            };
+            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out _);
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+
+            // the page is left while the start request is running, then the start answers with a job id
+            page.Instance.Dispose();
+            await page.InvokeAsync(() => InvokeTask(page.Instance, "RunComplianceCheck"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(middlewareClient.ComplianceCheckStatusCallCount, Is.Zero);
+                Assert.That(GetField(page.Instance, "compliancePollingCts"), Is.Null);
+                Assert.That(GetField(page.Instance, "compliancePollingTimer"), Is.Null);
+            });
+        }
+
+        [Test]
         public async Task RunComplianceCheck_StatusErrorAtFirstRefreshEndsTheRunAndStopsPolling()
         {
             MockMiddlewareClient middlewareClient = new()

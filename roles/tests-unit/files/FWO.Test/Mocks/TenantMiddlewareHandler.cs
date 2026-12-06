@@ -22,6 +22,10 @@ namespace FWO.Test.Mocks
         public bool DeleteResult { get; set; } = true;
         public List<(HttpMethod Method, string Body)> Requests { get; } = [];
 
+        /// <summary>
+        /// Records the request and answers the tenant endpoint with the result configured for its HTTP method.
+        /// Any other call fails the request.
+        /// </summary>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -50,11 +54,17 @@ namespace FWO.Test.Mocks
             throw new InvalidOperationException($"Unexpected middleware call {request.Method} {request.RequestUri}");
         }
 
+        /// <summary>
+        /// Counts the recorded tenant endpoint calls with the given HTTP method.
+        /// </summary>
         public int CountRequests(HttpMethod method)
         {
             return Requests.Count(request => request.Method == method);
         }
 
+        /// <summary>
+        /// Creates a JSON response with the given status code and body.
+        /// </summary>
         private static HttpResponseMessage CreateResponse(HttpStatusCode statusCode, string body)
         {
             return new HttpResponseMessage(statusCode)

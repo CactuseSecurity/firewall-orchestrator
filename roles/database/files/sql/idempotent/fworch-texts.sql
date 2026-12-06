@@ -575,6 +575,28 @@ INSERT INTO txt VALUES ('filter_value_from',    'German',   'Von');
 INSERT INTO txt VALUES ('filter_value_from',    'English',  'From');
 INSERT INTO txt VALUES ('filter_value_to',      'German',   'Bis');
 INSERT INTO txt VALUES ('filter_value_to',      'English',  'To');
+INSERT INTO txt VALUES ('minimize',             'German', 	'Minimieren');
+INSERT INTO txt VALUES ('minimize',             'English', 	'Minimize');
+INSERT INTO txt VALUES ('rejected',             'German', 	'Abgelehnt');
+INSERT INTO txt VALUES ('rejected',             'English', 	'Rejected');
+INSERT INTO txt VALUES ('ai',                   'German', 	'KI');
+INSERT INTO txt VALUES ('ai',                   'English', 	'AI');
+INSERT INTO txt VALUES ('ai_new_chat',          'German', 	'Neuer Chat');
+INSERT INTO txt VALUES ('ai_new_chat',          'English', 	'New Chat');
+INSERT INTO txt VALUES ('ai_send',              'German', 	'Senden');
+INSERT INTO txt VALUES ('ai_send',              'English', 	'Send');
+INSERT INTO txt VALUES ('ai_chat_input',        'German', 	'Nachricht an die KI (Strg+Enter sendet)');
+INSERT INTO txt VALUES ('ai_chat_input',        'English', 	'Message to the AI (Ctrl+Enter sends)');
+INSERT INTO txt VALUES ('ai_answering',         'German', 	'KI antwortet...');
+INSERT INTO txt VALUES ('ai_answering',         'English', 	'AI is answering...');
+INSERT INTO txt VALUES ('ai_new_answer',        'German', 	'Neue Antwort der KI');
+INSERT INTO txt VALUES ('ai_new_answer',        'English', 	'New answer of the AI');
+INSERT INTO txt VALUES ('ai_approval_pending',  'German', 	'Die KI wartet auf Ihre Freigabe');
+INSERT INTO txt VALUES ('ai_approval_pending',  'English', 	'The AI is waiting for your approval');
+INSERT INTO txt VALUES ('ai_approval_request',  'German', 	'Die KI m&ouml;chte eine Aktion ausf&uuml;hren, die Daten &auml;ndert:');
+INSERT INTO txt VALUES ('ai_approval_request',  'English', 	'The AI wants to run an action that changes data:');
+INSERT INTO txt VALUES ('ai_run_cancelled',     'German', 	'Abgebrochen');
+INSERT INTO txt VALUES ('ai_run_cancelled',     'English', 	'Cancelled');
 
 -- (re)login
 INSERT INTO txt VALUES ('login', 				'German',	'Anmelden');
@@ -672,40 +694,11 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Neue ger&auml;tespezifische Einstellung &quot;Umsetzungsmodus f&uuml;r neue Regeln&quot;: legt f&uuml;r Zugriffs-Auftr&auml;ge (neue Regeln) einen eigenen Umsetzungsmodus fest (automatisch oder manuell), z.B. je Ger&auml;tetyp. So schreibt Firewall Orchestrator etwa bei Check Point ge&auml;nderte und gel&ouml;schte Regeln automatisch, w&auml;hrend neue Regeln manuell umgesetzt werden. Ohne Angabe gilt wie bisher der Umsetzungsmodus f&uuml;r Regeln.</li>
     <li>Neue ger&auml;tespezifische Einstellung &quot;Planung automatisch abschlie&szlig;en&quot;: Hat die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; alle Implementierungs-Auftr&auml;ge eines Antrags-Auftrags auf Zielen mit dieser Einstellung angelegt, schaltet sie ihn an das Ende der Planungsphase weiter. So werden z.B. Zugriffs-Auftr&auml;ge auf Guardicore vollst&auml;ndig automatisch geplant und geschrieben, w&auml;hrend die Planung f&uuml;r andere Ger&auml;tetypen ein manueller Schritt bleibt.</li>
     <li>Label-basierte Verbindungen: Die Abweichungsanalyse vergleicht die UND-Gruppen von Labels in Quelle und Ziel mit den Labelgruppen der Guardicore-Regeln und beantragt sie f&uuml;r Guardicore; Managements ohne Labels erhalten nur die Objekte, eine Seite nur aus Labels wird dort nicht beantragt.</li>
-    <li>Azure Firewall: Der Import liest die Netzwerkregeln der Firewall-Richtlinien und die IP-Gruppen nun direkt &uuml;ber die Azure Resource Manager API (Service Principal mit Leserechten). Die Ressourcengruppe wird als Konfigurationspfad angegeben, die Richtlinie &uuml;ber den Ger&auml;tenamen oder den lokalen Regelwerksnamen des Ger&auml;ts zugeordnet. Genutzt wird die API-Version 2026-01-01, bei Clouds ohne diese Version automatisch 2024-05-01. Kubernetes-Selektorgruppen werden als dynamische Quellobjekte importiert. &Uuml;bergeordnete Richtlinien (Richtlinienhierarchie) werden mit importiert und ihre Regeln vor denen der untergeordneten Richtlinie angezeigt. Die Autodiscovery findet die Azure Firewalls als Gateways und ordnet ihnen ihre Richtlinie zu. NAT- und Applikationsregeln werden noch nicht importiert. Regeln mit Geo-Location-Filtern werden mit einer Warnung &uuml;bersprungen; mit der neuen Import-Einstellung &quot;Nicht unterst&uuml;tzte Regeln &uuml;berspringen&quot; kann stattdessen ein Abbruch des Imports eingestellt werden.</li>
-    <li>Regeltreffer-Import: Der letzte Treffer (last hit) der Regeln wird nicht mehr beim regul&auml;ren Import gelesen, sondern von einem eigenen, zeitgesteuerten Regeltreffer-Import, auch wenn sich die Konfiguration nicht ge&auml;ndert hat. Intervall (Minuten, Stunden oder Tage) und Startzeit sind in den Importer-Einstellungen einstellbar (Standard: t&auml;glich um 00:00 Uhr). Der letzte Treffer wird nun je Gateway gespeichert: Check Point liefert ihn je Gateway, FortiManager je Policy Package (gespeichert f&uuml;r alle Gateways des Packages). L&auml;uft gerade ein Import des Managements, wird es bis zum n&auml;chsten Intervall &uuml;bersprungen.</li>
-    <li>Neuer REST-Aufruf <code>Rule/GetRuleLastHits</code>: liefert zu den Regeln eines Managements den letzten Treffer &uuml;ber alle Gateways und je Gateway, filterbar u.a. nach Zeitraum, nie getroffenen Regeln und Gateway. Mandantengebundene Rollen sehen nur ihre sichtbaren Managements und Gateways.</li>
-    <li><code>Rule/GetRulesByFilter</code> kann Regeln nun auch &uuml;ber eine exakt passende <code>RuleUid</code> suchen. Mehrere aktuelle Regeln mit derselben UID werden vollst&auml;ndig und nach Regel-ID sortiert zur&uuml;ckgegeben.</li>
-    <li><code>Rule/GetRulesByFilter</code> liefert NAT-Regeln auf Anfrage: <code>options.filter.ruleTypes</code> w&auml;hlt <code>access</code> und/oder <code>nat</code>, NAT-Regeln enthalten die umgesetzte Quelle, das umgesetzte Ziel und den umgesetzten Dienst. Ohne Filter werden nur noch Access-Regeln zur&uuml;ckgegeben (bisher konnten &uuml;ber <code>IpAddress</code> und <code>RuleUid</code> auch NAT-Regeln geliefert werden). Jede Regel nennt ihren Typ in <code>ruleType</code>.</li>
-    <li>Regel-Reports zeigen den letzten Treffer je Gateway: Unter einem Gateway aufgef&uuml;hrte Regeln zeigen den Treffer auf diesem Gateway, &quot;keine Treffer&quot; f&uuml;r dort nie getroffene Regeln und &quot;nicht unterst&uuml;tzt&quot;, wenn das Management keine Treffer liefert. Die Regeldetails listen die Treffer aller Gateways auf. Mandantengebundene Rollen sehen nur Treffer ihrer sichtbaren Gateways.</li>
-    <li>F&uuml;r die Planungsphase gibt es eine eigene Planungsansicht. Sie zeigt jeden Antrags-Auftrag mit seinen Implementierungs-Auftr&auml;gen, l&auml;sst die Antragsdetails unver&auml;nderlich und bietet f&uuml;r Implementierungs-Auftr&auml;ge eigene Bearbeitungs-, Erzeugungs- und L&ouml;schfunktionen. Die Planungsansicht kann &uuml;ber den Bearbeitungsmodus der Planung aktiviert werden; optional darf der Planer auch den Verantwortlichen &auml;ndern. Alternativ zeigt eine Listenansicht Antrags- und Implementierungs-Auftr&auml;ge als Tabellenzeilen und kann auf die Implementierungs-Auftr&auml;ge beschr&auml;nkt werden.</li>
-    <li>Implementierungs-Auftr&auml;ge entstehen nur noch &uuml;ber die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot;, die z.B. beim Status &quot;genehmigt&quot; eingeh&auml;ngt wird. Installation und Upgrade legen sie an, h&auml;ngen sie aber nicht ein: das muss ein Administrator tun, sonst entstehen keine Implementierungs-Auftr&auml;ge automatisch. Welche Auftr&auml;ge sie anlegt, legen die ger&auml;tespezifischen Einstellungen &quot;Umsetzung automatisch planen&quot; und &quot;Umsetzung f&uuml;r Regeln automatisch planen&quot; fest, unabh&auml;ngig von der Planungsphase; das Upgrade leitet sie nicht aus den Planungsphasen ab, bitte pr&uuml;fen (Standard f&uuml;r Regeln: Nein). Im Antrag angegebene Ger&auml;te haben Vorrang vor dem Pfadanalyse-Algorithmus, der nun auch &quot;F&uuml;r jedes Ger&auml;t&quot; und &quot;Erstes Ger&auml;t (falls vorhanden)&quot; bietet. Findet die Aktion kein Ziel, entsteht ein Implementierungs-Auftrag ohne Gateway. Die Workflow-Anpassungen fassen die B&uuml;ndelungsoptionen zusammen.</li>
-    <li>Neuer REST-Aufruf <code>resolvePathDevices</code>: ermittelt die Firewalls auf den Pfaden zwischen Quell- und Zieladressen (Hosts, Bereiche oder Netze, je bis zu 500) mit dem Network-Zone-Tree-Algorithmus. Algorithmus und Zonenmatrix k&ouml;nnen angegeben werden, sonst gelten die Einstellungen. Die Antwort nennt jedes Ger&auml;t einmal sowie den verwendeten Algorithmus und die verwendete Matrix.</li>
-    <li>Die ger&auml;tespezifischen Einstellungen bieten einen ausw&auml;hlbaren Check-Point-Layer-Guard-Positionierungsalgorithmus. Beim Erzeugen eines gateway-spezifischen Implementierungs-Auftrags f&uuml;r eine neue Zugriffsregel speichert er die semantische Position am Ende der eindeutig ermittelten Zonenpaar-Sektion. Teilstrings der Quell- und Zielzonennamen k&ouml;nnen vor dem Erzeugen des Sektionsnamens durch konfigurierte Abk&uuml;rzungen ersetzt werden.</li>
-    <li>Auftr&auml;ge vom Typ &quot;Gruppe &auml;ndern&quot; k&ouml;nnen bestehende Netzwerk- und Dienstgruppen suchen und bearbeiten. Mitglieder werden vorbef&uuml;llt, k&ouml;nnen zum Entfernen markiert und durch neue Netzwerkobjekte oder Dienste erg&auml;nzt werden.</li>
-    <li>Workflow-Konfigurationen k&ouml;nnen mit frei w&auml;hlbarem Dateinamen und ausgew&auml;hlten Phasen exportiert werden. Beim Import kann eine neue Konfiguration angelegt oder eine bestehende erweitert werden. Verwendete Status werden mit Namen und Automatik-Eigenschaft &uuml;bertragen; vorhandene Status und Gruppen werden nicht unbemerkt &uuml;berschrieben. Auflisten, Export und Import bietet auch die REST-Schnittstelle unter <code>/api/WorkflowConfiguration</code>.</li>
-    <li>Neue Bibliothek zum direkten Schreiben von Implementierungs-Auftr&auml;gen auf Firewalls (Check Point, FortiManager, FortiOS, OPNsense, Azure). Endpunkt und JSON-Vorlage jeder Operation (Objekte, Services, Gruppen, Regeln, Ver&ouml;ffentlichen, Policy-Installation) sind in den ger&auml;tespezifischen Einstellungen &auml;nderbar und lassen sich auf die mitgelieferte Vorgabe zur&uuml;cksetzen; die Zertifikatspr&uuml;fung ist je Manager abschaltbar. Objekte, Services und Gruppen werden nur gel&ouml;scht, wenn dies ausdr&uuml;cklich eingeschaltet ist.</li>
-    <li>Modellierung: In den Modellierungs-Einstellungen k&ouml;nnen Netzwerkareas festgelegt werden, die nicht in Common Services verwendet werden d&uuml;rfen. Sie werden bei der Bearbeitung von Common Services nicht zur Auswahl angeboten.</li>
-    <li>Solange die Zertifikatspr&uuml;fung f&uuml;r eine Verbindungsart ausgeschaltet ist, sehen Administratoren oben auf jeder Seite eine Warnung, und ein Upgrade gibt eine Warnung aus. Der Cisco ASA-Importer pr&uuml;ft den SSH-Host-Key des Ger&auml;ts gegen /usr/local/fworch/etc/ssh_known_hosts auf dem Importer-Server; ist die Zertifikatspr&uuml;fung der Firewall-Verbindungen aktiv, m&uuml;ssen die gepr&uuml;ften Host-Keys vor dem Upgrade dort eingetragen werden. Bis dahin listet eine Warnung f&uuml;r Administratoren die betroffenen Managements mit einer Anleitung auf.</li>
-    <li>Syslog nimmt keine Log-Meldungen mehr &uuml;ber das Netzwerk an (TCP-Port 514); Firewall Orchestrator protokolliert nur lokal.</li>
-    <li>Die Ticket-Vorlagen f&uuml;r Tufin SecureChange sind nun ger&auml;tespezifische Einstellungen und k&ouml;nnen global, je Ger&auml;tetyp und je Management angepasst werden. Das Upgrade &uuml;bernimmt die bisher beim Ticketsystem gespeicherten Vorlagen.</li>
-    <li>Die Compliance-Pr&uuml;fung schl&auml;gt sicher fehl: ein nicht auswertbares Kriterium macht die Regel nicht bewertbar statt konform. Weitere Sicherheitsh&auml;rtung u.a. der API-Berechtigungen, der Passwortrichtlinie in der Middleware, der CSV- und HTML-Exporte und des Installers. Der Cisco-ASA-Importer bietet den SHA-1-SSH-Schl&uuml;sselaustausch nur noch an, wenn die ger&auml;tespezifische Einstellung &quot;SHA-1-SSH-Schl&uuml;sselaustausch erlauben&quot; eingeschaltet ist.</li>
-    <li>Die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; beachtet die Umsetzungsmodi: der Umsetzungsmodus f&uuml;r Objekte gilt nur f&uuml;r Objekte, der f&uuml;r Regeln nur f&uuml;r Regeln, und nur Ziele mit Modus automatisch erhalten Implementierungs-Auftr&auml;ge. Antrags-Auftr&auml;ge eines Managements mit Modus externes Ticketsystem erhalten keine; die Aktion bef&ouml;rdert sie nach der Genehmigung auf einen einstellbaren Status (empfohlen: derselbe Status, an dem &quot;Externe Anfragen erzeugen&quot; h&auml;ngt), damit sie das Ticket nicht in der Planung festhalten. Bei Objekt-Auftr&auml;gen entscheidet die Objektanlage-Einstellung des Managements, auf dem der Auftrag gestellt wird; Auftr&auml;ge ohne Management (&quot;Alle&quot; oder aus der REST-Schnittstelle) werden auf alle Managements verteilt. Im Auftrags-Scope bearbeitet die Aktion nur diesen Auftrag, geb&uuml;ndelte erst, wenn alle Auftr&auml;ge des B&uuml;ndels so weit sind. Die ger&auml;tespezifischen Einstellungen weisen auf unwirksame oder widerspr&uuml;chliche Einstellungen zu Umsetzungsmodus, externem Ticketsystem und Objektanlage hin.</li>
-    <li>Neue REST-Aufrufe der Modellierung: <code>getAvailableInterfacesForApp</code> liefert die ver&ouml;ffentlichten Schnittstellen, die eine Anwendung nutzen darf, mit aufgel&ouml;sten Netzwerk- und Dienstobjekten; <code>getAppRolesPerApp</code> liefert die App-Rollen einer Anwendung und <code>getNetworkAreas</code> die Netzwerkareas mit ihren Subnetzen. Modellierer erhalten nur Daten ihrer eigenen Anwendungen, Netzwerkareas nur, wenn eine ihrer Anwendungen Common Services nutzen darf.</li>
-    <li>In der Genehmigungsphase gibt es eine neue Detailansicht f&uuml;r Tickets: Zugriffs-, Objekt-, Gruppen- und Zeitobjekt-Auftr&auml;ge werden als Karten mit aufgel&ouml;sten oder technischen Details angezeigt. Je nach erlaubten &Auml;nderungen k&ouml;nnen einzelne Felder &uuml;ber eigene Bearbeitungsdialoge ge&auml;ndert werden; Zeitobjekte werden aus der Flow DB oder aus demselben Ticket ausgew&auml;hlt und mit der konfigurierten Genauigkeit dargestellt. Alternativ zeigt eine Listenansicht jeden Antrags-Auftrag als Tabellenzeile; bearbeitbare Felder &ouml;ffnen per Klick ihren Editor.</li>
-    <li>Neuer Report-Typ &quot;Changes: NAT&quot; zeigt &Auml;nderungen an NAT-Regeln mit urspr&uuml;nglicher und umgesetzter Quelle, Ziel und Dienst. In den FW-&Auml;nderungstrigger-Einstellungen k&ouml;nnen eigene Email-Benachrichtigungen &uuml;ber NAT-Regel&auml;nderungen (inklusive &Auml;nderungen an in NAT-Regeln verwendeten Objekten) mit diesem Report angelegt werden.</li>
-    <li>Das Workflow-Monitoring zeigt die Tickets in einer Baumtabelle mit ihren Antrags-, Umsetzungsaufgaben und Genehmigungen, die gefiltert, sortiert und seitenweise angezeigt werden kann.</li>
-    <li>Externe Anfragen: Die neue Aktion &quot;Externe Anfragen erzeugen&quot; setzt ein Ticket nacheinander um, geordnet nach Antrags- und Implementierungs-Auftrag. Antrags-Auftr&auml;ge eines Managements mit Umsetzungsmodus externes Ticketsystem gehen an Tufin SecureChange, Implementierungs-Auftr&auml;ge mit Modus automatisch werden direkt auf die Firewall geschrieben, mit Modus manuell nur per Button: am einzelnen Implementierungs-Auftrag, oder am Ticket bzw. Antrags-Auftrag, wenn die Aktion so eingestellt ist. Auf Auftr&auml;ge, die eine Person umsetzt (Modus manuell, nicht schreibbar, ohne Implementierungs-Auftr&auml;ge), wartet die Umsetzung, bis sie erledigt sind, damit kein sp&auml;terer Auftrag sie &uuml;berholt; wird ein solcher abgelehnt, werden die folgenden ebenfalls abgelehnt. Regeln werden derzeit f&uuml;r Check Point geschrieben: neue Regeln an der berechneten Position und installiert nach der Einstellung &quot;Installieren auf&quot;, f&uuml;r Gateways im selben Layer als eine gemeinsame Regel; ge&auml;nderte und gel&ouml;schte Regeln in ihrem Layer laut Import, unter dem strengsten Umsetzungsmodus aller Gateways, auf denen sie wirken. Platzhalter-Netzwerkareas f&uuml;r Nutzer und Updatable Objects werden dabei durch die in den Sonderkonfigurationen benannten Objekte (z.B. Access Roles) ersetzt; Verbindungen mit NAT oder anderen Sonderkonfigurationen bleiben zur manuellen Umsetzung offen. Die bisherige Einstellung der Firewall-Konfigurations&auml;nderungen und die Tufin-Verbindung werden beim Upgrade in die ger&auml;tespezifischen Einstellungen &uuml;bernommen (Umsetzungsmodi, Verbindung, Antwortzeit und Wiederholungen). Die Umsetzung startet nur &uuml;ber diese Aktion, der Rollout der Modellierung startet sie nicht mehr direkt: nach dem Upgrade muss ein Administrator die Aktion einh&auml;ngen (empfohlen am Endstatus der letzten aktiven Phase vor der Umsetzung, z.B. &quot;Approved&quot;, mit Planungsphase &quot;Planned&quot;), sonst geht nichts an Tufin SecureChange und nichts wird auf Firewalls geschrieben. Von Hand neu ansto&szlig;en d&uuml;rfen externe Anfragen nur noch Administratoren. R&uuml;ckmeldungen von Tufin SecureChange setzen den Status eines Antrags-Auftrags nur noch vorw&auml;rts, au&szlig;er bei einer Ablehnung.</li>
-    <li>Die interne CA kann ohne Unterbrechung der Verbindungen zwischen den Firewall-Orchestrator-Komponenten ersetzt werden: ein Upgrade mit <code>internalca_ca_rotation=prepare</code> verteilt die neue CA an alle Hosts, ein zweites mit <code>internalca_ca_rotation=activate</code> stellt alle Zertifikate auf sie um und entzieht danach der bisherigen CA das Vertrauen.</li>
-    <li>UI und Middleware protokollieren bei An- und Abmeldungen die tats&auml;chliche Adresse des Clients statt 127.0.0.1 bzw. der Adresse des UI-Servers. Anmeldungen &uuml;ber die UI werden dadurch je Client-Adresse begrenzt (Standard: 30 Versuche pro Minute); Benutzer hinter einer gemeinsamen Adresse (NAT, Terminalserver, vorgeschalteter Reverse Proxy) teilen sich dieses Limit.</li>
-    <li>Modellierung: Der Report &quot;Modell: Soll-Ist&quot;, der Verbindungsstatus (&quot;Status aktualisieren&quot; und die Hintergrund-Analyse) und die Beantragung analysieren nun dieselben Verbindungen auf dieselbe Weise und beachten einheitlich die Einstellung &quot;Gel&ouml;schte App Server ausrollen&quot;. Verbindungen mit Modellierungsproblemen (z.B. leere App-Rollen, gel&ouml;schte Objekte, nicht nutzbare Schnittstellen) f&uuml;hrt der Report mit Grund unter &quot;Nicht analysierte Verbindungen&quot; auf; ihr Verbindungsstatus zeigt kein Soll-Ist-Ergebnis mehr. Reine Dokumentations-Verbindungen werden im Report nicht mehr verglichen. Mit der Option &quot;Gruppen aufl&ouml;sen&quot; z&auml;hlt eine Gruppe in Produktion mit zus&auml;tzlichen Mitgliedern als Abweichung, eine Gruppe mit genau den modellierten Mitgliedern dagegen nicht.</li>
-    <li>Ger&auml;tespezifische Einstellungen k&ouml;nnen von Administratoren als Datei exportiert, auf eine andere Installation importiert und als benannte Versionen gespeichert werden. Ebenen werden &uuml;ber Namen statt Datenbank-IDs angesprochen, Anmeldedaten &uuml;ber ihren Namen, Geheimnisse werden nie exportiert. Der Import pr&uuml;ft die ganze Datei, zeigt die &Auml;nderungen je Ebene als Vorschau und schreibt sie in einem Schritt (Zusammenf&uuml;hren oder Ersetzen). Dieselben Funktionen bietet die REST-Schnittstelle unter <code>/api/DeviceSpecificSettings</code>.</li>
-    <li>Benachrichtigungen: F&uuml;r jede Email-Benachrichtigung kann eine Email-Priorit&auml;t (Niedrig, Normal, Hoch) eingestellt werden. Niedrig und Hoch setzen die Header Importance, Priority und X-Priority, die g&auml;ngige Email-Programme als Markierung anzeigen.</li>
-    <li>Benachrichtigungen: Der neue Platzhalter <code>@@STATECHANGE_COMMENT@@</code> f&uuml;gt in Betreff und Text von Workflow-Emails den Kommentar bzw. Grund ein, der mit der ausl&ouml;senden Status&auml;nderung eingegeben wurde, z.B. den Grund f&uuml;r die Ablehnung einer Schnittstelle in der Modellierung, den Kommentar einer Genehmigung oder einer Ticket-Weiterleitung. Er wird auch f&uuml;r in der Middleware ausgef&uuml;hrte Aktionen, f&uuml;r dadurch ausgel&ouml;ste automatische Weiterleitungen und f&uuml;r geb&uuml;ndelte Emails zu Antrags-Auftr&auml;gen gef&uuml;llt. <code>@@REASON@@</code> bleibt der Grund des Antrags, <code>@@CONTENT@@</code> ist unver&auml;ndert; zeigt der Text den Ablehnungsgrund bereits &uuml;ber den neuen Platzhalter an, wird er nicht noch einmal am Ende angeh&auml;ngt.</li>
-    <li>Workflow: Die Referenz auf ein Ticket eines vorgelagerten Workflows (z.B. bei Anlage &uuml;ber die API) kann angezeigt werden. Ist in den Workflow-Anpassungen eine Bezeichnung (z.B. &quot;ChangeId&quot;) eingetragen, erscheint die Referenz im Ticket-Dialog, als Spalte der Ticketliste und in der &Uuml;berschrift der Auftragsansichten.</li>
-    <li>Oberfl&auml;che: Dialoge lassen sich am oberen Rand verschieben und &uuml;ber die rechte untere Ecke in der Gr&ouml;&szlig;e &auml;ndern; Titel und Schlie&szlig;en-Knopf bleiben beim Scrollen sichtbar. Die Einstellungsseiten haben ein einheitliches Layout mit b&uuml;ndig ausgerichteten Eingabefeldern, Schaltern f&uuml;r Ja/Nein-Einstellungen und gruppierten Auswahlfeldern. Das Anmeldefeld steht im oberen Drittel der Seite.</li>
     <li>Passworteinstellungen: Neuinstallationen verlangen standardm&auml;&szlig;ig mindestens 15 Zeichen und keine bestimmten Zeichenklassen (nach NIST SP 800-63B); bestehende Installationen behalten ihre Einstellungen. Die Richtlinie gilt nur f&uuml;r lokale Benutzerkonten, nicht f&uuml;r Benutzer aus externen LDAP-Verzeichnissen. Das Minuszeichen z&auml;hlt nun wie angegeben als Sonderzeichen.</li>
-    <li>Neues Ereignis &quot;Solange gesetzt&quot; f&uuml;r die automatische Weiterleitung (Geltungsbereich Ticket): Die Middleware f&uuml;hrt diese Aktion in einem einstellbaren Intervall (Standard 10 Minuten) aus, solange ein Ticket im Status ist. Die bedingte automatische Weiterleitung bietet zus&auml;tzlich die &quot;Rollout-Pr&uuml;fung&quot;, die wartet, bis alle betroffenen Managements nach Abschluss der Implementierung erfolgreich importiert wurden, einen Status bei Fehler, der bei einer Zeit&uuml;berschreitung nur dann gesetzt wird, wenn die Pr&uuml;fung nicht bestanden ist, sowie den Zielstatus &quot;Im Status bleiben&quot;.</li>
+    <li>Der KI-MCP-Server stellt Firewall-Orchestrator-Werkzeuge und Prompts f&uuml;r KI-Clients bereit. Der KI-Agent verwendet dieselben Werkzeuge mit den Rollen und Berechtigungen des angemeldeten Benutzers. Bisher gibt es nur ein Werkzeug, das Name und Rollen des angemeldeten Benutzers liefert; Werkzeuge, die Regeln, Objekte, Modellierung oder Antr&auml;ge lesen, gibt es noch nicht.</li>
+    <li>Modellierung: Die fachliche Begr&uuml;ndung einer Verbindung, die Beschreibung einer Schnittstelle oder die Begr&uuml;ndung einer Schnittstellennutzung kann per Schaltfl&auml;che von einer KI bewertet werden (stichhaltig, unzureichend, nicht stichhaltig), mit R&uuml;ckfragen an den Antragsteller und einem Verbesserungsvorschlag. Die Funktion wird in den KI-Einstellungen eingeschaltet, kann dort auf bestimmte Rollen beschr&auml;nkt werden und ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.</li>
+    <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. F&uuml;r OpenAI stehen die Chat-Completions-API und die Responses-API (ohne Speicherung der Antworten beim Anbieter) zur Wahl, und der Denkaufwand eines Reasoning-Modells ist einstellbar. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
+    <li>KI-Chat: Ein Chat mit der KI ist auf jeder Seite &uuml;ber die Navigationsleiste erreichbar. Er liegt rechts &uuml;ber der Seite, l&auml;sst sich in der Breite &auml;ndern und minimieren, und die KI arbeitet mit den Rollen des Benutzers. Sie beantwortet Fragen mit dem Wissen des KI-Modells; Daten von Firewall Orchestrator wie Regeln oder Objekte kann sie noch nicht lesen. Aktionen, die Daten &auml;ndern, f&uuml;hrt sie erst nach Freigabe durch den Benutzer aus. Der Chat wird in den KI-Einstellungen eingeschaltet und kann dort auf bestimmte Rollen beschr&auml;nkt werden.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -722,40 +715,11 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>New device specific setting &quot;Implementation mode for new rules&quot;: sets an own implementation mode (automatic or manual) for access tasks (new rules), e.g. per device type. This way Firewall Orchestrator can, for example, write modified and deleted rules automatically on Check Point while new rules are implemented manually. Without a value the implementation mode for rules applies as before.</li>
     <li>New device specific setting &quot;Complete planning automatically&quot;: once the action &quot;Create implementation tasks&quot; has created all implementation tasks of a request task on targets with this setting, it promotes the request task to the end of the planning phase. This way access tasks on Guardicore, for example, are planned and written fully automatically, while the planning remains a manual step for other device types.</li>
     <li>Label-based connections: the variance analysis compares the AND-groups of labels in source and destination with the label groups of Guardicore rules and requests them for Guardicore; managements without labels get the objects only, a side of labels only is not requested there.</li>
-    <li>Azure Firewall: the importer now reads the network rules of firewall policies and the IP groups directly from the Azure Resource Manager API (service principal with reader role). The resource group is entered as config path, the policy is mapped via the device name or the device''s local rulebase name. API version 2026-01-01 is used, falling back to 2024-05-01 automatically for clouds without it. Kubernetes selector groups are imported as dynamic source objects. Parent policies (policy hierarchy) are imported as well, their rules are shown before the rules of the child policy. The autodiscovery finds the Azure Firewalls as gateways and maps them to their policy. NAT and application rules are not imported yet. Rules with geo-location filters are skipped with a warning; the new importer setting &quot;Skip unsupported rules&quot; lets the import fail instead.</li>
-    <li>Rule hit import: the last hit of the rules is no longer read by the regular import but by a separate, scheduled rule hit import, also if the configuration has not changed. Interval (minutes, hours or days) and start time can be set in the importer settings (default: daily at 00:00). The last hit is now stored per gateway: Check Point reports it per gateway, FortiManager per policy package (stored for all gateways of the package). If an import of the management is running, it is skipped until the next interval.</li>
-    <li>New REST call <code>Rule/GetRuleLastHits</code>: returns the last hit of the rules of a management across all gateways and per gateway, filterable among others by time range, rules never hit and gateway. Tenant-scoped roles only see their visible managements and gateways.</li>
-    <li><code>Rule/GetRulesByFilter</code> can now find rules by an exact <code>RuleUid</code>. Multiple current rules with the same UID are returned completely and ordered by rule ID.</li>
-    <li><code>Rule/GetRulesByFilter</code> returns NAT rules on request: <code>options.filter.ruleTypes</code> selects <code>access</code> and/or <code>nat</code>, and NAT rules include their translated source, destination and service. Without the filter only access rules are returned (before, <code>IpAddress</code> and <code>RuleUid</code> could also return NAT rules). Every rule states its type in <code>ruleType</code>.</li>
-    <li>Rule reports show the last hit per gateway: rules listed below a gateway show the hit on that gateway, &quot;no hits&quot; for rules never hit there and &quot;unsupported&quot; if the management does not report hits. The rule details list the hits of all gateways. Tenant-scoped roles only see hits of their visible gateways.</li>
-    <li>A dedicated planning view is available for the planning phase. It shows each request task together with its implementation tasks, keeps the request-task details read-only, and provides dedicated editing, creation and deletion functions for implementation tasks. The planning view can be enabled through the planning edit-mode setting; optionally, planners may also change the owner. Alternatively, a list view shows request and implementation tasks as table rows and can be restricted to the implementation tasks.</li>
-    <li>Implementation tasks are only created by the action &quot;Create implementation tasks&quot;, attached e.g. to the state &quot;approved&quot;. Installation and upgrade provide it but do not attach it: an administrator has to, otherwise no implementation tasks are created automatically. Which tasks it creates is defined by the device specific settings &quot;Auto plan implementation&quot; and &quot;Auto plan implementation for rules&quot;, independently of the planning phase; the upgrade does not derive them from the planning phases, so please check them (default for rules: No). Devices entered in the request take precedence over the path analysis algorithm, which now also offers &quot;For each device&quot; and &quot;First device (if available)&quot;. If the action finds no target, one implementation task without gateway is created. Workflow Customizing groups the bundling options.</li>
-    <li>New REST call <code>resolvePathDevices</code>: determines the firewalls on the paths between source and destination addresses (hosts, ranges or networks, up to 500 each) using the network zone tree algorithm. Algorithm and zone matrix can be specified, otherwise the settings apply. The response lists each device once together with the algorithm and matrix used.</li>
-    <li>The device specific settings offer a selectable Check Point layer-guard positioning algorithm. When a gateway-specific implementation task for a new access rule is created, it stores the semantic position at the end of the uniquely matched zone-pair section. Substrings of source and destination zone names can be replaced by configured abbreviations before the section name is rendered.</li>
-    <li>&quot;Modify group&quot; tasks can search for and edit existing network and service groups. Members are prefilled, can be marked for removal, and can be supplemented with new network objects or services.</li>
-    <li>Workflow configurations can be exported with a custom file name and selected phases. During import, a new configuration can be created or an existing one can be extended. Referenced states are transferred with their names and automatic-only property; existing states and groups are not silently overwritten. The REST interface offers listing, export and import under <code>/api/WorkflowConfiguration</code>.</li>
-    <li>New library for writing implementation tasks directly to firewalls (Check Point, FortiManager, FortiOS, OPNsense, Azure). The endpoint and JSON template of every operation (objects, services, groups, rules, publish, policy installation) can be changed in the device specific settings and reset to the shipped default; certificate checks can be switched off per manager. Objects, services and groups are only deleted if this is switched on explicitly.</li>
-    <li>Modelling: network areas which must not be used in common services can be defined in the modelling settings. They are not offered for selection when editing common services.</li>
-    <li>While certificate checking is switched off for a connection type, admins see a warning at the top of every page and an upgrade prints a warning. The Cisco ASA importer checks the SSH host key of the device against /usr/local/fworch/etc/ssh_known_hosts on the importer host; with certificate checking of firewall connections active, add the verified host keys there before upgrading. Until then, a warning for admins lists the affected managements with instructions.</li>
-    <li>Syslog no longer accepts log messages from the network (TCP port 514); Firewall Orchestrator only logs locally.</li>
-    <li>The Tufin SecureChange ticket templates are now device specific settings and can be adapted globally, per device type and per management. The upgrade takes over the templates stored with the ticket system so far.</li>
-    <li>The compliance check fails closed: a criterion that cannot be evaluated makes the rule not assessable instead of compliant. Further security hardening, among others of the API permissions, the password policy in the middleware, CSV and HTML exports and the installer. The Cisco ASA importer only offers the SHA-1 SSH key exchange when the device specific setting &quot;Allow SHA-1 SSH key exchange&quot; is switched on.</li>
-    <li>The action &quot;Create implementation tasks&quot; follows the implementation modes: the implementation mode for objects applies to objects only, the one for rules to rules only, and only targets with mode automatic get implementation tasks. Request tasks of a management with mode external ticket system get none; after the approval the action promotes them to a configurable state (recommended: the state &quot;Create external requests&quot; is attached to), so that they do not hold the ticket in the planning. For object tasks the object creation setting of the management the task is ordered on decides; tasks without management (&quot;All&quot; or from the REST interface) are spread over all managements. In the request task scope the action handles only that task, bundled tasks once every task of the bundle has reached the state. The device specific settings point out ineffective or contradicting settings of implementation mode, external ticket system and object creation.</li>
-    <li>New modelling REST calls: <code>getAvailableInterfacesForApp</code> returns the published interfaces an application may use, with resolved network and service objects; <code>getAppRolesPerApp</code> returns the app roles of an application and <code>getNetworkAreas</code> the network areas with their subnets. Modellers only get data of their own applications, and network areas only if one of their applications may use common services.</li>
-    <li>The approval phase now provides a ticket details view: access, object, group, and time-object tasks are shown as cards with resolved or technical details. Depending on the allowed changes, individual fields can be edited through dedicated dialogs; time objects are selected from the Flow DB or from the same ticket and displayed with the configured precision. Alternatively, a list view shows each request task as a table row; clicking an editable field opens its editor.</li>
-    <li>New report type &quot;Changes: NAT&quot; shows NAT rule changes with original and translated source, destination and service. Separate email notifications about NAT rule changes (including changes of objects used in NAT rules) with this report can be defined in the FW change trigger settings.</li>
-    <li>Workflow monitoring shows the tickets in a tree table with their request tasks, implementation tasks and approvals, which can be filtered, sorted and paged.</li>
-    <li>External requests: the new action &quot;Create external requests&quot; implements a ticket step by step, ordered by request and implementation task. Request tasks of a management with the implementation mode external ticket system go to Tufin SecureChange, implementation tasks with mode automatic are written directly to the firewall, those with mode manual only by a button: on the single implementation task, or on the ticket or request task if the action is set to do so. The implementation waits for tasks a person implements (mode manual, not writable, without implementation tasks) until they are finished, so that no later task overtakes them; if such a task is rejected, the following ones are rejected as well. Rules are written for Check Point so far: new rules at their calculated position and installed along the setting &quot;Install on&quot;, as one shared rule for gateways in the same layer; modified and deleted rules in their layer according to the import, under the strictest implementation mode of all gateways they take effect on. Placeholder network areas for users and updatable objects are replaced by the objects named in the extra configurations (e.g. access roles); connections with NAT or other extra configurations are left open for manual implementation. The previous setting for firewall config changes and the Tufin connection are taken over into the device specific settings on upgrade (implementation modes, connection, response timeout and retries). The implementation only starts by this action, the rollout of the modelling no longer starts it directly: after the upgrade an administrator has to attach the action (recommended at the end state of the last active phase before the implementation, e.g. &quot;Approved&quot;, with planning phase &quot;Planned&quot;), otherwise nothing goes to Tufin SecureChange and nothing is written to firewalls. Only administrators may reinit external requests by hand. Responses of Tufin SecureChange only move the state of a request task forward, except for a rejection.</li>
-    <li>The internal CA can be replaced without interrupting the connections between the Firewall Orchestrator components: an upgrade with <code>internalca_ca_rotation=prepare</code> distributes the new CA to every host, a second one with <code>internalca_ca_rotation=activate</code> switches all certificates to it and then withdraws trust in the previous CA.</li>
-    <li>UI and middleware log the real address of the client with logins and logouts instead of 127.0.0.1 or the address of the UI server. Logins through the UI are thereby limited per client address (default: 30 attempts per minute); users behind one shared address (NAT, terminal server, an upstream reverse proxy) share that limit.</li>
-    <li>Modelling: the report &quot;Model: Variances&quot;, the connection state (&quot;Refresh State&quot; and the background analysis) and the request now analyse the same connections in the same way and all follow the setting &quot;Rollout removed App Servers&quot;. The report lists connections with modelling issues (e.g. empty app roles, deleted objects, unusable interfaces) with their reason under &quot;Connections not analysed&quot;; their connection state no longer shows a variance result. Documentation-only connections are no longer compared in the report. With the option &quot;Resolve Groups&quot;, a production group with additional members counts as a difference, while a group with exactly the modelled members does not.</li>
-    <li>Admins can export the device specific settings as file, import them into another installation and store them as named snapshots. Levels are addressed by name instead of database IDs, credentials by their name, secrets are never exported. The import checks the whole file, previews the changes per level and writes them in one step (merge or replace). The REST interface offers the same functions under <code>/api/DeviceSpecificSettings</code>.</li>
-    <li>Notifications: an email priority (low, normal, high) can be set for each email notification. Low and high set the headers Importance, Priority and X-Priority, which common email clients display as a marker.</li>
-    <li>Notifications: the new placeholder <code>@@STATECHANGE_COMMENT@@</code> inserts into the subject and body of workflow emails the comment or reason entered with the triggering state change, e.g. the reason for rejecting an interface in modelling, the comment of an approval or of a ticket promotion. It is also filled for actions executed in the middleware, for automatic promotions triggered by them and for bundled request task emails. <code>@@REASON@@</code> remains the reason of the request and <code>@@CONTENT@@</code> is unchanged; if the body already shows the rejection reason via the new placeholder, it is no longer appended at the end.</li>
-    <li>Workflow: the reference to a ticket of a preceding workflow (e.g. when created via the API) can be displayed. If a label (e.g. &quot;ChangeId&quot;) is entered in Workflow Customizing, the reference is shown in the ticket dialog, as a column of the ticket list and in the headline of the task views.</li>
-    <li>User interface: dialogs can be moved by their top edge and resized by their lower right corner; title and close button stay visible while scrolling. The settings pages have a uniform layout with aligned input fields, switches for yes/no settings and grouped check boxes. The login form is placed in the upper third of the page.</li>
     <li>Password policy: new installations require at least 15 characters and no specific character classes by default (following NIST SP 800-63B); existing installations keep their settings. The policy only applies to local user accounts, not to users from external LDAP directories. The minus sign now counts as special character as documented.</li>
-    <li>New event &quot;While set&quot; for the auto-forward (scope ticket): the middleware performs this action in a configurable interval (default 10 minutes) as long as a ticket is in the state. The conditional auto-forward additionally offers the &quot;Rollout check&quot;, which waits until all affected managements have been imported successfully after the implementation was completed, an error state that a timeout sets only if the check has not passed, and the target &quot;Remain in state&quot;.</li>
+    <li>The AI MCP server exposes Firewall Orchestrator tools and prompts to AI clients. The AI agent uses the same tools with the signed-in user''s roles and permissions. So far there is only one tool, which returns the name and roles of the signed-in user; tools that read rules, objects, modelling or requests are not available yet.</li>
+    <li>Modelling: The functional reason of a connection, the description of an interface or the reason of an interface usage can be assessed by an AI at the push of a button (genuine, insufficient, not genuine), with questions to the requester and a proposal for improvement. The feature is switched on in the AI settings, can be restricted to certain roles there and needs the AI server with a configured AI provider.</li>
+    <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. For OpenAI the Chat Completions API and the Responses API (without storing the answers at the provider) are offered, and the reasoning effort of a reasoning model can be set. The AI server applies saved changes at once and reports whether it can use them.</li>
+    <li>AI chat: a chat with the AI can be reached on every page from the navigation bar. It lies on the right over the page, can be resized and minimized, and the AI works with the roles of the user. It answers questions with the knowledge of the AI model; it cannot read data of Firewall Orchestrator such as rules or objects yet. Actions that change data only run after the user approved them. The chat is switched on in the AI settings and can be restricted to certain roles there.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -2187,6 +2151,18 @@ INSERT INTO txt VALUES ('last_requested',		'German', 	'Letzte Beantragung');
 INSERT INTO txt VALUES ('last_requested',		'English', 	'Last Requested');
 INSERT INTO txt VALUES ('permitted_owners',		'German', 	'Berechtigte Applikationen');
 INSERT INTO txt VALUES ('permitted_owners',		'English', 	'Permitted Applications');
+INSERT INTO txt VALUES ('ai_check_reason',      'German', 	'Begr&uuml;ndung mit KI pr&uuml;fen');
+INSERT INTO txt VALUES ('ai_check_reason',      'English', 	'Check Reason with AI');
+INSERT INTO txt VALUES ('ai_checking',          'German', 	'KI pr&uuml;ft...');
+INSERT INTO txt VALUES ('ai_checking',          'English', 	'AI is checking...');
+INSERT INTO txt VALUES ('ai_verdict_genuine',   'German', 	'Stichhaltig');
+INSERT INTO txt VALUES ('ai_verdict_genuine',   'English', 	'Genuine');
+INSERT INTO txt VALUES ('ai_verdict_insufficient', 'German', 'Unzureichend');
+INSERT INTO txt VALUES ('ai_verdict_insufficient', 'English', 'Insufficient');
+INSERT INTO txt VALUES ('ai_verdict_not_genuine', 'German', 	'Nicht stichhaltig');
+INSERT INTO txt VALUES ('ai_verdict_not_genuine', 'English', 	'Not Genuine');
+INSERT INTO txt VALUES ('ai_verdict_unknown',   'German', 	'Ohne Bewertung');
+INSERT INTO txt VALUES ('ai_verdict_unknown',   'English', 	'No Verdict');
 
 -- compliance
 INSERT INTO txt VALUES ('compliance',			'German', 	'Compliance');
@@ -2433,6 +2409,66 @@ INSERT INTO txt VALUES ('password_policy',      'German', 	'Passworteinstellunge
 INSERT INTO txt VALUES ('password_policy',      'English', 	'Password Policy');
 INSERT INTO txt VALUES ('email_settings',       'German', 	'Email-Einstellungen');
 INSERT INTO txt VALUES ('email_settings',       'English', 	'Email settings');
+INSERT INTO txt VALUES ('ai_settings',          'German', 	'KI-Einstellungen');
+INSERT INTO txt VALUES ('ai_settings',          'English', 	'AI Settings');
+INSERT INTO txt VALUES ('ai_provider',          'German', 	'KI-Anbieter');
+INSERT INTO txt VALUES ('ai_provider',          'English', 	'AI provider');
+INSERT INTO txt VALUES ('ai_model',             'German', 	'Modell');
+INSERT INTO txt VALUES ('ai_model',             'English', 	'Model');
+INSERT INTO txt VALUES ('ai_endpoint',          'German', 	'Endpunkt-URL');
+INSERT INTO txt VALUES ('ai_endpoint',          'English', 	'Endpoint URL');
+INSERT INTO txt VALUES ('ai_auth_method',       'German', 	'Authentifizierung');
+INSERT INTO txt VALUES ('ai_auth_method',       'English', 	'Authentication');
+INSERT INTO txt VALUES ('ai_auth_api_key',      'German', 	'API-Schl&uuml;ssel');
+INSERT INTO txt VALUES ('ai_auth_api_key',      'English', 	'API key');
+INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'German', 'OAuth 2.0 (Client Credentials)');
+INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'English', 'OAuth 2.0 (client credentials)');
+INSERT INTO txt VALUES ('ai_token_url',         'German', 	'Token-URL');
+INSERT INTO txt VALUES ('ai_token_url',         'English', 	'Token URL');
+INSERT INTO txt VALUES ('ai_credential',        'German', 	'Zugangsdaten');
+INSERT INTO txt VALUES ('ai_credential',        'English', 	'Credential');
+INSERT INTO txt VALUES ('ai_custom_headers',    'German', 	'Zus&auml;tzliche HTTP-Header');
+INSERT INTO txt VALUES ('ai_custom_headers',    'English', 	'Additional HTTP headers');
+INSERT INTO txt VALUES ('ai_context_window_tokens', 'German', 'Kontextfenster (Tokens)');
+INSERT INTO txt VALUES ('ai_context_window_tokens', 'English', 'Context window (tokens)');
+INSERT INTO txt VALUES ('ai_max_output_tokens', 'German', 	'Max. Ausgabe-Tokens');
+INSERT INTO txt VALUES ('ai_max_output_tokens', 'English', 	'Max. output tokens');
+INSERT INTO txt VALUES ('ai_request_timeout',   'German', 	'Zeitlimit pro Anfrage (Sekunden)');
+INSERT INTO txt VALUES ('ai_request_timeout',   'English', 	'Request timeout (seconds)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'German', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'English', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'German', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'English', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'German', 	'Denkaufwand');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'English', 	'Reasoning effort');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'German', 'Anbieter-Standard');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'English', 'Provider default');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'German', 	'Kein (none)');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'English', 	'None (none)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'German', 	'Niedrig (low)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'English', 	'Low (low)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'German', 	'Mittel (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'English', 	'Medium (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'German', 	'Hoch (high)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'English', 	'High (high)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'German', 'Sehr hoch (xhigh)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'English', 'Extra high (xhigh)');
+INSERT INTO txt VALUES ('ai_functions',         'German', 	'KI-Funktionen');
+INSERT INTO txt VALUES ('ai_functions',         'English', 	'AI functions');
+INSERT INTO txt VALUES ('ai_chat',              'German', 	'KI-Chat');
+INSERT INTO txt VALUES ('ai_chat',              'English', 	'AI chat');
+INSERT INTO txt VALUES ('ai_reason_check',      'German', 	'KI-Pr&uuml;fung der Begr&uuml;ndung');
+INSERT INTO txt VALUES ('ai_reason_check',      'English', 	'AI check of reason');
+INSERT INTO txt VALUES ('ai_agent_loop',        'German', 	'Agentenschleife');
+INSERT INTO txt VALUES ('ai_agent_loop',        'English', 	'Agent loop');
+INSERT INTO txt VALUES ('ai_max_iterations',    'German', 	'Max. Modellanfragen pro Frage');
+INSERT INTO txt VALUES ('ai_max_iterations',    'English', 	'Max. model requests per turn');
+INSERT INTO txt VALUES ('ai_max_consecutive_errors', 'German', 'Max. Werkzeugfehler in Folge');
+INSERT INTO txt VALUES ('ai_max_consecutive_errors', 'English', 'Max. consecutive tool errors');
+INSERT INTO txt VALUES ('ai_compaction_reserve_tokens', 'German', 'Reserve f&uuml;r Verlaufsverdichtung (Tokens)');
+INSERT INTO txt VALUES ('ai_compaction_reserve_tokens', 'English', 'Compaction reserve (tokens)');
+INSERT INTO txt VALUES ('save_ai_settings',     'German', 	'KI-Einstellungen speichern');
+INSERT INTO txt VALUES ('save_ai_settings',     'English', 	'Save AI settings');
 INSERT INTO txt VALUES ('importer_settings',    'German', 	'FW-Importer-Einstellungen');
 INSERT INTO txt VALUES ('importer_settings',    'English', 	'FW Importer Settings');
 INSERT INTO txt VALUES ('change_trigger',       'German', 	'FW-&Auml;nderungstrigger-Einstellungen');
@@ -4750,6 +4786,10 @@ INSERT INTO txt VALUES ('U0015', 'German',  'Das L&ouml;schen des Elements wurde
 INSERT INTO txt VALUES ('U0015', 'English', 'The deletion of the element has been completed successfully.');
 INSERT INTO txt VALUES ('U0016', 'German',  'Das Fenster kann geschlossen werden.');
 INSERT INTO txt VALUES ('U0016', 'English', 'Window can be closed.');
+INSERT INTO txt VALUES ('U0017', 'German',  'Stellen Sie der KI Fragen zu den Daten von Firewall Orchestrator. Die KI arbeitet mit Ihren Rollen und sieht nur, was Sie sehen d&uuml;rfen.');
+INSERT INTO txt VALUES ('U0017', 'English', 'Ask the AI about the data of Firewall Orchestrator. The AI works with your roles and only sees what you are permitted to see.');
+INSERT INTO txt VALUES ('U0018', 'German',  'Antworten der KI k&ouml;nnen falsch sein.');
+INSERT INTO txt VALUES ('U0018', 'English', 'Answers of the AI may be wrong.');
 
 INSERT INTO txt VALUES ('U1001', 'German',  'Filter (nur Verbindungen)');
 INSERT INTO txt VALUES ('U1001', 'English', 'Filter (connections only)');
@@ -4964,6 +5004,12 @@ INSERT INTO txt VALUES ('U5333', 'German',  'Die Aktion &quot;Externe Anfragen e
 INSERT INTO txt VALUES ('U5333', 'English', 'The action &quot;Create external requests&quot; runs before &quot;Create implementation tasks&quot;: it finds no implementation tasks yet, writes nothing to the firewall, and the ticket stays in this state. Move &quot;Create implementation tasks&quot; up.');
 INSERT INTO txt VALUES ('U5334', 'German',  'Verwaltung der Einstellungen f&uuml;r Labels in Modellierung, App-Daten und Reporting');
 INSERT INTO txt VALUES ('U5334', 'English', 'Administration of the label settings for modelling, app data and reporting');
+INSERT INTO txt VALUES ('U5335', 'German',  'Verwaltung der Einstellungen des KI-Assistenten f&uuml;r alle Nutzer');
+INSERT INTO txt VALUES ('U5335', 'English', 'Administration of the AI assistant settings for all users');
+INSERT INTO txt VALUES ('U5336', 'German',  'Gespeichert und vom KI-Server &uuml;bernommen.');
+INSERT INTO txt VALUES ('U5336', 'English', 'Saved and applied by the AI server.');
+INSERT INTO txt VALUES ('U5337', 'German',  'Gespeichert. Es ist kein KI-Anbieter konfiguriert, die KI-Funktionen sind nicht verf&uuml;gbar.');
+INSERT INTO txt VALUES ('U5337', 'English', 'Saved. No AI provider is configured, the AI functions are not available.');
 
 INSERT INTO txt VALUES ('U5401', 'German',  'Passwort ge&auml;ndert.');
 INSERT INTO txt VALUES ('U5401', 'English', 'Password changed.');
@@ -5150,6 +5196,8 @@ INSERT INTO txt VALUES ('U9046', 'German',  'Dieser Netzbereich darf nicht in Co
 INSERT INTO txt VALUES ('U9046', 'English', 'This network area must not be used in common services.');
 INSERT INTO txt VALUES ('U9047', 'German',  'Dieser Common Service enth&auml;lt Netzbereiche, die nicht in Common Services verwendet werden d&uuml;rfen: @@OBJECTNAME@@. Bitte entfernen Sie diese vor dem Speichern.');
 INSERT INTO txt VALUES ('U9047', 'English', 'This common service contains network areas which must not be used in common services: @@OBJECTNAME@@. Please remove them before saving.');
+INSERT INTO txt VALUES ('U9048', 'German',  'Diese Bewertung wurde von einer KI erstellt und kann falsch sein. Die Entscheidung liegt weiterhin bei der verantwortlichen Person.');
+INSERT INTO txt VALUES ('U9048', 'English', 'This assessment was generated by an AI and may be wrong. The decision remains with the responsible person.');
 
 -- error messages
 INSERT INTO txt VALUES ('E0001', 'German',  'Nicht klassifizierter Fehler: ');
@@ -5274,6 +5322,8 @@ INSERT INTO txt VALUES ('E5130', 'German',  'Die ausgew&auml;hlte Gruppe enth&au
 INSERT INTO txt VALUES ('E5130', 'English', 'The selected group has too many members to edit.');
 INSERT INTO txt VALUES ('E5131', 'German',  'Der Name der Login-Daten darf nicht leer sein.');
 INSERT INTO txt VALUES ('E5131', 'English', 'Credentials name cannot be empty.');
+INSERT INTO txt VALUES ('E5132', 'German',  'Zugangsdaten werden von den KI-Einstellungen verwendet');
+INSERT INTO txt VALUES ('E5132', 'English', 'Credential is used by the AI settings');
 INSERT INTO txt VALUES ('E5117', 'German',  'L&ouml;schen der Login-Daten nicht m&ouml;glich, da diese von den genannten Managements verwendet werden. Dort zuerst andere Login-Daten ausw&auml;hlen.');
 INSERT INTO txt VALUES ('E5117', 'English', 'Deletion of credentials not allowed as they are in use by the managements named. Change the credentials of these managements before deleting them.');
 INSERT INTO txt VALUES ('E5118', 'German',  'Die obere Grenze muss gr&ouml;sser als die untere Grenze des Portbereichs sein.');
@@ -5432,6 +5482,50 @@ INSERT INTO txt VALUES ('E5306', 'German',  'Die Check-Point-LayerGuard-Zonennam
 INSERT INTO txt VALUES ('E5306', 'English', 'The Check Point LayerGuard zone name abbreviations are invalid. Substring and abbreviation must not be blank; substrings must be unique ignoring case.');
 INSERT INTO txt VALUES ('E5307', 'German',  'Das Format des Ruleset-Namens muss {id} genau einmal und {name} h&ouml;chstens einmal enthalten, keine weiteren geschweiften Klammern und h&ouml;chstens 100 Zeichen. {id} darf weder direkt neben {name} noch neben einem Buchstaben, einer Ziffer, - , _ oder . stehen.');
 INSERT INTO txt VALUES ('E5307', 'English', 'The ruleset name format has to contain {id} exactly once and {name} at most once, no further curly braces and at most 100 characters. {id} must neither stand directly next to {name} nor next to a letter, a digit, - , _ or . .');
+INSERT INTO txt VALUES ('E5350', 'German',  'Bitte ein Modell angeben.');
+INSERT INTO txt VALUES ('E5350', 'English', 'Please enter a model.');
+INSERT INTO txt VALUES ('E5351', 'German',  'Dieser KI-Anbieter ben&ouml;tigt Zugangsdaten: mit dem API-Schl&uuml;ssel als Passwort, bei OAuth 2.0 mit der Client-ID als Benutzername und dem Client-Secret als Passwort.');
+INSERT INTO txt VALUES ('E5351', 'English', 'This AI provider needs a credential: with the API key as secret, for OAuth 2.0 with the client id as user name and the client secret as secret.');
+INSERT INTO txt VALUES ('E5352', 'German',  'Die Endpunkt-URL muss eine absolute http- oder https-URL sein.');
+INSERT INTO txt VALUES ('E5352', 'English', 'The endpoint URL must be an absolute http or https URL.');
+INSERT INTO txt VALUES ('E5353', 'German',  'Der API-Schl&uuml;ssel wird nur &uuml;ber https gesendet, au&szlig;er an eine Loopback-Adresse.');
+INSERT INTO txt VALUES ('E5353', 'English', 'The API key is only sent over https, unless to a loopback address.');
+INSERT INTO txt VALUES ('E5354', 'German',  'Das Kontextfenster muss gr&ouml;&szlig;er als 0 sein.');
+INSERT INTO txt VALUES ('E5354', 'English', 'The context window must be greater than 0.');
+INSERT INTO txt VALUES ('E5355', 'German',  'Die max. Ausgabe-Tokens d&uuml;rfen nicht negativ sein und m&uuml;ssen kleiner als das Kontextfenster sein.');
+INSERT INTO txt VALUES ('E5355', 'English', 'The max. output tokens must not be negative and must be smaller than the context window.');
+INSERT INTO txt VALUES ('E5356', 'German',  'Die max. Modellanfragen pro Frage m&uuml;ssen mindestens 1 sein.');
+INSERT INTO txt VALUES ('E5356', 'English', 'The max. model requests per turn must be at least 1.');
+INSERT INTO txt VALUES ('E5357', 'German',  'Die max. Werkzeugfehler in Folge d&uuml;rfen nicht negativ sein.');
+INSERT INTO txt VALUES ('E5357', 'English', 'The max. consecutive tool errors must not be negative.');
+INSERT INTO txt VALUES ('E5358', 'German',  'Die Reserve f&uuml;r die Verlaufsverdichtung muss kleiner als das Kontextfenster und gr&ouml;&szlig;er als die max. Ausgabe-Tokens sein.');
+INSERT INTO txt VALUES ('E5358', 'English', 'The compaction reserve must be smaller than the context window and larger than the max. output tokens.');
+INSERT INTO txt VALUES ('E5359', 'German',  'OAuth 2.0 wird nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) (einen OpenAI-kompatiblen Server) unterst&uuml;tzt.');
+INSERT INTO txt VALUES ('E5359', 'English', 'OAuth 2.0 is only supported for the providers OpenAI (Chat Completions) and OpenAI (Responses) (an OpenAI compatible server).');
+INSERT INTO txt VALUES ('E5360', 'German',  'Bei OAuth 2.0 bitte die Endpunkt-URL des OpenAI-kompatiblen Servers angeben.');
+INSERT INTO txt VALUES ('E5360', 'English', 'For OAuth 2.0 please enter the endpoint URL of the OpenAI compatible server.');
+INSERT INTO txt VALUES ('E5361', 'German',  'Die Token-URL muss eine absolute https-URL sein; http ist nur f&uuml;r eine Loopback-Adresse erlaubt.');
+INSERT INTO txt VALUES ('E5361', 'English', 'The token URL must be an absolute https URL; http is only allowed for a loopback address.');
+INSERT INTO txt VALUES ('E5362', 'German',  'Die gespeicherten zus&auml;tzlichen HTTP-Header sind nicht lesbar. Bitte die Header neu eintragen und speichern.');
+INSERT INTO txt VALUES ('E5362', 'English', 'The stored additional HTTP headers cannot be read. Please enter the headers again and save.');
+INSERT INTO txt VALUES ('E5363', 'German',  'Es sind h&ouml;chstens 20 zus&auml;tzliche HTTP-Header erlaubt.');
+INSERT INTO txt VALUES ('E5363', 'English', 'At most 20 additional HTTP headers are allowed.');
+INSERT INTO txt VALUES ('E5364', 'German',  'Jeder zus&auml;tzliche HTTP-Header braucht einen Namen aus h&ouml;chstens 128 Zeichen: Buchstaben a-z und A-Z, Ziffern und Sonderzeichen wie - _ . ohne Leerzeichen.');
+INSERT INTO txt VALUES ('E5364', 'English', 'Each additional HTTP header needs a name of at most 128 characters: letters a-z and A-Z, digits and special characters like - _ . without spaces.');
+INSERT INTO txt VALUES ('E5365', 'German',  'Header mit Zugangsdaten (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) und Header, die den Aufbau der Nachricht bestimmen (z.B. Host, Content-Type, Content-Length), k&ouml;nnen nicht gesetzt werden. Der API-Schl&uuml;ssel geh&ouml;rt in die Zugangsdaten.');
+INSERT INTO txt VALUES ('E5365', 'English', 'Headers carrying credentials (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) and headers framing the message (e.g. Host, Content-Type, Content-Length) cannot be set. The API key belongs into the credential.');
+INSERT INTO txt VALUES ('E5366', 'German',  'Jeder zus&auml;tzliche HTTP-Header darf nur einmal vorkommen (ohne Beachtung der Gro&szlig;-/Kleinschreibung).');
+INSERT INTO txt VALUES ('E5366', 'English', 'Each additional HTTP header may occur only once (ignoring case).');
+INSERT INTO txt VALUES ('E5367', 'German',  'Jeder zus&auml;tzliche HTTP-Header braucht einen Wert aus h&ouml;chstens 2048 sichtbaren ASCII-Zeichen und Leerzeichen (keine Umlaute, keine Zeilenumbr&uuml;che).');
+INSERT INTO txt VALUES ('E5367', 'English', 'Each additional HTTP header needs a value of at most 2048 visible ASCII characters and spaces (no umlauts, no line breaks).');
+INSERT INTO txt VALUES ('E5368', 'German',  'Das Zeitlimit pro Anfrage muss zwischen 1 und 3600 Sekunden liegen.');
+INSERT INTO txt VALUES ('E5368', 'English', 'The request timeout must be between 1 and 3600 seconds.');
+INSERT INTO txt VALUES ('E5369', 'German',  'Gespeichert, aber der KI-Server kann die KI-Einstellungen nicht verwenden, die KI-Funktionen sind nicht verf&uuml;gbar. Grund:');
+INSERT INTO txt VALUES ('E5369', 'English', 'Saved, but the AI server cannot use the AI settings, the AI functions are not available. Reason:');
+INSERT INTO txt VALUES ('E5370', 'German',  'Gespeichert, aber der KI-Server konnte die KI-Einstellungen nicht lesen. Er versucht es regelm&auml;&szlig;ig erneut; bis dahin gelten die bisherigen Einstellungen.');
+INSERT INTO txt VALUES ('E5370', 'English', 'Saved, but the AI server could not read the AI settings. It tries again periodically; until then the previous settings stay in effect.');
+INSERT INTO txt VALUES ('E5371', 'German',  'Gespeichert, aber der KI-Server hat die &Uuml;bernahme nicht best&auml;tigt. Er &uuml;bernimmt die KI-Einstellungen sp&auml;testens bei seiner n&auml;chsten regelm&auml;&szlig;igen Abfrage.');
+INSERT INTO txt VALUES ('E5371', 'English', 'Saved, but the AI server did not confirm applying them. It applies the AI settings at its next periodic reading at the latest.');
 
 INSERT INTO txt VALUES ('E5401', 'German',  'Bitte das alte Passwort eintragen');
 INSERT INTO txt VALUES ('E5401', 'English', 'Please insert the old password');
@@ -5621,6 +5715,32 @@ INSERT INTO txt VALUES ('E9032', 'German',  'Eine Verbindung mit Labels braucht 
 INSERT INTO txt VALUES ('E9032', 'English', 'A connection with labels needs one side restricted to an application: it may only contain app servers, app roles and label groups with the App label of an application (e.g. App: APP-1001 AND Role: Web).');
 INSERT INTO txt VALUES ('E9033', 'German',  'Jede Label-Gruppe braucht das App-Label der aktuellen Applikation (z.B. App: APP-1001 AND Role: Web). Das App-Label einer anderen Applikation gen&uuml;gt nicht.');
 INSERT INTO txt VALUES ('E9033', 'English', 'Each label group needs the App label of the current application (e.g. App: APP-1001 AND Role: Web). The App label of another application is not sufficient.');
+INSERT INTO txt VALUES ('E9034', 'German',  'Die KI konnte keine Antwort geben.');
+INSERT INTO txt VALUES ('E9034', 'English', 'The AI could not answer.');
+INSERT INTO txt VALUES ('E9035', 'German',  'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
+INSERT INTO txt VALUES ('E9035', 'English', 'Your session has expired. Please log in again.');
+INSERT INTO txt VALUES ('E9036', 'German',  'Sie sind nicht berechtigt, den KI-Assistenten zu nutzen.');
+INSERT INTO txt VALUES ('E9036', 'English', 'You are not permitted to use the AI assistant.');
+INSERT INTO txt VALUES ('E9037', 'German',  'Zu viele KI-Anfragen. Bitte versuchen Sie es sp&auml;ter erneut.');
+INSERT INTO txt VALUES ('E9037', 'English', 'Too many AI requests. Please try again later.');
+INSERT INTO txt VALUES ('E9038', 'German',  'Zu viele KI-Anfragen. Bitte versuchen Sie es in @@SECONDS@@ Sekunden erneut.');
+INSERT INTO txt VALUES ('E9038', 'English', 'Too many AI requests. Please try again in @@SECONDS@@ seconds.');
+INSERT INTO txt VALUES ('E9040', 'German',  'Die Anfrage an den KI-Assistenten ist zu gro&szlig;.');
+INSERT INTO txt VALUES ('E9040', 'English', 'The request to the AI assistant is too large.');
+INSERT INTO txt VALUES ('E9041', 'German',  'Der KI-Assistent ist nicht erreichbar oder nicht installiert. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9041', 'English', 'The AI assistant cannot be reached or is not installed. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9042', 'German',  'Der KI-Assistent hat einen Fehler gemeldet, z.B. weil kein KI-Anbieter konfiguriert ist. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9042', 'English', 'The AI assistant failed, e.g. because no AI provider is configured. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9043', 'German',  'Der KI-Assistent hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es sp&auml;ter erneut.');
+INSERT INTO txt VALUES ('E9043', 'English', 'The AI assistant did not answer in time. Please try again later.');
+INSERT INTO txt VALUES ('E9044', 'German',  'Die Antwort des KI-Assistenten war ung&uuml;ltig.');
+INSERT INTO txt VALUES ('E9044', 'English', 'The answer of the AI assistant was invalid.');
+INSERT INTO txt VALUES ('E9045', 'German',  'Der KI-Anbieter hat keine verwertbare Antwort geliefert oder einen Fehler gemeldet. Die Details stehen im Log des KI-Assistenten. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9045', 'English', 'The AI provider sent no usable answer or reported an error. The details are in the log of the AI assistant. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9046', 'German',  'Die Begr&uuml;ndung ist leer oder l&auml;nger als @@MAX_LENGTH@@ Zeichen.');
+INSERT INTO txt VALUES ('E9046', 'English', 'The reason is empty or longer than @@MAX_LENGTH@@ characters.');
+INSERT INTO txt VALUES ('E9047', 'German',  'Die KI wollte eine Aktion ausf&uuml;hren, die Daten &auml;ndert. Das wird bei der Pr&uuml;fung der Begr&uuml;ndung nicht unterst&uuml;tzt.');
+INSERT INTO txt VALUES ('E9047', 'English', 'The AI wanted to run an action that changes data. This is not supported when checking the reason.');
 INSERT INTO txt VALUES ('E9101', 'German',  'Fehler bei externer Auftragserzeugung.');
 INSERT INTO txt VALUES ('E9101', 'English', 'Error at external ticket creation.');
 INSERT INTO txt VALUES ('E9102', 'German',  'Fehler beim &Auml;ndern des externen Auftragsstatus.');
@@ -5682,6 +5802,8 @@ INSERT INTO txt VALUES ('T0008', 'German',  '(f&uuml;r zuk&uuml;nftige Anwendung
 INSERT INTO txt VALUES ('T0008', 'English', '(for future use) users who can request firewall changes');
 INSERT INTO txt VALUES ('T0009', 'German',  '(f&uuml;r zuk&uuml;nftige Anwendung) Nutzer zum Anlegen von change request workflows');
 INSERT INTO txt VALUES ('T0009', 'English', '(for future use) users who can create change request workflows');
+INSERT INTO txt VALUES ('T0010', 'German',  'Technischer Nutzer des KI-Servers: liest nur die KI-Einstellungen und die darin gew&auml;hlten Zugangsdaten');
+INSERT INTO txt VALUES ('T0010', 'English', 'technical user of the AI server: reads only the AI settings and the credential they reference');
 INSERT INTO txt VALUES ('T0011', 'German',  'Nutzer mit vollem Zugriff auf den Firewall Orchestrator');
 INSERT INTO txt VALUES ('T0011', 'English', 'users with full access rights to firewall orchestrator');
 INSERT INTO txt VALUES ('T0012', 'German',  'Nutzer mit Berechtigung zum Rezertifizieren von Regeln');
@@ -5827,6 +5949,78 @@ INSERT INTO txt VALUES ('H0001', 'English', 'Firewall Orchestrator is an applica
     The data is imported directly via APIs from the connected systems. There are several possibilities to customize the report creation by filters, templates and scheduling.
     The reports can be exported in different output formats. Additionally a recertification workflow is supported.
     Firewall Orchestrator has an internal user management, but is also able to connect to external user management systems.
+');
+INSERT INTO txt VALUES ('H0002', 'German',  'Im KI-Chat stellen Sie der KI Fragen, die sie mit dem Wissen des konfigurierten KI-Modells beantwortet. Von den Daten von Firewall Orchestrator kann sie bisher nur lesen,
+    wer Sie sind (Benutzername und Rollen). Regeln, Objekte, Modellierung oder Antr&auml;ge kann sie noch nicht lesen; Antworten dazu beruhen also nicht auf Ihren Daten.
+    Ein Administrator schaltet ihn in den <a href="/help/settings/ai">KI-Einstellungen</a> ein; er ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.
+    Dann erscheint in der Navigationsleiste die Schaltfl&auml;che "KI-Chat". Die KI arbeitet mit Ihren Rollen und Berechtigungen: sie sieht nur die Daten, die Sie auch in der Oberfl&auml;che sehen.
+');
+INSERT INTO txt VALUES ('H0002', 'English', 'In the AI chat you ask the AI questions, which it answers with the knowledge of the configured AI model. Of the data of Firewall Orchestrator it can so far only read
+    who you are (user name and roles). It cannot read rules, objects, modelling or requests yet, so answers about them are not based on your data.
+    An administrator switches it on in the <a href="/help/settings/ai">AI settings</a>; it needs the AI server with a configured AI provider.
+    Then the button "AI chat" appears in the navigation bar. The AI works with your roles and permissions: it only sees the data you also see in the user interface.
+');
+INSERT INTO txt VALUES ('H0003', 'German',  'Fenster: Die Schaltfl&auml;che "KI-Chat" &ouml;ffnet den Chat rechts &uuml;ber der Seite und minimiert ihn wieder, ebenso die Schaltfl&auml;che "Minimieren" im Chat.
+    Die Breite l&auml;sst sich durch Ziehen am linken Rand &auml;ndern. Solange der Chat offen ist, erscheinen die Meldungen am unteren Rand links davon.
+');
+INSERT INTO txt VALUES ('H0003', 'English', 'Window: The button "AI chat" opens the chat on the right over the page and minimizes it again, as does the button "Minimize" in the chat.
+    Its width can be changed by dragging its left edge. While the chat is open, the messages at the bottom are shown to the left of it.
+');
+INSERT INTO txt VALUES ('H0004', 'German',  'Nachrichten: Geben Sie Ihre Frage ein und senden Sie sie mit "Senden" oder Strg+Enter. Die Antwort erscheint, w&auml;hrend die KI sie schreibt, und kann mit "Abbrechen" abgebrochen werden.
+    "Abbrechen" stoppt nur, was die KI gerade tut: Der bisher geschriebene Text bleibt sichtbar, die KI setzt ihn aber nicht fort und kennt ihn sp&auml;ter nicht. Ihre Frage und bereits ausgef&uuml;hrte Aktionen bleiben Teil des Gespr&auml;chs. Eine laufende Aktion erh&auml;lt einige Sekunden, um fertig zu werden; sonst wird sie abgebrochen und wurde m&ouml;glicherweise teilweise ausgef&uuml;hrt.
+    Eine Antwort l&auml;uft auch bei minimiertem Chat weiter. Ein Symbol an der Schaltfl&auml;che "KI-Chat" zeigt, dass die KI antwortet, dass eine neue Antwort vorliegt oder dass die KI auf Ihre Freigabe wartet.
+');
+INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and send it with "Send" or Ctrl+Enter. The answer appears while the AI writes it and can be stopped with "Cancel".
+    "Cancel" only stops what the AI is doing at that moment: the text written so far stays visible, but the AI does not continue it and does not know it later. Your question and the actions already run stay part of the conversation. An action that is running gets a few seconds to finish; otherwise it is cancelled and may have been carried out in part.
+    An answer goes on while the chat is minimized. A symbol at the button "AI chat" shows that the AI is answering, that a new answer has arrived, or that the AI is waiting for your approval.
+');
+INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt sie die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.
+    Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet die KI weiter; bis dahin kann keine neue Nachricht gesendet werden.
+    Ist der KI-Server beim Senden der Antworten nicht erreichbar oder lehnt er sie ab, weil er ausgelastet ist, einen Fehler meldet oder Ihre Anmeldung abgelaufen ist,
+    wurde keine Aktion ausgef&uuml;hrt: Die Aktionen warten dann erneut auf Ihre Freigabe.
+    Bricht die Verbindung zum KI-Server ab, nachdem die Antworten gesendet wurden, z.B. weil er neu gestartet wurde, kann eine genehmigte Aktion
+    bereits ausgef&uuml;hrt worden sein: Die Aktionen warten dann nicht erneut auf Ihre Freigabe. Pr&uuml;fen Sie die Daten, bevor Sie die KI die Aktion wiederholen lassen.
+');
+INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before the AI runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
+    The AI goes on once all actions shown are approved or rejected; until then no new message can be sent.
+    If the AI server cannot be reached when the answers are sent, or refuses them because it is busy, reports an error or your login has expired,
+    no action has run: the actions then wait for your approval again.
+    If the connection to the AI server breaks off after the answers were sent, e.g. as it was restarted, an approved action may have run already:
+    the actions then do not wait for your approval again. Check the data before you let the AI repeat the action.
+');
+INSERT INTO txt VALUES ('H0006', 'German',  'Verlauf: Das Gespr&auml;ch bleibt erhalten, solange der Browser-Tab offen ist, auch beim Wechsel zwischen den Seiten. Es wird nicht gespeichert:
+    Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. Die KI kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
+');
+INSERT INTO txt VALUES ('H0006', 'English', 'History: The conversation is kept while the browser tab is open, also when changing between pages. It is not stored:
+    reloading the page, logging out or "New Chat" end it. The AI knows the previous messages of the conversation. Answers of the AI may be wrong, check them before taking a decision.
+');
+INSERT INTO txt VALUES ('H0007', 'German',  'In einigen Funktionen von Firewall Orchestrator hilft ein KI-Assistent. Er l&auml;uft auf dem KI-Server neben der Middleware und nutzt den KI-Anbieter,
+    den ein Administrator in den KI-Einstellungen festlegt, z.B. einen lokalen Ollama-Server oder einen Cloud-Anbieter. Der Assistent arbeitet mit den Rollen und Berechtigungen
+    des jeweiligen Nutzers und sieht nur die Daten, die dieser auch in der Oberfl&auml;che sieht. Die Daten, die eine Funktion nutzt, werden an den KI-Anbieter gesendet.<br>
+    Alle KI-Funktionen sind standardm&auml;&szlig;ig ausgeschaltet und werden einzeln eingeschaltet. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
+');
+INSERT INTO txt VALUES ('H0007', 'English', 'An AI assistant helps in some functions of Firewall Orchestrator. It runs on the AI server next to the middleware and uses the AI provider
+    an administrator sets in the AI settings, e.g. a local Ollama server or a cloud provider. The assistant works with the roles and permissions
+    of the respective user and only sees the data this user also sees in the user interface. The data a function uses is sent to the AI provider.<br>
+    All AI functions are switched off by default and are switched on one by one. Answers of the AI may be wrong, check them before taking a decision.
+');
+INSERT INTO txt VALUES ('H0008', 'German',  '<a href="/help/ai/chat">KI-Chat</a>: Ein Chatfenster rechts &uuml;ber jeder Seite, in dem Sie der KI Fragen stellen. Daten von Firewall Orchestrator wie Regeln oder Objekte kann die KI noch nicht lesen.
+    Aktionen, die Daten &auml;ndern, f&uuml;hrt die KI erst nach Ihrer Freigabe aus.
+');
+INSERT INTO txt VALUES ('H0008', 'English', '<a href="/help/ai/chat">AI chat</a>: a chat window on the right over every page, in which you ask the AI questions. The AI cannot read data of Firewall Orchestrator such as rules or objects yet.
+    Actions that change data only run after your approval.
+');
+INSERT INTO txt VALUES ('H0009', 'German',  '<a href="/help/modelling/connections">KI-Pr&uuml;fung der Begr&uuml;ndung</a>: Bewertet in der Modellierung die fachliche Begr&uuml;ndung einer Verbindung
+    bzw. die Beschreibung einer Schnittstelle und schl&auml;gt eine verbesserte Begr&uuml;ndung vor.
+');
+INSERT INTO txt VALUES ('H0009', 'English', '<a href="/help/modelling/connections">AI check of reason</a>: assesses the functional reason of a connection or the description of an interface
+    in the modelling and proposes an improved justification.
+');
+INSERT INTO txt VALUES ('H0010', 'German',  '<a href="/help/settings/ai">KI-Einstellungen</a>: Hier legt ein Administrator den KI-Anbieter, das Modell und die Grenzen des Assistenten fest
+    und schaltet die KI-Funktionen ein oder aus.
+');
+INSERT INTO txt VALUES ('H0010', 'English', '<a href="/help/settings/ai">AI settings</a>: here an administrator sets the AI provider, the model and the limits of the assistant
+    and switches the AI functions on or off.
 ');
 
 INSERT INTO txt VALUES ('H1001', 'German',  'Die erste Eingabezeile ist die Filterzeile, wo die Parameter f&uuml;r den Report definiert werden.
@@ -7574,8 +7768,114 @@ INSERT INTO txt VALUES ('H5362', 'German',  'Workflow: requester, approver, plan
 INSERT INTO txt VALUES ('H5362', 'English', 'Workflow: requester, approver, planner, implementer, reviewer');
 INSERT INTO txt VALUES ('H5363', 'German',  '&Uuml;bergeordnete Rollen: admin, auditor, (anonymous)');
 INSERT INTO txt VALUES ('H5363', 'English', 'Superordinate roles: admin, auditor, (anonymous)');
-INSERT INTO txt VALUES ('H5364', 'German',  'Technische Rollen: importer, dbbackup, middleware-server');
-INSERT INTO txt VALUES ('H5364', 'English', 'Technical roles: importer, dbbackup, middleware-server');
+INSERT INTO txt VALUES ('H5364', 'German',  'Technische Rollen: importer, dbbackup, middleware-server, ai-harness');
+INSERT INTO txt VALUES ('H5364', 'English', 'Technical roles: importer, dbbackup, middleware-server, ai-harness');
+INSERT INTO txt VALUES ('H5370', 'German',  'Der KI-Assistent l&auml;uft auf dem KI-Server neben der Middleware.
+    Hier wird eingestellt, welchen KI-Anbieter und welches Modell er verwendet. Solange kein Anbieter gew&auml;hlt ist, sind die KI-Funktionen nicht verf&uuml;gbar.
+');
+INSERT INTO txt VALUES ('H5370', 'English', 'The AI assistant runs on the AI server next to the middleware.
+    These settings define which AI provider and model it uses. As long as no provider is selected, the AI functions are not available.
+');
+INSERT INTO txt VALUES ('H5371', 'German',  'KI-Anbieter: Ollama (meist ein lokaler Modellserver, ohne API-Schl&uuml;ssel), OpenAI (Chat Completions) oder OpenAI (Responses)
+    (OpenAI oder ein OpenAI-kompatibler Server mit der Chat-Completions-API /v1/chat/completions bzw. der Responses-API /v1/responses), Anthropic (Claude) oder Google (Gemini).
+    Keine(r/s) schaltet die KI-Funktionen ab.');
+INSERT INTO txt VALUES ('H5371', 'English', 'AI provider: Ollama (usually a local model server, no API key), OpenAI (Chat Completions) or OpenAI (Responses)
+    (OpenAI or an OpenAI compatible server with the Chat Completions API /v1/chat/completions or the Responses API /v1/responses), Anthropic (Claude) or Google (Gemini).
+    None switches the AI functions off.');
+INSERT INTO txt VALUES ('H5372', 'German',  'Modell: Name des Modells, wie ihn der Anbieter in seiner Dokumentation nennt. Pflichtfeld, sobald ein Anbieter gew&auml;hlt ist.');
+INSERT INTO txt VALUES ('H5372', 'English', 'Model: name of the model as the provider names it in its documentation. Required once a provider is selected.');
+INSERT INTO txt VALUES ('H5373', 'German',  'Endpunkt-URL: Optionale Basis-URL des Anbieters, z.B. eines OpenAI-kompatiblen Servers; leer f&uuml;r die Standard-URL des Anbieters
+    (bei Ollama http://localhost:11434). Wird ein API-Schl&uuml;ssel oder ein Zugriffstoken gesendet, muss sie https verwenden, au&szlig;er bei einer Loopback-Adresse.
+    Bei OAuth 2.0 ist sie erforderlich.');
+INSERT INTO txt VALUES ('H5373', 'English', 'Endpoint URL: optional base URL of the provider, e.g. of an OpenAI compatible server; empty for the default URL of the provider
+    (for Ollama http://localhost:11434). If an API key or an access token is sent, it must use https unless it is a loopback address.
+    Required for OAuth 2.0.');
+INSERT INTO txt VALUES ('H5374', 'German',  'Zugangsdaten: Die Zugangsdaten aus der <a href="/help/settings/credentials">Zugangsdatenverwaltung</a>, deren Passwort
+    der API-Schl&uuml;ssel des Anbieters ist (der Benutzername wird nicht verwendet), bei OAuth 2.0 mit der Client-ID als Benutzername und dem Client-Secret als Passwort.
+    F&uuml;r alle Anbieter au&szlig;er Ollama erforderlich. Schl&uuml;sselpaare k&ouml;nnen nicht gew&auml;hlt werden.');
+INSERT INTO txt VALUES ('H5374', 'English', 'Credential: the credential from the <a href="/help/settings/credentials">credential management</a> whose secret
+    is the API key of the provider (the user name is not used), for OAuth 2.0 with the client id as user name and the client secret as secret.
+    Required for all providers but Ollama. Key pairs cannot be selected.');
+INSERT INTO txt VALUES ('H5375', 'German',  'Kontextfenster: Gr&ouml;&szlig;e des Kontextfensters des Modells in Tokens, laut Dokumentation des Anbieters. Der Assistent fasst
+    das bisherige Gespr&auml;ch zusammen, bevor es das Kontextfenster &uuml;berschreitet; Ollama erh&auml;lt den Wert als num_ctx. Pflichtfeld, sobald ein Anbieter gew&auml;hlt ist.');
+INSERT INTO txt VALUES ('H5375', 'English', 'Context window: size of the context window of the model in tokens, as documented by the provider. The assistant summarizes
+    the conversation so far before it exceeds the context window; Ollama gets the value as num_ctx. Required once a provider is selected.');
+INSERT INTO txt VALUES ('H5376', 'German',  'Max. Ausgabe-Tokens: Maximale L&auml;nge einer Antwort in Tokens; 0 f&uuml;r die Voreinstellung des Anbieters. Muss kleiner als das Kontextfenster sein.');
+INSERT INTO txt VALUES ('H5376', 'English', 'Max. output tokens: maximum length of an answer in tokens; 0 for the default of the provider. Must be smaller than the context window.');
+INSERT INTO txt VALUES ('H5377', 'German',  'Die folgenden Einstellungen begrenzen den Aufwand einer Frage an den Assistenten:');
+INSERT INTO txt VALUES ('H5377', 'English', 'The following settings bound the effort of a question to the assistant:');
+INSERT INTO txt VALUES ('H5378', 'German',  'Max. Modellanfragen pro Frage: Wie oft das Modell zu einer Frage aufgerufen wird, um Werkzeuge zu nutzen (mindestens 1, Voreinstellung 10).');
+INSERT INTO txt VALUES ('H5378', 'English', 'Max. model requests per turn: how often the model is called for one question to use tools (at least 1, default 10).');
+INSERT INTO txt VALUES ('H5379', 'German',  'Max. Werkzeugfehler in Folge: Nach so vielen fehlgeschlagenen Werkzeugaufrufen in Folge wird die Frage abgebrochen (Voreinstellung 3).');
+INSERT INTO txt VALUES ('H5379', 'English', 'Max. consecutive tool errors: after this many failed tool calls in a row the question is aborted (default 3).');
+INSERT INTO txt VALUES ('H5380', 'German',  'Reserve f&uuml;r Verlaufsverdichtung: Tokens des Kontextfensters, die f&uuml;r Anweisungen, Werkzeuge, neue Nachrichten und die Antwort frei bleiben;
+    das bisherige Gespr&auml;ch wird vorher zusammengefasst. 0 f&uuml;r ein Viertel des Kontextfensters. Muss kleiner als das Kontextfenster und gr&ouml;&szlig;er als die max. Ausgabe-Tokens sein.');
+INSERT INTO txt VALUES ('H5380', 'English', 'Compaction reserve: tokens of the context window kept free for instructions, tools, new messages and the answer;
+    the conversation so far is summarized before. 0 for a quarter of the context window. Must be smaller than the context window and larger than the max. output tokens.');
+INSERT INTO txt VALUES ('H5381', 'German',  'Der KI-Server liest die Einstellungen mit einem eigenen technischen Nutzer (Rolle ai-harness), der nur diese Einstellungen und die gew&auml;hlten
+    Zugangsdaten lesen darf, und &uuml;bernimmt &Auml;nderungen ohne Neustart: beim Speichern hier oder der gew&auml;hlten Zugangsdaten sofort, sonst nach sp&auml;testens 30 Sekunden.
+    Nach dem Speichern wird angezeigt, ob der KI-Server die Einstellungen &uuml;bernommen hat oder warum er sie nicht verwenden kann. Hier gew&auml;hlte Zugangsdaten k&ouml;nnen nicht gel&ouml;scht werden.');
+INSERT INTO txt VALUES ('H5381', 'English', 'The AI server reads the settings with a technical user of its own (role ai-harness), which may only read these settings and the selected
+    credential, and applies changes without restart: at once when they or the selected credential are saved, otherwise within 30 seconds.
+    After saving, the page shows whether the AI server applied the settings or why it cannot use them. A credential selected here cannot be deleted.');
+INSERT INTO txt VALUES ('H5382', 'German',  'Authentifizierung: Wie sich der KI-Server beim Anbieter anmeldet. API-Schl&uuml;ssel sendet den API-Schl&uuml;ssel der Zugangsdaten.
+    OAuth 2.0 (Client Credentials) holt mit Client-ID und Client-Secret der Zugangsdaten ein Zugriffstoken von der Token-URL und sendet es statt eines API-Schl&uuml;ssels
+    als Bearer-Token; das Token wird bis kurz vor seinem Ablauf wiederverwendet. Nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) mit der Endpunkt-URL eines OpenAI-kompatiblen Servers.');
+INSERT INTO txt VALUES ('H5382', 'English', 'Authentication: how the AI server logs in at the provider. API key sends the API key of the credential.
+    OAuth 2.0 (client credentials) gets an access token from the token URL with the client id and client secret of the credential and sends it as bearer token
+    instead of an API key; the token is reused until shortly before it expires. Only for the providers OpenAI (Chat Completions) and OpenAI (Responses) with the endpoint URL of an OpenAI compatible server.');
+INSERT INTO txt VALUES ('H5383', 'German',  'Token-URL: Vollst&auml;ndige URL des Token-Endpunkts f&uuml;r OAuth 2.0, bei Keycloak z.B. https://sso.example.com/realms/&lt;Realm&gt;/protocol/openid-connect/token.
+    Pflichtfeld bei OAuth 2.0. Sie muss https verwenden, au&szlig;er bei einer Loopback-Adresse; das Zertifikat wird immer gepr&uuml;ft.');
+INSERT INTO txt VALUES ('H5383', 'English', 'Token URL: full URL of the token endpoint for OAuth 2.0, for Keycloak e.g. https://sso.example.com/realms/&lt;realm&gt;/protocol/openid-connect/token.
+    Required for OAuth 2.0. It must use https unless it is a loopback address; its certificate is always checked.');
+INSERT INTO txt VALUES ('H5384', 'German',  'Hier wird festgelegt, welche KI-Funktionen die Nutzer verwenden k&ouml;nnen und f&uuml;r welche Rollen; alle sind standardm&auml;&szlig;ig ausgeschaltet und ben&ouml;tigen einen konfigurierten KI-Anbieter.
+    Der KI-Server lehnt Anfragen an eine ausgeschaltete Funktion oder von Nutzern ohne eine der gew&auml;hlten Rollen ab, auch wenn sie nicht &uuml;ber die Oberfl&auml;che gestellt werden.');
+INSERT INTO txt VALUES ('H5384', 'English', 'These settings define which AI functions the users can use and for which roles; all of them are switched off by default and need a configured AI provider.
+    The AI server refuses requests to a function that is switched off or from users without one of the selected roles, also if they do not come from the user interface.');
+INSERT INTO txt VALUES ('H5385', 'German',  'KI-Chat: Erlaubt den Nutzern, dem KI-Assistenten eigene Fragen zu stellen und seine Werkzeugaufrufe zu best&auml;tigen. Der Assistent arbeitet mit den Rechten
+    des fragenden Nutzers; die Fragen und die Daten, die er dazu liest, werden an den konfigurierten KI-Anbieter gesendet. Siehe <a href="/help/ai/chat">KI-Chat</a>.');
+INSERT INTO txt VALUES ('H5385', 'English', 'AI chat: allows the users to ask the AI assistant questions of their own and to confirm its tool calls. The assistant works with the rights
+    of the asking user; the questions and the data it reads for them are sent to the configured AI provider. See <a href="/help/ai/chat">AI chat</a>.');
+INSERT INTO txt VALUES ('H5386', 'German',  'KI-Pr&uuml;fung der Begr&uuml;ndung: Zeigt im Bearbeiten-Dialog von Verbindungen und Schnittstellen der Modellierung eine Schaltfl&auml;che, mit der die fachliche
+    Begr&uuml;ndung bzw. Schnittstellenbeschreibung von einer KI bewertet werden kann. Die Begr&uuml;ndung und die Elemente der Verbindung werden dabei an den konfigurierten KI-Anbieter gesendet.');
+INSERT INTO txt VALUES ('H5386', 'English', 'AI check of reason: shows a button in the edit dialog of connections and interfaces in the modelling, with which the functional reason or interface
+    description can be assessed by an AI. The reason and the elements of the connection are sent to the configured AI provider.');
+INSERT INTO txt VALUES ('H5387', 'German',  'Rollen: Beschr&auml;nkt die Funktion auf Nutzer mit mindestens einer der gew&auml;hlten Rollen. Ohne Auswahl (&quot;Alle&quot;) steht sie allen Nutzern zur Verf&uuml;gung, solange sie eingeschaltet ist.
+    Die Rollenauswahl ist nur bei eingeschalteter Funktion aktiv. Beim Ausschalten bleibt die Auswahl erhalten.
+    Angeboten werden die Rollen des internen LDAP. Der KI-Server pr&uuml;ft die Rollen im Anmeldetoken des Nutzers; eine ge&auml;nderte Rollenzuordnung wirkt sich daher erst mit dem n&auml;chsten Token des Nutzers aus.');
+INSERT INTO txt VALUES ('H5387', 'English', 'Roles: restricts the function to users holding at least one of the selected roles. Without a selection (&quot;All&quot;) it is available to all users while it is switched on.
+    The role selection is only active while the function is switched on. Switching it off preserves the selection.
+    The roles of the internal LDAP are offered. The AI server checks the roles in the login token of the user, so a changed role assignment only takes effect with the next token of the user.');
+INSERT INTO txt VALUES ('H5388', 'German',  'Zus&auml;tzliche HTTP-Header: Header, die der KI-Server bei jeder Anfrage an den Anbieter mitsendet, z.B. den Profilnamen, den ein API-Gateway vor dem Modell erwartet
+    (Name x-gateway-profile, Wert mein-profil); nicht an die Token-URL. Zeilen ohne Name und Wert werden nicht gespeichert, h&ouml;chstens 20 Header.
+    Name und Wert werden unverschl&uuml;sselt in der globalen Konfiguration gespeichert, die f&uuml;r alle Nutzer lesbar ist: bitte keine Geheimnisse eintragen.
+    Header mit Zugangsdaten (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) und Header, die den Aufbau der Nachricht bestimmen (z.B. Host, Content-Type), k&ouml;nnen nicht gesetzt werden.');
+INSERT INTO txt VALUES ('H5388', 'English', 'Additional HTTP headers: headers the AI server sends with every request to the provider, e.g. the profile name an API gateway in front of the model expects
+    (name x-gateway-profile, value my-profile); not to the token URL. Rows without name and value are not stored, at most 20 headers.
+    Name and value are stored unencrypted in the global configuration, which all users can read: please do not enter secrets.
+    Headers carrying credentials (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) and headers framing the message (e.g. Host, Content-Type) cannot be set.');
+INSERT INTO txt VALUES ('H5389', 'German',  'Zeitlimit pro Anfrage: Wie lange der KI-Server h&ouml;chstens auf die Antwort des Anbieters auf eine Anfrage wartet, in Sekunden (1 bis 3600, Voreinstellung 600);
+    danach schl&auml;gt die Frage fehl. Gilt f&uuml;r alle Anbieter, auch f&uuml;r die Zusammenfassung eines langen Gespr&auml;chs, f&uuml;r die ein lokales Modell
+    (z.B. Ollama ohne Grafikkarte) mehrere Minuten brauchen kann.');
+INSERT INTO txt VALUES ('H5389', 'English', 'Request timeout: how long the AI server waits at most for the answer of the provider to a request, in seconds (1 to 3600, default 600);
+    after that the question fails. Applies to all providers, also to the summary of a long conversation, which a local model
+    (e.g. Ollama without graphics card) can take several minutes for.');
+INSERT INTO txt VALUES ('H5390', 'German',  'Denkaufwand: Wie lange das Modell vor seiner Antwort nachdenken soll (reasoning effort). Gilt f&uuml;r alle Anfragen an den Anbieter: Chat, Pr&uuml;fung der Begr&uuml;ndung
+    und Zusammenfassung eines langen Gespr&auml;chs. Mit &quot;Anbieter-Standard&quot; (Voreinstellung) sendet der KI-Server keinen Wert, das Modell nutzt dann seinen eigenen Standard.
+    Jeder Anbieter erh&auml;lt den Wert in seiner Form: OpenAI als reasoning_effort bzw. reasoning.effort (der Wert in Klammern); Anthropic, Google und Ollama schalten bei &quot;Kein&quot; das Nachdenken ab,
+    bei Google und Ollama entspricht &quot;Sehr hoch&quot; dem Wert &quot;Hoch&quot;. Nicht jedes Modell unterst&uuml;tzt jeden Wert: Modelle, die nicht nachdenken k&ouml;nnen, lehnen einen Wert unter Umst&auml;nden ab,
+    und auch Modelle mit Nachdenken unterst&uuml;tzen oft nur einen Teil der Werte (z.B. lehnen viele OpenAI-Modelle &quot;Kein&quot; oder &quot;Sehr hoch&quot; ab). Ein Wert, den das Modell nicht unterst&uuml;tzt,
+    l&auml;sst jede Anfrage scheitern, den Grund nennt das Log des KI-Assistenten; dann hilft ein anderer Wert oder &quot;Anbieter-Standard&quot;.
+    Manche Modelle hinter einem OpenAI-kompatiblen Endpunkt (z.B. einem API-Gateway) unterst&uuml;tzen die Werkzeuge des Chats nur ohne Nachdenken; scheitert der Chat mit einem Fehler des Anbieters
+    zu reasoning_effort im Log des KI-Assistenten, hilft &quot;Kein (none)&quot; oder der Anbieter OpenAI (Responses).');
+INSERT INTO txt VALUES ('H5390', 'English', 'Reasoning effort: how long the model is to think before it answers. Applies to all requests to the provider: chat, check of the reason
+    and summary of a long conversation. With &quot;Provider default&quot; (default) the AI server sends no value, the model then uses its own default.
+    Each provider gets the value in its own form: OpenAI as reasoning_effort or reasoning.effort (the value in brackets); Anthropic, Google and Ollama switch thinking off for &quot;None&quot;,
+    for Google and Ollama &quot;Extra high&quot; means &quot;High&quot;. Not every model supports every value: models that cannot think may reject a value,
+    and models that think often support only some of the values (e.g. many OpenAI models reject &quot;None&quot; or &quot;Extra high&quot;). A value the model does not support
+    makes every request fail, the log of the AI assistant names the reason; then choose another value or &quot;Provider default&quot;.
+    Some models behind an OpenAI compatible endpoint (e.g. an API gateway) support the tools of the chat only without thinking; if the chat fails with an error of the provider
+    about reasoning_effort in the log of the AI assistant, &quot;None (none)&quot; or the provider OpenAI (Responses) helps.');
 INSERT INTO txt VALUES ('H5401', 'German',  'Der Admin kann verschiedene Standardwerte definieren, die dann f&uuml;r alle Nutzer gelten.<br>
     Manche von ihnen k&ouml;nnen in den individuellen Nutzereinstellungen &uuml;berschrieben werden.
 ');
@@ -10728,3 +11028,5 @@ INSERT INTO txt VALUES ('H9085', 'German',  'Kann ein Objekt keiner konfiguriert
 INSERT INTO txt VALUES ('H9085', 'English', 'When an object cannot be assigned to a configured network zone, scheduled compliance checks and reports mark that object as not assessable. This applies especially to IPv6 objects when no matching IPv6 zone is configured. A rule is labelled not assessable only when no real violation was found for it at all; otherwise its detected violations stay decisive and visible in the report, together with the note about the object that could not be assessed.');
 INSERT INTO txt VALUES ('H9086', 'German',  'Formatierung: Fachliche Begr&uuml;ndung und Schnittstellenbeschreibung d&uuml;rfen einfache Formatierungen enthalten: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; und &lt;font&gt;. Farben werden &uuml;ber style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; oder die Klassen text-* und bg-* (z.B. class=text-danger) gesetzt. Andere Tags werden als Text angezeigt, andere Attribute entfernt.');
 INSERT INTO txt VALUES ('H9086', 'English', 'Formatting: Functional reason and interface description may contain simple formatting: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; and &lt;font&gt;. Colors are set with style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; or the classes text-* and bg-* (e.g. class=text-danger). Other tags are shown as text, other attributes are removed.');
+INSERT INTO txt VALUES ('H9087', 'German',  'KI-Pr&uuml;fung der Begr&uuml;ndung: Ist sie vom Administrator aktiviert, l&auml;sst die Schaltfl&auml;che "Begr&uuml;ndung mit KI pr&uuml;fen" unter der fachlichen Begr&uuml;ndung bzw. Schnittstellenbeschreibung diese von einer KI bewerten. Die Antwort erscheint, w&auml;hrend sie entsteht, und kann abgebrochen werden. Die Bewertung lautet "Stichhaltig" (alle Kriterien einer stichhaltigen Begr&uuml;ndung sind erf&uuml;llt), "Unzureichend" (ein fachlicher Zweck ist erkennbar, aber nicht jedes Kriterium erf&uuml;llt) oder "Nicht stichhaltig" (kein fachlicher Zweck erkennbar) und erscheint als Markierung &uuml;ber der Antwort, sobald die KI sie genannt hat. Dazu nennt die KI die gepr&uuml;ften Kriterien, R&uuml;ckfragen an den Antragsteller und einen Vorschlag f&uuml;r eine verbesserte Begr&uuml;ndung. Die KI bewertet nur und &auml;ndert nichts, die Entscheidung bleibt bei der verantwortlichen Person. Die Begr&uuml;ndung, der Name, die App sowie Quellen, Ziele und Dienste der Verbindung werden an den konfigurierten KI-Anbieter gesendet.');
+INSERT INTO txt VALUES ('H9087', 'English', 'AI check of the reason: If activated by the administrator, the button "Check Reason with AI" below the functional reason or interface description has it assessed by an AI. The answer appears while it is being written and can be cancelled. The verdict is "Genuine" (all criteria of a genuine justification are met), "Insufficient" (a business purpose is recognisable, but not every criterion is met) or "Not Genuine" (no business purpose is recognisable) and appears as a badge above the answer as soon as the AI has given it. In addition the AI names the criteria checked, questions to the requester and a proposal for an improved justification. The AI only assesses and changes nothing, the decision stays with the responsible person. The reason, the name, the app and the sources, destinations and services of the connection are sent to the configured AI provider.');

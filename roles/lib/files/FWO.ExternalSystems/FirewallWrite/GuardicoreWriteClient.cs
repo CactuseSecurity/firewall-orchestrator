@@ -19,7 +19,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// former value is then renamed in place (PUT of key and value by label id), so that the rules keep referencing it,</item>
     /// <item>the IP criteria of an existing label are set to the target addresses (see <see cref="GuardicoreLabelCriteria.TargetIpCriteria"/>)
     /// by the bulk update, which replaces all criteria of the label, so the criteria FWO does not manage are written back
-    /// unchanged; a label that already has the target addresses is left alone,</item>
+    /// unchanged; a label that already has the target addresses is left alone, and a label read with fewer criteria than
+    /// Guardicore counts for it is not written at all (see <see cref="GuardicoreLabelCriteria.IncompleteCriteria"/>),</item>
     /// <item>the static asset assignments of the labels FWO owns (app roles, app zones, network areas) are removed when the
     /// label is written, those of other labels are kept; addresses to remove that no IP criterion holds fail the task
     /// (see <see cref="GuardicoreLabelCriteria.PlanUpdate"/>),</item>
@@ -28,6 +29,10 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>a label value is deleted by the rendered <see cref="FirewallWriteOperation.LabelDelete"/> call with its looked up id;
     /// a label that does not exist any more counts as deleted. Label keys are never deleted.</item>
     /// </list>
+    /// A label that holds compound criteria, which the label write of API v4 rejects, is not written either (see
+    /// <see cref="GuardicoreLabelCriteria.HasCompoundCriteria"/>). Labels have no draft: a label change applies at once to all
+    /// published rules that use the label, and it stays in effect when a later step of the task fails, as
+    /// <see cref="GuardicoreWriteClient.Discard"/> only undoes rule changes.
     /// Rules are written to the Allow section, see the rule part of this class.
     /// </summary>
     public partial class GuardicoreWriteClient : FirewallWriteClient
@@ -106,10 +111,10 @@ namespace FWO.ExternalSystems.FirewallWrite
                 return await WriteAppLabel(request, appServerAddresses);
             }
             (string key, string value) = LabelOf(request);
-            LabelLookup lookup = await FindOrRenameLabel(request, key, value);
-            if (lookup.FailedRename != null)
+            LabelLookup lookup = await FindOrRenameLabel(request, key, value, label => !PlanLabelUpdate(request, key, value, label).WritesNothing);
+            if (lookup.Failure != null)
             {
-                return lookup.FailedRename;
+                return lookup.Failure;
             }
             return lookup.Label == null
                 ? await base.Execute(request)
@@ -119,25 +124,40 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>The label of a label write, after renaming the label of its former value if needed.</summary>
         /// <param name="Label">The existing label, null if the label is to be created.</param>
         /// <param name="RenameNote">Note on the rename, empty if the label was not renamed.</param>
-        /// <param name="FailedRename">The result of a failed rename, which fails the step.</param>
-        private sealed record LabelLookup(JsonObject? Label, string RenameNote, FirewallStepResult? FailedRename);
+        /// <param name="Failure">The result that fails the step before anything is written: a failed rename, or a label of
+        /// the former value that has compound criteria and would need a write.</param>
+        private sealed record LabelLookup(JsonObject? Label, string RenameNote, FirewallStepResult? Failure);
 
         /// <summary>
         /// Looks the label up by its value; if it does not exist and the step names a former value, the label of the former
-        /// value is renamed in place.
+        /// value is renamed in place. A label of the former value that is read incompletely, or that has compound criteria
+        /// while the step needs a write after the rename, fails the step before the rename, as the write could not follow.
         /// </summary>
-        private async Task<LabelLookup> FindOrRenameLabel(RenderedFirewallRequest request, string key, string value)
+        /// <param name="request">The label write step.</param>
+        /// <param name="key">Key of the label.</param>
+        /// <param name="value">Value of the label.</param>
+        /// <param name="needsWrite">Whether the step has to write an existing label after finding (or renaming) it.</param>
+        private async Task<LabelLookup> FindOrRenameLabel(RenderedFirewallRequest request, string key, string value, Func<JsonObject, bool> needsWrite)
         {
             JsonObject? label = await FindLabel(request, key, value);
             string? formerValue = request.Step.FormerLabelValue;
             if (label != null || string.IsNullOrWhiteSpace(formerValue))
             {
+                if (label != null)
+                {
+                    EnsureCompleteCriteria(label, request.Step.TargetName);
+                }
                 return new(label, "", null);
             }
             JsonObject? formerLabel = await FindLabel(request, key, formerValue);
             if (formerLabel == null)
             {
                 return new(null, "", null);
+            }
+            EnsureCompleteCriteria(formerLabel, $"{key}{DynamicIpLabel.kKeyValueSeparator}{formerValue}");
+            if (GuardicoreLabelCriteria.HasCompoundCriteria(formerLabel) && needsWrite(formerLabel))
+            {
+                return new(null, "", CompoundCriteriaFailure(request));
             }
             FirewallStepResult renamed = await RenameLabel(request, formerLabel, key, value);
             if (!renamed.Success)
@@ -148,17 +168,27 @@ namespace FWO.ExternalSystems.FirewallWrite
             return new(formerLabel, $"Renamed from '{key}{DynamicIpLabel.kKeyValueSeparator}{formerValue}'.", null);
         }
 
+        /// <summary>The criteria update a label write step plans for an existing label (see <see cref="GuardicoreLabelCriteria.PlanUpdate"/>).</summary>
+        private static GuardicoreLabelUpdate PlanLabelUpdate(RenderedFirewallRequest request, string key, string value, JsonObject label)
+        {
+            bool ownsAssignments = new DynamicIpLabel(key, value).ObjectType != null;
+            return GuardicoreLabelCriteria.PlanUpdate(label, GuardicoreLabelCriteria.ParseEntries(request.Step.MembersToAdd),
+                GuardicoreLabelCriteria.ParseEntries(request.Step.MembersToRemove), request.Step.ReplacesMembers, ownsAssignments);
+        }
+
         /// <summary>Sets the IP criteria of an existing label to the target addresses, if they differ.</summary>
         private async Task<FirewallStepResult> WriteExistingLabel(RenderedFirewallRequest request, string key, string value, JsonObject label, string renameNote)
         {
-            bool ownsAssignments = new DynamicIpLabel(key, value).ObjectType != null;
-            GuardicoreLabelUpdate update = GuardicoreLabelCriteria.PlanUpdate(label, GuardicoreLabelCriteria.ParseEntries(request.Step.MembersToAdd),
-                GuardicoreLabelCriteria.ParseEntries(request.Step.MembersToRemove), request.Step.ReplacesMembers, ownsAssignments);
+            GuardicoreLabelUpdate update = PlanLabelUpdate(request, key, value, label);
             if (update.WritesNothing && update.NotRemovable.Count == 0)
             {
                 // a renamed label changed, so its note must not start with the note of an unchanged label
                 string unchangedNote = renameNote.Length > 0 ? renameNote : kAlreadyPresentNote;
                 return Succeeded(request, $"{unchangedNote} The label already has the requested IP criteria.");
+            }
+            if (!update.WritesNothing && GuardicoreLabelCriteria.HasCompoundCriteria(label))
+            {
+                return CompoundCriteriaFailure(request);
             }
             FirewallStepResult result = update.WritesNothing
                 ? new FirewallStepResult(request.Operation, request.Step.TargetName, true, kStatusOk, renameNote)
@@ -218,6 +248,20 @@ namespace FWO.ExternalSystems.FirewallWrite
             return written with { Success = false, Message = message, Error = error };
         }
 
+        /// <summary>
+        /// The result of a label write to a label with compound criteria, which cannot be written without losing them (see
+        /// <see cref="GuardicoreLabelCriteria.HasCompoundCriteria"/>): the task fails and names the label.
+        /// </summary>
+        private static FirewallStepResult CompoundCriteriaFailure(RenderedFirewallRequest request)
+        {
+            string message = $"The label '{request.Step.TargetName}' has compound criteria, which the Guardicore API v4 cannot write; " +
+                "writing the label would fail or delete them. Replace the compound criteria in the Centra UI by simple criteria.";
+            Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
+            // the label lookup succeeded; the write itself is not sent
+            FirewallWriteError error = new(FirewallWriteErrorKind.Unsupported, message, kStatusOk, null, request.Operation);
+            return new FirewallStepResult(request.Operation, request.Step.TargetName, false, kStatusOk, message, error);
+        }
+
         private async Task<FirewallStepResult> DeleteLabel(RenderedFirewallRequest request)
         {
             (string key, string value) = LabelOf(request);
@@ -240,6 +284,24 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
+        /// Fails the step if the label was read with fewer criteria than Guardicore counts for it: the label write replaces
+        /// all criteria of the label, so it would delete the criteria that were not read. As the criteria limit asks for all
+        /// criteria, a later attempt reads the same, so the failure is not retried.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown if a criteria list of the label is incomplete.</exception>
+        private static void EnsureCompleteCriteria(JsonObject label, string labelName)
+        {
+            List<GuardicoreCriteriaCount> incomplete = GuardicoreLabelCriteria.IncompleteCriteria(label);
+            if (incomplete.Count == 0)
+            {
+                return;
+            }
+            string counts = string.Join(", ", incomplete.Select(count => $"{count.Read} of {count.Counted} {count.List}"));
+            throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
+                $"Guardicore returned only {counts} of the label '{labelName}'. The label is not written, as this would delete the criteria not returned.");
+        }
+
+        /// <summary>
         /// Looks a label up by key and value; null if it does not exist. The API may cap the page size below the requested
         /// limit, so paging goes on until the total the response names is reached; only without a total a short page ends it.
         /// </summary>
@@ -251,6 +313,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 RestRequest listRequest = new(GuardicoreWriteDefaults.kLabelsPath, Method.Get);
                 listRequest.AddQueryParameter("key", key);
                 listRequest.AddQueryParameter("value", value);
+                listRequest.AddQueryParameter(GuardicoreWriteDefaults.kCriteriaLimitParameter,
+                    GuardicoreWriteDefaults.kCriteriaLimit.ToString(CultureInfo.InvariantCulture));
                 AddPaging(listRequest, readCount);
                 RestResponse response = await SendAuthenticated(listRequest);
                 if (!response.IsSuccessful)

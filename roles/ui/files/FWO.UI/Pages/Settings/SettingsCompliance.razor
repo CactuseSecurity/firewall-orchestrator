@@ -260,6 +260,7 @@ else
             {
                 InvalidOperationException invalidOperation = new(response.ErrorMessage ?? response.StatusDescription ?? "Compliance check start failed.");
 
+                EndComplianceCheckWithFailure(invalidOperation.Message);
                 DisplayMessageInUi(invalidOperation, userConfig.GetText("H5849"), response.Content ?? string.Empty, true);
 
                 return;
@@ -271,10 +272,25 @@ else
         }
         catch (Exception exception)
         {
-            complianceCheckStatus.Status = ComplianceCheckExecutionStatus.Failed;
-            complianceCheckStatus.Message = exception.Message;
+            EndComplianceCheckWithFailure(exception.Message);
             DisplayMessageInUi(exception, userConfig.GetText("H5849"), exception.Message, true);
         }
+    }
+
+    /// <summary>
+    /// Ends a compliance check that could not be started or followed: stops the status polling,
+    /// enables the run button again and shows the failure with its reason.
+    /// </summary>
+    /// <param name="reason">The reason shown below the run button.</param>
+    private void EndComplianceCheckWithFailure(string reason)
+    {
+        StopComplianceStatusPolling();
+        complianceCheckRunning = false;
+        complianceCheckStatus = new()
+        {
+            Status = ComplianceCheckExecutionStatus.Failed,
+            Message = reason
+        };
     }
 
     private async Task StartComplianceStatusPolling()
@@ -321,9 +337,13 @@ else
         catch (Exception ex)
         {
             Log.WriteError(userConfig.GetText("H5849"), ex.Message, ex);
-            DisplayMessageInUi(ex, userConfig.GetText("H5849"), ex.Message, true);
+            await InvokeAsync(() =>
+            {
+                EndComplianceCheckWithFailure(ex.Message);
+                DisplayMessageInUi(ex, userConfig.GetText("H5849"), ex.Message, true);
+                StateHasChanged();
+            });
         }
-
     }
 
     private async Task RefreshComplianceStatus()

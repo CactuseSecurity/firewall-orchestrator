@@ -272,8 +272,36 @@ namespace FWO.Test
             await page.InvokeAsync(() => FindButton(page, userConfig.GetText("H5850")).Click());
 
             page.WaitForAssertion(() => Assert.That(page.Find(".alert-danger").TextContent.Trim(), Is.EqualTo("middleware unavailable")));
-            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
-                message => message.Title == userConfig.GetText("H5849") && message.Message == "middleware unavailable" && message.Error));
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("H5849") && message.Message == "middleware unavailable" && message.Error));
+                Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                Assert.That(FindButton(page, userConfig.GetText("H5850")).HasAttribute("disabled"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RunComplianceCheck_StatusErrorAtFirstRefreshEndsTheRunAndStopsPolling()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                StartComplianceCheckResponse = CreateStartResponse("job-13"),
+                ComplianceCheckStatusException = new InvalidOperationException("status lost")
+            };
+            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out _);
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+
+            await page.InvokeAsync(() => InvokeTask(page.Instance, "RunComplianceCheck"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Select(message => message.Message), Is.EqualTo(new List<string> { "status lost" }));
+                Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                Assert.That(GetField(page.Instance, "compliancePollingCts"), Is.Null);
+                Assert.That(GetField(page.Instance, "compliancePollingTimer"), Is.Null);
+                Assert.That(((ComplianceCheckJobStatus)GetField(page.Instance, "complianceCheckStatus")!).Status, Is.EqualTo(ComplianceCheckExecutionStatus.Failed));
+            });
         }
 
         [Test]
@@ -317,6 +345,10 @@ namespace FWO.Test
                 Assert.That(middlewareClient.ComplianceCheckStatusCallCount, Is.Zero);
                 Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
                     message => message.Exception!.Message == expectedReason && message.Title == userConfig.GetText("H5849") && message.Message == "no job" && message.Error));
+                Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                ComplianceCheckJobStatus status = (ComplianceCheckJobStatus)GetField(page.Instance, "complianceCheckStatus")!;
+                Assert.That(status.Status, Is.EqualTo(ComplianceCheckExecutionStatus.Failed));
+                Assert.That(status.Message, Is.EqualTo(expectedReason));
             });
         }
 
@@ -378,12 +410,20 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out SimulatedUserConfig userConfig);
             IRenderedComponent<SettingsCompliance> page = RenderPage(context);
             SetField(page.Instance, "complianceCheckJobId", "job-9");
+            SetField(page.Instance, "complianceCheckRunning", true);
             SetField(page.Instance, "compliancePollingTimer", new PeriodicTimer(TimeSpan.FromMilliseconds(20)));
 
             await Poll(page.Instance, CancellationToken.None);
 
-            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
-                message => message.Exception is InvalidOperationException && message.Title == userConfig.GetText("H5849") && message.Message == "status lost" && message.Error));
+            page.WaitForAssertion(() => Assert.That(page.Find(".alert-danger").TextContent.Trim(), Is.EqualTo("status lost")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Exception is InvalidOperationException && message.Title == userConfig.GetText("H5849") && message.Message == "status lost" && message.Error));
+                Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                Assert.That(GetField(page.Instance, "compliancePollingTimer"), Is.Null);
+                Assert.That(FindButton(page, userConfig.GetText("H5850")).HasAttribute("disabled"), Is.False);
+            });
             page.Instance.Dispose();
         }
 

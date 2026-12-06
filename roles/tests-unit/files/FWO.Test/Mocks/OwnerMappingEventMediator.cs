@@ -28,7 +28,11 @@ namespace FWO.Test.Mocks
 
         public void Subscribe<TEvent>(string name, Action<TEvent> handler) where TEvent : class, IEvent
         {
-            Handler = handler as Action<UpdateRuleOwnerMappingEvent>;
+            // subscriptions to other event types must not discard the recorded owner mapping handler
+            if (handler is Action<UpdateRuleOwnerMappingEvent> ownerMappingHandler)
+            {
+                Handler = ownerMappingHandler;
+            }
         }
 
         public void Publish<TEvent>(string name, TEvent @event) where TEvent : class, IEvent

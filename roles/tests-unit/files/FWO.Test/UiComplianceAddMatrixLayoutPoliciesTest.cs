@@ -133,9 +133,7 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
         await layout.InvokeAsync(() => context.Services.GetRequiredService<DomEventService>().InvokeNavbarHeightChanged(50));
 
         InvokePrivate(layout.Instance, "OnChange", new SimulatedUserConfig(), Array.Empty<ConfigItem>());
-        await Task.Delay(100);
-
-        Assert.That(layout.Find("a[href='/compliance/checks']"), Is.Not.Null);
+        layout.WaitForAssertion(() => Assert.That(layout.FindAll("a[href='/compliance/checks']"), Has.Count.EqualTo(1)));
     }
 
     [Test]

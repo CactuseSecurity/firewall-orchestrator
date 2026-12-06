@@ -419,6 +419,8 @@ namespace FWO.Test
         [Test]
         public async Task Clone_KeyPairCredential_ShowsKeysAndSavesSanitizedCopy()
         {
+            // saving encrypts the private key, which needs a main key the build host does not have
+            using TestMainKeyScope mainKeyScope = new("0123456789abcdef0123456789abcdef");
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages);
             UserConfig userConfig = setup.Context.Services.GetRequiredService<UserConfig>();

@@ -55,6 +55,7 @@ namespace FWO.Test
             AlertCode.SuccessfulImportOverdue
         ];
 
+        private static readonly string[] kAllSampleDataKinds = ["managements", "credentials", "users", "tenants", "groups", "owners"];
         private static readonly int[] ExpectedSuccessLogSeverities = [1];
         private static readonly int[] ExpectedNoAlertLogSeverities = [0];
         private static readonly (NotificationLogStatus Status, string Error)[] kInactiveOwnerSuppression =
@@ -267,6 +268,146 @@ namespace FWO.Test
                 Assert.That(apiConnection.CountQuery(NotificationQueries.getNotifications), Is.EqualTo(1));
                 Assert.That(apiConnection.CountQuery(NotificationQueries.updateNotificationsLastSent), Is.Zero);
                 Assert.That(apiConnection.CountQuery(MonitorQueries.addLogEntry), Is.EqualTo(1));
+            });
+        }
+
+        [TestCase(SchedulerInterval.Weeks)]
+        [TestCase(SchedulerInterval.Months)]
+        public void GetInterfaceRequestCutOffPeriod_SupportsWeeksAndMonths(SchedulerInterval interval)
+        {
+            MethodInfo helper = typeof(DailyCheckJob).GetMethod("GetInterfaceRequestCutOffPeriod", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new InvalidOperationException("GetInterfaceRequestCutOffPeriod method not found.");
+            object?[] args = [new FwoNotification { InitialOffsetAfterDeadline = 2, RepeatOffsetAfterDeadline = 1, RepetitionsAfterDeadline = 1 }, interval];
+
+            int cutOffPeriod = (int)(helper.Invoke(null, args) ?? throw new InvalidOperationException("Helper returned null."));
+
+            Assert.That(cutOffPeriod, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void GetMaximumCutOffPeriod_RejectsUnsupportedInterval()
+        {
+            MethodInfo helper = typeof(DailyCheckJob).GetMethod("GetMaximumCutOffPeriod", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new InvalidOperationException("GetMaximumCutOffPeriod method not found.");
+            object?[] args = [(SchedulerInterval)int.MaxValue];
+
+            TargetInvocationException? exception = Assert.Throws<TargetInvocationException>(() => helper.Invoke(null, args));
+
+            Assert.That(exception?.InnerException, Is.TypeOf<NotSupportedException>());
+        }
+
+        [Test]
+        public async Task Execute_RunsRecertRefreshRuleExpiryAndOwnerActiveRuleChecks()
+        {
+            EmptyResultApiConnection apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                DailyCheckModules = "[3,6,7]",
+                RecRefreshDaily = true
+            };
+            DailyCheckJob dailyCheckJob = new(apiConnection, globalConfig, new FWO.Middleware.Server.Services.TokenLifetimeProvider(), TimeProvider.System);
+
+            await dailyCheckJob.Execute(null!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(RecertQueries.refreshViewRuleWithOwner));
+                Assert.That(apiConnection.Queries, Does.Contain(RuleQueries.getTimeBasedRulesByOwner));
+                Assert.That(apiConnection.Queries, Does.Contain(OwnerQueries.getOwners));
+                Assert.That(apiConnection.LogEntryCount, Is.EqualTo(2), "rule expiry and owner active rule check log entries");
+                Assert.That(apiConnection.Queries, Does.Not.Contain(MonitorQueries.addAlert));
+            });
+        }
+
+        [Test]
+        public async Task Execute_SkipsRecertRefresh_WhenDailyRefreshIsDisabled()
+        {
+            EmptyResultApiConnection apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                DailyCheckModules = "[3]",
+                RecRefreshDaily = false
+            };
+            DailyCheckJob dailyCheckJob = new(apiConnection, globalConfig);
+
+            await dailyCheckJob.Execute(null!);
+
+            Assert.That(apiConnection.Queries, Is.Empty);
+        }
+
+        [Test]
+        [NonParallelizable]
+        public async Task Execute_RunsUnansweredInterfaceRequestCheck()
+        {
+            DailyCheckInterfaceRequestsApiConnection apiConnection = new() { LdapConnections = [CreateInternalTestLdap()] };
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                DailyCheckModules = "[5]",
+                UseDummyEmailAddress = true,
+                DummyEmailAddress = "dummy@example.test"
+            };
+            DailyCheckJob dailyCheckJob = new(apiConnection, globalConfig);
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                await dailyCheckJob.Execute(null!);
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(apiConnection.LdapQueryCount, Is.EqualTo(1));
+                    Assert.That(apiConnection.NotificationLoadCount, Is.EqualTo(1));
+                    Assert.That(apiConnection.OpenTicketQueryCount, Is.Zero);
+                });
+            }
+            finally
+            {
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        [Test]
+        public async Task CheckDemoData_ReportsEverySampleDataKind()
+        {
+            RecordingLdapClient client = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(
+                    LdapTestSupport.CreateEntry($"cn=group{GlobalConst.k_demo},ou=groups,dc=fworch,dc=internal",
+                        new Novell.Directory.Ldap.LdapAttribute("uniqueMember", "")))
+            };
+            DailyCheckApiConnection apiConnection = new()
+            {
+                Managements = [new Management { Name = $"mgmt{GlobalConst.k_demo}" }],
+                Credentials = [new Credential { Name = $"cred{GlobalConst.k_demo}" }],
+                Users = [new UiUser { Name = $"user{GlobalConst.k_demo}" }],
+                Tenants = [new Tenant { Name = $"tenant{GlobalConst.k_demo}" }],
+                Owners = [new FwoOwner { Name = $"owner{GlobalConst.k_demo}" }],
+                LdapConnections =
+                [
+                    new TestableLdap(client)
+                    {
+                        UserSearchPath = "ou=users,dc=fworch,dc=internal",
+                        GroupSearchPath = "ou=groups,dc=fworch,dc=internal",
+                        Active = true
+                    }
+                ]
+            };
+            SimulatedGlobalConfig globalConfig = new();
+            DailyCheckJob dailyCheckJob = new(apiConnection, globalConfig);
+            MethodInfo checkDemoData = typeof(DailyCheckJob).GetMethod("CheckDemoData", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("CheckDemoData method not found.");
+
+            await (Task)checkDemoData.Invoke(dailyCheckJob, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.AlertCodes, Is.EqualTo(ExpectedSampleDataAlertCodes));
+                Assert.That(apiConnection.LogDescriptions, Has.Count.EqualTo(1));
+                foreach (string kind in kAllSampleDataKinds)
+                {
+                    Assert.That(apiConnection.LogDescriptions[0], Does.Contain(globalConfig.GetText(kind)), kind);
+                }
             });
         }
 
@@ -763,6 +904,34 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task BuildRequestPlaceholderValues_UsesTheRequestorDeliveredWithCreateTicket()
+        {
+            OwnerLookupApiConnection apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new() { UiHostName = "https://fwo.example" };
+            DailyCheckJob dailyCheckJob = new(apiConnection, globalConfig);
+            MethodInfo buildPlaceholderValues = typeof(DailyCheckJob).GetMethod("BuildRequestPlaceholderValues", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("BuildRequestPlaceholderValues method not found.");
+            WfTicket ticket = new()
+            {
+                CreationDate = new DateTime(2025, 1, 2),
+                Requester = new UiUser { Name = "api-user" },
+                AdditionalInfo = "{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}",
+                Tasks = [new WfReqTask { Title = "Interface Request", TaskType = WfTaskType.new_interface.ToString() }]
+            };
+            FwoOwner owner = new() { Name = "Owner A", ExtAppId = "APP-42" };
+
+            NotificationPlaceholderResolver.NotificationPlaceholderValues values = (NotificationPlaceholderResolver.NotificationPlaceholderValues)
+                (await (Task<NotificationPlaceholderResolver.NotificationPlaceholderValues>)(buildPlaceholderValues.Invoke(dailyCheckJob, [ticket, owner])
+                    ?? throw new InvalidOperationException("BuildRequestPlaceholderValues returned null task.")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(values.RequesterName, Is.EqualTo("Jane Doe (jd42)"));
+                Assert.That(values.UserName, Is.EqualTo("api-user"));
+            });
+        }
+
+        [Test]
         public async Task BuildRequestPlaceholderValues_UsesFallbackValuesWhenRequestContextIsIncomplete()
         {
             OwnerLookupApiConnection apiConnection = new();
@@ -1239,6 +1408,7 @@ namespace FWO.Test
             public List<ImportStatus> ImportStatuses { get; set; } = [];
             public List<AlertCode> AlertCodes { get; } = [];
             public List<int> LogSeverities { get; } = [];
+            public List<string> LogDescriptions { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -1297,9 +1467,43 @@ namespace FWO.Test
                     int severity = (int)(variablesObject.GetType().GetProperty("severity")?.GetValue(variablesObject)
                         ?? throw new InvalidOperationException("Severity missing."));
                     LogSeverities.Add(severity);
+                    LogDescriptions.Add(variablesObject.GetType().GetProperty("description")?.GetValue(variablesObject)?.ToString() ?? "");
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = LogSeverities.Count }] });
                 }
 
+                throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+        }
+
+        private sealed class EmptyResultApiConnection : SimulatedApiConnection
+        {
+            public List<string> Queries { get; } = [];
+            public int LogEntryCount { get; private set; }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+            {
+                Queries.Add(query);
+                Type responseType = typeof(QueryResponseType);
+                if (query == MonitorQueries.addLogEntry)
+                {
+                    LogEntryCount++;
+                }
+                if (responseType.IsGenericType && responseType.GetGenericTypeDefinition() == typeof(List<>))
+                {
+                    return Task.FromResult((QueryResponseType)Activator.CreateInstance(responseType)!);
+                }
+                if (responseType.IsArray)
+                {
+                    return Task.FromResult((QueryResponseType)(object)Array.CreateInstance(responseType.GetElementType()!, 0));
+                }
+                if (responseType == typeof(ReturnIdWrapper))
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1 }] });
+                }
+                if (responseType == typeof(ReturnId))
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 0 });
+                }
                 throw new InvalidOperationException($"Unexpected query: {query}");
             }
         }

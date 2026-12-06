@@ -10,32 +10,32 @@ namespace FWO.Ui.Services;
 /// </summary>
 internal static class TaskBundleHelper
 {
-    /// <summary>
-    /// Groups the tasks into the bundles displayed as one, each ordered by task id: if bundled tasks are displayed
-    /// as one, tasks with the same bundle id and state form one group; object and group tasks and unbundled tasks
-    /// always form a group of their own.
-    /// </summary>
+    /// <summary>Groups the tasks into the bundles displayed as one, see <see cref="BundledTaskDisplay.GroupTasks"/>.</summary>
     /// <param name="tasks">The request tasks to group.</param>
     /// <param name="userConfig">The user configuration holding the bundling settings.</param>
     internal static IEnumerable<List<WfReqTask>> GroupTasks(IEnumerable<WfReqTask> tasks, UserConfig userConfig)
+        => BundledTaskDisplay.GroupTasks(tasks, userConfig);
+
+    /// <summary>
+    /// Returns the number of request tasks as displayed: a bundle displayed as one counts as one task.
+    /// </summary>
+    /// <param name="tasks">The request tasks of a ticket.</param>
+    /// <param name="userConfig">The user configuration holding the bundling settings.</param>
+    internal static int CountDisplayedTasks(IEnumerable<WfReqTask> tasks, UserConfig userConfig)
+        => BundledTaskDisplay.CountDisplayedTasks(tasks, userConfig);
+
+    /// <summary>
+    /// Returns whether bundled tasks are displayed as one: if configured, in all phases, except while a ticket is edited in
+    /// the request phase, where each task is edited on its own. So a ticket of the request phase that is only displayed, e.g.
+    /// in the ticket overview, shows its bundles like the other phases.
+    /// </summary>
+    /// <param name="phase">The phase of the view.</param>
+    /// <param name="wfHandler">The workflow handler holding the ticket modes.</param>
+    /// <param name="userConfig">The user configuration holding the bundling settings.</param>
+    internal static bool DisplaysBundlesAsOne(WorkflowPhases phase, WfHandler wfHandler, UserConfig userConfig)
     {
-        if (!userConfig.ReqDisplayBundledTasksAsOne || !userConfig.ReqConsiderBundling)
-        {
-            return tasks.Select(task => new List<WfReqTask> { task });
-        }
-
-        return tasks.GroupBy(task =>
-        {
-            if (WfObjectTaskHelper.IsManagementObjectTask(task.TaskType))
-            {
-                return $"task:{task.Id}";
-            }
-
-            string bundleId = task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
-            return string.IsNullOrWhiteSpace(bundleId)
-                ? $"task:{task.Id}"
-                : $"bundle:{bundleId}:state:{task.StateId}";
-        }).Select(group => group.OrderBy(task => task.Id).ToList());
+        bool editedInRequestPhase = phase == WorkflowPhases.request && wfHandler.EditTicketMode && !wfHandler.ReadOnlyMode;
+        return !editedInRequestPhase && userConfig.ReqDisplayBundledTasksAsOne && userConfig.ReqConsiderBundling;
     }
 
     /// <summary>

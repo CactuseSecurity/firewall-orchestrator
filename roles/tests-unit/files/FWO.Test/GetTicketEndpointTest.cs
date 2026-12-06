@@ -164,6 +164,26 @@ internal class GetTicketEndpointTest
     }
 
     [Test]
+    public void MapReturnsTheRequestorDeliveredWithCreateTicketAsRequesterName()
+    {
+        WfTicket ticket = new()
+        {
+            Id = kTicketId,
+            Requester = new UiUser { Name = "api-user" },
+            RequesterDn = "uid=api-user",
+            AdditionalInfo = "{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}"
+        };
+
+        GetTicketResponse response = TicketResponseMapper.Map(ticket, new WfStateDict(), "open", null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.RequesterName, Is.EqualTo("Jane Doe (jd42)"));
+            Assert.That(response.RequesterDn, Is.EqualTo("uid=api-user"));
+        });
+    }
+
+    [Test]
     public async Task GetTicketAsyncReturnsTheTicketWithAllDetails()
     {
         GetTicketApiConn apiConnection = new() { Ticket = BuildTicket() };

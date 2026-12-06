@@ -387,7 +387,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(h.Api.Queries, Is.Empty);
-                Assert.That(h.Get<string>("refAlertText"), Does.StartWith(h.UserConfig.GetText("E7002")));
+                Assert.That(h.Get<string>("refAlertText"), Is.EqualTo(h.UserConfig.GetText("E7004")));
             });
         }
 
@@ -593,20 +593,72 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DoManagementChanges_ActiveExistingManagement_ShowsAlreadyActiveMessage()
+        public async Task DoManagementChanges_ActiveExistingManagement_IsTakenOverAndActionAcknowledged()
         {
             Harness h = new();
             Management existing = new() { Id = 4, Name = "n", ConfigPath = "p", ImportDisabled = false };
             h.SetExistingManagements(existing);
-            Management discovered = new() { Name = "n", ConfigPath = "p" };
+            ActionItem action = Action(ActionCode.AddManagement, 3);
+            h.SetActions(action);
+            Management discovered = new() { Name = "n", ConfigPath = "p", ActionId = 3 };
+            h.Displayed.Add(discovered);
 
             await h.Call("DoManagementChanges", discovered);
 
             Assert.Multiple(() =>
             {
                 Assert.That(h.Messages, Has.Count.EqualTo(1));
-                Assert.That(h.Messages[0].Message, Is.EqualTo(h.UserConfig.GetText("E5106")));
+                Assert.That(h.Messages[0].Message, Is.EqualTo(h.UserConfig.GetText("E5106") + "n"));
                 Assert.That(h.Api.Queries, Is.Empty);
+                Assert.That(discovered.Id, Is.EqualTo(4));
+                Assert.That(action.Done, Is.True);
+                Assert.That(h.Displayed, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ConfirmManagement_ActiveExistingManagement_ReceivesWaitingGateways()
+        {
+            Harness h = new();
+            h.SetExistingManagements(new Management { Id = 4, Name = "n", ConfigPath = "p", ImportDisabled = false });
+            ActionItem addManagement = Action(ActionCode.AddManagement, 3);
+            ActionItem addGateway = Action(ActionCode.AddGatewayToNewManagement, 4);
+            h.SetActions(addManagement, addGateway);
+            Device gateway = new() { Name = "gw", AwaitMgmt = true };
+            Management discovered = new() { Name = "n", ConfigPath = "p", ActionId = 3, Devices = [gateway] };
+            h.Displayed.Add(discovered);
+
+            await h.Call("ConfirmManagement", discovered);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(gateway.AwaitMgmt, Is.False);
+                Assert.That(gateway.Management.Id, Is.EqualTo(4));
+                Assert.That(addGateway.ActionType, Is.EqualTo(ActionCode.AddGatewayToExistingManagement.ToString()));
+                Assert.That(addManagement.Done, Is.True);
+                Assert.That(h.Displayed, Is.EqualTo(new[] { discovered }));
+                Assert.That(discovered.Ignore, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task ConfirmManagement_DisabledExistingManagement_IsReactivatedWithoutMessage()
+        {
+            Harness h = new() { Api = { UpdatedId = 4 } };
+            Management existing = new() { Id = 4, Name = "n", ConfigPath = "p", ImportDisabled = true, ActionId = 3, Devices = [new Device { Name = "gw" }] };
+            h.SetExistingManagements(existing);
+            ActionItem action = Action(ActionCode.ReactivateManagement, 3);
+            h.SetActions(action);
+            h.Displayed.Add(existing);
+
+            await h.Call("ConfirmManagement", existing);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(h.Api.Queries, Does.Contain(DeviceQueries.changeManagementState));
+                Assert.That(h.Messages.Select(m => m.Message), Does.Not.Contain(h.UserConfig.GetText("E5106") + "n"));
+                Assert.That(action.Done, Is.True);
+                Assert.That(h.Displayed, Is.EqualTo(new[] { existing }));
             });
         }
 

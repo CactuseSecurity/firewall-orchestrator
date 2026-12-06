@@ -62,13 +62,11 @@
         {
             ToggleSingleSelect(index);
         }
-
-        if (shiftPressed)
+        else if (shiftPressed)
         {
             ToggleRangeSelect(index);
         }
-
-        if (ctrlPressed)
+        else
         {
             ToggleAdditionalSelect(index);
         }
@@ -134,6 +132,10 @@
         lastSelectedRange.Clear();
     }
 
+    /// <summary>
+    /// Selects all elements between the last selected element and the given index. Only the elements this range adds
+    /// are remembered, so the next range replaces them while the anchor and separately selected elements stay selected.
+    /// </summary>
     private void SelectRange(int index)
     {
         foreach (ElementType element in AllElements.Where((item, index) => lastSelectedRange.Contains(index)).ToList())
@@ -150,8 +152,7 @@
         {
             for (int idx = (int)lastSelected; idx <= index; ++idx)
             {
-                SelectedElements.Add(AllElements[idx]);
-                lastSelectedRange.Add(idx);
+                AddToRange(idx);
             }
         }
 
@@ -159,9 +160,17 @@
         {
             for (int idx = (int)lastSelected; idx >= index; --idx)
             {
-                SelectedElements.Add(AllElements[idx]);
-                lastSelectedRange.Add(idx);
+                AddToRange(idx);
             }
+        }
+    }
+
+    private void AddToRange(int index)
+    {
+        if (!SelectedElements.Contains(AllElements[index]))
+        {
+            SelectedElements.Add(AllElements[index]);
+            lastSelectedRange.Add(index);
         }
     }
 

@@ -154,30 +154,37 @@
         }
         SearchInProgress = true;
         SearchInLdapMode = true;
+        bool anySearchSucceeded = false;
         try
         {
             if(UserSearchMode)
             {
-                await SearchLdapUsers();
+                anySearchSucceeded |= await SearchLdapUsers();
             }
             if(GroupSearchMode)
             {
-                await SearchLdapGroups();
+                anySearchSucceeded |= await SearchLdapGroups();
             }
         }
-        catch(System.Exception)
+        catch(Exception exception)
         {
-            DisplayMessageInUi(null, userConfig.GetText("fetch_users"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("fetch_users"), "", true);
         }
         finally
         {
+            // close the selection popup again when there is no result to select from
+            SearchInLdapMode = anySearchSucceeded;
             SearchInProgress = false;
         }
 
         searchPattern = "";
     }
 
-    private async Task SearchLdapUsers()
+    /// <summary>
+    /// Fetches the users matching the search pattern from the selected LDAP.
+    /// </summary>
+    /// <returns>true if the LDAP answered, false if an error message was shown</returns>
+    private async Task<bool> SearchLdapUsers()
     {
         ldapUsers.Clear();
         LdapUserGetParameters userGetParameters = new LdapUserGetParameters { LdapId = selectedLdap.Id, SearchPattern = searchPattern };
@@ -185,25 +192,31 @@
         if(middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null)
         {
             DisplayMessageInUi(null, userConfig.GetText("fetch_users"), userConfig.GetText("E5208"), true);
-            return;
+            return false;
         }
         foreach(var user in middlewareServerResponse.Data)
         {
             UiUser newUser = new UiUser() { Dn = user.UserDn, Name = (new DistName(user.UserDn)).UserName };
             ldapUsers.Add(newUser);
         }
+        return true;
     }
 
-    private async Task SearchLdapGroups()
+    /// <summary>
+    /// Fetches the groups matching the search pattern from the selected LDAP.
+    /// </summary>
+    /// <returns>true if the LDAP answered, false if an error message was shown</returns>
+    private async Task<bool> SearchLdapGroups()
     {
         GroupGetParameters groupGetParameters = new GroupGetParameters { LdapId = selectedLdap.Id, SearchPattern = searchPattern };
         RestResponse<List<string>> groupMiddlewareServerResponse = await middlewareClient.GetGroups(groupGetParameters);
         if(groupMiddlewareServerResponse.StatusCode != HttpStatusCode.OK || groupMiddlewareServerResponse.Data == null)
         {
             DisplayMessageInUi(null, userConfig.GetText("fetch_groups"), userConfig.GetText("E5231"), true);
-            return;
+            return false;
         }
         ldapGroups = groupMiddlewareServerResponse.Data;
+        return true;
     }
 
     private async Task AddLdapUser(UiUser user)

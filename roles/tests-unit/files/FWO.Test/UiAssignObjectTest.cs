@@ -81,7 +81,7 @@ namespace FWO.Test
         public async Task AddRoleMembers_CollectsMembersOfAllRolesEachDnOnce()
         {
             AssignObject component = CreateComponent(new PathHandler { RolesBody = kRolesBody }, out _);
-            SetMember(component, "RoleList", new List<string> ["reviewer", "approver"]);
+            SetMember(component, "RoleList", new List<string> { "reviewer", "approver" });
 
             await InvokeTask(component, "AddRoleMembers");
 
@@ -93,7 +93,7 @@ namespace FWO.Test
         public async Task AddRoleMembers_UnknownRole_AddsNothing()
         {
             AssignObject component = CreateComponent(new PathHandler { RolesBody = kRolesBody }, out _);
-            SetMember(component, "RoleList", new List<string> ["nonexistent"]);
+            SetMember(component, "RoleList", new List<string> { "nonexistent" });
 
             await InvokeTask(component, "AddRoleMembers");
 
@@ -105,7 +105,7 @@ namespace FWO.Test
         {
             AssignObject component = CreateComponent(new PathHandler { GroupsBody = kOwnerGroupsBody, RolesBody = kRolesBody }, out _);
             SetMember<FwoOwner?>(component, "Owner", new FwoOwner { Name = "Beta" });
-            SetMember(component, "RoleList", new List<string> ["reviewer"]);
+            SetMember(component, "RoleList", new List<string> { "reviewer" });
 
             await InvokeTask(component, "InitGroupList");
 
@@ -117,7 +117,7 @@ namespace FWO.Test
         {
             AssignObject component = CreateComponent(new PathHandler { GroupsBody = kOwnerGroupsBody, RolesBody = kRolesBody }, out _, ownerBased: false);
             SetMember<FwoOwner?>(component, "Owner", new FwoOwner { Name = "Beta" });
-            SetMember(component, "RoleList", new List<string> ["reviewer"]);
+            SetMember(component, "RoleList", new List<string> { "reviewer" });
 
             await InvokeTask(component, "InitGroupList");
 
@@ -129,18 +129,18 @@ namespace FWO.Test
         {
             AssignObject component = CreateComponent(new PathHandler { GroupsBody = kOwnerGroupsBody, RolesBody = kRolesBody }, out _);
             SetMember<FwoOwner?>(component, "Owner", null);
-            SetMember(component, "RoleList", new List<string> ["approver"]);
+            SetMember(component, "RoleList", new List<string> { "approver" });
 
             await InvokeTask(component, "InitGroupList");
 
-            Assert.That(GetMember<List<UiUser>>(component, "userAndGroupList").Select(u => u.Name), Is.EqualTo(new List<string> { "alice", "dave" }));
+            Assert.That(GetMember<List<UiUser>>(component, "userAndGroupList").Select(u => u.Name), Is.EqualTo(new List<string> { "ALICE", "dave" }));
         }
 
         [Test]
         public async Task InitGroupList_MiddlewareThrows_ShowsFetchRequestsMessage()
         {
             AssignObject component = CreateComponent(new PathHandler(), out List<UiMessage> messages);
-            SetMember(component, "RoleList", new List<string> ["reviewer"]);
+            SetMember(component, "RoleList", new List<string> { "reviewer" });
             GetMember<FWO.Middleware.Client.MiddlewareClient>(component, "middlewareClient").Dispose();
 
             await InvokeTask(component, "InitGroupList");

@@ -370,6 +370,12 @@
             appendDevToManagement(newGateway, ref lastMgmt);
             return;
         }
+        if(action.RefAlertId == null)
+        {
+            // without a referenced alert there is no alert to name, only the missing management
+            refAlertText = userConfig.GetText("E7004");
+            return;
+        }
         int mgmtId = await getResultFromAlert(action.RefAlertId);
         if(mgmtId == 0)
         {
@@ -537,13 +543,7 @@
             Management? exMgmt = existingManagements.FirstOrDefault(exMgmt => exMgmt.Name == discMgmt.Name && exMgmt.ConfigPath == discMgmt.ConfigPath && exMgmt.SuperManagerId == discMgmt.SuperManagerId);
             if (exMgmt != null)
             {
-                if (!exMgmt.ImportDisabled)
-                {
-                    DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E5106"), true);
-                    return;
-                }
-                await ChangeManagementState(exMgmt, false);
-                devCounter = managementsToDisplay[managementsToDisplay.FindIndex(x => x.Id == exMgmt.Id)].Devices.Count();
+                devCounter = await ConfirmExistingManagement(discMgmt, exMgmt);
             }
             else
             {
@@ -608,6 +608,30 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("save_management"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Confirms a discovered management that already exists: a disabled one is reactivated, an active one is
+    /// already in the requested state. In both cases the action counts as executed and its gateways are kept.
+    /// </summary>
+    /// <returns>the number of gateways still to be confirmed for this management</returns>
+    private async Task<int> ConfirmExistingManagement(Management discMgmt, Management exMgmt)
+    {
+        if (exMgmt.ImportDisabled)
+        {
+            await ChangeManagementState(exMgmt, false);
+        }
+        else
+        {
+            DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E5106") + exMgmt.Name, false);
+        }
+        if (discMgmt.Id == exMgmt.Id)
+        {
+            return discMgmt.Devices.Length;
+        }
+        // the management of an add action was created meanwhile, so the gateways waiting for it go to the existing one
+        discMgmt.Id = exMgmt.Id;
+        return activateDeviceChanges(discMgmt);
     }
 
     private int activateDeviceChanges(Management discMgmt)

@@ -205,7 +205,42 @@ namespace FWO.Test
                 Assert.That(messages[0].Title, Is.EqualTo(GetUserConfig(component).GetText("fetch_users")));
                 Assert.That(messages[0].IsError, Is.True);
                 Assert.That(GetMember<bool>(component, "SearchInProgress"), Is.False);
+                Assert.That(GetMember<bool>(component, "SearchInLdapMode"), Is.False);
                 Assert.That(GetMember<string>(component, "searchPattern"), Is.EqualTo(""));
+            });
+        }
+
+        [Test]
+        public async Task SearchInLdap_AllSearchesFail_ClosesSelection()
+        {
+            PathHandler handler = new() { UsersStatus = HttpStatusCode.InternalServerError, GroupsStatus = HttpStatusCode.BadGateway };
+            SearchUser component = CreateComponent(handler, out List<UiMessage> messages, userMode: true, groupMode: true);
+            SetMember(component, "searchPattern", "abc");
+
+            await InvokeTask(component, "SearchInLdap");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(2));
+                Assert.That(GetMember<bool>(component, "SearchInLdapMode"), Is.False);
+                Assert.That(GetMember<bool>(component, "SearchInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task SearchInLdap_OneSearchSucceeds_KeepsSelectionOpen()
+        {
+            PathHandler handler = new() { UsersStatus = HttpStatusCode.InternalServerError, GroupsStatus = HttpStatusCode.OK, GroupsBody = kGroupsBody };
+            SearchUser component = CreateComponent(handler, out List<UiMessage> messages, userMode: true, groupMode: true);
+            SetMember(component, "searchPattern", "abc");
+
+            await InvokeTask(component, "SearchInLdap");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(GetMember<bool>(component, "SearchInLdapMode"), Is.True);
+                Assert.That(GetMember<List<string>>(component, "ldapGroups"), Has.Count.EqualTo(2));
             });
         }
 

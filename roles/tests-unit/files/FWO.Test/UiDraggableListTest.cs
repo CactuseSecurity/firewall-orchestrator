@@ -131,16 +131,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ToggleSelect_NoMultiselectWithShift_RunsSingleAndRangeBlock()
+        public async Task ToggleSelect_NoMultiselectWithShift_SelectsSingleElement()
         {
-            // pins current behaviour: single select adds the element, the shift block then deselects it again
-            await using BunitContext context = CreateContext(new KeyboardInputService { ShiftPressed = true });
-            List<string> selected = [];
+            await using BunitContext context = CreateContext(new KeyboardInputService { ShiftPressed = true, ControlPressed = true });
+            List<string> selected = ["b"];
             IRenderedComponent<DraggableList<string>> component = RenderList(context, selected, false);
 
             ClickItem(component, 0);
 
-            Assert.That(selected, Is.Empty);
+            Assert.That(selected, Is.EqualTo(new List<string> { "a" }));
         }
 
         [Test]
@@ -179,7 +178,43 @@ namespace FWO.Test
             keyboard.ShiftPressed = true;
             ClickItem(component, 2);
 
-            Assert.That(selected.Distinct().OrderBy(e => e), Is.EqualTo(new List<string> { "a", "b", "c" }));
+            Assert.That(selected, Is.EqualTo(new List<string> { "a", "b", "c" }));
+        }
+
+        [Test]
+        public async Task ToggleSelect_ShiftRangeChange_KeepsAnchorAndSeparatelySelectedElementsOnce()
+        {
+            KeyboardInputService keyboard = new();
+            await using BunitContext context = CreateContext(keyboard);
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = RenderList(context, selected, true);
+            ClickItem(component, 0);
+            keyboard.ControlPressed = true;
+            ClickItem(component, 2);
+            keyboard.ControlPressed = false;
+
+            keyboard.ShiftPressed = true;
+            ClickItem(component, 3);
+            ClickItem(component, 1);
+
+            // the second range (2..1) replaces the first one (2..3); "a" was selected separately and stays
+            Assert.That(selected.OrderBy(e => e), Is.EqualTo(new List<string> { "a", "b", "c" }));
+        }
+
+        [Test]
+        public async Task ToggleSelect_ShiftAndCtrl_SelectsRangeOnly()
+        {
+            KeyboardInputService keyboard = new();
+            await using BunitContext context = CreateContext(keyboard);
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = RenderList(context, selected, true);
+            ClickItem(component, 0);
+
+            keyboard.ShiftPressed = true;
+            keyboard.ControlPressed = true;
+            ClickItem(component, 2);
+
+            Assert.That(selected, Is.EqualTo(new List<string> { "a", "b", "c" }));
         }
 
         [Test]
@@ -194,7 +229,7 @@ namespace FWO.Test
             keyboard.ShiftPressed = true;
             ClickItem(component, 1);
 
-            Assert.That(selected.Distinct().OrderBy(e => e), Is.EqualTo(new List<string> { "b", "c", "d" }));
+            Assert.That(selected, Is.EqualTo(new List<string> { "d", "c", "b" }));
         }
 
         [Test]

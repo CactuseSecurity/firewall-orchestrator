@@ -404,6 +404,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task UpdateLdapConnection_EntryMissingFromList_AddsItInsteadOfThrowing()
+        {
+            RoutingMiddlewareHandler handler = new() { UpdateBody = "31" };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection edited = BuildLdap(31, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "connectedLdaps", new List<UiLdapConnection> { BuildLdap(30, "other", "other.example.org", roleHandling: false, internalLdap: true) });
+            SetMember(component, "actLdapConnection", edited);
+
+            await InvokePrivateTask(component, "UpdateLdapConnection");
+
+            List<UiLdapConnection> list = GetMember<List<UiLdapConnection>>(component, "connectedLdaps");
+            Assert.Multiple(() =>
+            {
+                Assert.That(list, Has.Count.EqualTo(2));
+                Assert.That(list[1], Is.SameAs(edited));
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task UpdateLdapConnection_OkWithDifferentId_KeepsEditMode()
         {
             RoutingMiddlewareHandler handler = new() { UpdateBody = "99" };

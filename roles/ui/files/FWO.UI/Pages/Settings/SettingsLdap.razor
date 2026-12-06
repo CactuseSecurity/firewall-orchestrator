@@ -457,7 +457,16 @@
         }
         int udId = ldapMiddlewareServerResponse.Data;
         EditMode = udId != actLdapConnection.Id;
-        connectedLdaps[connectedLdaps.FindIndex(x => x.Id == actLdapConnection.Id)] = actLdapConnection;
+        int listIndex = connectedLdaps.FindIndex(x => x.Id == actLdapConnection.Id);
+        if (listIndex >= 0)
+        {
+            connectedLdaps[listIndex] = actLdapConnection;
+        }
+        else
+        {
+            // the list no longer holds the saved connection (e.g. reloaded meanwhile), so show it again
+            connectedLdaps.Add(actLdapConnection);
+        }
 
         Log.WriteAudit(
             Title: $"LDAP Connection Settings",

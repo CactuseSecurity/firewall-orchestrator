@@ -95,6 +95,27 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(Roles.Admin, true)]
+        [TestCase(Roles.Auditor, true)]
+        [TestCase(Roles.Reviewer, false)]
+        public void Filter_SelectsTasksWithoutOwnerOnlyForUsersSeeingAllTickets(string role, bool seesAllTickets)
+        {
+            List<FwoOwner> myOwners = [new() { Id = 1 }, new() { Id = 2 }];
+
+            WfTaskSelection allMyOwners = new ImplTaskFilter().ToSelection(CreateUserConfig(true, role: role), myOwners);
+            WfTaskSelection withoutOwner = new ImplTaskFilter { Owner = ImplTaskViewOptions.kWithoutOwner }.ToSelection(CreateUserConfig(true, role: role), myOwners);
+            WfTaskSelection singleOwner = new ImplTaskFilter { Owner = 2 }.ToSelection(CreateUserConfig(true, role: role), myOwners);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(allMyOwners.OwnerIds, Is.EqualTo(kMyOwnerIds));
+                Assert.That(allMyOwners.WithoutOwner, Is.EqualTo(seesAllTickets));
+                Assert.That(withoutOwner.OwnerIds, Is.Empty);
+                Assert.That(withoutOwner.WithoutOwner, Is.EqualTo(seesAllTickets));
+                Assert.That(singleOwner.WithoutOwner, Is.False);
+            });
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void Filter_SelectsGatewayAndAssignmentInBothModes(bool ownerBased)
@@ -129,6 +150,16 @@ namespace FWO.Test
             ImplOptSelection component = CreateSelection(CreateUserConfig(true), new WfHandler(), [new() { Id = 2, Name = "Beta" }, new() { Id = 1, Name = "Alpha" }]);
 
             Assert.That(UiRequestCoverageTest.GetMember<List<FwoOwner>>(component, "ownerOptions").Select(owner => owner.Id), Is.EqualTo(kOwnerOptionIds));
+        }
+
+        [TestCase(Roles.Admin)]
+        [TestCase(Roles.Auditor)]
+        public void ImplOptSelection_OffersWithoutOwnerAfterAllMyOwnersToUsersSeeingAllTickets(string role)
+        {
+            ImplOptSelection component = CreateSelection(CreateUserConfig(true, role: role), new WfHandler(), [new() { Id = 2, Name = "Beta" }, new() { Id = 1, Name = "Alpha" }]);
+
+            Assert.That(UiRequestCoverageTest.GetMember<List<FwoOwner>>(component, "ownerOptions").Select(owner => owner.Id),
+                Is.EqualTo(new[] { ImplTaskViewOptions.kAllMyOwners, ImplTaskViewOptions.kWithoutOwner, 1, 2 }));
         }
 
         [TestCase(true)]

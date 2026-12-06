@@ -37,7 +37,7 @@ namespace FWO.Services.Workflow
             AllVisibleImplTasks = [];
             foreach (WfTicket ticket in TicketList)
             {
-                foreach (WfReqTask reqTask in ticket.Tasks.Where(reqTask => BelongsToOwners(ticket, reqTask, selection.OwnerIds)))
+                foreach (WfReqTask reqTask in ticket.Tasks.Where(reqTask => BelongsToSelectedOwners(ticket, reqTask, selection)))
                 {
                     foreach (WfImplTask implTask in reqTask.ImplementationTasks.Where(implTask => IsOnDevice(reqTask, implTask, selection.DeviceId)
                         && (!selection.AssignedToMe || IsAssignedToMe(implTask)) && IsListedInPhase(ticket, implTask)))
@@ -53,7 +53,7 @@ namespace FWO.Services.Workflow
         /// <summary>Returns whether a request task selects its ticket.</summary>
         private bool TicketMatches(WfTicket ticket, WfReqTask reqTask, WfTaskSelection selection)
         {
-            if (!BelongsToOwners(ticket, reqTask, selection.OwnerIds))
+            if (!BelongsToSelectedOwners(ticket, reqTask, selection))
             {
                 return false;
             }
@@ -63,6 +63,26 @@ namespace FWO.Services.Workflow
                 return false;
             }
             return !selection.AssignedToMe || IsAssignedToMe(ticket) || IsAssignedToMe(reqTask) || implTasksOnDevice.Any(IsAssignedToMe);
+        }
+
+        /// <summary>
+        /// Returns whether a request task belongs to the selected owners or, if selected, to no owner at all.
+        /// </summary>
+        private bool BelongsToSelectedOwners(WfTicket ticket, WfReqTask reqTask, WfTaskSelection selection)
+        {
+            return BelongsToOwners(ticket, reqTask, selection.OwnerIds)
+                || (selection.WithoutOwner && BelongsToNoOwner(ticket, reqTask));
+        }
+
+        /// <summary>
+        /// Returns whether a request task belongs to no owner: it has no owner, no requesting owner and its ticket is registered
+        /// for no owner.
+        /// </summary>
+        private bool BelongsToNoOwner(WfTicket ticket, WfReqTask reqTask)
+        {
+            return reqTask.Owners.Count == 0
+                && reqTask.GetAddInfoIntValueOrZero(AdditionalInfoKeys.ReqOwner) == 0
+                && !ownerTicketRegistrations.ContainsKey(ticket.Id);
         }
 
         /// <summary>

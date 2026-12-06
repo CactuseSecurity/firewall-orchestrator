@@ -33,13 +33,23 @@ namespace FWO.Ui.Services
         public WfTaskSelection ToSelection(UserConfig userConfig, IEnumerable<FwoOwner> owners)
         {
             List<int>? ownerIds = null;
+            bool withoutOwner = false;
             if (userConfig.ReqOwnerBased)
             {
-                ownerIds = Owner == ImplTaskViewOptions.kAllMyOwners ? [.. owners.Select(owner => owner.Id)] : [Owner];
+                ownerIds = Owner switch
+                {
+                    ImplTaskViewOptions.kAllMyOwners => [.. owners.Select(owner => owner.Id)],
+                    ImplTaskViewOptions.kWithoutOwner => [],
+                    _ => [Owner]
+                };
+                // all owners take in the tickets without owner as well, as the single options together are all
+                withoutOwner = ImplTaskViewOptions.OffersWithoutOwner(userConfig)
+                    && Owner is ImplTaskViewOptions.kAllMyOwners or ImplTaskViewOptions.kWithoutOwner;
             }
             return new WfTaskSelection
             {
                 OwnerIds = ownerIds,
+                WithoutOwner = withoutOwner,
                 DeviceId = Gateway == ImplTaskViewOptions.kAllGateways ? null : Gateway,
                 AssignedToMe = AssignedToMe
             };
@@ -54,6 +64,16 @@ namespace FWO.Ui.Services
     {
         /// <summary>Owner filter option of all owners of the user.</summary>
         public const int kAllMyOwners = -1;
+
+        /// <summary>Owner filter option of the tickets and tasks belonging to no owner, see <see cref="OffersWithoutOwner"/>.</summary>
+        public const int kWithoutOwner = -2;
+
+        /// <summary>
+        /// Returns whether the owner filter offers the tickets and tasks belonging to no owner: to users who see all tickets
+        /// (admins and auditors), whose ticket list is not filtered by owner. Other users only get tickets of their owners.
+        /// </summary>
+        /// <param name="userConfig">The roles of the user.</param>
+        public static bool OffersWithoutOwner(UserConfig userConfig) => userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor);
 
         /// <summary>Gateway filter option of all gateways.</summary>
         public const int kAllGateways = 0;

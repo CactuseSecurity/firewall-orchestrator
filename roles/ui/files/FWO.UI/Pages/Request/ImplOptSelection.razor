@@ -97,6 +97,11 @@
                 ownerOptions = new (Owners);
                 ownerOptions.Add(new (){ Id = ImplTaskViewOptions.kAllMyOwners, Name = userConfig.GetText("all_my_owners") });
                 ownerOptions.Sort((FwoOwner a, FwoOwner b) => a?.CompareTo(b) ?? -1);
+                if (ImplTaskViewOptions.OffersWithoutOwner(userConfig))
+                {
+                    // right after all owners, which come first
+                    ownerOptions.Insert(1, new (){ Id = ImplTaskViewOptions.kWithoutOwner, Name = userConfig.GetText("workflow_without_owner") });
+                }
             }
             deviceOptions = new (WfHandler.Devices);
             deviceOptions.Insert(0, new (){ Id = ImplTaskViewOptions.kAllGateways, Name = userConfig.GetText("all_gateways") });

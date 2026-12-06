@@ -100,6 +100,59 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void SelectTasksWithoutOwner_AllOwnersAlsoSelectTheTasksOfNoOwner()
+        {
+            WfHandler handler = CreateHandler();
+            handler.TicketList =
+            [
+                CreateTicket(1, CreateReqTask(10, kOwnerA, CreateImplTask(1))),
+                CreateTicket(3, CreateReqTask(30, kForeignOwner, CreateImplTask(3))),
+                CreateTicket(4, CreateReqTask(40, null, CreateImplTask(4)))
+            ];
+
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kOwnerAOnly });
+            List<long> ownedOnly = TicketIds(handler);
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = [], WithoutOwner = true });
+            List<long> withoutOwner = TicketIds(handler);
+            List<long> tasksWithoutOwner = TaskIds(handler);
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = kOwnerAOnly, WithoutOwner = true });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ownedOnly, Is.EqualTo(new List<long> { 1 }));
+                // the ticket of a foreign owner belongs to an owner, so it is not selected without owner
+                Assert.That(withoutOwner, Is.EqualTo(new List<long> { 4 }));
+                Assert.That(tasksWithoutOwner, Is.EqualTo(new List<long> { 4 }));
+                Assert.That(TicketIds(handler), Is.EqualTo(new List<long> { 1, 4 }));
+            });
+        }
+
+        [Test]
+        public void SelectTasksWithoutOwner_LeavesOutTasksRequestedByAnOwner()
+        {
+            WfHandler handler = CreateHandler();
+            WfReqTask requestedByOwner = CreateReqTask(50, null, CreateImplTask(5));
+            requestedByOwner.SetAddInfo(AdditionalInfoKeys.ReqOwner, kForeignOwner.ToString());
+            handler.TicketList = [CreateTicket(5, requestedByOwner)];
+
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = [], WithoutOwner = true });
+
+            Assert.That(TicketIds(handler), Is.Empty);
+        }
+
+        [Test]
+        public async Task SelectTasksWithoutOwner_LeavesOutTicketsRegisteredForAnOwner()
+        {
+            WfHandler handler = CreateHandler();
+            handler.TicketList = [CreateTicket(5, CreateReqTask(50, null, CreateImplTask(5)))];
+            await LoadOwnerScope(handler, new OwnerTicketApiConnection(new TicketId { Id = 5, OwnerId = kOwnerA }), [.. kMyOwners]);
+
+            handler.SelectTasks(new WfTaskSelection { OwnerIds = [], WithoutOwner = true });
+
+            Assert.That(TicketIds(handler), Is.Empty);
+        }
+
         /// <summary>Returns the tickets registered for owners (owner_ticket) and records the queries.</summary>
         private sealed class OwnerTicketApiConnection(params TicketId[] registrations) : SimulatedApiConnection
         {

@@ -198,7 +198,7 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }
@@ -227,10 +227,10 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
-                base.Dispose(disposing);
+                base.DisposeResources(disposing);
             }
 
             public int RebindCount { get; private set; }
@@ -258,9 +258,9 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
-                base.Dispose(disposing);
+                base.DisposeResources(disposing);
                 Streams.Clear();
             }
 
@@ -357,7 +357,7 @@ namespace FWO.Test
             public override void SwitchBack()
             { }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             { }
 
             public override void DisposeSubscriptions<T>()

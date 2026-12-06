@@ -167,16 +167,21 @@ namespace FWO.Data
             }
         }
 
+        /// <summary>
+        /// Formats an ip range like <see cref="DisplayIp(string, string, bool)"/>, but shows a network given as
+        /// start and end ip as a range.
+        /// </summary>
+        /// <returns>The plain text range, or an empty string if the ips have no valid or different ip families.</returns>
         public static string DisplayIpRange(string ip1, string ip2, bool inBrackets = false)
         {
-            string nwObjType = IpOperations.GetObjectType(ip1, ip2);
-            if (nwObjType == ObjectType.Group || !HaveValidIpFamilies(ip1, ip2))
-            {
-                return "";
-            }
             if (ip2 == "")
             {
                 ip2 = ip1;
+            }
+            // check the families first: the object type of a mixed pair cannot be determined
+            if (!HaveValidIpFamilies(ip1, ip2))
+            {
+                return "";
             }
 
             string ipStart = ip1.StripOffUnnecessaryNetmask();
@@ -184,6 +189,7 @@ namespace FWO.Data
             string prefix = inBrackets ? " (" : "";
             try
             {
+                string nwObjType = IpOperations.GetObjectType(ip1, ip2);
                 return prefix + FormatIpRange(ipStart, ipEnd, nwObjType) + (inBrackets ? ")" : "");
             }
             catch (Exception exc)

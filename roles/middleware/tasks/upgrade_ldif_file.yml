@@ -9,10 +9,12 @@
     big_ldif_file: "{{ big_encoded_ldif_file['content'] | b64decode }}"
 
 - name: create list from big ldif file
+  # split only at "dn: " at the start of a line, so that "dn: " inside a value does not start a new entry;
+  # the leading newline makes a "dn: " in the first line a line start as well
   set_fact:
-    ldif_list: "{{ big_ldif_file.split('dn: ') }}"
+    ldif_list: "{{ ('\n' ~ big_ldif_file).split('\ndn: ') }}"
 
 - name: calling upgrade_modify_routine
   include_tasks: upgrade_modify_routine.yml
+  # the first element holds the lines before the first entry (empty if the file starts with a dn: line)
   loop: "{{ ldif_list[1:] }}"
-  # ignoring first lines before first dn (TODO: make this more robust for files that start with dn: line)

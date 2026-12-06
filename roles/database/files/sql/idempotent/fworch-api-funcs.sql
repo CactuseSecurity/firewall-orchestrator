@@ -572,26 +572,36 @@ RETURNS SETOF rule_to AS $$
 $$ LANGUAGE 'plpgsql' STABLE;
 
 
+-- rules of the device with a source or destination object (resolved through its groups) in a network of the owner
 CREATE OR REPLACE FUNCTION get_rules_for_owner(device_row device, ownerid integer)
 RETURNS SETOF rule AS $$
     BEGIN
         RETURN QUERY
-        SELECT r.* FROM rule r
-            LEFT JOIN rule_from rf ON (r.rule_id=rf.rule_id)
-            LEFT JOIN objgrp_flat rf_of ON (rf.obj_id=rf_of.objgrp_flat_id)
-            LEFT JOIN firewall.nw_object rf_o ON (rf_of.objgrp_flat_member_id=rf_o.obj_id)
-            LEFT JOIN owner_network ON
-            (ip_ranges_overlap(rf_o.obj_ip, rf_o.obj_ip_end, ip, ip_end, rf.negated != r.rule_src_neg))
-        WHERE r.dev_id = device_row.dev_id AND owner_id = ownerid AND rule_head_text IS NULL
-        UNION
-        SELECT r.* FROM rule r
-            LEFT JOIN rule_to rt ON (r.rule_id=rt.rule_id)
-            LEFT JOIN objgrp_flat rt_of ON (rt.obj_id=rt_of.objgrp_flat_id)
-            LEFT JOIN firewall.nw_object rt_o ON (rt_of.objgrp_flat_member_id=rt_o.obj_id)
-            LEFT JOIN owner_network ON
-            (ip_ranges_overlap(rt_o.obj_ip, rt_o.obj_ip_end, ip, ip_end, rt.negated != r.rule_dst_neg))
-        WHERE r.dev_id = device_row.dev_id AND owner_id = ownerid AND rule_head_text IS NULL
-        ORDER BY rule_name;
+        WITH device_rules AS (
+            SELECT r.* FROM rule r
+            WHERE r.dev_id = device_row.dev_id AND r.rule_head_text IS NULL
+        ),
+        rule_object_ips AS (
+            SELECT dr.rule_id, rf.negated != dr.rule_src_neg AS negated, o.obj_ip, o.obj_ip_end
+            FROM device_rules dr
+                JOIN rule_from rf ON (dr.rule_id=rf.rule_id)
+                JOIN objgrp_flat flat ON (rf.obj_id=flat.objgrp_flat_id)
+                JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
+            UNION ALL
+            SELECT dr.rule_id, rt.negated != dr.rule_dst_neg AS negated, o.obj_ip, o.obj_ip_end
+            FROM device_rules dr
+                JOIN rule_to rt ON (dr.rule_id=rt.rule_id)
+                JOIN objgrp_flat flat ON (rt.obj_id=flat.objgrp_flat_id)
+                JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
+        ),
+        owner_rule_ids AS (
+            SELECT roi.rule_id FROM rule_object_ips roi
+                JOIN owner_network onw ON (ip_ranges_overlap(roi.obj_ip, roi.obj_ip_end, onw.ip, onw.ip_end, roi.negated))
+            WHERE onw.owner_id = ownerid
+        )
+        SELECT dr.* FROM device_rules dr
+        WHERE dr.rule_id IN (SELECT owner_rule_ids.rule_id FROM owner_rule_ids)
+        ORDER BY dr.rule_name;
     END;
 $$ LANGUAGE 'plpgsql' STABLE;
 

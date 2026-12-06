@@ -336,6 +336,200 @@ namespace FWO.Test
             Assert.That(messages[0].IsError, Is.True);
         }
 
+        [Test]
+        public async Task AddLdapConnection_Ok_SetsIdAddsToListAndLeavesModes()
+        {
+            RoutingMiddlewareHandler handler = new() { AddBody = "11" };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection ldap = BuildLdap(0, "ldap-new", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "actLdapConnection", ldap);
+            SetMember(component, "AddMode", true);
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "AddLdapConnection");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ldap.Id, Is.EqualTo(11));
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps"), Is.EqualTo(new[] { ldap }));
+                Assert.That(GetMember<bool>(component, "AddMode"), Is.False);
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.False);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AddLdapConnection_NonOk_ShowsE5201AndKeepsList()
+        {
+            RoutingMiddlewareHandler handler = new() { AddStatusCode = HttpStatusCode.InternalServerError };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            SetMember(component, "actLdapConnection", BuildLdap(0, "ldap-new", "ldap.example.org", roleHandling: false, internalLdap: true));
+            SetMember(component, "AddMode", true);
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "AddLdapConnection");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Message, Is.EqualTo(GetMember<UserConfig>(component, "userConfig").GetText("E5201")));
+                Assert.That(messages[0].IsError, Is.True);
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps"), Is.Empty);
+                Assert.That(GetMember<bool>(component, "AddMode"), Is.True);
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateLdapConnection_OkWithSameId_LeavesEditModeAndReplacesEntry()
+        {
+            RoutingMiddlewareHandler handler = new() { UpdateBody = "31" };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection original = BuildLdap(31, "ldap-old", "ldap.example.org", roleHandling: false, internalLdap: true);
+            UiLdapConnection edited = BuildLdap(31, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "connectedLdaps", new List<UiLdapConnection> { BuildLdap(30, "other", "other.example.org", roleHandling: false, internalLdap: true), original });
+            SetMember(component, "actLdapConnection", edited);
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "UpdateLdapConnection");
+
+            List<UiLdapConnection> list = GetMember<List<UiLdapConnection>>(component, "connectedLdaps");
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.False);
+                Assert.That(list, Has.Count.EqualTo(2));
+                Assert.That(list[1], Is.SameAs(edited));
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task UpdateLdapConnection_OkWithDifferentId_KeepsEditMode()
+        {
+            RoutingMiddlewareHandler handler = new() { UpdateBody = "99" };
+            SettingsLdap component = CreateRoutedComponent(handler, out _);
+            UiLdapConnection edited = BuildLdap(31, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "connectedLdaps", new List<UiLdapConnection> { BuildLdap(31, "ldap-old", "ldap.example.org", roleHandling: false, internalLdap: true) });
+            SetMember(component, "actLdapConnection", edited);
+            SetMember(component, "EditMode", false);
+
+            await InvokePrivateTask(component, "UpdateLdapConnection");
+
+            Assert.That(GetMember<bool>(component, "EditMode"), Is.True);
+        }
+
+        [Test]
+        public async Task UpdateLdapConnection_NonOk_ShowsE5202AndKeepsEntry()
+        {
+            RoutingMiddlewareHandler handler = new() { UpdateStatusCode = HttpStatusCode.BadRequest };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection original = BuildLdap(31, "ldap-old", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "connectedLdaps", new List<UiLdapConnection> { original });
+            SetMember(component, "actLdapConnection", BuildLdap(31, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true));
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "UpdateLdapConnection");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Message, Is.EqualTo(GetMember<UserConfig>(component, "userConfig").GetText("E5202")));
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps")[0], Is.SameAs(original));
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task Save_InAddMode_AddsConnection()
+        {
+            RoutingMiddlewareHandler handler = new() { AddBody = "12" };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection ldap = BuildLdap(0, "ldap-new", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "actLdapConnection", ldap);
+            SetMember(component, "AddMode", true);
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ldap.Id, Is.EqualTo(12));
+                Assert.That(ldap.SearchUserPwd, Is.Not.EqualTo("search-secret"));
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps"), Has.Count.EqualTo(1));
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.False);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Save_InEditMode_UpdatesConnection()
+        {
+            RoutingMiddlewareHandler handler = new() { UpdateBody = "5" };
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            UiLdapConnection edited = BuildLdap(5, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true);
+            SetMember(component, "connectedLdaps", new List<UiLdapConnection> { BuildLdap(5, "ldap-old", "ldap.example.org", roleHandling: false, internalLdap: true) });
+            SetMember(component, "actLdapConnection", edited);
+            SetMember(component, "AddMode", false);
+            SetMember(component, "EditMode", true);
+
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps")[0], Is.SameAs(edited));
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.False);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Save_InvalidValues_DoesNotCallMiddleware()
+        {
+            RoutingMiddlewareHandler handler = new();
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            SetMember(component, "actLdapConnection", BuildLdap(0, "ldap-invalid", "ldap.example.org", roleHandling: false, internalLdap: true, port: 0));
+            SetMember(component, "AddMode", true);
+
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Message, Is.EqualTo(GetMember<UserConfig>(component, "userConfig").GetText("E5103")));
+                Assert.That(GetMember<List<UiLdapConnection>>(component, "connectedLdaps"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Save_MiddlewareThrows_ShowsException()
+        {
+            RoutingMiddlewareHandler handler = new();
+            SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
+            SetMember(component, "actLdapConnection", BuildLdap(0, "ldap-new", "ldap.example.org", roleHandling: false, internalLdap: true));
+            SetMember(component, "AddMode", true);
+            GetMember<MiddlewareClient>(component, "middlewareClient").Dispose();
+
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Exception, Is.Not.Null);
+                Assert.That(messages[0].Title, Is.EqualTo(GetMember<UserConfig>(component, "userConfig").GetText("save_ldap_conn")));
+                Assert.That(messages[0].IsError, Is.True);
+            });
+        }
+
+        private static SettingsLdap CreateRoutedComponent(
+            RoutingMiddlewareHandler handler,
+            out List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            messages = [];
+            TestMiddlewareClient middlewareClient = new("https://middleware.example/");
+            middlewareClient.UseHandler(handler);
+            return CreateBareComponent(new RecordingLdapApiConnection(), middlewareClient, messages);
+        }
+
         private static SettingsLdap CreateBareComponent(
             out List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
         {

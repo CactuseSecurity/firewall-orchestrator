@@ -324,29 +324,25 @@
         // set dev visibility for all non-shared managements
         foreach (TenantManagement tenMgm in tenantDevices.TenantManagements)
         {
-            foreach (ManagementSelect mgm in allDevs)
+            foreach (ManagementSelect mgm in allDevs.Where(mgm => mgm.Id == tenMgm.VisibleManagement.Id))
             {
-                if (mgm.Id == tenMgm.VisibleManagement.Id)
-                {
-                    mgm.Visible = true;
-                    mgm.Shared = tenMgm.Shared;
-                }
+                mgm.Visible = true;
+                mgm.Shared = tenMgm.Shared;
             }
         }
         // set explicit gateway visibilities from tenant_to_device table
         foreach (TenantGateway tenGw in tenantDevices.TenantGateways)
         {
-            foreach (ManagementSelect mgm in allDevs)
-            {
-                foreach (DeviceSelect dev in mgm.Devices)
-                {
-                    if (dev.Id == tenGw.VisibleGateway.Id)
-                    {
-                        dev.Visible = true;
-                        dev.Shared = tenGw.Shared;
-                    }
-                }
-            }
+            SetGatewayVisible(allDevs, tenGw);
+        }
+    }
+
+    private static void SetGatewayVisible(List<ManagementSelect> allDevs, TenantGateway tenGw)
+    {
+        foreach (DeviceSelect dev in allDevs.SelectMany(mgm => mgm.Devices).Where(dev => dev.Id == tenGw.VisibleGateway.Id))
+        {
+            dev.Visible = true;
+            dev.Shared = tenGw.Shared;
         }
     }
 

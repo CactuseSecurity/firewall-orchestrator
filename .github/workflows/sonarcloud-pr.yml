@@ -32,7 +32,7 @@ jobs:
       SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
       SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
       # Replaces the sonar.exclusions setting of the SonarCloud project, so it must list every exclusion.
-      # Keep it identical in sonarcloud.yml and sonarcloud-pr.yml (scripts/ci/test_workflow_security_policy.py).
+      # Keep it identical in sonarcloud.yml and sonarcloud-pr.yml (scripts/ci/test_sonar_workflow_config.py).
       # .agents: shared agent instructions (submodule), not product code.
       # upgrade/8.*.sql: shipped upgrade scripts, which must never change (the idempotent SQL redefines their functions).
       # bootstrap-icons: vendored third-party files.

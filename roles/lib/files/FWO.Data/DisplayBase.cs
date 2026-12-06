@@ -171,7 +171,8 @@ namespace FWO.Data
         /// Formats an ip range like <see cref="DisplayIp(string, string, bool)"/>, but shows a network given as
         /// start and end ip as a range.
         /// </summary>
-        /// <returns>The plain text range, or an empty string if the ips have no valid or different ip families.</returns>
+        /// <returns>The plain text range, or an empty string if the ips have no valid or different ip families.
+        /// An end ip that cannot be parsed is shown unformatted, as in <see cref="DisplayIp(string, string, string, bool)"/>.</returns>
         public static string DisplayIpRange(string ip1, string ip2, bool inBrackets = false)
         {
             if (ip2 == "")
@@ -187,15 +188,17 @@ namespace FWO.Data
             string ipStart = ip1.StripOffUnnecessaryNetmask();
             string ipEnd = ip2.StripOffUnnecessaryNetmask();
             string prefix = inBrackets ? " (" : "";
+            string suffix = inBrackets ? ")" : "";
             try
             {
                 string nwObjType = IpOperations.GetObjectType(ip1, ip2);
-                return prefix + FormatIpRange(ipStart, ipEnd, nwObjType) + (inBrackets ? ")" : "");
+                return prefix + FormatIpRange(ipStart, ipEnd, nwObjType) + suffix;
             }
             catch (Exception exc)
             {
                 Log.WriteError("Ip displaying", $"Wrong ip format {ipStart} - {ipEnd}\nMessage: {exc.Message}");
-                return prefix;
+                // like DisplayIp: show the incorrect ip data nevertheless, with both brackets
+                return $"{prefix}{ipStart}-{ipEnd}{suffix}";
             }
         }
 

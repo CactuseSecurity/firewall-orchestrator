@@ -9,12 +9,11 @@
     big_ldif_file: "{{ big_encoded_ldif_file['content'] | b64decode }}"
 
 - name: create list from big ldif file
-  # split only at "dn: " at the start of a line, so that "dn: " inside a value does not start a new entry;
-  # the leading newline makes a "dn: " in the first line a line start as well
+  # one element per entry, without its leading "dn: " (installer/filter_plugins/fwo_ldif.py): only a "dn: " at the
+  # start of a line starts an entry, the lines before the first entry are dropped
   set_fact:
-    ldif_list: "{{ ('\n' ~ big_ldif_file).split('\ndn: ') }}"
+    ldif_list: "{{ big_ldif_file | fwo_ldif_entries }}"
 
 - name: calling upgrade_modify_routine
   include_tasks: upgrade_modify_routine.yml
-  # the first element holds the lines before the first entry (empty if the file starts with a dn: line)
-  loop: "{{ ldif_list[1:] }}"
+  loop: "{{ ldif_list }}"

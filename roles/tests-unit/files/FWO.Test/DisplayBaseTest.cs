@@ -147,5 +147,12 @@ namespace FWO.Test
         {
             Assert.That(() => DisplayBase.DisplayIpRange("10.0.0.1", "10.0.0.x", true), Throws.Nothing);
         }
+
+        [TestCase(true, " (10.0.0.1-10.0.0.x)")]
+        [TestCase(false, "10.0.0.1-10.0.0.x")]
+        public void DisplayIpRangeShowsAnInvalidEndIpUnformattedWithBothBrackets(bool inBrackets, string expected)
+        {
+            Assert.That(DisplayBase.DisplayIpRange("10.0.0.1", "10.0.0.x", inBrackets), Is.EqualTo(expected));
+        }
     }
 }

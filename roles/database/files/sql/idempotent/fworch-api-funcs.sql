@@ -572,7 +572,9 @@ RETURNS SETOF rule_to AS $$
 $$ LANGUAGE 'plpgsql' STABLE;
 
 
--- rules of the device with a source or destination object (resolved through its groups) in a network of the owner
+-- rules of the device with a source or destination object in a network of the owner; an object matches by its own
+-- address or, for a group, by a member. As in nw_obj_in_tenant_network, only groups have objgrp_flat rows: plain
+-- objects have none and are matched by their own address.
 CREATE OR REPLACE FUNCTION get_rules_for_owner(device_row device, ownerid integer)
 RETURNS SETOF rule AS $$
     BEGIN
@@ -581,17 +583,23 @@ RETURNS SETOF rule AS $$
             SELECT r.* FROM rule r
             WHERE r.dev_id = device_row.dev_id AND r.rule_head_text IS NULL
         ),
-        rule_object_ips AS (
-            SELECT dr.rule_id, rf.negated != dr.rule_src_neg AS negated, o.obj_ip, o.obj_ip_end
+        rule_objects AS (
+            SELECT dr.rule_id, rf.negated != dr.rule_src_neg AS negated, rf.obj_id
             FROM device_rules dr
                 JOIN rule_from rf ON (dr.rule_id=rf.rule_id)
-                JOIN objgrp_flat flat ON (rf.obj_id=flat.objgrp_flat_id)
-                JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
             UNION ALL
-            SELECT dr.rule_id, rt.negated != dr.rule_dst_neg AS negated, o.obj_ip, o.obj_ip_end
+            SELECT dr.rule_id, rt.negated != dr.rule_dst_neg AS negated, rt.obj_id
             FROM device_rules dr
                 JOIN rule_to rt ON (dr.rule_id=rt.rule_id)
-                JOIN objgrp_flat flat ON (rt.obj_id=flat.objgrp_flat_id)
+        ),
+        rule_object_ips AS (
+            SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+            FROM rule_objects ro
+                JOIN firewall.nw_object o ON (ro.obj_id=o.obj_id)
+            UNION ALL
+            SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+            FROM rule_objects ro
+                JOIN objgrp_flat flat ON (ro.obj_id=flat.objgrp_flat_id)
                 JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
         ),
         owner_rule_ids AS (

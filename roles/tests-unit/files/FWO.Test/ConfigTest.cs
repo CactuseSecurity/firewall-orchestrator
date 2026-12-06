@@ -153,6 +153,38 @@ namespace FWO.Test
             Assert.That(new ConfigData().ReqPlannerEditMode, Is.EqualTo(PlannerEditMode.Classic));
         }
 
+        /// <summary>The list view of the planning starts with all tasks, those of implementation and review with the implementation tasks.</summary>
+        [Test]
+        public void ConfigData_DefaultsTheListStartToThePreviousBehaviour()
+        {
+            ConfigData configData = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.ReqPlannerListWithRequestTasks, Is.True);
+                Assert.That(configData.ReqImplementerListWithRequestTasks, Is.False);
+                Assert.That(configData.ReqReviewerListWithRequestTasks, Is.False);
+            });
+        }
+
+        [Test]
+        public void ConfigData_DefaultsImplementerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqImplementerEditMode, Is.EqualTo(ImplementerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqReviewerEditMode, Is.EqualTo(ReviewerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewFourEyesToOff()
+        {
+            Assert.That(new ConfigData().ReqReviewFourEyes, Is.False);
+        }
+
         [Test]
         public void ConfigData_DisablesPlannerOwnerChangesByDefault()
         {

@@ -30,6 +30,7 @@ namespace FWO.Test
         private static readonly string[] kGroupMemberValues = { kGroupMemberDn };
         private static readonly string[] kOwnerGroupValues = { "ownergroup" };
         private static readonly string[] kMembersValues = { kUserDn, "", kOtherGroupDn };
+        private static readonly string[] kOwnGroupValues = { kOtherGroupDn, kGroupDn };
         private static readonly List<string> kFirstMemberPage = [kOtherGroupDn];
         private static readonly List<string> kSecondMemberPage = [kUserDn];
         private static readonly List<string> kFirstResolvedPage = [kDirectUserDn];
@@ -150,6 +151,85 @@ namespace FWO.Test
             Assert.That(result, Is.EqualTo(new List<string> { kGroupDn }));
             Assert.That(client.ReadCalls, Is.EqualTo(new List<string> { kUserDn }));
             Assert.That(client.SearchCalls, Is.Empty);
+        }
+
+        [Test]
+        public async Task GetOwnMemberships_ReturnsTheGroupsOfTheCallerOnly()
+        {
+            RecordingLdapClient client = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(
+                    kUserDn,
+                    new LdapAttribute("uid", kUserValues),
+                    new LdapAttribute("memberOf", kGroupDn))
+            };
+            GroupController controller = CreateOwnMembershipsController(client);
+
+            List<string> result = (await controller.GetOwnMemberships(new PagingParameters())).Value!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.EqualTo(new List<string> { kGroupDn }));
+                Assert.That(client.ReadCalls, Is.EqualTo(new List<string> { kUserDn }));
+            });
+        }
+
+        [Test]
+        public async Task GetOwnMemberships_PagesTheOrderedGroupsAndRejectsAnInvalidLimit()
+        {
+            RecordingLdapClient client = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(
+                    kUserDn,
+                    new LdapAttribute("uid", kUserValues),
+                    new LdapAttribute("memberOf", kOwnGroupValues))
+            };
+            GroupController controller = CreateOwnMembershipsController(client);
+            GroupController invalidLimitController = CreateOwnMembershipsController(client);
+
+            ActionResult<List<string>> firstPage = await controller.GetOwnMemberships(new PagingParameters { Limit = 1 });
+            ActionResult<List<string>> invalidLimit = await invalidLimitController.GetOwnMemberships(new PagingParameters { Limit = 0 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstPage.Value, Is.EqualTo(new List<string> { kGroupDn }));
+                Assert.That(HasMoreHeader(controller), Is.EqualTo("true"));
+                Assert.That(invalidLimit.Result, Is.TypeOf<BadRequestObjectResult>());
+            });
+        }
+
+        private static GroupController CreateOwnMembershipsController(RecordingLdapClient client)
+        {
+            return new GroupController([CreateInternalGroupLdap(client)], new SessionRevocationApiConnection(), new SimulatedGlobalConfig())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                            [new System.Security.Claims.Claim("x-hasura-uuid", kUserDn)], "Test"))
+                    }
+                }
+            };
+        }
+
+        [Test]
+        public async Task GetOwnMemberships_ReturnsNoGroupsWithoutCallerDn()
+        {
+            RecordingLdapClient client = new();
+            GroupController controller = new([CreateInternalGroupLdap(client)], new SessionRevocationApiConnection(), new SimulatedGlobalConfig())
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+            };
+
+            List<string> result = (await controller.GetOwnMemberships(new PagingParameters())).Value!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Empty);
+                Assert.That(client.ReadCalls, Is.Empty);
+                Assert.That(client.SearchCalls, Is.Empty);
+            });
         }
 
         [Test]

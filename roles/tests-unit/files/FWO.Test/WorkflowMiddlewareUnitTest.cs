@@ -100,6 +100,9 @@ namespace FWO.Test
             public List<WfState> States { get; set; } = [];
             public WfTicket Ticket { get; set; } = new();
 
+            /// <summary>Config items answered to the config queries, none by default.</summary>
+            public ConfigItem[] ConfigItems { get; set; } = [];
+
             /// <summary>
             /// Rows the state-change execution claim reports as written. One means the transition
             /// was claimed by this request, zero that it had already been executed.
@@ -155,6 +158,11 @@ namespace FWO.Test
                 {
                     RecordStateChangeExecution(variables);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+
+                if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase) && typeof(T) == typeof(ConfigItem[]) && ConfigItems.Length > 0)
+                {
+                    return Task.FromResult((T)(object)ConfigItems);
                 }
 
                 if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase)
@@ -1254,6 +1262,55 @@ namespace FWO.Test
                     Assert.That(apiConnection.Queries, Has.Some.EqualTo(RequestQueries.getStates));
                     Assert.That(apiConnection.Queries, Has.Some.EqualTo(RequestQueries.getTicketById));
                     Assert.That(apiConnection.Roles, Does.Contain(Roles.MiddlewareServer));
+                });
+            }
+            finally
+            {
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        /// <summary>
+        /// The four eyes principle refuses the caller's review of a ticket they planned, although the handler of the workflow
+        /// API runs in the system context; the review of another planner's ticket goes on.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task WorkflowController_ExecuteActionsInMiddlewareContext_RefusesTheReviewOfThePlanner(bool callerIsPlanner)
+        {
+            const string callerDn = "uid=planner,ou=users,dc=fworch,dc=internal";
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
+            WfReqTask reqTask = new() { Id = 11, TicketId = 42, TaskType = WfTaskType.access.ToString(), StateId = 8 };
+            reqTask.SetAddInfo(AdditionalInfoKeys.Planner, callerIsPlanner ? callerDn : "uid=otherplanner,ou=users,dc=fworch,dc=internal");
+            WorkflowExecutionApiConn apiConnection = new()
+            {
+                States = [],
+                Ticket = new WfTicket { Id = 42, StateId = 8, Tasks = [reqTask] },
+                ConfigItems = [new ConfigItem { Key = "reqReviewFourEyes", Value = "true" }]
+            };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = WfObjectScopes.Ticket.ToString(),
+                Phase = WorkflowPhases.review.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 5,
+                NewStateId = 8
+            };
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                WorkflowActionResult executed = await InvokePrivateAsync<WorkflowActionResult>(controller, "ExecuteActionsInMiddlewareContext",
+                    apiConnection, parameters, WfObjectScopes.Ticket, WorkflowPhases.review, 42L, new WorkflowActionResult());
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(executed.Success, Is.EqualTo(!callerIsPlanner));
+                    Assert.That(executed.ErrorMessage, callerIsPlanner
+                        ? Is.EqualTo("The four eyes principle does not allow the planner of ticket 42 to review it.")
+                        : Is.Empty);
+                    Assert.That(apiConnection.Queries.Contains(RequestQueries.claimStateChangeExecution), Is.EqualTo(!callerIsPlanner));
                 });
             }
             finally

@@ -19,9 +19,12 @@ using System.Threading;
 namespace FWO.Test
 {
     [TestFixture]
+    [NonParallelizable] // TestMainKeyScope sets the process global main key path
     internal class UiSettingsLdapTest
     {
         private const string kElevenServers = "s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11";
+        // saving encrypts the passwords, which needs a main key; the installed one is absent on a build host
+        private const string kMainKey = "0123456789ABCDEF0123456789ABCDEF";
 
         [Test]
         public async Task OnInitializedAsync_LoadsLdapsAndTenants()
@@ -189,7 +192,9 @@ namespace FWO.Test
                 expectedMessageKey: "E5263",
                 configure: component =>
                 {
-                    SetMember(component, "actLdapConnection", BuildLdap(0, "ldap-negative-pattern", "ldap.example.org", roleHandling: false, internalLdap: true, patternLength: -1));
+                    UiLdapConnection ldap = BuildLdap(0, "ldap-negative-pattern", "ldap.example.org", roleHandling: false, internalLdap: true);
+                    ldap.PatternLength = -1;
+                    SetMember(component, "actLdapConnection", ldap);
                 });
 
             AssertValidationFailure(
@@ -236,7 +241,9 @@ namespace FWO.Test
                     {
                         BuildLdap(1, "ldap-active", "ldap.example.org", roleHandling: false, internalLdap: true)
                     });
-                    SetMember(component, "actLdapConnection", BuildLdap(1, "ldap-active", "ldap.example.org", roleHandling: false, internalLdap: true, active: false));
+                    UiLdapConnection deactivated = BuildLdap(1, "ldap-active", "ldap.example.org", roleHandling: false, internalLdap: true);
+                    deactivated.Active = false;
+                    SetMember(component, "actLdapConnection", deactivated);
                     SetMember(component, "AddMode", false);
                     SetMember(component, "wasActive", true);
                 });
@@ -462,6 +469,7 @@ namespace FWO.Test
         [Test]
         public async Task Save_InAddMode_AddsConnection()
         {
+            using TestMainKeyScope mainKeyScope = new(kMainKey);
             RoutingMiddlewareHandler handler = new() { AddBody = "12" };
             SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
             UiLdapConnection ldap = BuildLdap(0, "ldap-new", "ldap.example.org", roleHandling: false, internalLdap: true);
@@ -484,6 +492,7 @@ namespace FWO.Test
         [Test]
         public async Task Save_InEditMode_UpdatesConnection()
         {
+            using TestMainKeyScope mainKeyScope = new(kMainKey);
             RoutingMiddlewareHandler handler = new() { UpdateBody = "5" };
             SettingsLdap component = CreateRoutedComponent(handler, out List<(Exception? Exception, string Title, string Message, bool IsError)> messages);
             UiLdapConnection edited = BuildLdap(5, "ldap-edited", "ldap.example.org", roleHandling: false, internalLdap: true);
@@ -583,9 +592,7 @@ namespace FWO.Test
             string address,
             bool roleHandling,
             bool internalLdap,
-            int port = 636,
-            int patternLength = 3,
-            bool active = true)
+            int port = 636)
         {
             return new UiLdapConnection
             {
@@ -594,7 +601,7 @@ namespace FWO.Test
                 Addresses = LdapConnectionBase.ParseAddresses(address),
                 Port = port,
                 Type = (int)LdapType.OpenLdap,
-                PatternLength = patternLength,
+                PatternLength = 3,
                 SearchUser = "cn=svc,ou=users,dc=fworch,dc=internal",
                 Tls = true,
                 TenantLevel = 1,
@@ -609,7 +616,7 @@ namespace FWO.Test
                 WriteUserPwd = "write-secret",
                 TenantId = 21,
                 GlobalTenantName = "Global tenant",
-                Active = active
+                Active = true
             };
         }
 
@@ -697,43 +704,39 @@ namespace FWO.Test
             foreach (MethodInfo method in type.GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
                          .Where(m => m.Name == methodName))
             {
-                ParameterInfo[] parameters = method.GetParameters();
-                if (parameters.Length != args.Length)
-                {
-                    continue;
-                }
-
-                bool matches = true;
-                for (int i = 0; i < parameters.Length; i++)
-                {
-                    Type parameterType = parameters[i].ParameterType;
-                    object? arg = args[i];
-
-                    if (arg == null)
-                    {
-                        if (parameterType.IsValueType && Nullable.GetUnderlyingType(parameterType) == null)
-                        {
-                            matches = false;
-                            break;
-                        }
-
-                        continue;
-                    }
-
-                    if (!parameterType.IsAssignableFrom(arg.GetType()))
-                    {
-                        matches = false;
-                        break;
-                    }
-                }
-
-                if (matches)
+                if (ArgumentsMatch(method.GetParameters(), args))
                 {
                     return method;
                 }
             }
 
             throw new MissingMethodException(type.FullName, methodName);
+        }
+
+        private static bool ArgumentsMatch(ParameterInfo[] parameters, object?[] args)
+        {
+            if (parameters.Length != args.Length)
+            {
+                return false;
+            }
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (!ArgumentMatches(parameters[i].ParameterType, args[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool ArgumentMatches(Type parameterType, object? arg)
+        {
+            if (arg == null)
+            {
+                // null fits reference and nullable value types only
+                return !parameterType.IsValueType || Nullable.GetUnderlyingType(parameterType) != null;
+            }
+            return parameterType.IsAssignableFrom(arg.GetType());
         }
 
         private sealed class RecordingLdapApiConnection : SimulatedApiConnection

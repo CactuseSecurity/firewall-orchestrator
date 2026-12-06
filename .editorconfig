@@ -20,6 +20,7 @@ dotnet_code_quality.CA1822.api_surface = private, internal
 dotnet_diagnostic.CA1822.severity = warning
 dotnet_diagnostic.CA1825.severity = warning
 dotnet_diagnostic.CA1829.severity = warning
+dotnet_diagnostic.CA1835.severity = warning
 dotnet_diagnostic.CA1854.severity = warning
 dotnet_diagnostic.CA1860.severity = warning
 dotnet_diagnostic.CA1861.severity = warning

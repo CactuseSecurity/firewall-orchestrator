@@ -235,7 +235,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RunComplianceCheck_StatusUnreadableAtFirstRefreshReportsOnlyTheStatusError()
+        public async Task RunComplianceCheck_StatusUnreadableAtFirstRefreshShowsFailureReasonAndEnablesRun()
         {
             MockMiddlewareClient middlewareClient = new()
             {
@@ -248,10 +248,11 @@ namespace FWO.Test
                     IsSuccessStatusCode = false
                 }
             };
-            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out _);
+            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out SimulatedUserConfig userConfig);
             IRenderedComponent<SettingsCompliance> page = RenderPage(context);
 
             await page.InvokeAsync(() => InvokeTask(page.Instance, "RunComplianceCheck"));
+            page.Render();
 
             Assert.Multiple(() =>
             {
@@ -259,6 +260,9 @@ namespace FWO.Test
                 Assert.That(messages[0].Exception!.Message, Is.EqualTo("status unavailable"));
                 Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
                 Assert.That(GetField(page.Instance, "compliancePollingCts"), Is.Null);
+                Assert.That(((ComplianceCheckJobStatus)GetField(page.Instance, "complianceCheckStatus")!).Status, Is.EqualTo(ComplianceCheckExecutionStatus.Failed));
+                Assert.That(page.Find(".alert-danger").TextContent.Trim(), Is.EqualTo("status unavailable"));
+                Assert.That(FindButton(page, userConfig.GetText("H5850")).HasAttribute("disabled"), Is.False);
             });
         }
 
@@ -377,6 +381,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                Assert.That(((ComplianceCheckJobStatus)GetField(page.Instance, "complianceCheckStatus")!).Message, Is.EqualTo(expectedReason));
                 Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
                     message => message.Exception!.Message == expectedReason && message.Message == "" && message.Error));
             });
@@ -425,6 +430,57 @@ namespace FWO.Test
                 Assert.That(FindButton(page, userConfig.GetText("H5850")).HasAttribute("disabled"), Is.False);
             });
             page.Instance.Dispose();
+        }
+
+        [Test]
+        public async Task PollComplianceStatus_TimedOutStatusRequestShowsFailureAndEnablesRun()
+        {
+            MockMiddlewareClient middlewareClient = new() { ComplianceCheckStatusException = new TaskCanceledException("status timed out") };
+            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+            SetField(page.Instance, "complianceCheckJobId", "job-timeout");
+            SetField(page.Instance, "complianceCheckRunning", true);
+            SetField(page.Instance, "compliancePollingTimer", new PeriodicTimer(TimeSpan.FromMilliseconds(20)));
+
+            await Poll(page.Instance, CancellationToken.None);
+
+            page.WaitForAssertion(() => Assert.That(page.Find(".alert-danger").TextContent.Trim(), Is.EqualTo("status timed out")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(GetField(page.Instance, "complianceCheckRunning"), Is.False);
+                Assert.That(GetField(page.Instance, "compliancePollingTimer"), Is.Null);
+                Assert.That(FindButton(page, userConfig.GetText("H5850")).HasAttribute("disabled"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task PollComplianceStatus_ErrorAfterPollingCancelledDoesNotReportFailure()
+        {
+            DelayedStatusMiddlewareClient middlewareClient = new();
+            await using BunitContext context = CreateContext(Roles.Admin, new ComplianceApiConn(), new SimulatedGlobalConfig(), middlewareClient, out _);
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+            SetField(page.Instance, "complianceCheckJobId", "job-cancelled");
+            SetField(page.Instance, "compliancePollingTimer", new PeriodicTimer(TimeSpan.FromMilliseconds(20)));
+            using CancellationTokenSource pollingCts = new();
+            Task polling = Poll(page.Instance, pollingCts.Token);
+
+            try
+            {
+                await middlewareClient.StatusRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                pollingCts.Cancel();
+                page.Instance.Dispose();
+                middlewareClient.ReleaseStatus.SetResult();
+                await polling;
+
+                Assert.That(messages, Is.Empty);
+            }
+            finally
+            {
+                pollingCts.Cancel();
+                middlewareClient.ReleaseStatus.TrySetResult();
+                page.Instance.Dispose();
+            }
         }
 
         [Test]
@@ -537,6 +593,19 @@ namespace FWO.Test
                 ResponseStatus = ResponseStatus.Completed,
                 IsSuccessStatusCode = true
             };
+        }
+
+        private sealed class DelayedStatusMiddlewareClient : MockMiddlewareClient
+        {
+            public TaskCompletionSource StatusRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource ReleaseStatus { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public override async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
+            {
+                StatusRequested.SetResult();
+                await ReleaseStatus.Task;
+                throw new InvalidOperationException("late status error");
+            }
         }
 
         /// <summary>

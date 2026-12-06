@@ -330,12 +330,17 @@ else
                 });
             }
         }
-        catch (OperationCanceledException opCancelEx)
+        catch (OperationCanceledException opCancelEx) when (token.IsCancellationRequested)
         {
             Log.WriteDebug(userConfig.GetText("H5849"), "Compliance Polling stopped.", opCancelEx.Message);
         }
         catch (Exception ex)
         {
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
             Log.WriteError(userConfig.GetText("H5849"), ex.Message, ex);
             await InvokeAsync(() =>
             {
@@ -360,10 +365,7 @@ else
             InvalidOperationException invalidOperationException = new(response.ErrorMessage ?? response.StatusDescription ?? "Compliance status fetch failed.");
 
             DisplayMessageInUi(invalidOperationException, userConfig.GetText("H5849"), response.Content ?? string.Empty, true);
-
-            StopComplianceStatusPolling();
-
-            complianceCheckRunning = false;
+            EndComplianceCheckWithFailure(invalidOperationException.Message);
 
             return;
         }

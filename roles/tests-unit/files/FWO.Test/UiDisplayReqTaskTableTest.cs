@@ -592,6 +592,29 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(false, false, 1, TestName = "Displayed ticket")]
+        [TestCase(true, true, 1, TestName = "Ticket overview")]
+        [TestCase(true, false, 2, TestName = "Edited ticket")]
+        public void DisplayReqTaskTable_RequestPhase_GroupsBundledTasksUnlessTheTicketIsEdited(bool editTicket, bool readOnly, int expectedRows)
+        {
+            WfReqTask first = new() { Id = 1, StateId = 1, TaskType = WfTaskType.access.ToString() };
+            WfReqTask second = new() { Id = 2, StateId = 1, TaskType = WfTaskType.access.ToString() };
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            second.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), new WfTicket { Id = 1, Tasks = [first, second] });
+            handler.InitDone = true;
+            handler.EditTicketMode = editTicket;
+            handler.ReadOnlyMode = readOnly;
+            handler.userConfig.ReqConsiderBundling = true;
+            handler.userConfig.ReqDisplayBundledTasksAsOne = true;
+            DisplayReqTaskTable component = CreateReqTaskTable(handler, WorkflowPhases.request);
+            MethodInfo method = typeof(DisplayReqTaskTable).GetMethod("GetDisplayedTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            IEnumerable<WfReqTask> displayedTasks = (IEnumerable<WfReqTask>)method.Invoke(component, [])!;
+
+            Assert.That(displayedTasks, Has.Count.EqualTo(expectedRows));
+        }
+
         [Test]
         public void DisplayReqTaskTable_DoesNotGroupSeparateUnsavedTasks()
         {

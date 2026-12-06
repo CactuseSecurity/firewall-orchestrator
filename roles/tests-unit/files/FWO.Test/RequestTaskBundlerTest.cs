@@ -192,6 +192,32 @@ namespace FWO.Test
             Assert.That(assignments[1], Is.EqualTo(assignments[2]));
         }
 
+        [Test]
+        public void BuildBundleAssignments_WithCleanZones_UsesTheMembersOfGroupsWithoutAddress()
+        {
+            WfReqTask existingGroupTask = CreateTask(1, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask newGroupTask = CreateTask(2, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask groupWithoutZone = CreateTask(3, "10.0.0.1", "10.0.1.1", 443);
+            ReplaceElement(existingGroupTask, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-Existing"));
+            ReplaceElement(newGroupTask, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-New"));
+            ReplaceElement(groupWithoutZone, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-Unknown"));
+            WfReqTask groupCreation = CreateGroupTask(4, "AR-New", "10.0.0.7");
+            Dictionary<string, List<IPAddressRange>> catalogGroupRanges = new() { ["name:AR-EXISTING"] = [IPAddressRange.Parse("10.0.0.8")] };
+            List<WfReqTask> ticketTasks = [existingGroupTask, newGroupTask, groupWithoutZone, groupCreation];
+            RequestTaskBundler bundler = new();
+
+            Dictionary<long, string> assignments = bundler.BuildBundleAssignments(ticketTasks, BundleTaskType.TwoOutOfThree,
+                cleanZones: true, CreateComplianceZones(), catalogGroupRanges);
+            List<long> unresolved = bundler.FindTasksWithUnresolvedCleanZones(ticketTasks, cleanZones: true, CreateComplianceZones(), catalogGroupRanges);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(assignments.Keys, Is.EquivalentTo(new long[] { 1, 2 }));
+                Assert.That(assignments[1], Is.EqualTo(assignments[2]));
+                Assert.That(unresolved, Is.EqualTo(new long[] { 3 }));
+            });
+        }
+
         private static WfReqTask CreateTask(long taskId, string sourceIp, string destinationIp, int port, int ownerId = 5)
         {
             return new()

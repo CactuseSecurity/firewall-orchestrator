@@ -58,6 +58,17 @@ namespace FWO.Data.Flow
         }
 
         /// <summary>
+        /// Sets <see cref="IFlowCatalogItem.MappedManagementCount"/> of the catalog items, so that a table can sort by it.
+        /// </summary>
+        public void ApplyTo(IEnumerable<IFlowCatalogItem> items)
+        {
+            foreach (IFlowCatalogItem item in items)
+            {
+                item.MappedManagementCount = Count(item.Id);
+            }
+        }
+
+        /// <summary>
         /// Number of managements with a mapped object out of all, e.g. "1 / 2".
         /// </summary>
         public string FormatCount(long flowObjectId)

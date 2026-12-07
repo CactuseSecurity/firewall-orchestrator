@@ -41,6 +41,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ApplyTo_SetsTheCountOfEachCatalogItem()
+        {
+            FlowManagementCoverage coverage = Build(
+                CreateManagement(1, "fw-a", 5, 6),
+                CreateManagement(2, "fw-b", 5));
+            FlowSvcObject onBoth = new() { Id = 5 };
+            FlowSvcObject onOne = new() { Id = 6 };
+            FlowSvcGroup unmapped = new() { Id = 7 };
+
+            coverage.ApplyTo([onBoth, onOne, unmapped]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(onBoth.MappedManagementCount, Is.EqualTo(2));
+                Assert.That(onOne.MappedManagementCount, Is.EqualTo(1));
+                Assert.That(unmapped.MappedManagementCount, Is.Zero);
+            });
+        }
+
+        [Test]
         public void UnmappedFlowObject_HasNoManagement()
         {
             FlowManagementCoverage coverage = Build(CreateManagement(1, "fw-a", 5));

@@ -1,5 +1,6 @@
 @typeparam TItem
 @using BlazorTable
+@using FWO.Data.Flow
 
 <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
     <div class="input-group input-group-sm cwidth-400">
@@ -72,6 +73,13 @@
     public bool ShowWithoutSearch { get; set; }
 
     /// <summary>
+    /// In which managements the flow objects are mapped. If set, the rows that are flow objects or groups get their
+    /// count before the table sorts, so that a <c>FlowManagementCoverageColumn</c> can be sorted.
+    /// </summary>
+    [Parameter]
+    public FlowManagementCoverage? Coverage { get; set; }
+
+    /// <summary>
     /// Optional filter offered as a checkbox next to the search, e.g. flow objects missing in some management.
     /// </summary>
     [Parameter]
@@ -99,6 +107,11 @@
     /// The rows matching the search, and the gap filter if it is checked.
     /// </summary>
     private IEnumerable<TItem> ShownItems => onlyGaps && GapFilter != null ? FilteredItems.Where(GapFilter) : FilteredItems;
+
+    protected override void OnParametersSet()
+    {
+        Coverage?.ApplyTo(FilteredItems.OfType<IFlowCatalogItem>());
+    }
 
     private async Task ClearSearch()
     {

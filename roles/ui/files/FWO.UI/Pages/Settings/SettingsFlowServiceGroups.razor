@@ -85,7 +85,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" GapFilter="@(svcGroup => coverage.Count(svcGroup.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(svcGroup => coverage.Count(svcGroup.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("actions"))" Field="@(svcGroup => svcGroup.Id)" Sortable="false" Filterable="false" Context="svcGroup">
@@ -113,7 +113,7 @@ else
                 @BuildFlowSvcGroupMemberDetails(svcGroup.Id)
             </Template>
         </Column>
-        <FlowManagementCoverageColumn TItem="FlowSvcGroup" Coverage="coverage" IdField="@(svcGroup => svcGroup.Id)" />
+        <FlowManagementCoverageColumn TItem="FlowSvcGroup" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>

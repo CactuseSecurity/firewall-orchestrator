@@ -91,7 +91,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" GapFilter="@(timeObject => coverage.Count(timeObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(timeObject => coverage.Count(timeObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
@@ -119,7 +119,7 @@ else
                 @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject)
             </Template>
         </Column>
-        <FlowManagementCoverageColumn TItem="FlowTimeObject" Coverage="coverage" IdField="@(timeObject => timeObject.Id)" />
+        <FlowManagementCoverageColumn TItem="FlowTimeObject" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>

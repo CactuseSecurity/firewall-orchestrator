@@ -1,15 +1,15 @@
-@typeparam TItem
+@typeparam TItem where TItem : IFlowCatalogItem
 @using BlazorTable
 @using FWO.Data.Flow
-@using System.Linq.Expressions
 
 @inject UserConfig userConfig
 
-@* a column of the surrounding BlazorTable: the column registers itself with the table through its cascading value *@
-<Column TableItem="TItem" Title="@(userConfig.GetText("mapped_in_managements"))" Field="IdField" Sortable="false" Filterable="false" Context="item">
+@* a column of the surrounding BlazorTable: the column registers itself with the table through its cascading value.
+   It sorts by MappedManagementCount, which FlowObjectTable sets from its Coverage before the table sorts. *@
+<Column TableItem="TItem" Title="@(userConfig.GetText("mapped_in_managements"))" Field="@(item => item.MappedManagementCount)" Sortable="true" Filterable="false" Context="item">
     <Template>
-        <div>@Coverage.FormatCount(GetFlowObjectId(item))</div>
-        <div class="text-muted small">@Coverage.FormatNames(GetFlowObjectId(item))</div>
+        <div>@Coverage.FormatCount(item.Id)</div>
+        <div class="text-muted small">@Coverage.FormatNames(item.Id)</div>
     </Template>
 </Column>
 
@@ -20,22 +20,4 @@
     /// </summary>
     [Parameter, EditorRequired]
     public FlowManagementCoverage Coverage { get; set; } = FlowManagementCoverage.Empty;
-
-    /// <summary>
-    /// The id property of the flow object of a table row. BlazorTable needs a property here, not a computed value.
-    /// </summary>
-    [Parameter, EditorRequired]
-    public Expression<Func<TItem, object>> IdField { get; set; } = default!;
-
-    private Func<TItem, object>? getId;
-
-    protected override void OnParametersSet()
-    {
-        getId = IdField.Compile();
-    }
-
-    private long GetFlowObjectId(TItem item)
-    {
-        return getId == null ? 0 : Convert.ToInt64(getId(item));
-    }
 }

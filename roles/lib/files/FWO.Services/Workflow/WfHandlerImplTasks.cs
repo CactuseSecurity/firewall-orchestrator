@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Services.PathAnalysis;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -97,6 +98,19 @@ namespace FWO.Services.Workflow
 
         public async Task StartWorkOnImplTask(WfImplTask implTask, ObjAction action)
         {
+            if (ReadOnlyMode)
+            {
+                // read-only users follow the phase without starting work, so no state is written
+                SelectImplTask(implTask, action);
+                return;
+            }
+            if (IsBlockedByFourEyes(implTask))
+            {
+                // the planner of the ticket may only look at the task
+                DisplayFourEyesRefusal();
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             SetImplTaskEnv(implTask);
             ActImplTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActImplTask.StateId);
@@ -116,54 +130,29 @@ namespace FWO.Services.Workflow
 
         public async Task ContinueImplPhase(WfImplTask implTask)
         {
-            SelectImplTask(implTask, contOption);
-            if (ActImplTask.CurrentHandler != userConfig.User)
+            if (IsBlockedByFourEyes(implTask))
+            {
+                // the planner of the ticket may only look at the task, not take it over
+                DisplayFourEyesRefusal();
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
+            ViewImplTaskInPhase(implTask);
+            if (!ReadOnlyMode && ActImplTask.CurrentHandler != userConfig.User)
             {
                 ActImplTask.CurrentHandler = userConfig.User;
                 await UpdateActImplTaskState();
             }
         }
 
-        public bool SelectOwnerImplTasks(FwoOwner selectedOwnerOpt)
+        /// <summary>
+        /// Opens an implementation task in the view of the current phase without starting work on it or taking it over,
+        /// so that read-only users can see the phase dialog. No state is written.
+        /// </summary>
+        /// <param name="implTask">The implementation task to open.</param>
+        public void ViewImplTaskInPhase(WfImplTask implTask)
         {
-            try
-            {
-                AllVisibleImplTasks = [];
-                if (selectedOwnerOpt.Id != -3)
-                {
-                    foreach (var ticket in TicketList)
-                    {
-                        SelectFromTicketByOwner(ticket, selectedOwnerOpt);
-                    }
-                }
-                return selectedOwnerOpt.Id == -3;
-            }
-            catch (Exception exception)
-            {
-                DisplayMessageInUi(exception, userConfig.GetText("select_owner"), "", true);
-            }
-            return true;
-        }
-
-        public bool SelectDeviceImplTasks(Device selectedDeviceOpt)
-        {
-            try
-            {
-                AllVisibleImplTasks = [];
-                if (selectedDeviceOpt.Id != -1)
-                {
-                    foreach (var ticket in TicketList)
-                    {
-                        SelectFromTicketByDevice(ticket, selectedDeviceOpt);
-                    }
-                }
-                return selectedDeviceOpt.Id == -1;
-            }
-            catch (Exception exception)
-            {
-                DisplayMessageInUi(exception, userConfig.GetText("select_device"), "", true);
-            }
-            return true;
+            SelectImplTask(implTask, contOption);
         }
 
         public async Task AssignImplTaskGroup(WfStatefulObject statefulObject)
@@ -191,20 +180,32 @@ namespace FWO.Services.Workflow
 
         public async Task AddImplTask()
         {
+            if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
-                ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask);
+                ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask, ActReqTask);
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
+            await RecordWorkOnReqTask(ActReqTask);
         }
 
         public async Task ChangeImplTask()
         {
+            if (ReadOnlyMode
+                || !CanActOnReqTaskInCurrentPhase(ActReqTask)
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 await dbAcc.UpdateImplTaskInDb(ActImplTask, ActReqTask);
             }
             ActReqTask.ImplementationTasks[ActReqTask.ImplementationTasks.FindIndex(x => x.TaskNumber == ActImplTask.TaskNumber)] = ActImplTask;
+            await RecordWorkOnReqTask(ActReqTask);
         }
 
         public async Task ConfAddCommentToImplTask(string commentText)
@@ -230,11 +231,18 @@ namespace FWO.Services.Workflow
 
         public async Task ConfDeleteImplTask()
         {
+            if (ReadOnlyMode
+                || !CanActOnReqTaskInCurrentPhase(ActReqTask)
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 await dbAcc.DeleteImplTaskFromDb(ActImplTask);
             }
             ActReqTask.ImplementationTasks.RemoveAt(ActReqTask.ImplementationTasks.FindIndex(x => x.Id == ActImplTask.Id));
+            await RecordWorkOnReqTask(ActReqTask);
             DisplayDeleteImplTaskMode = false;
         }
 
@@ -250,7 +258,19 @@ namespace FWO.Services.Workflow
                 }
             }
             ActReqTask.ImplementationTasks.Clear();
+            await RecordWorkOnReqTask(ActReqTask);
             DisplayCleanupMode = false;
+        }
+
+        /// <summary>
+        /// Records the work of the user on the implementation tasks of a request task: the user becomes the handler of the
+        /// request task and, in the planning phase, its planner.
+        /// </summary>
+        /// <param name="reqTask">The request task worked on.</param>
+        private async Task RecordWorkOnReqTask(WfReqTask reqTask)
+        {
+            await TakeOverReqTask(reqTask);
+            await RecordPlanner(reqTask);
         }
 
         public async Task CreateAccessImplTasksFromPathAnalysis(WfReqTask reqTask)
@@ -266,6 +286,7 @@ namespace FWO.Services.Workflow
                         await CreateAccessImplTask(reqTask, device.Id, true, storedTicket);
                     }
                 }
+                await RecordWorkOnReqTask(reqTask);
             }
         }
 
@@ -280,28 +301,55 @@ namespace FWO.Services.Workflow
             return dbAcc != null && taskCount > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
         }
 
-        private async Task AutoCreateOrUpdateImplTasks()
+        /// <summary>
+        /// Lets the existing implementation tasks follow their request tasks when the ticket leaves the approval phase
+        /// without planning phase. Implementation tasks are not created here: only the state action
+        /// "Create implementation tasks" creates them.
+        /// </summary>
+        private async Task SyncImplTaskStatesAfterApproval()
         {
             if (Phase <= WorkflowPhases.approval && !IsPlanningPhaseActive(MasterStateMatrix)
                 && ActTicket.StateId >= MasterStateMatrix.LowestEndState)
             {
-                List<WfReqTask> requestTasksNeedingInitialImplTasks = [];
-                foreach (var reqTask in ActTicket.Tasks)
+                foreach (WfReqTask reqTask in ActTicket.Tasks)
                 {
-                    // Todo: further analysis how many impl tasks currently have to be there and create or update where needed
-                    if (reqTask.ImplementationTasks.Count == 0
-                        && RequestTaskNeedsInitialImplTasks(reqTask))
-                    {
-                        requestTasksNeedingInitialImplTasks.Add(reqTask);
-                    }
-                    else
-                    {
-                        await UpgradeImplTaskStatesToReqTask(reqTask);
-                    }
+                    await UpgradeImplTaskStatesToReqTask(reqTask);
                 }
-                foreach (WfReqTask reqTask in await RequestTasksForInitialImplCreation(requestTasksNeedingInitialImplTasks))
+            }
+        }
+
+        /// <summary>
+        /// In the planning phase, raises the implementation tasks of the given request tasks to their
+        /// request task state. Outside planning the implementation tasks are left untouched.
+        /// </summary>
+        private async Task UpgradeImplTaskStatesToReqTasksInPlanning(List<WfReqTask> reqTasks)
+        {
+            if (Phase != WorkflowPhases.planning)
+            {
+                return;
+            }
+            foreach (WfReqTask reqTask in reqTasks)
+            {
+                await UpgradeImplTaskStatesToReqTask(reqTask);
+            }
+        }
+
+        /// <summary>
+        /// Raises the implementation tasks of a request task that lag behind to the request task state; implementation
+        /// tasks already further along keep their state.
+        /// </summary>
+        private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
+        {
+            if (dbAcc != null)
+            {
+                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
+                // only read the stored ticket when there is something to write, and then only once
+                WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
+                foreach (WfImplTask impltask in tasksToUpgrade)
                 {
-                    await AutoCreateImplTasks(reqTask);
+                    impltask.StateId = reqTask.StateId;
+                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
+                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
                 }
             }
         }
@@ -309,13 +357,18 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Returns the request tasks that should receive initially generated implementation tasks.
         /// </summary>
-        private async Task<List<WfReqTask>> RequestTasksForInitialImplCreation(List<WfReqTask> requestTasks)
+        private async Task<List<WfReqTask>> RequestTasksForInitialImplCreation(
+            List<WfReqTask> requestTasks, bool includeExistingImplementationTasks = false)
         {
+            // every implementation task creation run starts here
+            ResetObjectTargetCache();
+            ResetAutoPlanCache();
             List<WfReqTask> requestTasksWithDetails = [];
             foreach (WfReqTask reqTask in requestTasks)
             {
                 WfReqTask detailedReqTask = await LoadReqTaskDetailsForImplCreation(reqTask);
-                if (TaskHasRequiredContentForImplCreation(detailedReqTask))
+                if ((includeExistingImplementationTasks || detailedReqTask.ImplementationTasks.Count == 0)
+                    && TaskHasRequiredContentForImplCreation(detailedReqTask))
                 {
                     requestTasksWithDetails.Add(detailedReqTask);
                 }
@@ -346,22 +399,23 @@ namespace FWO.Services.Workflow
 
         private async Task<WfReqTask> LoadReqTaskDetailsForImplCreation(WfReqTask reqTask)
         {
-            // Only access tasks need their elements reloaded. Generic tasks, including new-interface tasks,
-            // intentionally have no request elements and must keep the active ticket instance unchanged.
-            if (reqTask.TaskType != WfTaskType.access.ToString()
-                || reqTask.Elements.Count > 0 || reqTask.Id <= 0 || reqTask.TicketId <= 0 || dbAcc == null)
+            if (reqTask.Id <= 0 || reqTask.TicketId <= 0 || dbAcc == null)
             {
                 return reqTask;
             }
 
+            WfTicket activeTicket = ActTicket;
             WfReqTask detailedReqTask = await LoadReqTaskDetails(reqTask, true);
+            // Loading details refreshes the handler environment as a side effect. Keep the
+            // ticket state that was already derived from the current request-task states;
+            // otherwise the persisted pre-change ticket state can overwrite that derivation.
+            ActTicket = activeTicket;
             detailedReqTask.StateId = reqTask.StateId;
             detailedReqTask.Start = reqTask.Start;
             detailedReqTask.Stop = reqTask.Stop;
             detailedReqTask.CurrentHandler = reqTask.CurrentHandler;
             detailedReqTask.RecentHandler = reqTask.RecentHandler;
             detailedReqTask.AssignedGroup = reqTask.AssignedGroup;
-            detailedReqTask.ImplementationTasks = reqTask.ImplementationTasks;
             SyncActTicketFromReqTask(detailedReqTask);
             return detailedReqTask;
         }
@@ -373,8 +427,10 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Creates a transient request task representing all request task elements in one bundle.
+        /// It keeps the id of the first bundled task, which receives the implementation tasks of the bundle.
         /// </summary>
-        private static WfReqTask CreateMergedBundleRequestTask(List<WfReqTask> bundleTasks)
+        /// <param name="bundleTasks">The request tasks of the bundle, at least one.</param>
+        public static WfReqTask CreateMergedBundleRequestTask(List<WfReqTask> bundleTasks)
         {
             WfReqTask mergedTask = new(bundleTasks[0])
             {
@@ -384,6 +440,30 @@ namespace FWO.Services.Workflow
             };
             mergedTask.SetDeviceList([.. bundleTasks.SelectMany(task => task.GetDeviceList()).Distinct()]);
             return mergedTask;
+        }
+
+        /// <summary>Resolves the persisted or merged request-task context of a delegated creation event.</summary>
+        public WfReqTask? ResolveRulePositioningRequestTask(WfImplTask implementationTask)
+        {
+            WfTicket? loadedTicket = ActTicket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId)
+                ? ActTicket
+                : TicketList.FirstOrDefault(ticket => ticket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId));
+            WfReqTask? requestTask = loadedTicket?.Tasks.FirstOrDefault(task => task.Id == implementationTask.ReqTaskId)
+                ?? (ActReqTask.Id == implementationTask.ReqTaskId ? ActReqTask : null);
+            if (requestTask == null || !userConfig.ReqConsiderBundling)
+            {
+                return requestTask;
+            }
+
+            string bundleId = requestTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
+            if (string.IsNullOrWhiteSpace(bundleId) || loadedTicket == null)
+            {
+                return requestTask;
+            }
+
+            List<WfReqTask> bundleTasks = [.. loadedTicket.Tasks.Where(task =>
+                task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId)];
+            return CreateMergedBundleRequestTask(bundleTasks);
         }
 
         /// <summary>
@@ -415,12 +495,13 @@ namespace FWO.Services.Workflow
             };
         }
 
+        /// <summary>
+        /// Returns whether initial implementation tasks may be created for a request task: it has none yet and is
+        /// between approval and completion. Which ones are created decides the auto plan device specific settings.
+        /// </summary>
         public bool CanAutoCreateInitialImplTasks(WfReqTask reqTask)
         {
             return reqTask.ImplementationTasks.Count == 0
-                && (reqTask.TaskType != WfTaskType.access.ToString() || userConfig.ReqAutoCreateImplTasks != AutoCreateImplTaskOptions.never)
-                && stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? matrix)
-                && !IsPlanningPhaseActive(matrix)
                 && RequestTaskNeedsInitialImplTasks(reqTask);
         }
 
@@ -492,60 +573,29 @@ namespace FWO.Services.Workflow
                 && reqTask.StateId < matrix.MinTicketCompleted;
         }
 
+        /// <summary>
+        /// Creates the implementation tasks of a request task by task type, following the auto plan and implementation
+        /// mode device specific settings. A request task handed to an external ticket system gets none.
+        /// </summary>
+        /// <param name="reqTask">Request task to create the implementation tasks for.</param>
         private async Task AutoCreateImplTasks(WfReqTask reqTask)
         {
+            if (await IsHandedToExternalTicketSystem(reqTask))
+            {
+                return;
+            }
             if (reqTask.TaskType == WfTaskType.access.ToString())
             {
+                await EnsureDevicesLoaded();
                 await AutoCreateAccessImplTasks(reqTask);
                 return;
             }
-
-            await CreateGenericImplTask(reqTask);
-        }
-
-        private async Task AutoCreateAccessImplTasks(WfReqTask reqTask)
-        {
-            switch (userConfig.ReqAutoCreateImplTasks)
+            if (WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
             {
-                case AutoCreateImplTaskOptions.never:
-                    return;
-                case AutoCreateImplTaskOptions.onlyForOneDevice:
-                    await CreateImplTaskForFirstDevice(reqTask);
-                    return;
-                case AutoCreateImplTaskOptions.forEachDevice:
-                    await CreateImplTasksForDevices(reqTask, [.. Devices.Select(device => device.Id)]);
-                    return;
-                case AutoCreateImplTaskOptions.enterInReqTask:
-                    await CreateImplTasksForDevices(reqTask, reqTask.GetResolvedDeviceList(Devices));
-                    return;
-                case AutoCreateImplTaskOptions.oneTaskForAllDevices:
-                    await CreateImplTasksForCombinedOrSelectedDevices(reqTask);
-                    return;
-                case AutoCreateImplTaskOptions.afterPathAnalysis:
-                    await CreateAccessImplTasksFromPathAnalysis(reqTask);
-                    return;
-                default:
-                    return;
-            }
-        }
-
-        private async Task CreateImplTaskForFirstDevice(WfReqTask reqTask)
-        {
-            if (Devices.Count > 0)
-            {
-                await CreateAccessImplTask(reqTask, Devices[0].Id, false);
-            }
-        }
-
-        private async Task CreateImplTasksForCombinedOrSelectedDevices(WfReqTask reqTask)
-        {
-            List<int> deviceIds = reqTask.GetDeviceList();
-            if (deviceIds.Count == 0 || reqTask.HasAllDevicesSelected())
-            {
-                await CreateAccessImplTask(reqTask, null, false);
+                await AutoCreateObjectImplTasks(reqTask);
                 return;
             }
-            await CreateImplTasksForDevices(reqTask, deviceIds);
+            await AutoCreateSingleImplTask(reqTask);
         }
 
         private async Task CreateImplTasksForDevices(WfReqTask reqTask, List<int> deviceIds)
@@ -557,20 +607,56 @@ namespace FWO.Services.Workflow
             }
         }
 
+        /// <summary>
+        /// Creates the implementation task of a new interface request task unless it already has one: one task without
+        /// gateway, which the interface workflow promotes when the interface is created or rejected. It is no firewall
+        /// implementation, so it is created at once and independently of the auto plan device specific settings.
+        /// </summary>
+        /// <param name="reqTask">New interface request task; other task types are ignored.</param>
+        public async Task CreateNewInterfaceImplTask(WfReqTask reqTask)
+        {
+            if (reqTask.TaskType == WfTaskType.new_interface.ToString() && reqTask.ImplementationTasks.Count == 0)
+            {
+                await CreateGenericImplTask(reqTask);
+            }
+        }
+
         private async Task CreateGenericImplTask(WfReqTask reqTask)
         {
             WfImplTask newImplTask = new(reqTask) { TaskNumber = reqTask.HighestImplTaskNumber() + 1, StateId = reqTask.StateId };
+            await SetManagementOfGateway(newImplTask);
             if (dbAcc != null)
             {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask);
+                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
             }
             reqTask.ImplementationTasks.Add(newImplTask);
         }
 
+        /// <summary>
+        /// Stores the management of the gateway with an implementation task on a gateway, so that the task is written to
+        /// that management; with path analysis it may differ from the management of the request task.
+        /// </summary>
+        private async Task SetManagementOfGateway(WfImplTask implTask)
+        {
+            if (implTask.DeviceId is not int gatewayId)
+            {
+                return;
+            }
+            await EnsureDevicesLoaded();
+            int managementId = Devices.FirstOrDefault(device => device.Id == gatewayId)?.Management?.Id ?? 0;
+            if (managementId > 0)
+            {
+                implTask.ManagementId = managementId;
+            }
+        }
+
         private async Task CreateAccessImplTask(WfReqTask reqTask, int? deviceId, bool adaptTitle = true, WfTicket? previousTicket = null)
         {
-            WfImplTask newImplTask;
-            newImplTask = new WfImplTask(reqTask)
+            if (reqTask.ImplementationTasks.Any(implTask => implTask.DeviceId == deviceId))
+            {
+                return;
+            }
+            WfImplTask newImplTask = new(reqTask)
             { TaskNumber = reqTask.HighestImplTaskNumber() + 1, DeviceId = deviceId, StateId = reqTask.StateId };
             if (adaptTitle && deviceId != null)
             {
@@ -580,45 +666,12 @@ namespace FWO.Services.Workflow
                     newImplTask.Title += ": " + device.Name;
                 }
             }
+            await SetManagementOfGateway(newImplTask);
             if (dbAcc != null)
             {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, previousTicket);
+                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
             }
             reqTask.ImplementationTasks.Add(newImplTask);
-        }
-
-        private void SelectFromTicketByDevice(WfTicket ticket, Device selectedDeviceOpt)
-        {
-            foreach (var reqTask in ticket.Tasks)
-            {
-                foreach (var implTask in reqTask.ImplementationTasks)
-                {
-                    if (selectedDeviceOpt.Id == 0 || implTask.DeviceId == selectedDeviceOpt.Id)
-                    {
-                        implTask.TicketId = ticket.Id;
-                        implTask.ReqTaskId = reqTask.Id;
-                        AllVisibleImplTasks.Add(implTask);
-                    }
-                }
-            }
-        }
-
-        private void SelectFromTicketByOwner(WfTicket ticket, FwoOwner selectedOwnerOpt)
-        {
-            foreach (var reqTask in ticket.Tasks)
-            {
-                foreach (var implTask in reqTask.ImplementationTasks)
-                {
-                    bool assignedToMe = implTask.CurrentHandler?.DbId == userConfig.User.DbId || DistName.DnEquals(implTask.AssignedGroup, userConfig.User.Dn);  // todo: resolve group membership?
-                    if (selectedOwnerOpt.Id == -1 || (selectedOwnerOpt.Id == -2 && assignedToMe)
-                        || (selectedOwnerOpt.Id > 0 && reqTask.Owners.FirstOrDefault(o => o.Owner.Id == selectedOwnerOpt.Id) != null))
-                    {
-                        implTask.TicketId = ticket.Id;
-                        implTask.ReqTaskId = reqTask.Id;
-                        AllVisibleImplTasks.Add(implTask);
-                    }
-                }
-            }
         }
 
         private void ResetImplTaskList()

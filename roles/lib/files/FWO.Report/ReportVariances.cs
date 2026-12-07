@@ -2,6 +2,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Report.Filter;
 using FWO.Ui.Display;
 using System.Text;
@@ -25,10 +26,10 @@ namespace FWO.Report
             report.AppendLine($"{userConfig.GetText("U1003")}<br>");
             foreach (var ownerReport in ReportData.OwnerData)
             {
-                report.AppendLine($"<h3 id=\"{Guid.NewGuid()}\">{ownerReport.Name}</h3>");
+                report.AppendLine($"<h3 id=\"{Guid.NewGuid()}\">{HtmlOutputEncoder.EncodeText(ownerReport.Name)}</h3>");
                 if (ownerReport.ImplementationState != "")
                 {
-                    report.AppendLine($"{ownerReport.ImplementationState}<br>");
+                    report.AppendLine($"{HtmlOutputEncoder.EncodeText(ownerReport.ImplementationState)}<br>");
                 }
                 AppendStats(ref report, ownerReport);
                 report.AppendLine("<hr>");
@@ -36,6 +37,7 @@ namespace FWO.Report
                 AppendAppRoleDiffs(ref report, ownerReport);
                 AppendMissingConns(ref report, ownerReport, chapterNumber);
                 AppendConnDiffs(ref report, ownerReport, chapterNumber);
+                AppendExcludedConns(ref report, ownerReport);
                 AppendObjects(ref report, ownerReport, chapterNumber);
                 AppendRulesForDeletedConns(ref report, ownerReport, chapterNumber);
                 AppendRemainingRules(ref report, ownerReport, chapterNumber);
@@ -44,9 +46,17 @@ namespace FWO.Report
             return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report);
         }
 
+        /// <summary>
+        /// Builds an owner report whose connections contain all modelled objects shown in the variance report.
+        /// </summary>
         public static OwnerConnectionReport CollectObjectsInReport(OwnerConnectionReport ownerReport)
         {
-            OwnerConnectionReport modifiedOwnerReport = new() { Connections = [.. ownerReport.Connections] };
+            OwnerConnectionReport modifiedOwnerReport = new()
+            {
+                Name = ownerReport.Name,
+                Owner = ownerReport.Owner,
+                Connections = [.. ownerReport.Connections]
+            };
             modifiedOwnerReport.Connections.AddRange(ownerReport.RuleDifferences.ConvertAll(o => o.ModelledConnection));
             if (ownerReport.MissingAppRoles.Count > 0 || ownerReport.DifferingAppRoles.Count > 0)
             {
@@ -107,7 +117,7 @@ namespace FWO.Report
                 {
                     if (ownerReport.MissingAppRoles[mgt].Count > 0)
                     {
-                        report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{ownerReport.MissingAppRoles[mgt][0].ManagementName}</h5>");
+                        report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{HtmlOutputEncoder.EncodeText(ownerReport.MissingAppRoles[mgt][0].ManagementName)}</h5>");
                         AppendAppRolesHtml(ownerReport.MissingAppRoles[mgt], ref report);
                     }
                 }
@@ -124,7 +134,7 @@ namespace FWO.Report
                 {
                     if (ownerReport.DifferingAppRoles[mgt].Count > 0)
                     {
-                        report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{ownerReport.DifferingAppRoles[mgt][0].ManagementName}</h5>");
+                        report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{HtmlOutputEncoder.EncodeText(ownerReport.DifferingAppRoles[mgt][0].ManagementName)}</h5>");
                         AppendAppRolesHtml(ownerReport.DifferingAppRoles[mgt], ref report, true, true);
                     }
                 }
@@ -145,7 +155,7 @@ namespace FWO.Report
                 report.AppendLine("<tr>");
                 report.AppendLine($"<td>{appRole.Number}</td>");
                 report.AppendLine($"<td>{appRole.Id}</td>");
-                report.AppendLine($"<td>{appRole.Name}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(appRole.Name)}</td>");
                 if (split)
                 {
                     report.AppendLine($"<td>{ConnectionReport.ListAppServers([.. ModellingAppServerWrapper.Resolve(appRole.AppServers)], [])}</td>");
@@ -216,7 +226,7 @@ namespace FWO.Report
                 foreach (var difference in ownerReport.RuleDifferences)
                 {
                     bool anyUnusedObjects = difference.ImplementedRules.Any(r => r.UnusedSpecialUserObjects.Count > 0 || r.UnusedUpdatableObjects.Count > 0);
-                    report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{difference.ModelledConnection.Name}</h5>");
+                    report.AppendLine($"<h5 id=\"{Guid.NewGuid()}\">{HtmlOutputEncoder.EncodeText(difference.ModelledConnection.Name)}</h5>");
                     AppendConnectionsGroupHtml([difference.ModelledConnection], ownerReport, chapterNumber, ref report, new() { WithoutLinks = true, WithoutNumber = true });
                     report.AppendLine("<table>");
                     report.AppendLine("<tr>");
@@ -234,15 +244,15 @@ namespace FWO.Report
                     foreach (var diff in difference.ImplementedRules)
                     {
                         report.AppendLine("<tr>");
-                        report.AppendLine($"<td>{diff.ManagementName}</td>");
-                        report.AppendLine($"<td>{diff.DeviceName}</td>");
+                        report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(diff.ManagementName)}</td>");
+                        report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(diff.DeviceName)}</td>");
                         report.AppendLine($"<td>{ruleDiffDisplay.DisplaySourceDiff(diff, OutputLocation.export, ReportType)}</td>");
                         report.AppendLine($"<td>{ruleDiffDisplay.DisplayServiceDiff(diff, OutputLocation.export, ReportType)}</td>");
                         report.AppendLine($"<td>{ruleDiffDisplay.DisplayDestinationDiff(diff, OutputLocation.export, ReportType)}</td>");
                         if (anyUnusedObjects)
                         {
                             List<string> unusedObjects = [.. diff.UnusedSpecialUserObjects, .. diff.UnusedUpdatableObjects];
-                            report.AppendLine($"<td style=\"{GlobalConst.kStyleHighlightedRed}\">{string.Join(", ", unusedObjects)}</td>");
+                            report.AppendLine($"<td style=\"{GlobalConst.kStyleHighlightedRed}\">{HtmlOutputEncoder.EncodeText(string.Join(", ", unusedObjects))}</td>");
                         }
                         report.AppendLine("</tr>");
                     }
@@ -250,6 +260,35 @@ namespace FWO.Report
                 }
                 report.AppendLine("<hr>");
             }
+        }
+
+        /// <summary>
+        /// Lists the connections the variance analysis left out, with the reason, so that "no differences"
+        /// is never mistaken for "checked and equal".
+        /// </summary>
+        private void AppendExcludedConns(ref StringBuilder report, OwnerConnectionReport ownerReport)
+        {
+            if (ownerReport.ExcludedConnections.Count == 0)
+            {
+                return;
+            }
+            report.AppendLine($"<h4 id=\"{Guid.NewGuid()}\">{userConfig.GetText("connections_not_analysed")}</h4>");
+            report.AppendLine("<table>");
+            report.AppendLine("<tr>");
+            report.AppendLine($"<th>{userConfig.GetText("id")}</th>");
+            report.AppendLine($"<th>{userConfig.GetText("name")}</th>");
+            report.AppendLine($"<th>{userConfig.GetText("reason")}</th>");
+            report.AppendLine("</tr>");
+            foreach (ModellingExcludedConnection excluded in ownerReport.ExcludedConnections)
+            {
+                report.AppendLine("<tr>");
+                report.AppendLine($"<td>{excluded.Connection.Id}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(excluded.Connection.Name)}</td>");
+                report.AppendLine($"<td>{userConfig.GetText(excluded.ReasonTextKey)}</td>");
+                report.AppendLine("</tr>");
+            }
+            report.AppendLine("</table>");
+            report.AppendLine("<hr>");
         }
 
         private void AppendObjects(ref StringBuilder report, OwnerConnectionReport ownerReport, int chapterNumber)

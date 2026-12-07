@@ -57,6 +57,28 @@
       run_once: true
       tags: always
 
+    # internalca_ca_rotation is the same kind of switch: each of its two passes is a
+    # single deliberate run. Persisted, "prepare" would silently stage the next CA on a
+    # later upgrade nobody meant as a rotation, and "activate" would keep refusing every
+    # upgrade once the rotation is complete.
+    - name: refuse a persisted CA rotation switch
+      assert:
+        that:
+          - "'internalca_ca_rotation' not in fwo_persisted_install_settings"
+        fail_msg: >-
+          internalca_ca_rotation is set in {{ fwo_effective_install_settings_file }}.
+          It is a one-shot switch for the two passes of a CA rotation, not a setting.
+          Remove it from the file and pass it on the command line for the run that should
+          take the step, with -e "installation_mode=upgrade internalca_ca_rotation=prepare"
+          and later -e "installation_mode=upgrade internalca_ca_rotation=activate".
+      vars:
+        fwo_persisted_install_settings: >-
+          {{ lookup('file', fwo_effective_install_settings_file) | from_yaml | default({}, true) }}
+      when: fwo_install_settings_stat.stat.exists
+      delegate_to: localhost
+      run_once: true
+      tags: always
+
     - name: report the endpoints the installer settings put in force
       debug:
         msg: >-
@@ -85,8 +107,17 @@
 # failure on one host now stops the whole run rather than installing the rest. For an
 # installer that is the safer half of the trade - a partially prepared installation is
 # what the preflights in this play exist to prevent.
+#
+# module_defaults is defined once here and referenced by every play that runs a role. On a
+# freshly provisioned Debian/Ubuntu host, apt-daily and unattended-upgrades hold the dpkg
+# lock for minutes - and a systemd daemon-reload of the installer itself starts overdue apt
+# timers. The apt module waits only 60 seconds for the lock by default, so every apt and
+# package task waits apt_lock_timeout instead (package hands the defaults on to apt).
 - hosts: all
   any_errors_fatal: true
+  module_defaults: &fwo_module_defaults
+    ansible.builtin.apt:
+      lock_timeout: "{{ apt_lock_timeout }}"
   roles:
     - { role: common }
   tags:
@@ -107,6 +138,7 @@
 # without an identity while the services that need it are installed on the others.
 - hosts: all
   any_errors_fatal: true
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: internalCA, when: "not installation_mode == 'uninstall'" }
   tags:
@@ -118,21 +150,25 @@
     - certificates
 
 - hosts: databaseserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: database, when: "not installation_mode == 'uninstall'" }
   tags:
     - backend
 
 - hosts: middlewareserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: openldap-server, when: "not installation_mode == 'uninstall'" }
     - { role: lib, when: "not installation_mode == 'uninstall'" }
     - { role: middleware, when: "not installation_mode == 'uninstall'" }
+    - { role: ai, when: "install_ai_server | bool and not installation_mode == 'uninstall'", tags: [ai] }
   tags:
     - backend
     - csharp
 
 - hosts: apiserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: podman, when: "not installation_mode == 'uninstall'" }
   tags:
@@ -140,7 +176,8 @@
     - api
 
 # do not put this into the same play as podman (runtime needs to be installed first)
-- hosts: apiserver 
+- hosts: apiserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: api, when: "not installation_mode == 'uninstall'" }
   tags:
@@ -148,6 +185,7 @@
     - api
 
 - hosts: frontends
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: lib, when: "not installation_mode == 'uninstall'"}
     - { role: ui, when: "not installation_mode == 'uninstall'"}
@@ -157,6 +195,7 @@
     - ui
 
 - hosts: sampleserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: sample-data, when: "add_demo_data|bool and not installation_mode == 'uninstall'" }
   tags:
@@ -165,6 +204,7 @@
     - importer
 
 - hosts: middlewareserver
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: sample-auth-data, when: "add_demo_data|bool and not installation_mode == 'uninstall'" }
   tags:
@@ -172,6 +212,7 @@
     - backend
 
 - hosts: importers
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: importer, when: "not installation_mode == 'uninstall'" }
   tags:
@@ -191,6 +232,7 @@
     - ui
 
 - hosts: all
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: finalize, when: "not installation_mode == 'uninstall'" }
   tags:
@@ -201,6 +243,7 @@
     - ui
 
 - hosts: all
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: sbom, when: "generate_sbom|bool and not installation_mode == 'uninstall'" }
   tags:
@@ -208,6 +251,7 @@
     - finalize
 
 - hosts: all
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: tests-unit, when: not installation_mode == 'uninstall' }
   tags:
@@ -215,6 +259,7 @@
     - unittests
 
 - hosts: all
+  module_defaults: *fwo_module_defaults
   roles:
     - { role: tests-integration, when: not installation_mode == 'uninstall' }
   tags:
@@ -323,6 +368,7 @@
         msg:
           - "Trust this FWO internal CA certificate on the browser host to accept {{ product_name }} Apache certificates:"
           - (unless you already have a peer certificate configured, in which case the peer CA certificate is the one to trust)
+          - (while a CA rotation is under way two certificates are shown - trust both, and remove the one no longer listed once the rotation is complete)
           - "{{ fwo_internal_ca_certificate.content | b64decode }}"
       run_once: true
       when:

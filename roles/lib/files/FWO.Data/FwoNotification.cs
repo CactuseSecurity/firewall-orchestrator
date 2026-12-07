@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FWO.Basics.Enums;
 using Newtonsoft.Json;
 
 namespace FWO.Data
@@ -15,7 +16,8 @@ namespace FWO.Data
         Report = 7,
         WfAction = 8,
         InterfaceDecomm = 9,
-        RuleRecertification = 10
+        RuleRecertification = 10,
+        ImportNatChange = 11
     }
 
     public static class NotificationClientGroups
@@ -154,6 +156,7 @@ namespace FWO.Data
             LastSent = notification.LastSent;
             Logging = notification.Logging;
             Active = notification.Active;
+            EmailPriority = notification.EmailPriority;
         }
 
         [JsonProperty("id"), JsonPropertyName("id")]
@@ -247,6 +250,9 @@ namespace FWO.Data
         [JsonProperty("active"), JsonPropertyName("active")]
         public bool Active { get; set; } = true;
 
+        [JsonProperty("email_priority"), JsonPropertyName("email_priority")]
+        public EmailPriority EmailPriority { get; set; } = EmailPriority.Normal;
+
 
         public static List<NotificationDeadline> OfferedDeadlineOptions(NotificationClient client)
         {
@@ -255,12 +261,13 @@ namespace FWO.Data
                 NotificationClient.Recertification => [NotificationDeadline.RecertDate],
                 NotificationClient.RuleRecertification => [NotificationDeadline.None],
                 NotificationClient.ImportChange => [NotificationDeadline.None],
+                NotificationClient.ImportNatChange => [NotificationDeadline.None],
                 NotificationClient.RuleTimer => [NotificationDeadline.RuleExpiry],
                 NotificationClient.InterfaceRequest => [NotificationDeadline.None, NotificationDeadline.RequestDate],
                 NotificationClient.AppDecomm => [NotificationDeadline.None, NotificationDeadline.DecommissionDate],
                 NotificationClient.InterfaceDecomm => [NotificationDeadline.None],
                 NotificationClient.WfAction => [NotificationDeadline.None],
-                _ => Enum.GetValues(typeof(NotificationDeadline)).Cast<NotificationDeadline>().ToList()
+                _ => Enum.GetValues<NotificationDeadline>().ToList()
             };
         }
     }

@@ -29,6 +29,8 @@ DELETE FROM txt;
 -- import
 INSERT INTO txt VALUES ('initial_import',		'German',	'Dieses Element ist Teil der initial importierten Konfiguration.');
 INSERT INTO txt VALUES ('initial_import', 		'English',	'This entity is part of the initially imported configuration.');
+INSERT INTO txt VALUES ('element_origin',		'German',	'Elementherkunft');
+INSERT INTO txt VALUES ('element_origin',		'English',	'Element origin');
 
 -- languages
 INSERT INTO txt VALUES ('English', 				'German',	'Englisch');
@@ -95,6 +97,10 @@ INSERT INTO txt VALUES ('Manually',              'German',   'manuell');
 INSERT INTO txt VALUES ('Manually',              'English',  'manually');
 INSERT INTO txt VALUES ('Both',                  'German',   'beides');
 INSERT INTO txt VALUES ('Both',                  'English',  'both');
+INSERT INTO txt VALUES ('Task',                  'German',   'Aufgabe');
+INSERT INTO txt VALUES ('Task',                  'English',  'Task');
+INSERT INTO txt VALUES ('ActionButtonsOnly',     'German',   'Nur Aktionsschaltfl&auml;chen');
+INSERT INTO txt VALUES ('ActionButtonsOnly',     'English',  'Action buttons only');
 INSERT INTO txt VALUES ('RequestedConnections', 'German',   'Beantragte Verbindungen');
 INSERT INTO txt VALUES ('RequestedConnections', 'English',  'Requested Connections');
 INSERT INTO txt VALUES ('requested_connections','German',   'Beantragte Verbindungen');
@@ -103,6 +109,8 @@ INSERT INTO txt VALUES ('OnSet',			    'German', 	'Beim Erreichen');
 INSERT INTO txt VALUES ('OnSet',			    'English', 	'On set');
 INSERT INTO txt VALUES ('OnLeave',			    'German', 	'Beim Verlassen');
 INSERT INTO txt VALUES ('OnLeave',			    'English', 	'On leave');
+INSERT INTO txt VALUES ('WhileSet',			    'German', 	'Solange gesetzt');
+INSERT INTO txt VALUES ('WhileSet',			    'English', 	'While set');
 INSERT INTO txt VALUES ('OfferButton',			'German', 	'Schaltfl&auml;che anbieten');
 INSERT INTO txt VALUES ('OfferButton',			'English', 	'Offer button');
 INSERT INTO txt VALUES ('OwnerChange',			'German', 	'Eigent&uuml;merwechsel');
@@ -127,6 +135,8 @@ INSERT INTO txt VALUES ('WfAction',	            'German', 	'Workflow-Aktion');
 INSERT INTO txt VALUES ('WfAction',		        'English', 	'Workflow action');
 INSERT INTO txt VALUES ('ImportChange',          'German',   'Import&auml;nderung');
 INSERT INTO txt VALUES ('ImportChange',          'English',  'Import change');
+INSERT INTO txt VALUES ('ImportNatChange',       'German',   'Import&auml;nderung NAT');
+INSERT INTO txt VALUES ('ImportNatChange',       'English',  'Import NAT change');
 INSERT INTO txt VALUES ('Compliance',            'German',   'Compliance');
 INSERT INTO txt VALUES ('Compliance',            'English',  'Compliance');
 INSERT INTO txt VALUES ('InterfaceRequest',      'German',   'Schnittstellenanfrage');
@@ -145,6 +155,12 @@ INSERT INTO txt VALUES ('CreateFlow',	        'German', 	'Flow erzeugen');
 INSERT INTO txt VALUES ('CreateFlow',		    'English', 	'Create flow');
 INSERT INTO txt VALUES ('BundleTasks',	        'German', 	'Aufgaben b&uuml;ndeln');
 INSERT INTO txt VALUES ('BundleTasks',		    'English', 	'Bundle tasks');
+INSERT INTO txt VALUES ('CreateImplTasks',	    'German', 	'Implementierungs-Auftr&auml;ge erzeugen');
+INSERT INTO txt VALUES ('CreateImplTasks',	    'English', 	'Create implementation tasks');
+INSERT INTO txt VALUES ('CreateExtRequests',	'German', 	'Externe Anfragen erzeugen');
+INSERT INTO txt VALUES ('CreateExtRequests',	'English', 	'Create external requests');
+INSERT INTO txt VALUES ('write_manual_targets',	'German', 	'Implementierungs-Auftr&auml;ge mit Ziel manuell ebenfalls schreiben');
+INSERT INTO txt VALUES ('write_manual_targets',	'English', 	'Also write implementation tasks on targets set to manual');
 INSERT INTO txt VALUES ('bundle_type',	        'German', 	'B&uuml;ndelungstyp');
 INSERT INTO txt VALUES ('bundle_type',		    'English', 	'Bundle type');
 INSERT INTO txt VALUES ('flow_bundle_id',	    'German', 	'B&uuml;ndel-ID');
@@ -173,16 +189,10 @@ INSERT INTO txt VALUES ('Approval',			    'German', 	'Genehmigung');
 INSERT INTO txt VALUES ('Approval',			    'English', 	'Approval');
 INSERT INTO txt VALUES ('never', 			    'German', 	'Niemals');
 INSERT INTO txt VALUES ('never', 			    'English', 	'Never');
-INSERT INTO txt VALUES ('onlyForOneDevice', 	'German', 	'Nur eines wenn Ger&auml;t vorhanden');
-INSERT INTO txt VALUES ('onlyForOneDevice', 	'English', 	'Only one if device available');
-INSERT INTO txt VALUES ('forEachDevice', 		'German', 	'F&uuml;r jedes Ger&auml;t');
-INSERT INTO txt VALUES ('forEachDevice', 		'English', 	'For each device');
 INSERT INTO txt VALUES ('enterInReqTask',       'German', 	'Ger&auml;t im Antrag eingeben');
 INSERT INTO txt VALUES ('enterInReqTask',       'English', 	'Enter device in request');
 INSERT INTO txt VALUES ('oneTaskForAllDevices', 'German', 	'Ein Auftrag f&uuml;r alle Ger&auml;te');
 INSERT INTO txt VALUES ('oneTaskForAllDevices', 'English', 	'One task for all devices');
-INSERT INTO txt VALUES ('afterPathAnalysis',    'German', 	'Nach Pfadanalyse');
-INSERT INTO txt VALUES ('afterPathAnalysis',    'English', 	'After path analysis');
 INSERT INTO txt VALUES ('WriteToDeviceList',    'German', 	'In Ger&auml;teliste eintragen');
 INSERT INTO txt VALUES ('WriteToDeviceList',    'English', 	'Write to device list');
 INSERT INTO txt VALUES ('DisplayFoundDevices',  'German', 	'Gefundene Ger&auml;te darstellen');
@@ -223,6 +233,8 @@ INSERT INTO txt VALUES ('ResolvedChanges', 		'German', 	'Changes: Aufgel&ouml;st
 INSERT INTO txt VALUES ('ResolvedChanges', 		'English', 	'Changes: Resolved');
 INSERT INTO txt VALUES ('ResolvedChangesTech', 	'German', 	'Changes: Technisch');
 INSERT INTO txt VALUES ('ResolvedChangesTech', 	'English', 	'Changes: Technical');
+INSERT INTO txt VALUES ('NatChanges', 			'German', 	'Changes: NAT');
+INSERT INTO txt VALUES ('NatChanges', 			'English', 	'Changes: NAT');
 INSERT INTO txt VALUES ('UnusedRules', 	        'German', 	'Regeln: Unbenutzt');
 INSERT INTO txt VALUES ('UnusedRules', 	        'English', 	'Rules: Unused');
 INSERT INTO txt VALUES ('Connections', 	        'German', 	'Modell: Verbindungen');
@@ -459,10 +471,10 @@ INSERT INTO txt VALUES ('added',                'German', 	'hinzugef&uuml;gt');
 INSERT INTO txt VALUES ('added',                'English', 	'added');
 INSERT INTO txt VALUES ('deleted',		        'German', 	'gel&ouml;scht');
 INSERT INTO txt VALUES ('deleted',		        'English', 	'deleted');
-INSERT INTO txt VALUES ('surplus',              'German', 	'zuviel');
-INSERT INTO txt VALUES ('surplus',              'English', 	'surplus');
-INSERT INTO txt VALUES ('missing',		        'German', 	'fehlend');
-INSERT INTO txt VALUES ('missing',		        'English', 	'missing');
+INSERT INTO txt VALUES ('surplus_in_fw_rule',   'German', 	'zu viel in Firewall-Regel');
+INSERT INTO txt VALUES ('surplus_in_fw_rule',   'English', 	'surplus in firewall rule');
+INSERT INTO txt VALUES ('missing_in_fw_rule',   'German', 	'fehlend in Firewall-Regel');
+INSERT INTO txt VALUES ('missing_in_fw_rule',   'English', 	'missing in firewall rule');
 INSERT INTO txt VALUES ('modified',		        'German', 	'ge&auml;ndert');
 INSERT INTO txt VALUES ('modified',		        'English', 	'modified');
 INSERT INTO txt VALUES ('id',		            'German', 	'Id');
@@ -485,6 +497,106 @@ INSERT INTO txt VALUES ('order_by',             'German',   'Sortieren nach');
 INSERT INTO txt VALUES ('order_by',             'English',  'Order by');
 INSERT INTO txt VALUES ('sort_order',           'German',   'Sortierreihenfolge');
 INSERT INTO txt VALUES ('sort_order',           'English',  'Sort order');
+INSERT INTO txt VALUES ('rows_per_page',        'German',   'Zeilen pro Seite');
+INSERT INTO txt VALUES ('rows_per_page',        'English',  'Rows per page');
+INSERT INTO txt VALUES ('hidden_columns',       'German',   'Ausgeblendete Spalten:');
+INSERT INTO txt VALUES ('hidden_columns',       'English',  'Hidden columns:');
+INSERT INTO txt VALUES ('pagination',           'German',   'Seitennavigation');
+INSERT INTO txt VALUES ('pagination',           'English',  'Pagination');
+INSERT INTO txt VALUES ('previous',             'German',   'Zur&uuml;ck');
+INSERT INTO txt VALUES ('previous',             'English',  'Previous');
+INSERT INTO txt VALUES ('next',                 'German',   'Weiter');
+INSERT INTO txt VALUES ('next',                 'English',  'Next');
+INSERT INTO txt VALUES ('expand',               'German',   'Aufklappen');
+INSERT INTO txt VALUES ('expand',               'English',  'Expand');
+INSERT INTO txt VALUES ('collapse',             'German',   'Zuklappen');
+INSERT INTO txt VALUES ('collapse',             'English',  'Collapse');
+INSERT INTO txt VALUES ('no_rows',              'German',   'Keine Zeilen');
+INSERT INTO txt VALUES ('no_rows',              'English',  'No rows');
+INSERT INTO txt VALUES ('no_matching_rows',     'German',   'Keine passenden Zeilen');
+INSERT INTO txt VALUES ('no_matching_rows',     'English',  'No matching rows');
+INSERT INTO txt VALUES ('no_matching_rows_with_total',  'German',   'Keine passenden Zeilen ({0} insgesamt)');
+INSERT INTO txt VALUES ('no_matching_rows_with_total',  'English',  'No matching rows ({0} total)');
+INSERT INTO txt VALUES ('no_matching_root_items_format','German',   'Keine passenden Zeilen ({0} Hauptelemente insgesamt)');
+INSERT INTO txt VALUES ('no_matching_root_items_format','English',  'No matching rows ({0} total root items)');
+INSERT INTO txt VALUES ('showing_items_format', 'German',   'Zeige {0}-{1} von {2}');
+INSERT INTO txt VALUES ('showing_items_format', 'English',  'Showing {0}-{1} of {2}');
+INSERT INTO txt VALUES ('showing_filtered_items_format','German',   'Zeige {0}-{1} von {2} gefilterten Zeilen ({3} insgesamt)');
+INSERT INTO txt VALUES ('showing_filtered_items_format','English',  'Showing {0}-{1} of {2} filtered rows ({3} total)');
+INSERT INTO txt VALUES ('showing_visible_rows_format',  'German',   'Zeige {0}-{1} von {2} sichtbaren Zeilen');
+INSERT INTO txt VALUES ('showing_visible_rows_format',  'English',  'Showing {0}-{1} of {2} visible rows');
+INSERT INTO txt VALUES ('resize_column_format', 'German',   'Breite der Spalte {0} &auml;ndern');
+INSERT INTO txt VALUES ('resize_column_format', 'English',  'Resize column {0}');
+INSERT INTO txt VALUES ('reorder_column_format','German',   'Spalte {0} verschieben');
+INSERT INTO txt VALUES ('reorder_column_format','English',  'Reorder column {0}');
+INSERT INTO txt VALUES ('sort_column_format',   'German',   'Nach Spalte {0} sortieren');
+INSERT INTO txt VALUES ('sort_column_format',   'English',  'Sort column {0}');
+INSERT INTO txt VALUES ('hide_column_format',   'German',   'Spalte {0} ausblenden');
+INSERT INTO txt VALUES ('hide_column_format',   'English',  'Hide column {0}');
+INSERT INTO txt VALUES ('clear_search',         'German',   'Suche l&ouml;schen');
+INSERT INTO txt VALUES ('clear_search',         'English',  'Clear search');
+INSERT INTO txt VALUES ('filtered_column',      'German',   'gefiltert');
+INSERT INTO txt VALUES ('filtered_column',      'English',  'filtered');
+INSERT INTO txt VALUES ('filter_column_format', 'German',   'Spalte {0} filtern');
+INSERT INTO txt VALUES ('filter_column_format', 'English',  'Filter column {0}');
+INSERT INTO txt VALUES ('apply_filter',         'German',   'Anwenden');
+INSERT INTO txt VALUES ('apply_filter',         'English',  'Apply');
+INSERT INTO txt VALUES ('clear_filter',         'German',   'Zur&uuml;cksetzen');
+INSERT INTO txt VALUES ('clear_filter',         'English',  'Clear');
+INSERT INTO txt VALUES ('filter_operator',      'German',   'Operator');
+INSERT INTO txt VALUES ('filter_operator',      'English',  'Operator');
+INSERT INTO txt VALUES ('filter_op_equals',     'German',   'Ist');
+INSERT INTO txt VALUES ('filter_op_equals',     'English',  'Is');
+INSERT INTO txt VALUES ('filter_op_not_equals', 'German',   'Ist nicht');
+INSERT INTO txt VALUES ('filter_op_not_equals', 'English',  'Is not');
+INSERT INTO txt VALUES ('filter_op_contains',   'German',   'Enth&auml;lt');
+INSERT INTO txt VALUES ('filter_op_contains',   'English',  'Contains');
+INSERT INTO txt VALUES ('filter_op_not_contains','German',  'Enth&auml;lt nicht');
+INSERT INTO txt VALUES ('filter_op_not_contains','English', 'Does not contain');
+INSERT INTO txt VALUES ('filter_op_starts_with','German',   'Beginnt mit');
+INSERT INTO txt VALUES ('filter_op_starts_with','English',  'Starts with');
+INSERT INTO txt VALUES ('filter_op_ends_with',  'German',   'Endet mit');
+INSERT INTO txt VALUES ('filter_op_ends_with',  'English',  'Ends with');
+INSERT INTO txt VALUES ('filter_op_is_empty',   'German',   'Ist leer');
+INSERT INTO txt VALUES ('filter_op_is_empty',   'English',  'Is empty');
+INSERT INTO txt VALUES ('filter_op_is_not_empty','German',  'Ist nicht leer');
+INSERT INTO txt VALUES ('filter_op_is_not_empty','English', 'Is not empty');
+INSERT INTO txt VALUES ('filter_op_greater_than','German',  'Nach');
+INSERT INTO txt VALUES ('filter_op_greater_than','English', 'After');
+INSERT INTO txt VALUES ('filter_op_greater_than_or_equal','German',  'Ab');
+INSERT INTO txt VALUES ('filter_op_greater_than_or_equal','English', 'On or after');
+INSERT INTO txt VALUES ('filter_op_less_than',  'German',   'Vor');
+INSERT INTO txt VALUES ('filter_op_less_than',  'English',  'Before');
+INSERT INTO txt VALUES ('filter_op_less_than_or_equal','German',  'Bis');
+INSERT INTO txt VALUES ('filter_op_less_than_or_equal','English', 'On or before');
+INSERT INTO txt VALUES ('filter_op_between',    'German',   'Zwischen');
+INSERT INTO txt VALUES ('filter_op_between',    'English',  'Between');
+INSERT INTO txt VALUES ('filter_value_from',    'German',   'Von');
+INSERT INTO txt VALUES ('filter_value_from',    'English',  'From');
+INSERT INTO txt VALUES ('filter_value_to',      'German',   'Bis');
+INSERT INTO txt VALUES ('filter_value_to',      'English',  'To');
+INSERT INTO txt VALUES ('minimize',             'German', 	'Minimieren');
+INSERT INTO txt VALUES ('minimize',             'English', 	'Minimize');
+INSERT INTO txt VALUES ('rejected',             'German', 	'Abgelehnt');
+INSERT INTO txt VALUES ('rejected',             'English', 	'Rejected');
+INSERT INTO txt VALUES ('ai',                   'German', 	'KI');
+INSERT INTO txt VALUES ('ai',                   'English', 	'AI');
+INSERT INTO txt VALUES ('ai_new_chat',          'German', 	'Neuer Chat');
+INSERT INTO txt VALUES ('ai_new_chat',          'English', 	'New Chat');
+INSERT INTO txt VALUES ('ai_send',              'German', 	'Senden');
+INSERT INTO txt VALUES ('ai_send',              'English', 	'Send');
+INSERT INTO txt VALUES ('ai_chat_input',        'German', 	'Nachricht an die KI (Strg+Enter sendet)');
+INSERT INTO txt VALUES ('ai_chat_input',        'English', 	'Message to the AI (Ctrl+Enter sends)');
+INSERT INTO txt VALUES ('ai_answering',         'German', 	'KI antwortet...');
+INSERT INTO txt VALUES ('ai_answering',         'English', 	'AI is answering...');
+INSERT INTO txt VALUES ('ai_new_answer',        'German', 	'Neue Antwort der KI');
+INSERT INTO txt VALUES ('ai_new_answer',        'English', 	'New answer of the AI');
+INSERT INTO txt VALUES ('ai_approval_pending',  'German', 	'Die KI wartet auf Ihre Freigabe');
+INSERT INTO txt VALUES ('ai_approval_pending',  'English', 	'The AI is waiting for your approval');
+INSERT INTO txt VALUES ('ai_approval_request',  'German', 	'Die KI m&ouml;chte eine Aktion ausf&uuml;hren, die Daten &auml;ndert:');
+INSERT INTO txt VALUES ('ai_approval_request',  'English', 	'The AI wants to run an action that changes data:');
+INSERT INTO txt VALUES ('ai_run_cancelled',     'German', 	'Abgebrochen');
+INSERT INTO txt VALUES ('ai_run_cancelled',     'English', 	'Cancelled');
 
 -- (re)login
 INSERT INTO txt VALUES ('login', 				'German',	'Anmelden');
@@ -571,29 +683,61 @@ INSERT INTO txt VALUES ('whats_new_in_version',	'German', 	'Was ist neu in Firew
 INSERT INTO txt VALUES ('whats_new_in_version',	'English', 	'Release notes Firewall Orchestrator version');
 INSERT INTO txt VALUES ('whats_new_facts', 'German', '
 <ul>
-    <li>Die TLS-Zertifikatspr&uuml;fung wird nun je Verbindungsart eingestellt: f&uuml;r alle Firewall-Verbindungen (Import, Autodiscovery, Check Point-&Auml;nderungsauftr&auml;ge), alle externen Ticket-Systeme und den Email-Server. Neuinstallationen pr&uuml;fen per Default gegen den Zertifikatsspeicher des Hosts. Ein Upgrade &uuml;bernimmt die bisherige Einstellung f&uuml;r Firewall-Verbindungen und schaltet die Pr&uuml;fung f&uuml;r bereits eingerichtete Email-Server und Ticket-Systeme aus; ist die Pr&uuml;fung f&uuml;r Firewall-Verbindungen aktiv, werden nun auch Autodiscovery und Check Point-&Auml;nderungsauftr&auml;ge gepr&uuml;ft. Ungepr&uuml;fte Verbindungen werden im Log gemeldet.</li>
-    <li>Neuinstallationen legen keine Demo-Daten (Beispiel-Benutzer, -Eigent&uuml;mer und -Ger&auml;te mit &ouml;ffentlich bekannten Passw&ouml;rtern) mehr an, au&szlig;er mit <code>testkeys=yes</code> oder explizit mit <code>add_demo_data=yes</code>. Ein Upgrade l&auml;sst vorhandene Demo-Daten bestehen; sie k&ouml;nnen &uuml;ber die Schaltfl&auml;chen "Beispieldaten l&ouml;schen" in den Einstellungen entfernt werden, der Daily Check meldet sie bis dahin.</li>
-    <li>LDAP-Anmeldung: Die Anmeldung erfolgt nur noch mit dem Kontonamen (sAMAccountName bei Active Directory, uid bei OpenLDAP). Benutzer, die sich bisher mit cn, userPrincipalName oder Email-Adresse angemeldet haben, m&uuml;ssen nun ihren Kontonamen verwenden. Anmeldeversuche werden je Client und Benutzer begrenzt; die Grenzwerte k&ouml;nnen in fworch.json eingestellt werden.</li>
-    <li>Der Cisco ASA-Import &uuml;bernimmt Access-List-Eintr&auml;ge nicht mehr mit erweiterter Bedeutung (z.B. als "any"), wenn er sie nicht vollst&auml;ndig versteht, sondern bricht mit Zeilennummer und nicht unterst&uuml;tztem Konstrukt ab. Neu unterst&uuml;tzt werden u.a. any6, IPv6-Adressen, lt/gt-Ports, ICMP-Typen und time-range. Eintr&auml;ge mit ge&auml;nderter Bedeutung erhalten neue Regel-UIDs.</li>
-    <li>Die Mandanten-Sichtbarkeit von Regelquellen und -zielen h&auml;ngt nicht mehr von fremden Ger&auml;ten ab: eine Regel ist vollst&auml;ndig sichtbar, wenn der Mandant ihr Management oder eines der Gateways, auf denen sie wirkt, sehen darf. Einzelne Netzwerkobjekte in Regeln werden nun ebenfalls mit den Mandanten-Netzen abgeglichen.</li>
-    <li>Weitere Sicherheitsverbesserungen: der Compliance-Report-API-Aufruf ist auf Admin und Auditor im eigenen Sichtbereich beschr&auml;nkt, externe Antr&auml;ge eines Tickets k&ouml;nnen nur f&uuml;r eigene Tickets und nur einmal gleichzeitig gestartet werden, und der direkte Import von Konfigurationsdateien per URL oder lokaler Datei ist in Gr&ouml;&szlig;e und Dauer begrenzt und folgt keinen Weiterleitungen mehr.</li>
-    <li>Importierte Logdaten zeigen f&uuml;r Quell- und Zieladressen die zugeh&ouml;rigen externen App-IDs, Netzwerk-Areas und Reverse-DNS-Namen. DNS-Ergebnisse werden wiederverwendet; neue Lookups k&ouml;nnen unter Einstellungen - Logging deaktiviert werden.</li>
-    <li>Die Logdaten-Tabelle zeigt den Aggregationszeitraum und Importzeitpunkt der angezeigten Daten. Bei unterschiedlichen oder unbekannten Zeitr&auml;umen erscheinen diese Angaben pro Zeile. Der Standardzeitraum ist unter Einstellungen - Logging einstellbar (7 Tage) und kann von JSON-Importdateien &uuml;berschrieben werden. Die Spalte Zeitpunkt ist standardm&auml;&szlig;ig ausgeblendet. Die &Uuml;berschrift nennt das Ende des Zeitraums und zeigt standardm&auml;&szlig;ig nur das Importdatum; die Uhrzeit des Imports kann unter Einstellungen - Logging aktiviert werden.</li>
-    <li>Die Area-IP-Daten-Konvertierung hei&szlig;t nun convert_area_ip_data_from_git.py. generate_area_ip_data.py erzeugt Area-IP-Testdaten.</li>
+    <li>Neues Importmodul f&uuml;r Akamai Guardicore Segmentation: Labels werden als Netzwerkobjektgruppen ihrer IP-Adressen (aus IP-Kriterien und den Assets mit dem Label) sowie als Labels importiert, UND-verkn&uuml;pfte Labels einer Regel als Gruppe der gemeinsamen IP-Adressen. Die Regeln werden je Abschnitt und Ruleset in verkettete Regelwerke aufgeteilt, deren alphabetische Reihenfolge der Guardicore-Abschnittsreihenfolge entspricht. Die Labels der Quelle und des Ziels einer Regel werden zudem an der Regel gespeichert.</li>
+    <li>Der App-Daten-Import kann pro App-Server Labels importieren (Schl&uuml;ssel und Wert, z.B. Stage: Prod); unbekannte Labels werden automatisch angelegt. Die Labels importierter Regeln werden mit ihrer Historie pro Regelversion gespeichert, einschlie&szlig;lich der UND/ODER-Verkn&uuml;pfung der Labels einer Guardicore-Regelseite.</li>
+    <li>Regelbasierte Reports zeigen die Labels der Regeln in allen Formaten: Quell- und Ziel-Labels (in eigenen Spalten, anstelle der Label-Objekte, zusammen mit den Objekten oder gar nicht, einstellbar unter Einstellungen - Labels) sowie die Labels der Regel als Ganzes, z.B. das App-Label.</li>
+    <li>Jede Regel und jeder App-Server erh&auml;lt das App-Label ihres Eigent&uuml;mers (die App-ID aus der CMDB) - Regeln &uuml;ber das Regel-Eigent&uuml;mer-Mapping, App-Server beim App-Daten-Import bzw. beim Speichern. Schl&uuml;ssel und Format des Werts (z.B. {name} ({id}) f&uuml;r Billing (APP-4711)) werden unter Einstellungen - Labels festgelegt. Bei Label-basierter Modellierung pflegt FWO das App-Label auch in Guardicore, weist es den Assets (Agenten) der App-Server zu und l&ouml;scht es f&uuml;r deaktivierte Apps.</li>
+    <li>Modellierung mit Labels (unter Einstellungen - Labels einzuschalten): Quelle und Ziel von Verbindungen, Schnittstellen und gemeinsamen Diensten k&ouml;nnen zus&auml;tzlich oder anstelle von Objekten Labels enthalten, zusammengefasst in UND-Gruppen (z.B. (Stage: Prod AND OS: Linux) OR (Stage: Test)). Der Modus der Label-Modellierung legt fest, ob jede Gruppe das App-Label der eigenen Applikation braucht (Standard) oder eine Seite auf eine Applikation beschr&auml;nkt sein muss.</li>
+    <li>Guardicore als Ziel der Bereitstellung: App-Rollen, App-Zonen und (falls eingeschaltet) Netzwerk-Areas werden als dynamische IP-Labels (AppRole, AppZone, NetworkArea) mit ihren IP-Adressen als Kriterien geschrieben; Gruppen aus der Ticket-API werden als Label geschrieben, wenn sie &quot;Schl&uuml;ssel: Wert&quot; hei&szlig;en (z.B. &quot;AppRole: AR4711-001&quot;). Das Format der Label-Werte ist einstellbar (z.B. AppRole: FWO-Produktion (AR5003080-005)). Die Abweichungsanalyse vergleicht die Labels &uuml;ber ihre Adressen, erkennt sie an der ID im Wert und beantragt fehlende, ge&auml;nderte, umzubenennende und veraltete Labels. Ger&auml;tespezifisch k&ouml;nnen App-Rollen, App-Zonen, Netzwerk-Areas und Servicegruppen von Abweichungsanalyse und Bereitstellung ausgeschlossen werden.</li>
+    <li>Servicegruppen aufl&ouml;sen ist jetzt eine ger&auml;tespezifische Einstellung (bisher eine globale Modellierungseinstellung) und kann pro Ger&auml;tetyp und Management gesetzt werden. F&uuml;r Guardicore werden Servicegruppen immer aufgel&ouml;st; eine Verbindung mit Services verschiedener Protokolle wird dort mit allen ihren Regeln (eine pro Protokoll) zusammen verglichen.</li>
+    <li>Guardicore-Regeln: Modellierte Verbindungen werden als Regeln in den Abschnitt Allow geschrieben, eine pro Protokoll, mit der App als Ruleset und der Verbindungskennung als Kommentar; App-Rollen, App-Zonen und Netzwerk-Areas als Labels, App-Server als Subnetze. Ge&auml;nderte Verbindungen ersetzen ihre Regeln, gel&ouml;schte l&ouml;schen sie, und nur nach einer &Auml;nderung wird eine Policy-Revision ver&ouml;ffentlicht. Mit dem Positionierungs-Algorithmus &quot;Guardicore: Ende des App-Rulesets&quot; landen die Regeln im Ruleset ihrer App (z.B. Exchange (COM-1611)), die von Common Services in einem eigenen Ruleset (z.B. ComSvc COM-1611), das der Import zuerst zeigt; beide Ruleset-Namen sind je Management in den ger&auml;tespezifischen Einstellungen einstellbar und gelten ohne Neustart. Die Abweichungsanalyse vergleicht die Regeln &uuml;ber die Labelnamen und die Adressen und beantragt jede Verbindung auf Guardicore, auch wenn sie auf einem Gateway schon umgesetzt ist; Zugriffs-Auftr&auml;ge f&uuml;r Guardicore erhalten genau einen Implementierungs-Auftrag ohne Pfadanalyse.</li>
+    <li>Neue ger&auml;tespezifische Einstellung &quot;Umsetzungsmodus f&uuml;r neue Regeln&quot;: legt f&uuml;r Zugriffs-Auftr&auml;ge (neue Regeln) einen eigenen Umsetzungsmodus fest (automatisch oder manuell), z.B. je Ger&auml;tetyp. So schreibt Firewall Orchestrator etwa bei Check Point ge&auml;nderte und gel&ouml;schte Regeln automatisch, w&auml;hrend neue Regeln manuell umgesetzt werden. Ohne Angabe gilt wie bisher der Umsetzungsmodus f&uuml;r Regeln.</li>
+    <li>Neue ger&auml;tespezifische Einstellung &quot;Planung automatisch abschlie&szlig;en&quot;: Hat die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; alle Implementierungs-Auftr&auml;ge eines Antrags-Auftrags auf Zielen mit dieser Einstellung angelegt, schaltet sie ihn an das Ende der Planungsphase weiter. So werden z.B. Zugriffs-Auftr&auml;ge auf Guardicore vollst&auml;ndig automatisch geplant und geschrieben, w&auml;hrend die Planung f&uuml;r andere Ger&auml;tetypen ein manueller Schritt bleibt.</li>
+    <li>Label-basierte Verbindungen: Die Abweichungsanalyse vergleicht die UND-Gruppen von Labels in Quelle und Ziel mit den Labelgruppen der Guardicore-Regeln und beantragt sie f&uuml;r Guardicore; Managements ohne Labels erhalten nur die Objekte, eine Seite nur aus Labels wird dort nicht beantragt.</li>
+    <li>F&uuml;r die Review-Phase gibt es neben der klassischen Anzeige eine Karten- und eine Listenansicht, die der Planungsansicht entsprechen, aber alle Auftr&auml;ge schreibgesch&uuml;tzt zeigen; die konfigurierten Aktionen bleiben verf&uuml;gbar. Implementierungs-Auftr&auml;ge f&uuml;r Regeln haben ein neues Feld f&uuml;r die Uids der implementierten Regeln.</li>
+    <li>Auch die Implementierungsphase bietet die Karten- und die Listenansicht des Reviews (neue Einstellung &quot;Anzeigemodus Implementierung&quot;): Alle Auftr&auml;ge sind schreibgesch&uuml;tzt, die konfigurierten Aktionen bleiben verf&uuml;gbar. Implementierte Regeln werden noch nicht angezeigt, und es gibt kein Vier-Augen-Prinzip.</li>
+    <li>Die Listenansichten von Planung, Implementierung und Review k&ouml;nnen jeweils mit allen Auftr&auml;gen oder nur den Implementierungs-Auftr&auml;gen starten (Option &quot;Mit Antrags-Auftr&auml;gen starten&quot; neben dem Anzeigemodus).</li>
+    <li>Implementierungs- und Review-Seite: Die Ansicht (Tickets oder Implementierungs-Auftr&auml;ge) und die Filter nach Eigent&uuml;mer (nur bei eigent&uuml;merbasiertem Workflow), Gateway und Bearbeiter werden getrennt gew&auml;hlt; die Filter gelten gemeinsam f&uuml;r beide Ansichten. Die Seiten starten mit den Tickets. Die Implementierungs-Auftr&auml;ge werden nur angeboten, wenn die Phase Aufgaben einzeln weiterschaltet. Alle meine Eigent&uuml;mer zeigt genau die Tickets und Auftr&auml;ge der einzelnen Eigent&uuml;mer. Die Liste der Implementierungs-Auftr&auml;ge zeigt nur Auftr&auml;ge, die die Phase erreicht haben, und ber&uuml;cksichtigt die Phasen-Sichtbarkeit nach Ticketstatus.</li>
+    <li>Tickets, die f&uuml;r einen Eigent&uuml;mer registriert sind (z.B. von der Modellierung angelegt), werden auf der Implementierungs- und Review-Seite auch dann bei diesem Eigent&uuml;mer und unter &quot;Alle meine Eigent&uuml;mer&quot; angezeigt, wenn keiner ihrer Auftr&auml;ge ihm geh&ouml;rt. Admins und Auditoren, die alle Tickets sehen, finden Tickets und Auftr&auml;ge ohne jeden Eigent&uuml;mer unter der neuen Option &quot;Ohne Eigent&uuml;mer&quot; und unter &quot;Alle meine Eigent&uuml;mer&quot;.</li>
+    <li>Ticket-Dialog im klassischen Modus: Nur in der Antragsphase sind die Ticketfelder frei &auml;nderbar (&quot;Speichern + Status &auml;ndern&quot; f&uuml;r Antragsteller). In der Genehmigung &auml;ndert der Genehmiger nur die unter &quot;Erlaubte &Auml;nderungen durch Genehmiger&quot; freigegebenen Ticketfelder und speichert sie mit &quot;Speichern + Status &auml;ndern&quot;; sind keine freigegeben, schaltet er das Ticket mit &quot;Status &auml;ndern&quot; weiter. Planer, Implementierer und Reviewer &auml;ndern die Ticketfelder nicht mehr, sondern schalten das Ticket mit &quot;Status &auml;ndern&quot; weiter und kommentieren.</li>
+    <li>Vier-Augen-Prinzip im Review (neue Einstellung): Der Planer eines Tickets kann dieses nicht reviewen, sieht es aber weiterhin. Mir zugeordnet ber&uuml;cksichtigt nun auch die Gruppen des Benutzers (neuer REST-Aufruf <code>Group/OwnMemberships</code>).</li>
+    <li>Der Bearbeiter eines Antrags-Auftrags bleibt aktuell: Wer ihn ab der Genehmigungsphase &auml;ndert, seine Implementierungs-Auftr&auml;ge bearbeitet oder ihn oder sein Ticket weiterschaltet, wird sein Bearbeiter, auch in der Karten- und Listenansicht.</li>
+    <li>B&uuml;ndel werden auch in der Ticket-&Uuml;bersicht und in angezeigten Tickets der Antragsphase als ein Auftrag dargestellt und in der Ticketliste sowie im Ticket-Report und seinen Exporten als ein Auftrag gez&auml;hlt.</li>
+    <li>Passworteinstellungen: Neuinstallationen verlangen standardm&auml;&szlig;ig mindestens 15 Zeichen und keine bestimmten Zeichenklassen (nach NIST SP 800-63B); bestehende Installationen behalten ihre Einstellungen. Die Richtlinie gilt nur f&uuml;r lokale Benutzerkonten, nicht f&uuml;r Benutzer aus externen LDAP-Verzeichnissen. Das Minuszeichen z&auml;hlt nun wie angegeben als Sonderzeichen.</li>
+    <li>Der KI-MCP-Server stellt Firewall-Orchestrator-Werkzeuge und Prompts f&uuml;r KI-Clients bereit. Der KI-Agent verwendet dieselben Werkzeuge mit den Rollen und Berechtigungen des angemeldeten Benutzers. Bisher gibt es nur ein Werkzeug, das Name und Rollen des angemeldeten Benutzers liefert; Werkzeuge, die Regeln, Objekte, Modellierung oder Antr&auml;ge lesen, gibt es noch nicht.</li>
+    <li>Modellierung: Die fachliche Begr&uuml;ndung einer Verbindung, die Beschreibung einer Schnittstelle oder die Begr&uuml;ndung einer Schnittstellennutzung kann per Schaltfl&auml;che von einer KI bewertet werden (stichhaltig, unzureichend, nicht stichhaltig), mit R&uuml;ckfragen an den Antragsteller und einem Verbesserungsvorschlag. Die Funktion wird in den KI-Einstellungen eingeschaltet, kann dort auf bestimmte Rollen beschr&auml;nkt werden und ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.</li>
+    <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. F&uuml;r OpenAI stehen die Chat-Completions-API und die Responses-API (ohne Speicherung der Antworten beim Anbieter) zur Wahl, und der Denkaufwand eines Reasoning-Modells ist einstellbar. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
+    <li>KI-Chat: Ein Chat mit der KI ist auf jeder Seite &uuml;ber die Navigationsleiste erreichbar. Er liegt rechts &uuml;ber der Seite, l&auml;sst sich in der Breite &auml;ndern und minimieren, und die KI arbeitet mit den Rollen des Benutzers. Sie beantwortet Fragen mit dem Wissen des KI-Modells; Daten von Firewall Orchestrator wie Regeln oder Objekte kann sie noch nicht lesen. Aktionen, die Daten &auml;ndern, f&uuml;hrt sie erst nach Freigabe durch den Benutzer aus. Der Chat wird in den KI-Einstellungen eingeschaltet und kann dort auf bestimmte Rollen beschr&auml;nkt werden.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
 INSERT INTO txt VALUES ('whats_new_facts', 'English', '
 <ul>
-    <li>TLS certificate checking is now configured per connection type: for all firewall connections (import, autodiscovery, Check Point change requests), all external ticket systems and the email server. New installations check against the host trust store by default. An upgrade keeps the setting for firewall connections and switches the check off for email servers and ticket systems already configured; with checking of firewall connections active, autodiscovery and Check Point change requests are now checked as well. Unchecked connections are reported in the log.</li>
-    <li>Fresh installations no longer create demo data (sample users, owners and devices with publicly known passwords), unless <code>testkeys=yes</code> is set or <code>add_demo_data=yes</code> is requested explicitly. Upgrades keep existing demo data; remove it with the "Remove Sample Data" buttons in the settings, until then the daily check reports it.</li>
-    <li>LDAP login: users now log in with their account name only (sAMAccountName for Active Directory, uid for OpenLDAP). Users who logged in with their cn, userPrincipalName or email address so far have to use their account name now. Login attempts are limited per client and user; the limits can be set in fworch.json.</li>
-    <li>The Cisco ASA importer no longer imports access-list entries it does not fully understand with a broader meaning (e.g. as "any"); it fails with the line number and the unsupported construct instead. Newly supported are, among others, any6, IPv6 addresses, lt/gt ports, icmp types and time-range. Entries whose meaning changed get new rule uids.</li>
-    <li>The tenant visibility of rule sources and destinations no longer depends on unrelated devices: a rule is fully visible if the tenant may see its management or one of the gateways it is enforced on. Plain network objects used in rules are now matched against the tenant networks as well.</li>
-    <li>Further security improvements: the compliance report api is limited to admin and auditor within their own scope, the external requests of a ticket can only be started for own tickets and only once at a time, and the direct import of config files from a URL or local file is limited in size and duration and no longer follows redirects.</li>
-    <li>Imported log data shows matching external application IDs, network areas, and reverse-DNS names for source and destination addresses. DNS results are reused; new lookups can be disabled under Settings - Logging.</li>
-    <li>The log data table shows the aggregation period and import time of the displayed data. When periods differ or are unknown, these values appear per row. The default period is configurable under Settings - Logging (7 days) and can be overridden by JSON import files. The log time column is hidden by default. The heading names the end of the period and shows only the import date by default; the time of the import can be enabled under Settings - Logging.</li>
-    <li>The area IP data converter is now named convert_area_ip_data_from_git.py. generate_area_ip_data.py generates area IP test data.</li>
+    <li>New import module for Akamai Guardicore Segmentation: labels are imported as network object groups of their IP addresses (from IP criteria and from the assets carrying the label) and as labels, ANDed labels of a rule as a group of their common IP addresses. The rules are split into chained rulebases per section and ruleset, whose alphabetical order matches the Guardicore section order. The labels of the source and destination of a rule are also stored with the rule.</li>
+    <li>The app data import can import labels per app server (key and value, e.g. Stage: Prod); unknown labels are created automatically. The labels of imported rules are stored with their history per rule version, keeping the AND/OR combination of the labels of a Guardicore rule side.</li>
+    <li>Rule-based reports show the labels of the rules in all formats: source and destination labels (in own columns, instead of the label objects, together with the objects or not at all, configurable under Settings - Labels) and the labels of the rule as a whole, e.g. the App label.</li>
+    <li>Every rule and every app server gets the App label of its owner (the app id from the CMDB) - rules via the rule owner mapping, app servers with the app data import or when they are saved. Key and value format (e.g. {name} ({id}) for Billing (APP-4711)) are set under Settings - Labels. With label-based modelling FWO also maintains the App label in Guardicore, assigns it to the assets (agents) of the app servers and deletes it for deactivated apps.</li>
+    <li>Label-based modelling (to be switched on under Settings - Labels): source and destination of connections, interfaces and common services can contain labels besides or instead of objects, combined in AND-groups (e.g. (Stage: Prod AND OS: Linux) OR (Stage: Test)). The label modelling mode decides whether each group needs the App label of the own application (Standard) or one side has to be restricted to an application.</li>
+    <li>Guardicore as provisioning target: app roles, app zones and (if switched on) network areas are written as dynamic IP labels (AppRole, AppZone, NetworkArea) with their IP addresses as criteria; groups from the ticket API are written as labels if they are named &quot;key: value&quot; (e.g. &quot;AppRole: AR4711-001&quot;). The format of the label values is configurable (e.g. AppRole: FWO-Produktion (AR5003080-005)). The variance analysis compares the labels by their addresses, recognises them by the id in their value and requests missing, changed, renamed and obsolete labels. App roles, app zones, network areas and service groups can be excluded from variance analysis and provisioning per device specific settings.</li>
+    <li>Resolving service groups is now a device specific setting (formerly a global modelling setting) and can be set per device type and management. Service groups are always resolved for Guardicore; a connection with services of different protocols is compared there with all its rules (one per protocol) together.</li>
+    <li>Guardicore rules: modelled connections are written as rules to the Allow section, one per protocol, with the app as ruleset and the connection marker as comment; app roles, app zones and network areas as labels, app servers as subnets. Changed connections replace their rules, deleted ones delete them, and a policy revision is only published after a change. With the positioning algorithm &quot;Guardicore: end of app ruleset&quot; the rules go to the ruleset of their app (e.g. Exchange (COM-1611)), those of common services to a ruleset of their own (e.g. ComSvc COM-1611), which the import shows first; both ruleset names are set per management in the device specific settings and apply without restart. The variance analysis compares the rules by label names and addresses and requests every connection on Guardicore, even if a gateway already implements it; access tasks for Guardicore get exactly one implementation task without path analysis.</li>
+    <li>New device specific setting &quot;Implementation mode for new rules&quot;: sets an own implementation mode (automatic or manual) for access tasks (new rules), e.g. per device type. This way Firewall Orchestrator can, for example, write modified and deleted rules automatically on Check Point while new rules are implemented manually. Without a value the implementation mode for rules applies as before.</li>
+    <li>New device specific setting &quot;Complete planning automatically&quot;: once the action &quot;Create implementation tasks&quot; has created all implementation tasks of a request task on targets with this setting, it promotes the request task to the end of the planning phase. This way access tasks on Guardicore, for example, are planned and written fully automatically, while the planning remains a manual step for other device types.</li>
+    <li>Label-based connections: the variance analysis compares the AND-groups of labels in source and destination with the label groups of Guardicore rules and requests them for Guardicore; managements without labels get the objects only, a side of labels only is not requested there.</li>
+    <li>Besides the classic display, the review phase offers a card view and a list view which correspond to the planning view but show all tasks read-only; the configured actions remain available. Implementation tasks for rules have a new field for the uids of the implemented rules.</li>
+    <li>The implementation phase offers the card view and the list view of the review as well (new setting &quot;Implementation display mode&quot;): all tasks are read-only, the configured actions remain available. Implemented rules are not shown yet, and there is no four eyes principle.</li>
+    <li>The list views of planning, implementation and review can each be set to start with all tasks or with the implementation tasks only (option &quot;Start with request tasks&quot; next to the display mode).</li>
+    <li>Implementation and review pages: the view (tickets or implementation tasks) and the filters by owner (only in an owner based workflow), gateway and handler are selected separately; the filters apply together to both views. The pages start with the tickets. The implementation tasks are only offered if the phase promotes individual tasks. All my owners shows exactly the tickets and tasks of the single owners. The implementation task list only shows tasks that have reached the phase and regards the phase visibility by ticket state.</li>
+    <li>Tickets registered for an owner (e.g. created by the modelling) are shown on the implementation and review pages for that owner and under &quot;All my owners&quot; also if none of their tasks belongs to it. Admins and auditors, who see all tickets, find tickets and tasks without any owner under the new option &quot;Without owner&quot; and under &quot;All my owners&quot;.</li>
+    <li>Ticket dialog in classic mode: only in the request phase the ticket fields can be changed freely (&quot;Save + Promote&quot; for requesters). In the approval the approver changes only the ticket fields enabled under &quot;Allowed changes by approver&quot; and saves them with &quot;Save + Promote&quot;; if none are enabled, the approver promotes the ticket with &quot;Change state&quot;. Planners, implementers and reviewers no longer change the ticket fields, they promote the ticket with &quot;Change state&quot; and comment.</li>
+    <li>Four eyes principle in review (new setting): the planner of a ticket cannot review it, but still sees it. Assigned to me now also regards the groups of the user (new REST call <code>Group/OwnMemberships</code>).</li>
+    <li>The handler of a request task stays current: from the approval phase on, whoever changes it, works on its implementation tasks or promotes it or its ticket becomes its handler, also in the card and list views.</li>
+    <li>Bundles are also displayed as one task in the ticket overview and in displayed tickets of the request phase, and counted as one task in the ticket list as well as in the ticket report and its exports.</li>
+    <li>Password policy: new installations require at least 15 characters and no specific character classes by default (following NIST SP 800-63B); existing installations keep their settings. The policy only applies to local user accounts, not to users from external LDAP directories. The minus sign now counts as special character as documented.</li>
+    <li>The AI MCP server exposes Firewall Orchestrator tools and prompts to AI clients. The AI agent uses the same tools with the signed-in user''s roles and permissions. So far there is only one tool, which returns the name and roles of the signed-in user; tools that read rules, objects, modelling or requests are not available yet.</li>
+    <li>Modelling: The functional reason of a connection, the description of an interface or the reason of an interface usage can be assessed by an AI at the push of a button (genuine, insufficient, not genuine), with questions to the requester and a proposal for improvement. The feature is switched on in the AI settings, can be restricted to certain roles there and needs the AI server with a configured AI provider.</li>
+    <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. For OpenAI the Chat Completions API and the Responses API (without storing the answers at the provider) are offered, and the reasoning effort of a reasoning model can be set. The AI server applies saved changes at once and reports whether it can use them.</li>
+    <li>AI chat: a chat with the AI can be reached on every page from the navigation bar. It lies on the right over the page, can be resized and minimized, and the AI works with the roles of the user. It answers questions with the knowledge of the AI model; it cannot read data of Firewall Orchestrator such as rules or objects yet. Actions that change data only run after the user approved them. The chat is switched on in the AI settings and can be restricted to certain roles there.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -635,7 +779,6 @@ The following top-level menu items are available (depending on role memberships)
     <li><a href="/logout">Logout</a>: Leave Firewall Orchestrator</li>
 </ul>
 ');
-
 INSERT INTO txt VALUES ('getting_support',	    'German', 	'Unterst&uuml;tzung ben&ouml;tigt? Ihre Kontaktm&ouml;glichkeiten');
 INSERT INTO txt VALUES ('getting_support',	    'English', 	'Do you need help? Our Contact options');
 INSERT INTO txt VALUES ('support_details',	    'German', 	'
@@ -665,8 +808,6 @@ Choose from the following contact options:
     <li>Email: <a href="mailto:support@cactus.de">support@cactus.de</a> </li>
 </ul>
 ');
-
--- reporting
 INSERT INTO txt VALUES ('report',		        'German', 	'Report');
 INSERT INTO txt VALUES ('report',		        'English', 	'Report');
 INSERT INTO txt VALUES ('report_type',		    'German', 	'Report-Typ');
@@ -791,6 +932,10 @@ INSERT INTO txt VALUES ('number', 				'German', 	'Nr.');
 INSERT INTO txt VALUES ('number', 				'English', 	'No.');
 INSERT INTO txt VALUES ('name', 				'German', 	'Name');
 INSERT INTO txt VALUES ('name', 				'English', 	'Name');
+INSERT INTO txt VALUES ('change_name',			'German', 	'Name &auml;ndern');
+INSERT INTO txt VALUES ('change_name',			'English', 	'Change name');
+INSERT INTO txt VALUES ('change_content',		'German', 	'Inhalt &auml;ndern');
+INSERT INTO txt VALUES ('change_content',		'English', 	'Change content');
 INSERT INTO txt VALUES ('label',                'German',   'Label');
 INSERT INTO txt VALUES ('label',                'English',  'Label');
 INSERT INTO txt VALUES ('add_info',             'German',   'Zus. Info');
@@ -875,6 +1020,10 @@ INSERT INTO txt VALUES ('unused_rules',		    'German', 	'Unbenutze Regeln');
 INSERT INTO txt VALUES ('unused_rules',		    'English', 	'Unused Rules');
 INSERT INTO txt VALUES ('changes',		        'German', 	'&Auml;nderungen');
 INSERT INTO txt VALUES ('changes',		        'English', 	'Changes');
+INSERT INTO txt VALUES ('nat_rule_changes',		'German', 	'NAT-Regel&auml;nderungen');
+INSERT INTO txt VALUES ('nat_rule_changes',		'English', 	'NAT rule changes');
+INSERT INTO txt VALUES ('nat_object_changes',		'German', 	'&Auml;nderungen an Objekten in NAT-Regeln');
+INSERT INTO txt VALUES ('nat_object_changes',		'English', 	'changes of objects used in NAT rules');
 INSERT INTO txt VALUES ('used_objects',		    'German', 	'Benutzte Objekte');
 INSERT INTO txt VALUES ('used_objects',		    'English', 	'Used Objects');
 INSERT INTO txt VALUES ('unused_objects',		'German', 	'Unbenutzte Objekte');
@@ -887,6 +1036,10 @@ INSERT INTO txt VALUES ('rule_added',           'German', 	'Regel hinzugef&uuml;
 INSERT INTO txt VALUES ('rule_added',           'English', 	'Rule added');
 INSERT INTO txt VALUES ('rule_modified',        'German', 	'Regel modifiziert');
 INSERT INTO txt VALUES ('rule_modified',        'English', 	'Rule modified');
+INSERT INTO txt VALUES ('rule_version_before_change', 'German', 	'vor &Auml;nderung');
+INSERT INTO txt VALUES ('rule_version_before_change', 'English', 	'before change');
+INSERT INTO txt VALUES ('rule_version_after_change', 'German', 	'nach &Auml;nderung');
+INSERT INTO txt VALUES ('rule_version_after_change', 'English', 	'after change');
 INSERT INTO txt VALUES ('statistics',		    'German', 	'Statistik');
 INSERT INTO txt VALUES ('statistics',		    'English', 	'Statistics');
 INSERT INTO txt VALUES ('natrules',		        'German', 	'NAT-Regeln');
@@ -927,10 +1080,14 @@ INSERT INTO txt VALUES ('source_zone',		    'German', 	'Quellzone');
 INSERT INTO txt VALUES ('source_zone',		    'English', 	'Source Zone');
 INSERT INTO txt VALUES ('destination_zone',		'German', 	'Zielzone');
 INSERT INTO txt VALUES ('destination_zone',		'English', 	'Destination Zone');
+INSERT INTO txt VALUES ('source_labels',        'German',   'Quell-Labels');
+INSERT INTO txt VALUES ('source_labels',        'English',  'Source Labels');
+INSERT INTO txt VALUES ('destination_labels',   'German',   'Ziel-Labels');
+INSERT INTO txt VALUES ('destination_labels',   'English',  'Destination Labels');
+INSERT INTO txt VALUES ('rule_labels',          'German',   'Regel-Labels');
+INSERT INTO txt VALUES ('rule_labels',          'English',  'Rule Labels');
 INSERT INTO txt VALUES ('enabled',		        'German', 	'Aktiviert');
 INSERT INTO txt VALUES ('enabled',		        'English', 	'Enabled');
-INSERT INTO txt VALUES ('internal_work',        'German',   'Nur f&uuml;r den internen Workflow');
-INSERT INTO txt VALUES ('internal_work',        'English',  'Internal workflow only');
 INSERT INTO txt VALUES ('install_on',		    'German', 	'Installiere auf');
 INSERT INTO txt VALUES ('install_on',		    'English', 	'Install On');
 INSERT INTO txt VALUES ('uid',		            'German', 	'UID');
@@ -945,6 +1102,12 @@ INSERT INTO txt VALUES ('first_hit',		    'German', 	'Erster Treffer');
 INSERT INTO txt VALUES ('first_hit',		    'English', 	'First Hit');
 INSERT INTO txt VALUES ('last_hit',		        'German', 	'Letzter Treffer');
 INSERT INTO txt VALUES ('last_hit',		        'English', 	'Last Hit');
+INSERT INTO txt VALUES ('last_hit_per_gateway',	'German', 	'Letzter Treffer je Gateway');
+INSERT INTO txt VALUES ('last_hit_per_gateway',	'English', 	'Last Hit per Gateway');
+INSERT INTO txt VALUES ('no_rule_hits',		    'German', 	'keine Treffer');
+INSERT INTO txt VALUES ('no_rule_hits',		    'English', 	'no hits');
+INSERT INTO txt VALUES ('rule_hits_unsupported','German', 	'nicht unterst&uuml;tzt');
+INSERT INTO txt VALUES ('rule_hits_unsupported','English', 	'unsupported');
 INSERT INTO txt VALUES ('ip',		            'German', 	'IP');
 INSERT INTO txt VALUES ('ip',		            'English', 	'IP');
 INSERT INTO txt VALUES ('zone',		            'German', 	'Zone');
@@ -1007,6 +1170,8 @@ INSERT INTO txt VALUES ('connections_not_implemented','German',	'Nicht implement
 INSERT INTO txt VALUES ('connections_not_implemented','English','Connections not implemented');
 INSERT INTO txt VALUES ('connections_with_diffs','German',	'Verbindungen mit Abweichungen');
 INSERT INTO txt VALUES ('connections_with_diffs','English', 'Connections with differences');
+INSERT INTO txt VALUES ('connections_not_analysed','German', 'Nicht analysierte Verbindungen');
+INSERT INTO txt VALUES ('connections_not_analysed','English','Connections not analysed');
 INSERT INTO txt VALUES ('rules_not_modelled',   'German',	'Nicht modellierte Regeln');
 INSERT INTO txt VALUES ('rules_not_modelled',   'English',  'Rules not modelled');
 INSERT INTO txt VALUES ('app_roles_not_implemented','German','Nicht implementierte App Rollen');
@@ -1151,6 +1316,20 @@ INSERT INTO txt VALUES ('action', 				'German', 	'Aktion');
 INSERT INTO txt VALUES ('action', 				'English', 	'Action');
 INSERT INTO txt VALUES ('rule_action', 			'German', 	'Regel-Aktion');
 INSERT INTO txt VALUES ('rule_action', 			'English', 	'Rule Action');
+INSERT INTO txt VALUES ('rule_position', 		'German', 	'Regelposition');
+INSERT INTO txt VALUES ('rule_position', 		'English', 	'Rule Position');
+INSERT INTO txt VALUES ('rule_position_before_rule', 	'German', 	'Vor Regel {0}');
+INSERT INTO txt VALUES ('rule_position_before_rule', 	'English', 	'Before rule {0}');
+INSERT INTO txt VALUES ('rule_position_behind_rule', 	'German', 	'Hinter Regel {0}');
+INSERT INTO txt VALUES ('rule_position_behind_rule', 	'English', 	'Behind rule {0}');
+INSERT INTO txt VALUES ('rule_position_at_start_of_layer', 	'German', 	'Am Anfang von Layer {0}');
+INSERT INTO txt VALUES ('rule_position_at_start_of_layer', 	'English', 	'At beginning of layer {0}');
+INSERT INTO txt VALUES ('rule_position_at_end_of_layer', 	'German', 	'Am Ende von Layer {0}');
+INSERT INTO txt VALUES ('rule_position_at_end_of_layer', 	'English', 	'At end of layer {0}');
+INSERT INTO txt VALUES ('rule_position_at_start_of_section', 	'German', 	'Am Anfang von Section "{0}" in Layer {1}');
+INSERT INTO txt VALUES ('rule_position_at_start_of_section', 	'English', 	'At beginning of section "{0}" in layer {1}');
+INSERT INTO txt VALUES ('rule_position_at_end_of_section', 	'German', 	'Am Ende von Section "{0}" in Layer {1}');
+INSERT INTO txt VALUES ('rule_position_at_end_of_section', 	'English', 	'At end of section "{0}" in layer {1}');
 INSERT INTO txt VALUES ('create',		        'German', 	'Anlegen');
 INSERT INTO txt VALUES ('create',		        'English', 	'Create');
 INSERT INTO txt VALUES ('modify',		        'German', 	'&Auml;ndern');
@@ -1181,6 +1360,14 @@ INSERT INTO txt VALUES ('save_task',            'German', 	'Aufgabe speichern');
 INSERT INTO txt VALUES ('save_task',            'English', 	'Save task');
 INSERT INTO txt VALUES ('delete_task',          'German', 	'Aufgabe l&ouml;schen');
 INSERT INTO txt VALUES ('delete_task',          'English', 	'Delete task');
+INSERT INTO txt VALUES ('delete_unreferenced_object_task_message', 'German', 'Das Objekt wird im Ticket nicht mehr verwendet. Soll die zugeh&ouml;rige Objekt-Aufgabe gel&ouml;scht werden?');
+INSERT INTO txt VALUES ('delete_unreferenced_object_task_message', 'English', 'The object is no longer used in this ticket. Delete its object task?');
+INSERT INTO txt VALUES ('create_time_object_task', 'German', 'Zeitobjekt-Aufgabe anlegen');
+INSERT INTO txt VALUES ('create_time_object_task', 'English', 'Create time-object task');
+INSERT INTO txt VALUES ('delete_time_object_task', 'German', 'Zeitobjekt-Aufgabe l&ouml;schen');
+INSERT INTO txt VALUES ('delete_time_object_task', 'English', 'Delete time-object task');
+INSERT INTO txt VALUES ('delete_time_object_task_message', 'German', 'Das bisher verwendete Zeitobjekt wird nicht mehr verwendet. Soll die zugeh&ouml;rige Anlage-Aufgabe gel&ouml;scht werden?');
+INSERT INTO txt VALUES ('delete_time_object_task_message', 'English', 'The previously selected time object is no longer used. Delete its object-creation task?');
 INSERT INTO txt VALUES ('update_task',          'German', 	'Aufgabe &auml;ndern');
 INSERT INTO txt VALUES ('update_task',          'English', 	'Update task');
 INSERT INTO txt VALUES ('elements',             'German', 	'Elemente');
@@ -1247,6 +1434,8 @@ INSERT INTO txt VALUES ('start_review',         'German', 	'Review beginnen');
 INSERT INTO txt VALUES ('start_review',         'English', 	'Start review');
 INSERT INTO txt VALUES ('continue_review',      'German',   'Review fortsetzen');
 INSERT INTO txt VALUES ('continue_review',      'English',  'Continue review');
+INSERT INTO txt VALUES ('open_in_phase_view',   'German',   'In Phasenansicht &ouml;ffnen');
+INSERT INTO txt VALUES ('open_in_phase_view',   'English',  'Open in phase view');
 INSERT INTO txt VALUES ('implement', 		    'German',	'Implementieren');
 INSERT INTO txt VALUES ('implement', 		    'English',	'Implement');
 INSERT INTO txt VALUES ('implementer', 		    'German',	'Implementierer');
@@ -1353,10 +1542,32 @@ INSERT INTO txt VALUES ('successState',         'German',   'Status bei Erfolg')
 INSERT INTO txt VALUES ('successState',         'English',  'Success state');
 INSERT INTO txt VALUES ('errorState',           'German',   'Status bei Fehler');
 INSERT INTO txt VALUES ('errorState',           'English',  'Error state');
+INSERT INTO txt VALUES ('ifImportedState',      'German',   'Falls importiert Status');
+INSERT INTO txt VALUES ('ifImportedState',      'English',  'If imported state');
+INSERT INTO txt VALUES ('ifNotImportedState',   'German',   'Falls nicht importiert Status');
+INSERT INTO txt VALUES ('ifNotImportedState',   'English',  'If not imported state');
+INSERT INTO txt VALUES ('remain_in_state',      'German',   'Im Status bleiben');
+INSERT INTO txt VALUES ('remain_in_state',      'English',  'Remain in state');
+INSERT INTO txt VALUES ('timeout_minutes',      'German',   'Zeit&uuml;berschreitung nach (Minuten)');
+INSERT INTO txt VALUES ('timeout_minutes',      'English',  'Timeout after (minutes)');
+INSERT INTO txt VALUES ('auto_promote_timeout', 'German',   'Zeit&uuml;berschreitung: seit {1} l&auml;nger als {0} Minuten im Status, daher in den Status bei Fehler verschoben.');
+INSERT INTO txt VALUES ('auto_promote_timeout', 'English',  'Timeout: in the state since {1} for more than {0} minutes, therefore moved into the error state.');
+INSERT INTO txt VALUES ('rollout_check_ok',     'German',   'Rollout-Pr&uuml;fung erfolgreich: alle beteiligten Managements wurden nach Abschluss der Implementierung ({0}) importiert: {1}');
+INSERT INTO txt VALUES ('rollout_check_ok',     'English',  'Rollout check successful: all involved managements were imported after the implementation was completed ({0}): {1}');
+INSERT INTO txt VALUES ('rollout_check_ok_no_mgmt', 'German', 'Rollout-Pr&uuml;fung erfolgreich: das Ticket betrifft kein Management.');
+INSERT INTO txt VALUES ('rollout_check_ok_no_mgmt', 'English', 'Rollout check successful: the ticket does not involve any management.');
+INSERT INTO txt VALUES ('rollout_check_missing', 'German',  'Rollout-Pr&uuml;fung: f&uuml;r folgende Managements wurde noch kein nach Abschluss der Implementierung ({0}) gestarteter Import erfolgreich beendet: {1}');
+INSERT INTO txt VALUES ('rollout_check_missing', 'English', 'Rollout check: no import started after the implementation was completed ({0}) has finished successfully yet for: {1}');
+INSERT INTO txt VALUES ('ext_ticket_system_target_state', 'German',  'Antrags-Auftr&auml;ge an externes Ticketsystem bef&ouml;rdern auf');
+INSERT INTO txt VALUES ('ext_ticket_system_target_state', 'English', 'Promote request tasks of an external ticket system to');
+INSERT INTO txt VALUES ('impl_lowest_input_state', 'German',  'Niedrigster Eingangsstatus der Implementierung');
+INSERT INTO txt VALUES ('impl_lowest_input_state', 'English', 'Lowest input state of the implementation');
 INSERT INTO txt VALUES ('checkResultLabel',     'German',   'Pr&uuml;fergebnis-Label');
 INSERT INTO txt VALUES ('checkResultLabel',     'English',  'Check result label');
 INSERT INTO txt VALUES ('PolicyCheck',          'German',   'Policy-Pr&uuml;fung');
 INSERT INTO txt VALUES ('PolicyCheck',          'English',  'Policy Check');
+INSERT INTO txt VALUES ('RolloutCheck',         'German',   'Rollout-Pr&uuml;fung');
+INSERT INTO txt VALUES ('RolloutCheck',         'English',  'Rollout Check');
 INSERT INTO txt VALUES ('free_text', 			'German', 	'Freitext');
 INSERT INTO txt VALUES ('free_text', 			'English', 	'Free Text');
 INSERT INTO txt VALUES ('back_to_ticket', 		'German', 	'Zur&uuml;ck zum Ticket');
@@ -1373,6 +1584,8 @@ INSERT INTO txt VALUES ('path_analysis',		'German', 	'Pfadanalyse');
 INSERT INTO txt VALUES ('path_analysis',		'English', 	'Path analysis');
 INSERT INTO txt VALUES ('all_my_owners',		'German', 	'Alle meine Eigent&uuml;mer');
 INSERT INTO txt VALUES ('all_my_owners',		'English', 	'All my owners');
+INSERT INTO txt VALUES ('workflow_without_owner', 'German', 'Ohne Eigent&uuml;mer');
+INSERT INTO txt VALUES ('workflow_without_owner', 'English', 'Without owner');
 INSERT INTO txt VALUES ('assigned_to_me',		'German', 	'Mir zugeordnet');
 INSERT INTO txt VALUES ('assigned_to_me',		'English', 	'Assigned to me');
 INSERT INTO txt VALUES ('select_owner',         'German',   'Eigent&uuml;mer ausw&auml;hlen');
@@ -1391,6 +1604,8 @@ INSERT INTO txt VALUES ('network_group',		'German', 	'Netzwerkgruppe');
 INSERT INTO txt VALUES ('network_group',		'English', 	'Network Group');
 INSERT INTO txt VALUES ('service_group',		'German', 	'Servicegruppe');
 INSERT INTO txt VALUES ('service_group',		'English', 	'Service Group');
+INSERT INTO txt VALUES ('time_restriction',     'German', 	'Zeitbeschr&auml;nkung');
+INSERT INTO txt VALUES ('time_restriction',	    'English', 	'Time restriction');
 
 -- network analysis
 INSERT INTO txt VALUES ('network_analysis', 	'German',	'Netzanalyse');
@@ -1593,16 +1808,6 @@ INSERT INTO txt VALUES ('save_service', 	    'German',	'Dienst speichern');
 INSERT INTO txt VALUES ('save_service', 	    'English',	'Save Service');
 INSERT INTO txt VALUES ('delete_service', 	    'German',	'Dienst l&ouml;schen');
 INSERT INTO txt VALUES ('delete_service', 	    'English',	'Delete Service');
-INSERT INTO txt VALUES ('ext_ticket_system_type','German',	'Typ des externen Ticketing Systems');
-INSERT INTO txt VALUES ('ext_ticket_system_type','English',	'Type of external ticketing system');
-INSERT INTO txt VALUES ('ext_ticket_url', 	    'German',	'URL des externen Ticketing Systems');
-INSERT INTO txt VALUES ('ext_ticket_url', 	    'English',	'URL of external ticketing system');
-INSERT INTO txt VALUES ('response_timeout', 	'German',	'Antwort Timeout (Sekunden)');
-INSERT INTO txt VALUES ('response_timeout', 	'English',	'Response Timeout (Seconds)');
-INSERT INTO txt VALUES ('max_attempts', 	    'German',	'Max Versuche');
-INSERT INTO txt VALUES ('max_attempts', 	    'English',	'Max Attempts');
-INSERT INTO txt VALUES ('cycles_between', 	    'German',	'Zyklen zwischen Versuchen');
-INSERT INTO txt VALUES ('cycles_between', 	    'English',	'Cycles between attempts');
 INSERT INTO txt VALUES ('ext_ticket_template', 	'German',	'Template Ticket-Text');
 INSERT INTO txt VALUES ('ext_ticket_template', 	'English',	'Template ticket text');
 INSERT INTO txt VALUES ('ext_task_template', 	'German',	'Template Aufgabentext');
@@ -1621,191 +1826,6 @@ INSERT INTO txt VALUES ('ext_icmp_template',    'German',	'Template ICMP');
 INSERT INTO txt VALUES ('ext_icmp_template',    'English',	'Template ICMP');
 INSERT INTO txt VALUES ('ext_ip_protocol_template','German','Template Ip-Protokoll');
 INSERT INTO txt VALUES ('ext_ip_protocol_template','English','Template Ip Protocol');
-INSERT INTO txt VALUES ('ext_ticket_template_ph_mgm', 'German',  'Beispiel: @@TASKS@@');
-INSERT INTO txt VALUES ('ext_ticket_template_ph_mgm', 'English', 'Example: @@TASKS@@');
-INSERT INTO txt VALUES ('ext_task_template_ph_mgm', 'German',  'Beispiel: {"name":"@@GROUPNAME@@","members":@@MEMBERS@@,"comments":"@@REASON@@"}');
-INSERT INTO txt VALUES ('ext_task_template_ph_mgm', 'English', 'Example: {"name":"@@GROUPNAME@@","members":@@MEMBERS@@,"comments":"@@REASON@@"}');
-INSERT INTO txt VALUES ('ext_ticket_template_ph','German',	'Ticket Template im JSON-Format, Bspw. f&uuml;r Tufin Secure Change:
-{
-    "ticket": {
-        "subject": "@@TICKET_SUBJECT@@",
-        "priority": "@@PRIORITY@@",
-        "requester": "@@ONBEHALF@@",
-        "domain_name": "",
-        "workflow": {
-            "name": "@@WORKFLOW_NAME@@"
-        },
-        "steps": {
-            "step": [
-                {
-                    "name": "Erfassung des Antrags",
-                    "tasks": {
-                        "task": {
-                            "fields": {
-                                "field": [
-                                        @@TASKS@@
-                                ]
-                            }
-                        }
-                    }
-                }
-            ]
-        }
-    }
-}
-');
-INSERT INTO txt VALUES ('ext_ticket_template_ph','English',	'Ticket Template in JSON format, e. g.  for Tufin Secure Change:
-{
-    "ticket": {
-        "subject": "@@TICKET_SUBJECT@@",
-        "priority": "@@PRIORITY@@",
-        "requester": "@@ONBEHALF@@",
-        "domain_name": "",
-        "workflow": {
-            "name": "@@WORKFLOW_NAME@@"
-        },
-        "steps": {
-            "step": [
-                {
-                    "name": "Request creation",
-                    "tasks": {
-                        "task": {
-                            "fields": {
-                                "field": [
-                                        @@TASKS@@
-                                ]
-                            }
-                        }
-                    }
-                }
-            ]
-        }
-    }
-}');
-INSERT INTO txt VALUES ('ext_task_template_ph',  'German',	'Template Text je Verbindung, f&uuml;r Tufin Secure Change etwa:
-    {
-        "@xsi.type": "multi_access_request",
-        "name": "Gew&uuml;nschter Zugang",
-        "read_only": false,
-        "access_request": {
-            "order": "AR1",
-            "verifier_result": {
-                "status": "not run"
-            },
-            "use_topology": true,
-            "targets": {
-                "target": {
-                    "@type": "ANY"
-                }
-            },
-            "users": {
-                "user": @@USERS@@
-            },
-            "sources": {
-                "source": @@SOURCES@@
-            },
-            "destinations": {
-                "destination": @@DESTINATIONS@@
-            },
-            "services": {
-                "service": @@SERVICES@@
-            },
-            "action": "@@ACTION@@",
-            "labels": ""
-        }
-    },
-    {
-        "@xsi.type": "text_area",
-        "name": "Grund f&uuml;r den Antrag",
-        "read_only": false,
-        "text": "@@REASON@@"
-    },
-    {
-        "@xsi.type": "drop_down_list",
-        "name": "Regel Log aktivieren?",
-        "selection": "@@LOGGING@@"
-    },
-    {
-        "@xsi.type": "date",
-        "name": "Regel befristen bis:"
-    },
-    {
-        "@xsi.type": "text_field",
-        "name": "Anwendungs-ID",
-        "text": "@@APPID@@"
-    },
-    {
-        "@xsi.type": "checkbox",
-        "name": "Die ben&ouml;tigte Kommunikationsverbindung ist im Kommunikationsprofil nach IT-Sicherheitsstandard hinterlegt",
-        "value":  @@COM_DOCUMENTED@@
-    },
-    {
-        "@xsi.type": "drop_down_list",
-        "name": "Expertenmodus: Exakt wie beantragt implementieren (Designervorschlag ignorieren)",
-        "selection": "Nein"
-    }');
-INSERT INTO txt VALUES ('ext_task_template_ph', 'English',	'Template text for each connection; e.g. for Tufin Secure Change:
-    {
-        "@xsi.type": "multi_access_request",
-        "name": "Required access",
-        "read_only": false,
-        "access_request": {
-            "order": "AR1",
-            "verifier_result": {
-                "status": "not run"
-            },
-            "use_topology": true,
-            "targets": {
-                "target": {
-                    "@type": "ANY"
-                }
-            },
-            "users": {
-                "user": @@USERS@@
-            },
-            "sources": {
-                "source": @@SOURCES@@
-            },
-            "destinations": {
-                "destination": @@DESTINATIONS@@
-            },
-            "services": {
-                "service": @@SERVICES@@
-            },
-            "action": "@@ACTION@@",
-            "labels": ""
-        }
-    },
-    {
-        "@xsi.type": "text_area",
-        "name": "Reason for the connection request",
-        "read_only": false,
-        "text": "@@REASON@@"
-    },
-    {
-        "@xsi.type": "drop_down_list",
-        "name": "Activate logging?",
-        "selection": "@@LOGGING@@"
-    },
-    {
-        "@xsi.type": "date",
-        "name": "Rule termination date:"
-    },
-    {
-        "@xsi.type": "text_field",
-        "name": "Application ID",
-        "text": "@@APPID@@"
-    },
-    {
-        "@xsi.type": "checkbox",
-        "name": "Connection defined in application security documentation",
-        "value":  @@COM_DOCUMENTED@@
-    },
-    {
-        "@xsi.type": "drop_down_list",
-        "name": "Expert mode?",
-        "selection": "Nein"
-    }');
 
 INSERT INTO txt VALUES ('area', 	            'German',	'Area');
 INSERT INTO txt VALUES ('area', 	            'English',	'Area');
@@ -1897,12 +1917,10 @@ INSERT INTO txt VALUES ('all_implemented',      'German', 	'Alles implementiert'
 INSERT INTO txt VALUES ('all_implemented',      'English', 	'All implemented');
 INSERT INTO txt VALUES ('rejections',           'German', 	'Ablehnungen');
 INSERT INTO txt VALUES ('rejections',           'English', 	'Rejections');
-INSERT INTO txt VALUES ('ext_ticket_auth',      'German', 	'Authorization-Header-String');
-INSERT INTO txt VALUES ('ext_ticket_auth',      'English', 	'Authorization header string');
-INSERT INTO txt VALUES ('ext_ticket_lookup_id', 'German', 	'Externe Nutzer Id ermitteln');
-INSERT INTO txt VALUES ('ext_ticket_lookup_id', 'English', 	'Lookup external user Id');
 INSERT INTO txt VALUES ('ext_ticket_number',    'German', 	'Externe Ticket-Nummer');
 INSERT INTO txt VALUES ('ext_ticket_number',    'English', 	'External ticket number');
+INSERT INTO txt VALUES ('ticket_task_ids',      'German', 	'Ticket-/Aufgaben-Ids');
+INSERT INTO txt VALUES ('ticket_task_ids',      'English', 	'Ticket/task IDs');
 INSERT INTO txt VALUES ('changed_by',		    'German', 	'Ge&auml;ndert von');
 INSERT INTO txt VALUES ('changed_by',		    'English', 	'Changed by');
 INSERT INTO txt VALUES ('object_id',            'German', 	'Objekt-Id');
@@ -1915,6 +1933,8 @@ INSERT INTO txt VALUES ('special_user_areas',   'German', 	'Netzwerkareas f&uuml
 INSERT INTO txt VALUES ('special_user_areas',   'English', 	'Network Areas for Users');
 INSERT INTO txt VALUES ('updatable_obj_areas', 'German', 	'Netzwerkareas f&uuml;r Updatable Objects');
 INSERT INTO txt VALUES ('updatable_obj_areas', 'English', 	'Network Areas for Updatable Objects');
+INSERT INTO txt VALUES ('com_svc_excluded_areas', 'German', 	'Netzwerkareas nicht in Common Services');
+INSERT INTO txt VALUES ('com_svc_excluded_areas', 'English', 	'Network Areas excluded from Common Services');
 INSERT INTO txt VALUES ('search_interface',     'German', 	'Schnittstelle suchen');
 INSERT INTO txt VALUES ('search_interface',     'English', 	'Search Interface');
 INSERT INTO txt VALUES ('used_interface',       'German', 	'Genutzte Schnittstelle');
@@ -1959,6 +1979,8 @@ INSERT INTO txt VALUES ('send_email',           'German', 	'Email senden');
 INSERT INTO txt VALUES ('send_email',           'English', 	'Send email');
 INSERT INTO txt VALUES ('from_ticket',          'German',   'Von Ticket');
 INSERT INTO txt VALUES ('from_ticket',          'English',  'From Ticket');
+INSERT INTO txt VALUES ('flow_database',        'German',   'Flow-Datenbank');
+INSERT INTO txt VALUES ('flow_database',        'English',  'Flow database');
 INSERT INTO txt VALUES ('display_ticket', 		'German',	'Antrag darstellen');
 INSERT INTO txt VALUES ('display_ticket', 	    'English',	'Display Ticket');
 INSERT INTO txt VALUES ('edit_ticket', 		    'German',	'Antrag bearbeiten');
@@ -1993,6 +2015,8 @@ INSERT INTO txt VALUES ('other_filters',		'German', 	'Weitere Filter');
 INSERT INTO txt VALUES ('other_filters',	    'English', 	'Other filters');
 INSERT INTO txt VALUES ('rule_filters',		    'German', 	'Regel-Filter');
 INSERT INTO txt VALUES ('rule_filters',			'English', 	'Rule Filters');
+INSERT INTO txt VALUES ('rule_last_hits',		'German', 	'Letzte Regeltreffer');
+INSERT INTO txt VALUES ('rule_last_hits',		'English', 	'Rule Last Hits');
 INSERT INTO txt VALUES ('variance_filters',		'German', 	'Soll-Ist-Filter');
 INSERT INTO txt VALUES ('variance_filters',	    'English', 	'Variance Filters');
 INSERT INTO txt VALUES ('match_source',			'German', 	'in Quelle');
@@ -2055,6 +2079,12 @@ INSERT INTO txt VALUES ('members_to_add',       'German',   'Hinzuzuf&uuml;gende
 INSERT INTO txt VALUES ('members_to_add',       'English',  'Members to add');
 INSERT INTO txt VALUES ('members_to_remove',    'German',   'Zu entfernende Mitglieder');
 INSERT INTO txt VALUES ('members_to_remove',    'English',  'Members to remove');
+INSERT INTO txt VALUES ('unchanged',            'German',   'Unver&auml;ndert');
+INSERT INTO txt VALUES ('unchanged',            'English',  'Unchanged');
+INSERT INTO txt VALUES ('add_member',           'German',   'Mitglied hinzuf&uuml;gen');
+INSERT INTO txt VALUES ('add_member',           'English',  'Add Member');
+INSERT INTO txt VALUES ('remove_member',        'German',   'Mitglied entfernen');
+INSERT INTO txt VALUES ('remove_member',        'English',  'Remove Member');
 INSERT INTO txt VALUES ('add_members',          'German',   ': Mitglieder hinzuf&uuml;gen');
 INSERT INTO txt VALUES ('add_members',          'English',  ': Add Members');
 INSERT INTO txt VALUES ('remove_members',       'German',   ': Mitglieder entfernen');
@@ -2089,6 +2119,20 @@ INSERT INTO txt VALUES ('new_app_zone',         'German',   'Neue AppZone: ');
 INSERT INTO txt VALUES ('new_app_zone',         'English',  'New AppZone: ');
 INSERT INTO txt VALUES ('update_app_zone',      'German',   'Ge&auml;nderte AppZone: ');
 INSERT INTO txt VALUES ('update_app_zone',      'English',  'Update AppZone: ');
+INSERT INTO txt VALUES ('new_nw_area_label',    'German',   'Neue NetworkArea: ');
+INSERT INTO txt VALUES ('new_nw_area_label',    'English',  'New NetworkArea: ');
+INSERT INTO txt VALUES ('update_nw_area_label', 'German',   'Ge&auml;nderte NetworkArea: ');
+INSERT INTO txt VALUES ('update_nw_area_label', 'English',  'Update NetworkArea: ');
+INSERT INTO txt VALUES ('new_app_label',        'German',   'Neues App-Label: ');
+INSERT INTO txt VALUES ('new_app_label',        'English',  'New App label: ');
+INSERT INTO txt VALUES ('update_app_label',     'German',   'Ge&auml;ndertes App-Label: ');
+INSERT INTO txt VALUES ('update_app_label',     'English',  'Update App label: ');
+INSERT INTO txt VALUES ('delete_app_label',     'German',   'App-Label l&ouml;schen: ');
+INSERT INTO txt VALUES ('delete_app_label',     'English',  'Delete App label: ');
+INSERT INTO txt VALUES ('delete_obsolete_label', 'German',  'Veraltetes Label l&ouml;schen: ');
+INSERT INTO txt VALUES ('delete_obsolete_label', 'English', 'Delete obsolete label: ');
+INSERT INTO txt VALUES ('rename_label',         'German',   'Label umbenennen: ');
+INSERT INTO txt VALUES ('rename_label',         'English',  'Rename label: ');
 INSERT INTO txt VALUES ('nwareachange_clear_app_servers',   'German',   'Sind Sie sicher, dass Sie die Netzwerk Area wechseln wollen?<br><br>Es werden alle hinzugef&uuml;gten App Server entfernt!');
 INSERT INTO txt VALUES ('nwareachange_clear_app_servers',   'English',  'Are you sure you want to change the network area?<br><br>All added app servers will be removed!');
 INSERT INTO txt VALUES ('lookup',               'German',   'Nachschlagen');
@@ -2131,6 +2175,18 @@ INSERT INTO txt VALUES ('last_requested',		'German', 	'Letzte Beantragung');
 INSERT INTO txt VALUES ('last_requested',		'English', 	'Last Requested');
 INSERT INTO txt VALUES ('permitted_owners',		'German', 	'Berechtigte Applikationen');
 INSERT INTO txt VALUES ('permitted_owners',		'English', 	'Permitted Applications');
+INSERT INTO txt VALUES ('ai_check_reason',      'German', 	'Begr&uuml;ndung mit KI pr&uuml;fen');
+INSERT INTO txt VALUES ('ai_check_reason',      'English', 	'Check Reason with AI');
+INSERT INTO txt VALUES ('ai_checking',          'German', 	'KI pr&uuml;ft...');
+INSERT INTO txt VALUES ('ai_checking',          'English', 	'AI is checking...');
+INSERT INTO txt VALUES ('ai_verdict_genuine',   'German', 	'Stichhaltig');
+INSERT INTO txt VALUES ('ai_verdict_genuine',   'English', 	'Genuine');
+INSERT INTO txt VALUES ('ai_verdict_insufficient', 'German', 'Unzureichend');
+INSERT INTO txt VALUES ('ai_verdict_insufficient', 'English', 'Insufficient');
+INSERT INTO txt VALUES ('ai_verdict_not_genuine', 'German', 	'Nicht stichhaltig');
+INSERT INTO txt VALUES ('ai_verdict_not_genuine', 'English', 	'Not Genuine');
+INSERT INTO txt VALUES ('ai_verdict_unknown',   'German', 	'Ohne Bewertung');
+INSERT INTO txt VALUES ('ai_verdict_unknown',   'English', 	'No Verdict');
 
 -- compliance
 INSERT INTO txt VALUES ('compliance',			'German', 	'Compliance');
@@ -2255,6 +2311,12 @@ INSERT INTO txt VALUES ('assess_broadcast',     'German',   'Netzwerkobjekte in 
 INSERT INTO txt VALUES ('assess_broadcast',     'English',  'Network objects in source or destination with 255.255.255.255/32');
 INSERT INTO txt VALUES ('assess_no_matching_zone', 'German',   'Netzwerkobjekte in Quelle oder Ziel ohne zuordenbare Netzwerkzone');
 INSERT INTO txt VALUES ('assess_no_matching_zone', 'English',  'Network objects in source or destination without an assignable network zone');
+INSERT INTO txt VALUES ('assess_invalid_ip',    'German',   'Netzwerkobjekte in Quelle oder Ziel mit nicht auswertbarer IP-Adresse');
+INSERT INTO txt VALUES ('assess_invalid_ip',    'English',  'Network objects in source or destination with an IP address that cannot be parsed');
+INSERT INTO txt VALUES ('assess_criterion_failed', 'German', 'Kriterium konnte nicht ausgewertet werden');
+INSERT INTO txt VALUES ('assess_criterion_failed', 'English', 'Criterion could not be evaluated');
+INSERT INTO txt VALUES ('assess_criterion_invalid', 'German', 'Kriterium hat einen ung&uuml;ltigen oder leeren Inhalt');
+INSERT INTO txt VALUES ('assess_criterion_invalid', 'English', 'Criterion has invalid or empty content');
 
 -- settings
 INSERT INTO txt VALUES ('devices',				'German', 	'Ger&auml;te');
@@ -2333,30 +2395,6 @@ INSERT INTO txt VALUES ('move_up',			'German', 	'Nach oben');
 INSERT INTO txt VALUES ('move_up',			'English', 	'Move up');
 INSERT INTO txt VALUES ('move_down',			'German', 	'Nach unten');
 INSERT INTO txt VALUES ('move_down',			'English', 	'Move down');
-INSERT INTO txt VALUES ('H5016',				'German', 	'Diese Seite zeigt den Flow-Netzwerkobjekt-Katalog und die dazu passenden Werkzeuge zur Bereinigung und Pflege.');
-INSERT INTO txt VALUES ('H5016',				'English', 	'This page shows the flow network object catalog and the matching tools for cleanup and maintenance.');
-INSERT INTO txt VALUES ('H5017',				'German', 	'Im Katalog werden Flow-Netzwerkobjekte, doppelte Zuordnungen und benutzerdefinierte Netzwerkobjekte zusammengefasst.');
-INSERT INTO txt VALUES ('H5017',				'English', 	'The catalog brings flow network objects, duplicate mappings, and custom network objects together in one place.');
-INSERT INTO txt VALUES ('H5018',				'German', 	'Verwenden Sie die Seite, um Namensquellen zu setzen, Konflikte zu l&ouml;sen und bei Bedarf einzelne Zuordnungen manuell anzulegen.');
-INSERT INTO txt VALUES ('H5018',				'English', 	'Use the page to set naming sources, resolve conflicts, and create individual mappings manually when needed.');
-INSERT INTO txt VALUES ('H5020',				'German', 	'Die Neuberechnung der Flow-Namen ber&uuml;cksichtigt Netzwerkobjekte, Netzwerkgruppen, Serviceobjekte, Servicegruppen und Zeitobjekte anhand der gew&auml;hlten Management-Reihenfolge.');
-INSERT INTO txt VALUES ('H5020',				'English', 	'Flow name recalculation applies the selected management ranking to network objects, network groups, service objects, service groups, and time objects.');
-INSERT INTO txt VALUES ('H5019',				'German', 	'Die Seite enth&auml;lt au&szlig;erdem einen gef&auml;hrlichen Reset f&uuml;r die komplette Flow-Datenbank, der nur vor einer vollst&auml;ndigen Neu-Synchronisation verwendet werden sollte.');
-INSERT INTO txt VALUES ('H5019',				'English', 	'The page also includes a dangerous reset for the complete flow database, which should only be used before a full re-synchronization.');
-INSERT INTO txt VALUES ('H5025',				'German', 	'Bei doppelten Zuordnungen werden im Katalog und im Auswahldialog die technischen Details des Flow-Objekts angezeigt. In der Katalogansicht wird die Liste bei vielen Eintr&auml;gen gek&uuml;rzt und mit einem Hinweis auf weitere Objekte erg&auml;nzt.');
-INSERT INTO txt VALUES ('H5025',				'English', 	'For duplicate mappings, the catalog and resolver dialog also show the technical details of the flow object. In the catalog view, long lists are shortened and finished with a note about additional objects.');
-INSERT INTO txt VALUES ('H5026',				'German', 	'Die Zonen-Gruppen-Erkennung legt fest, welche Flow-Netzwerkgruppen als Zonen gelten. Es k&ouml;nnen mehrere Muster kombiniert werden, jeweils mit Vergleichsart (Endet mit, Beginnt mit, Enth&auml;lt, Exakt) und optionaler Beachtung der Gro&szlig;- und Kleinschreibung. Eine Gruppe gilt als Zone, sobald ihr Name auf mindestens ein Muster passt. Die Muster werden vom REST-Endpunkt <code>flow/getAddressGroups</code> mit <code>option.separateZoneGroups=true</code> ausgewertet. Muster ohne Wert und doppelte Muster werden beim Speichern abgelehnt.');
-INSERT INTO txt VALUES ('H5026',				'English', 	'Zone group detection defines which flow network groups count as zones. Multiple patterns can be combined, each with a match type (suffix, prefix, contains, exact) and optional case sensitivity. A group is a zone as soon as its name matches at least one pattern. The patterns are evaluated by the REST endpoint <code>flow/getAddressGroups</code> with <code>option.separateZoneGroups=true</code>. Patterns without a value and duplicate patterns are rejected when saving.');
-INSERT INTO txt VALUES ('H5027',				'German', 	'&Uuml;ber das Suchfeld oberhalb der Navigation k&ouml;nnen die Einstellungsseiten gefiltert werden. Gesucht wird in den angezeigten Bezeichnungen der Kapitel und Seiten, Gro&szlig;- und Kleinschreibung sowie Umlaute werden dabei ignoriert. Passt ein Kapitelname, werden alle Seiten dieses Kapitels angezeigt. Seiten, f&uuml;r die die eigene Rolle keine Berechtigung hat, bleiben auch bei einem Treffer ausgeblendet, ebenso Kapitel ohne sichtbare Seiten.');
-INSERT INTO txt VALUES ('H5027',				'English', 	'The search field above the navigation filters the settings pages. It matches the displayed labels of the chapters and pages, ignoring case and diacritics. When a chapter name matches, all pages of that chapter are shown. Pages the own role is not permitted to see stay hidden even when they match, and so do chapters without any visible page.');
-INSERT INTO txt VALUES ('H5021',				'German', 	'Diese Seite verwaltet Flow-Netzwerkgruppen und zeigt die doppelten Zuordnungen der zugrunde liegenden Netzwerkobjekte.');
-INSERT INTO txt VALUES ('H5021',				'English', 	'This page manages flow network groups and shows duplicate mappings for the underlying network objects.');
-INSERT INTO txt VALUES ('H5022',				'German', 	'Diese Seite verwaltet Flow-Serviceobjekte, zeigt doppelte Zuordnungen der zugrunde liegenden Services und erlaubt das Anlegen eigener Serviceobjekte. Beim Anlegen eines eigenen Objekts k&ouml;nnen Management-Zuordnungen wieder abgew&auml;hlt werden; angezeigt werden nur noch nicht zugeordnete protokollbasierte Services ohne Port.');
-INSERT INTO txt VALUES ('H5022',				'English', 	'This page manages flow service objects, shows duplicate mappings for the underlying services, and allows creating custom service objects. Management selections can be cleared again; the dialog now only offers unmapped protocol-based services without a port.');
-INSERT INTO txt VALUES ('H5023',				'German', 	'Diese Seite verwaltet Flow-Dienstgruppen und zeigt die doppelten Zuordnungen der zugrunde liegenden Services.');
-INSERT INTO txt VALUES ('H5023',				'English', 	'This page manages flow service groups and shows duplicate mappings for the underlying services.');
-INSERT INTO txt VALUES ('H5024',				'German', 	'Diese Seite verwaltet Flow-Zeitobjekte und zeigt die doppelten Zuordnungen der zugrunde liegenden Zeitobjekte.');
-INSERT INTO txt VALUES ('H5024',				'English', 	'This page manages flow time objects and shows duplicate mappings for the underlying time objects.');
 INSERT INTO txt VALUES ('gateways',		    	'German', 	'Gateways');
 INSERT INTO txt VALUES ('gateways',		    	'English', 	'Gateways');
 INSERT INTO txt VALUES ('network_topology',	    'German', 	'Netzwerk Topologie');
@@ -2395,12 +2433,74 @@ INSERT INTO txt VALUES ('password_policy',      'German', 	'Passworteinstellunge
 INSERT INTO txt VALUES ('password_policy',      'English', 	'Password Policy');
 INSERT INTO txt VALUES ('email_settings',       'German', 	'Email-Einstellungen');
 INSERT INTO txt VALUES ('email_settings',       'English', 	'Email settings');
+INSERT INTO txt VALUES ('ai_settings',          'German', 	'KI-Einstellungen');
+INSERT INTO txt VALUES ('ai_settings',          'English', 	'AI Settings');
+INSERT INTO txt VALUES ('ai_provider',          'German', 	'KI-Anbieter');
+INSERT INTO txt VALUES ('ai_provider',          'English', 	'AI provider');
+INSERT INTO txt VALUES ('ai_model',             'German', 	'Modell');
+INSERT INTO txt VALUES ('ai_model',             'English', 	'Model');
+INSERT INTO txt VALUES ('ai_endpoint',          'German', 	'Endpunkt-URL');
+INSERT INTO txt VALUES ('ai_endpoint',          'English', 	'Endpoint URL');
+INSERT INTO txt VALUES ('ai_auth_method',       'German', 	'Authentifizierung');
+INSERT INTO txt VALUES ('ai_auth_method',       'English', 	'Authentication');
+INSERT INTO txt VALUES ('ai_auth_api_key',      'German', 	'API-Schl&uuml;ssel');
+INSERT INTO txt VALUES ('ai_auth_api_key',      'English', 	'API key');
+INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'German', 'OAuth 2.0 (Client Credentials)');
+INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'English', 'OAuth 2.0 (client credentials)');
+INSERT INTO txt VALUES ('ai_token_url',         'German', 	'Token-URL');
+INSERT INTO txt VALUES ('ai_token_url',         'English', 	'Token URL');
+INSERT INTO txt VALUES ('ai_credential',        'German', 	'Zugangsdaten');
+INSERT INTO txt VALUES ('ai_credential',        'English', 	'Credential');
+INSERT INTO txt VALUES ('ai_custom_headers',    'German', 	'Zus&auml;tzliche HTTP-Header');
+INSERT INTO txt VALUES ('ai_custom_headers',    'English', 	'Additional HTTP headers');
+INSERT INTO txt VALUES ('ai_context_window_tokens', 'German', 'Kontextfenster (Tokens)');
+INSERT INTO txt VALUES ('ai_context_window_tokens', 'English', 'Context window (tokens)');
+INSERT INTO txt VALUES ('ai_max_output_tokens', 'German', 	'Max. Ausgabe-Tokens');
+INSERT INTO txt VALUES ('ai_max_output_tokens', 'English', 	'Max. output tokens');
+INSERT INTO txt VALUES ('ai_request_timeout',   'German', 	'Zeitlimit pro Anfrage (Sekunden)');
+INSERT INTO txt VALUES ('ai_request_timeout',   'English', 	'Request timeout (seconds)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'German', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_chat_completions', 'English', 'OpenAI (Chat Completions)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'German', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_provider_openai_responses', 'English', 'OpenAI (Responses)');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'German', 	'Denkaufwand');
+INSERT INTO txt VALUES ('ai_reasoning_effort',  'English', 	'Reasoning effort');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'German', 'Anbieter-Standard');
+INSERT INTO txt VALUES ('ai_reasoning_provider_default', 'English', 'Provider default');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'German', 	'Kein (none)');
+INSERT INTO txt VALUES ('ai_reasoning_none',    'English', 	'None (none)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'German', 	'Niedrig (low)');
+INSERT INTO txt VALUES ('ai_reasoning_low',     'English', 	'Low (low)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'German', 	'Mittel (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_medium',  'English', 	'Medium (medium)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'German', 	'Hoch (high)');
+INSERT INTO txt VALUES ('ai_reasoning_high',    'English', 	'High (high)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'German', 'Sehr hoch (xhigh)');
+INSERT INTO txt VALUES ('ai_reasoning_extra_high', 'English', 'Extra high (xhigh)');
+INSERT INTO txt VALUES ('ai_functions',         'German', 	'KI-Funktionen');
+INSERT INTO txt VALUES ('ai_functions',         'English', 	'AI functions');
+INSERT INTO txt VALUES ('ai_chat',              'German', 	'KI-Chat');
+INSERT INTO txt VALUES ('ai_chat',              'English', 	'AI chat');
+INSERT INTO txt VALUES ('ai_reason_check',      'German', 	'KI-Pr&uuml;fung der Begr&uuml;ndung');
+INSERT INTO txt VALUES ('ai_reason_check',      'English', 	'AI check of reason');
+INSERT INTO txt VALUES ('ai_agent_loop',        'German', 	'Agentenschleife');
+INSERT INTO txt VALUES ('ai_agent_loop',        'English', 	'Agent loop');
+INSERT INTO txt VALUES ('ai_max_iterations',    'German', 	'Max. Modellanfragen pro Frage');
+INSERT INTO txt VALUES ('ai_max_iterations',    'English', 	'Max. model requests per turn');
+INSERT INTO txt VALUES ('ai_max_consecutive_errors', 'German', 'Max. Werkzeugfehler in Folge');
+INSERT INTO txt VALUES ('ai_max_consecutive_errors', 'English', 'Max. consecutive tool errors');
+INSERT INTO txt VALUES ('ai_compaction_reserve_tokens', 'German', 'Reserve f&uuml;r Verlaufsverdichtung (Tokens)');
+INSERT INTO txt VALUES ('ai_compaction_reserve_tokens', 'English', 'Compaction reserve (tokens)');
+INSERT INTO txt VALUES ('save_ai_settings',     'German', 	'KI-Einstellungen speichern');
+INSERT INTO txt VALUES ('save_ai_settings',     'English', 	'Save AI settings');
 INSERT INTO txt VALUES ('importer_settings',    'German', 	'FW-Importer-Einstellungen');
 INSERT INTO txt VALUES ('importer_settings',    'English', 	'FW Importer Settings');
 INSERT INTO txt VALUES ('change_trigger',       'German', 	'FW-&Auml;nderungstrigger-Einstellungen');
 INSERT INTO txt VALUES ('change_trigger',       'English', 	'FW Change Trigger Settings');
 INSERT INTO txt VALUES ('change_notification_sub','German', 'Einstellungen f&uuml;r Trigger von &Auml;nderungsbenachrichtigungen');
 INSERT INTO txt VALUES ('change_notification_sub','English','Change Notification Event Trigger Settings');
+INSERT INTO txt VALUES ('nat_change_notification_sub','German', 'Einstellungen f&uuml;r Benachrichtigungen &uuml;ber NAT-Regel&auml;nderungen');
+INSERT INTO txt VALUES ('nat_change_notification_sub','English','NAT Rule Change Notification Settings');
 INSERT INTO txt VALUES ('owner_mapping',        'German',   'Eigent&uuml;merzuordnung');
 INSERT INTO txt VALUES ('owner_mapping',        'English',  'Owner Mapping');
 INSERT INTO txt VALUES ('custom_field_Owner_key',     'German',   'Custom-Feld-Eigent&uuml;mer-Schl&uuml;ssel');
@@ -2497,6 +2597,8 @@ INSERT INTO txt VALUES ('edit_credential',      'German', 	'Login-Daten bearbeit
 INSERT INTO txt VALUES ('edit_credential',      'English', 	'Edit credentials');
 INSERT INTO txt VALUES ('delete_credential',    'German', 	'Login-Daten l&ouml;schen');
 INSERT INTO txt VALUES ('delete_credential',    'English', 	'Delete credentials');
+INSERT INTO txt VALUES ('save_credential',      'German', 	'Login-Daten speichern');
+INSERT INTO txt VALUES ('save_credential',      'English', 	'Save credentials');
 INSERT INTO txt VALUES ('host',                 'German', 	'Host');
 INSERT INTO txt VALUES ('host',                 'English', 	'Host');
 INSERT INTO txt VALUES ('hostname',             'German', 	'Hostname');
@@ -2505,10 +2607,6 @@ INSERT INTO txt VALUES ('port',                 'German', 	'Port');
 INSERT INTO txt VALUES ('port',                 'English', 	'Port');
 INSERT INTO txt VALUES ('config_path',          'German', 	'Domain');
 INSERT INTO txt VALUES ('config_path',          'English', 	'Domain');
-INSERT INTO txt VALUES ('cloud_client_id',      'German', 	'Cloud Client ID');
-INSERT INTO txt VALUES ('cloud_client_id',      'English', 	'Cloud Client ID');
-INSERT INTO txt VALUES ('cloud_client_secret',  'German', 	'Cloud Client Secret');
-INSERT INTO txt VALUES ('cloud_client_secret',  'English', 	'Cloud Client Secret');
 INSERT INTO txt VALUES ('cloud_sub_id',         'German', 	'Cloud Subscription ID');
 INSERT INTO txt VALUES ('cloud_sub_id',         'English', 	'Cloud Subscription ID');
 INSERT INTO txt VALUES ('cloud_tenant_id',      'German', 	'Cloud Tenant ID');
@@ -2519,8 +2617,6 @@ INSERT INTO txt VALUES ('domain_uid',           'German', 	'Domain UID');
 INSERT INTO txt VALUES ('domain_uid',           'English', 	'Domain UID');
 INSERT INTO txt VALUES ('super_manager',        'German', 	'Multi Domain Manager');
 INSERT INTO txt VALUES ('super_manager',        'English', 	'Multi Domain Manager');
-INSERT INTO txt VALUES ('importer_host',        'German', 	'Importer Host');
-INSERT INTO txt VALUES ('importer_host',        'English', 	'Importer Host');
 INSERT INTO txt VALUES ('import_disabled',      'German', 	'Import Deaktiviert');
 INSERT INTO txt VALUES ('import_disabled',      'English', 	'Import Disabled');
 INSERT INTO txt VALUES ('import_enabled',       'German', 	'Import Aktiviert');
@@ -2753,16 +2849,30 @@ INSERT INTO txt VALUES ('maxImportInterval',    'German', 	'Max erlaubtes Import
 INSERT INTO txt VALUES ('maxImportInterval',    'English', 	'Max import interval (in hours)');
 INSERT INTO txt VALUES ('importScriptTimeout',  'German', 	'Max Laufzeit von Importskripten (in Minuten)');
 INSERT INTO txt VALUES ('importScriptTimeout',  'English', 	'Max runtime of import scripts (in minutes)');
+INSERT INTO txt VALUES ('maxRestResponseObjectLimit', 'German', 'Max Objekte pro REST-API-Antwortseite');
+INSERT INTO txt VALUES ('maxRestResponseObjectLimit', 'English', 'Max objects per REST API response page');
 INSERT INTO txt VALUES ('importSleepTime',      'German', 	'Importintervall (in Sekunden)');
 INSERT INTO txt VALUES ('importSleepTime',      'English', 	'Import sleep time (in seconds)');
 INSERT INTO txt VALUES ('importCheckCertificates',      'German', 	'Zertifikate der Firewall-Verbindungen pr&uuml;fen');
 INSERT INTO txt VALUES ('importCheckCertificates',      'English', 	'Check certificates of firewall connections');
 INSERT INTO txt VALUES ('check_certificates',   'German', 	'Zertifikate pr&uuml;fen');
 INSERT INTO txt VALUES ('check_certificates',   'English', 	'Check certificates');
+INSERT INTO txt VALUES ('cert_check_firewalls',   'German', 	'Firewall-Verbindungen');
+INSERT INTO txt VALUES ('cert_check_firewalls',   'English', 	'Firewall connections');
+INSERT INTO txt VALUES ('cert_check_ticket_systems', 'German', 	'Externe Ticketsysteme');
+INSERT INTO txt VALUES ('cert_check_ticket_systems', 'English', 	'External ticket systems');
+INSERT INTO txt VALUES ('cert_check_email',       'German', 	'E-Mail-Server');
+INSERT INTO txt VALUES ('cert_check_email',       'English', 	'Email server');
 INSERT INTO txt VALUES ('importSuppressCertificateWarnings',      'German', 	'Zertifikatswarnungen unterdr&uuml;cken');
 INSERT INTO txt VALUES ('importSuppressCertificateWarnings',      'English', 	'Suppress certificate warnings');
 INSERT INTO txt VALUES ('fwApiElementsPerFetch','German', 	'FW API - Pro Abruf geholte Elemente');
 INSERT INTO txt VALUES ('fwApiElementsPerFetch','English', 	'FW API - Elements per fetch');
+INSERT INTO txt VALUES ('importSkipUnsupportedRules','German', 	'Nicht unterst&uuml;tzte Regeln &uuml;berspringen');
+INSERT INTO txt VALUES ('importSkipUnsupportedRules','English', 	'Skip unsupported rules');
+INSERT INTO txt VALUES ('importRuleHitsSleepTime','German', 	'Regeltreffer-Importintervall');
+INSERT INTO txt VALUES ('importRuleHitsSleepTime','English', 	'Rule hit import interval');
+INSERT INTO txt VALUES ('importRuleHitsStartAt','German', 	'Regeltreffer-Import Start');
+INSERT INTO txt VALUES ('importRuleHitsStartAt','English', 	'Rule hit import start');
 INSERT INTO txt VALUES ('impChangeNotifyRecipients','German', 	'Empf&auml;nger-Email-Adressen f&uuml;r &Auml;nderungen');
 INSERT INTO txt VALUES ('impChangeNotifyRecipients','English', 	'Recipient email addresses for change notifications');
 INSERT INTO txt VALUES ('impChangeNotifySubject',   'German', 	'Titel der &Auml;nderungsbenachrichtigung');
@@ -2787,6 +2897,8 @@ INSERT INTO txt VALUES ('externalRequestSleepTime','German','Externes Auftrags-I
 INSERT INTO txt VALUES ('externalRequestSleepTime','English','External Request sleep time (in seconds)');
 INSERT INTO txt VALUES ('externalRequestStartAt',  'German','Externer Auftrags-Start');
 INSERT INTO txt VALUES ('externalRequestStartAt',  'English','External Request start at');
+INSERT INTO txt VALUES ('whileSetActionSleepTime','German','Intervall der Aktionen &quot;Solange gesetzt&quot; (in Minuten)');
+INSERT INTO txt VALUES ('whileSetActionSleepTime','English','Interval of &quot;While set&quot; actions (in minutes)');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','German','Anzahl Wartezyklen');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','English','Number wait cycles');
 INSERT INTO txt VALUES ('autoDiscoverSleepTime','German', 	'Autodiscover-Intervall (in Stunden)');
@@ -2855,6 +2967,16 @@ INSERT INTO txt VALUES ('undefined',		    'German', 	'nicht definiert');
 INSERT INTO txt VALUES ('undefined',		    'English', 	'undefined');
 INSERT INTO txt VALUES ('reqAvailableTaskTypes','German', 	'Verf&uuml;gbare Auftragstypen');
 INSERT INTO txt VALUES ('reqAvailableTaskTypes','English', 	'Available Task Types');
+INSERT INTO txt VALUES ('reqTicketFieldVisibility','German', 	'Sichtbarkeit der Ticketfelder');
+INSERT INTO txt VALUES ('reqTicketFieldVisibility','English', 	'Ticket Field Visibility');
+INSERT INTO txt VALUES ('displayed_handlers_in_ticket_list','German', 	'Angezeigte Bearbeiter in der Ticketliste');
+INSERT INTO txt VALUES ('displayed_handlers_in_ticket_list','English', 	'Displayed handlers in ticket list');
+INSERT INTO txt VALUES ('current_handlers','German', 	'Aktuelle Bearbeiter');
+INSERT INTO txt VALUES ('current_handlers','English', 	'Current handlers');
+INSERT INTO txt VALUES ('reqAccessTaskFieldVisibility','German', 	'Sichtbarkeit der Zugriff-Aufgabenfelder');
+INSERT INTO txt VALUES ('reqAccessTaskFieldVisibility','English', 	'Access Task Field Visibility');
+INSERT INTO txt VALUES ('reqObjectTaskFieldVisibility','German', 	'Sichtbarkeit der Objekt- und Gruppen-Aufgabenfelder');
+INSERT INTO txt VALUES ('reqObjectTaskFieldVisibility','English', 	'Object and Group Task Field Visibility');
 INSERT INTO txt VALUES ('reqOwnerBased',        'German', 	'Eigent&uuml;merbasiert');
 INSERT INTO txt VALUES ('reqOwnerBased',        'English', 	'Owner based');
 INSERT INTO txt VALUES ('reqVisibilityBased',   'German', 	'Sichtbarkeit ber&uuml;cksichtigen');
@@ -2865,6 +2987,12 @@ INSERT INTO txt VALUES ('reqUseFlowDb',         'German', 	'Flow DB verwenden');
 INSERT INTO txt VALUES ('reqUseFlowDb',         'English', 	'Use Flow DB');
 INSERT INTO txt VALUES ('flow_integration',     'German',   'Flow Integration');
 INSERT INTO txt VALUES ('flow_integration',     'English',  'Flow integration');
+INSERT INTO txt VALUES ('time_object_origin_suffix_requester', 'German', 'Suffix f&uuml;r Antragsteller-Zeitobjekte');
+INSERT INTO txt VALUES ('time_object_origin_suffix_requester', 'English', 'Requester time-object suffix');
+INSERT INTO txt VALUES ('time_object_origin_suffix_approver', 'German', 'Suffix f&uuml;r Genehmiger-Zeitobjekte');
+INSERT INTO txt VALUES ('time_object_origin_suffix_approver', 'English', 'Approver time-object suffix');
+INSERT INTO txt VALUES ('time_object_origin_suffixes', 'German', 'Suffixe der Zeitobjekt-Herkunft');
+INSERT INTO txt VALUES ('time_object_origin_suffixes', 'English', 'Time-object origin suffixes');
 INSERT INTO txt VALUES ('select_objects',       'German',   'Objekte ausw&auml;hlen');
 INSERT INTO txt VALUES ('select_objects',       'English',  'Select objects');
 INSERT INTO txt VALUES ('select_services',      'German',   'Dienste ausw&auml;hlen');
@@ -2885,16 +3013,28 @@ INSERT INTO txt VALUES ('reqPriorities',        'German', 	'Priorit&auml;ten');
 INSERT INTO txt VALUES ('reqPriorities',        'English', 	'Priorities');
 INSERT INTO txt VALUES ('reqCreateRequestTaskSortConfig', 'German',  'Sortierpriorit&auml;ten f&uuml;r Antragsaufgaben');
 INSERT INTO txt VALUES ('reqCreateRequestTaskSortConfig', 'English', 'Request task sort priorities');
-INSERT INTO txt VALUES ('reqAutoCreateImplTasks','German', 	'Autom. Erzeugen von Implementierungs-Auftr&auml;gen');
-INSERT INTO txt VALUES ('reqAutoCreateImplTasks','English', 'Auto-create implementation tasks');
+INSERT INTO txt VALUES ('reqDeviceInput',     'German', 	'Ger&auml;te im Antrag');
+INSERT INTO txt VALUES ('reqDeviceInput',     'English', 'Devices in request');
+INSERT INTO txt VALUES ('reqBundlingOptions', 'German', 	'B&uuml;ndelungsoptionen');
+INSERT INTO txt VALUES ('reqBundlingOptions', 'English', 'Bundling options');
 INSERT INTO txt VALUES ('reqConsiderBundling',  'German', 	'B&uuml;ndelung ber&uuml;cksichtigen');
 INSERT INTO txt VALUES ('reqConsiderBundling',  'English',  'Consider bundling');
+INSERT INTO txt VALUES ('reqDisplayBundledTasksAsOne', 'German',  'Geb&uuml;ndelte Aufgaben als eine Aufgabe anzeigen');
+INSERT INTO txt VALUES ('reqDisplayBundledTasksAsOne', 'English', 'Display bundled tasks as one task');
+INSERT INTO txt VALUES ('reqCreateObjectsSeparately', 'German',  'Objekte separat anlegen (geplant)');
+INSERT INTO txt VALUES ('reqCreateObjectsSeparately', 'English', 'Create objects separately (planned)');
 INSERT INTO txt VALUES ('reqActivatePathAnalysis','German', 'Pfadanalyse aktivieren');
 INSERT INTO txt VALUES ('reqActivatePathAnalysis','English','Activate Path Analysis');
 INSERT INTO txt VALUES ('reqShowCompliance',    'German',   'Compliance-Modul anzeigen');
 INSERT INTO txt VALUES ('reqShowCompliance',    'English',  'Show Compliance Module');
 INSERT INTO txt VALUES ('reqAllowedChangesByApprover','German', 'Erlaubte &Auml;nderungen durch Genehmiger');
 INSERT INTO txt VALUES ('reqAllowedChangesByApprover','English','Allowed changes by approver');
+INSERT INTO txt VALUES ('reqAllowOwnerChangesByPlanner','German','Eigent&uuml;mer&auml;nderungen durch Planer erlauben');
+INSERT INTO txt VALUES ('reqAllowOwnerChangesByPlanner','English','Allow owner changes by planner');
+INSERT INTO txt VALUES ('reqImplicitApprovalComment','German', 'Kommentar f&uuml;r implizite Genehmigung');
+INSERT INTO txt VALUES ('reqImplicitApprovalComment','English','Implicit approval comment');
+INSERT INTO txt VALUES ('reqPreWorkflowTicketReferenceLabel','German', 'Bezeichnung der Vorg&auml;nger-Ticketreferenz');
+INSERT INTO txt VALUES ('reqPreWorkflowTicketReferenceLabel','English','Label of pre-workflow ticket reference');
 INSERT INTO txt VALUES ('ticket_fields',        'German',   'Ticket-Felder');
 INSERT INTO txt VALUES ('ticket_fields',        'English',  'Ticket fields');
 INSERT INTO txt VALUES ('task_fields',          'German',   'Auftragsfelder');
@@ -3013,8 +3153,10 @@ INSERT INTO txt VALUES ('save_management',      'German', 	'Management speichern
 INSERT INTO txt VALUES ('save_management',      'English', 	'Save Management');
 INSERT INTO txt VALUES ('fetch_gateways',       'German', 	'Gateways abholen');
 INSERT INTO txt VALUES ('fetch_gateways',       'English', 	'Fetch Gateways');
+INSERT INTO txt VALUES ('additional_credential', 'German', 'Zus&auml;tzliche Zugangsdaten');
+INSERT INTO txt VALUES ('additional_credential', 'English', 'Additional credential');
 INSERT INTO txt VALUES ('fetch_credentials',    'German', 	'Login-Daten abholen');
-INSERT INTO txt VALUES ('fetch_credentials',    'English', 	'Fetch import credentials');
+INSERT INTO txt VALUES ('fetch_credentials',    'English', 	'Fetch credentials');
 INSERT INTO txt VALUES ('save_gateway',         'German', 	'Gateway speichern');
 INSERT INTO txt VALUES ('save_gateway',         'English', 	'Save Gateway');
 INSERT INTO txt VALUES ('add_device_to_tenant0','German', 	'Ger&auml;t zu Mandant 0 zuordnen');
@@ -3059,6 +3201,8 @@ INSERT INTO txt VALUES ('lowest_input_state',   'German',   'Niedrigster Eingang
 INSERT INTO txt VALUES ('lowest_input_state',   'English',  'Lowest input state');
 INSERT INTO txt VALUES ('phase_visibility_mode', 'German',   'Phasensichtbarkeit');
 INSERT INTO txt VALUES ('phase_visibility_mode', 'English',  'Phase visibility');
+INSERT INTO txt VALUES ('promotion_mode', 'German',   'Promotionsmodus');
+INSERT INTO txt VALUES ('promotion_mode', 'English',  'Promotion mode');
 INSERT INTO txt VALUES ('AnyTask',               'German',   'Beliebige Aufgabe');
 INSERT INTO txt VALUES ('AnyTask',               'English',  'Any task');
 INSERT INTO txt VALUES ('TicketState',           'German',   'Ticketstatus');
@@ -3093,6 +3237,8 @@ INSERT INTO txt VALUES ('external_state_name_required', 'German', 'Externer Stat
 INSERT INTO txt VALUES ('external_state_name_required', 'English', 'External state name is required.');
 INSERT INTO txt VALUES ('duplicate_external_state_name', 'German', 'Ein externer Status mit diesem Namen existiert bereits.');
 INSERT INTO txt VALUES ('duplicate_external_state_name', 'English', 'An external state with this name already exists.');
+INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'German', 'Ein statischer externer Status kann h&ouml;chstens einem internen Status zugeordnet werden.');
+INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'English', 'A static external state can be assigned to at most one internal state.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'German', 'Ein Workflow-Status mit dieser ID existiert bereits.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'English', 'A workflow state with this id already exists.');
 INSERT INTO txt VALUES ('save_ext_states',      'German',   'Externe Status speichern');
@@ -3201,6 +3347,32 @@ INSERT INTO txt VALUES ('allowServerInConn',    'German', 	'Server in Verbindung
 INSERT INTO txt VALUES ('allowServerInConn',    'English', 	'Allow Servers in Connection');
 INSERT INTO txt VALUES ('allowServiceInConn',   'German', 	'Einfache Dienste in Verbindung erlauben');
 INSERT INTO txt VALUES ('allowServiceInConn',   'English', 	'Allow Simple Services in Connection');
+INSERT INTO txt VALUES ('labelBasedModelling',  'German', 	'Modellierung mit Labels');
+INSERT INTO txt VALUES ('labelBasedModelling',  'English', 	'Label-based Modelling');
+INSERT INTO txt VALUES ('groupLabelValueFormat', 'German', 	'Format der Gruppen-Label-Werte');
+INSERT INTO txt VALUES ('groupLabelValueFormat', 'English', 	'Format of the group label values');
+INSERT INTO txt VALUES ('labelModellingMode',   'German', 	'Modus der Label-Modellierung');
+INSERT INTO txt VALUES ('labelModellingMode',   'English', 	'Label modelling mode');
+INSERT INTO txt VALUES ('label_modelling_mode_Standard',     'German',  'Standard: App-Label der eigenen App in jeder Gruppe');
+INSERT INTO txt VALUES ('label_modelling_mode_Standard',     'English', 'Standard: App label of the own app in each group');
+INSERT INTO txt VALUES ('label_modelling_mode_AppBoundSide', 'German',  'Eine Seite auf die App beschr&auml;nkt');
+INSERT INTO txt VALUES ('label_modelling_mode_AppBoundSide', 'English', 'One side restricted to the app');
+INSERT INTO txt VALUES ('labels',               'German',   'Labels');
+INSERT INTO txt VALUES ('labels',               'English',  'Labels');
+INSERT INTO txt VALUES ('app_labels',           'German',   'App-Labels');
+INSERT INTO txt VALUES ('app_labels',           'English',  'App labels');
+INSERT INTO txt VALUES ('select_label',         'German',   'Label ausw&auml;hlen');
+INSERT INTO txt VALUES ('select_label',         'English',  'Select label');
+INSERT INTO txt VALUES ('label_and',            'German',   'und');
+INSERT INTO txt VALUES ('label_and',            'English',  'and');
+INSERT INTO txt VALUES ('label_or',             'German',   'oder');
+INSERT INTO txt VALUES ('label_or',             'English',  'or');
+INSERT INTO txt VALUES ('label_add_and',        'German',   'und ...');
+INSERT INTO txt VALUES ('label_add_and',        'English',  'and ...');
+INSERT INTO txt VALUES ('label_add_or',         'German',   'oder ...');
+INSERT INTO txt VALUES ('label_add_or',         'English',  'or ...');
+INSERT INTO txt VALUES ('remove_label',         'German',   'Label entfernen');
+INSERT INTO txt VALUES ('remove_label',         'English',  'Remove label');
 INSERT INTO txt VALUES ('overviewDisplayLines', 'German', 	'Max. Anzahl Zeilen in &Uuml;bersicht');
 INSERT INTO txt VALUES ('overviewDisplayLines', 'English', 	'Max. Number of Rows in Overview');
 INSERT INTO txt VALUES ('reducedProtocolSet',   'German',   'Reduzierten Protokollset darstellen');
@@ -3271,6 +3443,10 @@ INSERT INTO txt VALUES ('denied', 'German', 'Verworfen');
 INSERT INTO txt VALUES ('denied', 'English', 'Denied');
 INSERT INTO txt VALUES ('ownerDataImportSyncUsers', 'German', 'App-Verantwortliche synchronisieren');
 INSERT INTO txt VALUES ('ownerDataImportSyncUsers', 'English', 'Sync owner responsibles');
+INSERT INTO txt VALUES ('appLabelKey', 'German', 'Schl&uuml;ssel des App-Labels');
+INSERT INTO txt VALUES ('appLabelKey', 'English', 'Key of the App label');
+INSERT INTO txt VALUES ('appLabelValueFormat', 'German', 'Format des App-Label-Werts');
+INSERT INTO txt VALUES ('appLabelValueFormat', 'English', 'Format of the App label value');
 INSERT INTO txt VALUES ('importAppDataStartAt', 'German', 	'Import Appdaten-Start');
 INSERT INTO txt VALUES ('importAppDataStartAt', 'English', 	'Import App data start at');
 INSERT INTO txt VALUES ('importSubnetDataPath', 'German', 	'Pfad und Name von Subnetzdaten-Import (ohne Endung)');
@@ -3333,8 +3509,6 @@ INSERT INTO txt VALUES ('FullyIntegrated',      'German',   'Voll integriert');
 INSERT INTO txt VALUES ('FullyIntegrated',      'English',  'Fully integrated');
 INSERT INTO txt VALUES ('WorkflowNotifications','German',   'Workflow-Benachrichtigungen');
 INSERT INTO txt VALUES ('WorkflowNotifications','English',  'Workflow notifications');
-INSERT INTO txt VALUES ('modRolloutResolveServiceGroups','German','Servicegruppen aufl&ouml;sen');
-INSERT INTO txt VALUES ('modRolloutResolveServiceGroups','English','Resolve service groups');
 INSERT INTO txt VALUES ('modRolloutBundleTasks','German',   'Tasks zusammenfassen');
 INSERT INTO txt VALUES ('modRolloutBundleTasks','English',  'Bundle tasks');
 INSERT INTO txt VALUES ('modRolloutNatHeuristic','German',  'NAT Heuristik');
@@ -3357,10 +3531,6 @@ INSERT INTO txt VALUES ('modRecertText',        'German',   'Rezertifizierungste
 INSERT INTO txt VALUES ('modRecertText',        'English',  'Recertification Text');
 INSERT INTO txt VALUES ('fixedPartLength',      'German',   'L&auml;nge fixer Teil');
 INSERT INTO txt VALUES ('fixedPartLength',      'English',  'Fixed Part Length');
-INSERT INTO txt VALUES ('E5601',                'German',   'Die L&auml;nge des fixen Teils muss gr&ouml;sser als die L&auml;nge des Netzwerkarea-Musters sein.');
-INSERT INTO txt VALUES ('E5601',                'English',  'The fixed part length must be greater than the length of the network area pattern.');
-INSERT INTO txt VALUES ('E5602',                'German',   'Das Muster App Rolle muss genauso lang wie das Muster Netzwerkarea sein.');
-INSERT INTO txt VALUES ('E5602',                'English',  'The app role pattern must have the same length as the network area pattern.');
 INSERT INTO txt VALUES ('freePartLength',       'German',   'L&auml;nge freier Teil');
 INSERT INTO txt VALUES ('freePartLength',       'English',  'Free Part Length');
 INSERT INTO txt VALUES ('useAppPart',           'German',   'Eigent&uuml;mernamen verwenden');
@@ -3401,142 +3571,336 @@ INSERT INTO txt VALUES ('split_port_ranges',    'German', 	'Portbereiche aufl&ou
 INSERT INTO txt VALUES ('split_port_ranges',    'English', 	'Split Port Ranges');
 INSERT INTO txt VALUES ('fwconfigchange',       'German', 	'FW Konfigurations&auml;nderung');
 INSERT INTO txt VALUES ('fwconfigchange',       'English', 	'FW Config Change');
-INSERT INTO txt VALUES ('fwconfigchangegeneral','German', 	'Allgemein');
-INSERT INTO txt VALUES ('fwconfigchangegeneral','English', 	'General');
-INSERT INTO txt VALUES ('prov_settings',        'German', 	'Provisionierungs-Einstellungen');
-INSERT INTO txt VALUES ('prov_settings',        'English', 	'Provisioning settings');
-INSERT INTO txt VALUES ('prov_settings_intro',  'German', 	'Einstellungen werden von Global &uuml;ber Ger&auml;tetyp und Manager bis zum Gateway vererbt. W&auml;hlen Sie links eine Ebene aus und &uuml;berschreiben Sie bei Bedarf einzelne Werte.');
-INSERT INTO txt VALUES ('prov_settings_intro',  'English', 	'Settings are inherited from Global down through Device Type and Manager to Gateway. Select a level on the left and override individual values where needed.');
-INSERT INTO txt VALUES ('prov_hierarchy_hint',  'German', 	'Global &gt; Ger&auml;tetyp &gt; Manager &gt; Gateway');
-INSERT INTO txt VALUES ('prov_hierarchy_hint',  'English', 	'Global > Device Type > Manager > Gateway');
-INSERT INTO txt VALUES ('prov_global',          'German', 	'Global');
-INSERT INTO txt VALUES ('prov_global',          'English', 	'Global');
-INSERT INTO txt VALUES ('prov_device_type',     'German', 	'Ger&auml;tetyp');
-INSERT INTO txt VALUES ('prov_device_type',     'English', 	'Device Type');
-INSERT INTO txt VALUES ('prov_manager',         'German', 	'Manager');
-INSERT INTO txt VALUES ('prov_manager',         'English', 	'Manager');
-INSERT INTO txt VALUES ('prov_gateway',         'German', 	'Gateway');
-INSERT INTO txt VALUES ('prov_gateway',         'English', 	'Gateway');
-INSERT INTO txt VALUES ('prov_set_here',        'German', 	'Hier festgelegt');
-INSERT INTO txt VALUES ('prov_set_here',        'English', 	'Set here');
-INSERT INTO txt VALUES ('prov_inherited',       'German', 	'Geerbt');
-INSERT INTO txt VALUES ('prov_inherited',       'English', 	'Inherited');
-INSERT INTO txt VALUES ('prov_inherited_from',  'German', 	'Geerbt von');
-INSERT INTO txt VALUES ('prov_inherited_from',  'English', 	'Inherited from');
-INSERT INTO txt VALUES ('prov_override_here',   'German', 	'Hier &uuml;berschreiben');
-INSERT INTO txt VALUES ('prov_override_here',   'English', 	'Override here');
-INSERT INTO txt VALUES ('prov_compiled_default', 'German', 	'Standardwert (auf keiner Ebene gesetzt)');
-INSERT INTO txt VALUES ('prov_compiled_default', 'English', 	'Default value (not set on any level)');
-INSERT INTO txt VALUES ('prov_unsaved_hint',    'German', 	'Diese Ebene hat ungespeicherte &Auml;nderungen. Speichern oder verwerfen Sie sie, bevor Sie eine andere Ebene ausw&auml;hlen.');
-INSERT INTO txt VALUES ('prov_unsaved_hint',    'English', 	'This level has unsaved changes. Save or discard them before selecting another level.');
-INSERT INTO txt VALUES ('prov_dormant_override', 'German', 	'Inaktive &Uuml;berschreibung');
-INSERT INTO txt VALUES ('prov_dormant_override', 'English', 	'Dormant override');
-INSERT INTO txt VALUES ('prov_dormant_override_hint', 'German', 	'Diese gespeicherte Fortinet-Einstellung ist f&uuml;r den aktuellen Ger&auml;tetyp inaktiv. Sie bleibt f&uuml;r den Fall erhalten, dass die Ebene zur&uuml;ckverschoben wird, und kann hier entfernt werden.');
-INSERT INTO txt VALUES ('prov_dormant_override_hint', 'English', 	'This stored Fortinet setting is inactive for the current device type. It is retained in case the level is moved back and can be cleared here.');
-INSERT INTO txt VALUES ('prov_clear_override',  'German', 	'Gespeicherte &Uuml;berschreibung entfernen');
-INSERT INTO txt VALUES ('prov_clear_override',  'English', 	'Clear stored override');
-INSERT INTO txt VALUES ('prov_templates_placeholder', 'German', 	'z.B. Vorlage mit Platzhaltern wie {{rule_name}}');
-INSERT INTO txt VALUES ('prov_templates_placeholder', 'English', 	'e.g. template with placeholders like {{rule_name}}');
-INSERT INTO txt VALUES ('prov_implementation_mode', 'German', 	'Umsetzungsmodus');
-INSERT INTO txt VALUES ('prov_implementation_mode', 'English', 	'Implementation mode');
-INSERT INTO txt VALUES ('prov_implementation_mode_help', 'German', 	'Legt fest, wie Umsetzungsaufgaben f&uuml;r diese Ebene erzeugt werden.');
-INSERT INTO txt VALUES ('prov_implementation_mode_help', 'English', 	'Controls how implementation tasks are created for this level.');
-INSERT INTO txt VALUES ('prov_install_on',      'German', 	'Installieren auf');
-INSERT INTO txt VALUES ('prov_install_on',      'English', 	'Install on');
-INSERT INTO txt VALUES ('prov_install_on_help', 'German', 	'Zielinstallationsobjekt(e), z.B. ANY.');
-INSERT INTO txt VALUES ('prov_install_on_help', 'English', 	'Target install-on object(s), e.g. ANY.');
-INSERT INTO txt VALUES ('prov_logging',         'German', 	'Logging');
-INSERT INTO txt VALUES ('prov_logging',         'English', 	'Logging');
-INSERT INTO txt VALUES ('prov_logging_help',    'German', 	'Logging-Verhalten f&uuml;r erzeugte Regeln.');
-INSERT INTO txt VALUES ('prov_logging_help',    'English', 	'Logging behaviour for generated rules.');
-INSERT INTO txt VALUES ('prov_service_object_creation', 'German', 	'Anlage Service-Objekte');
-INSERT INTO txt VALUES ('prov_service_object_creation', 'English', 	'Service object creation');
-INSERT INTO txt VALUES ('prov_service_object_creation_help', 'German', 	'Ob Service-Objekte im Super- oder Submanager angelegt werden (nur relevant, wenn ein Supermanager existiert).');
-INSERT INTO txt VALUES ('prov_service_object_creation_help', 'English', 	'Whether service objects are created in the supermanager or submanager (only relevant if a supermanager exists).');
-INSERT INTO txt VALUES ('prov_address_object_creation', 'German', 	'Anlage Adress-Objekte');
-INSERT INTO txt VALUES ('prov_address_object_creation', 'English', 	'Address object creation');
-INSERT INTO txt VALUES ('prov_address_object_creation_help', 'German', 	'Ob Adress-Objekte im Super- oder Submanager angelegt werden (nur relevant, wenn ein Supermanager existiert).');
-INSERT INTO txt VALUES ('prov_address_object_creation_help', 'English', 	'Whether address objects are created in the supermanager or submanager (only relevant if a supermanager exists).');
-INSERT INTO txt VALUES ('prov_rule_type',       'German', 	'Regeltyp');
-INSERT INTO txt VALUES ('prov_rule_type',       'English', 	'Rule type');
-INSERT INTO txt VALUES ('prov_rule_type_help',  'German', 	'Welche Regelarten (Access/NAT/IPS) f&uuml;r diese Ebene behandelt werden.');
-INSERT INTO txt VALUES ('prov_rule_type_help',  'English', 	'Which rule kinds (Access/NAT/IPS) are handled for this level.');
-INSERT INTO txt VALUES ('prov_templates',       'German', 	'Vorlagen');
-INSERT INTO txt VALUES ('prov_templates',       'English', 	'Templates');
-INSERT INTO txt VALUES ('prov_templates_help',  'German', 	'Freitext-Vorlage(n) mit Platzhaltern f&uuml;r diese Ebene.');
-INSERT INTO txt VALUES ('prov_templates_help',  'English', 	'Free-text template(s) with placeholders for this level.');
-INSERT INTO txt VALUES ('prov_positioning_algorithm', 'German', 	'Positionierungs-Algorithmus');
-INSERT INTO txt VALUES ('prov_positioning_algorithm', 'English', 	'Positioning algorithm');
-INSERT INTO txt VALUES ('prov_positioning_algorithm_help', 'German', 	'Wo neue Regeln im Regelwerk platziert werden. Nicht auf Global-Ebene verf&uuml;gbar.');
-INSERT INTO txt VALUES ('prov_positioning_algorithm_help', 'English', 	'Where new rules are placed in the rulebase. Not available at the Global level.');
-INSERT INTO txt VALUES ('prov_rule_category',   'German', 	'Regelkategorie');
-INSERT INTO txt VALUES ('prov_rule_category',   'English', 	'Rule category');
-INSERT INTO txt VALUES ('prov_rule_category_help', 'German', 	'Ob die Regel als Anwendungs- oder als gemeinsame Service-Regel behandelt wird. Nicht auf Global-Ebene verf&uuml;gbar.');
-INSERT INTO txt VALUES ('prov_rule_category_help', 'English', 	'Whether the rule is treated as an application rule or a common-service rule. Not available at the Global level.');
-INSERT INTO txt VALUES ('prov_security_profiles', 'German', 	'Sicherheitsprofile');
-INSERT INTO txt VALUES ('prov_security_profiles', 'English', 	'Security profiles');
-INSERT INTO txt VALUES ('prov_security_profiles_help', 'German', 	'Namen der anzuwendenden Sicherheitsprofile (nur Fortinet).');
-INSERT INTO txt VALUES ('prov_security_profiles_help', 'English', 	'Names of the security profiles to apply (Fortinet only).');
-INSERT INTO txt VALUES ('prov_zone_from',       'German', 	'Zone von');
-INSERT INTO txt VALUES ('prov_zone_from',       'English', 	'Zone from');
-INSERT INTO txt VALUES ('prov_zone_from_help',  'German', 	'Quellzone (nur Fortinet).');
-INSERT INTO txt VALUES ('prov_zone_from_help',  'English', 	'Source zone (Fortinet only).');
-INSERT INTO txt VALUES ('prov_zone_to',         'German', 	'Zone nach');
-INSERT INTO txt VALUES ('prov_zone_to',         'English', 	'Zone to');
-INSERT INTO txt VALUES ('prov_zone_to_help',    'German', 	'Zielzone (nur Fortinet).');
-INSERT INTO txt VALUES ('prov_zone_to_help',    'English', 	'Destination zone (Fortinet only).');
-INSERT INTO txt VALUES ('prov_opt_fwo_auto',                         'German', 	'FWO automatisch');
-INSERT INTO txt VALUES ('prov_opt_fwo_auto',                         'English', 	'FWO automatic');
-INSERT INTO txt VALUES ('prov_opt_manual',                           'German', 	'Manuell');
-INSERT INTO txt VALUES ('prov_opt_manual',                           'English', 	'Manual');
-INSERT INTO txt VALUES ('prov_opt_tufin_sc',                         'German', 	'Tufin SecureChange');
-INSERT INTO txt VALUES ('prov_opt_tufin_sc',                         'English', 	'Tufin SecureChange');
-INSERT INTO txt VALUES ('prov_opt_no_implementation',                'German', 	'Keine (keine Implementierungsaufgabe)');
-INSERT INTO txt VALUES ('prov_opt_no_implementation',                'English', 	'None (no implementation task)');
-INSERT INTO txt VALUES ('prov_opt_log',                              'German', 	'Loggen');
-INSERT INTO txt VALUES ('prov_opt_log',                              'English', 	'Log');
-INSERT INTO txt VALUES ('prov_opt_log_track',                        'German', 	'Loggen und verfolgen');
-INSERT INTO txt VALUES ('prov_opt_log_track',                        'English', 	'Log and track');
-INSERT INTO txt VALUES ('prov_opt_none',                             'German', 	'Keine');
-INSERT INTO txt VALUES ('prov_opt_none',                             'English', 	'None');
-INSERT INTO txt VALUES ('prov_opt_always_access',                    'German', 	'Immer Access (Standard)');
-INSERT INTO txt VALUES ('prov_opt_always_access',                    'English', 	'Always access (standard)');
-INSERT INTO txt VALUES ('prov_opt_access_nat',                       'German', 	'Access und NAT behandeln');
-INSERT INTO txt VALUES ('prov_opt_access_nat',                       'English', 	'Handle access and NAT');
-INSERT INTO txt VALUES ('prov_opt_access_ips',                       'German', 	'Access und IPS behandeln');
-INSERT INTO txt VALUES ('prov_opt_access_ips',                       'English', 	'Handle access and IPS');
-INSERT INTO txt VALUES ('prov_opt_access_nat_ips',                   'German', 	'Access, NAT und IPS behandeln');
-INSERT INTO txt VALUES ('prov_opt_access_nat_ips',                   'English', 	'Handle access, NAT and IPS');
-INSERT INTO txt VALUES ('prov_opt_cp_inline_layer_zone_pair',        'German', 	'Check Point: Inline-Layer pro Zonenpaar');
-INSERT INTO txt VALUES ('prov_opt_cp_inline_layer_zone_pair',        'English', 	'Check Point: inline layer per zone pair');
-INSERT INTO txt VALUES ('prov_opt_fortinet_end_of_zone',             'German', 	'Fortinet: Ende der Zone');
-INSERT INTO txt VALUES ('prov_opt_fortinet_end_of_zone',             'English', 	'Fortinet: end of zone');
-INSERT INTO txt VALUES ('prov_opt_cp_end_of_app_section',            'German', 	'Check Point: Ende der App-Sektion');
-INSERT INTO txt VALUES ('prov_opt_cp_end_of_app_section',            'English', 	'Check Point: end of app section');
-INSERT INTO txt VALUES ('prov_opt_cp_end_of_app_section_common_svc', 'German', 	'Check Point: Ende der App-Sektion, Common Services unterscheiden');
-INSERT INTO txt VALUES ('prov_opt_cp_end_of_app_section_common_svc', 'English', 	'Check Point: end of app section, distinguish common services');
-INSERT INTO txt VALUES ('prov_opt_default_end_of_rulebase',          'German', 	'Standard: Ende des Regelwerks');
-INSERT INTO txt VALUES ('prov_opt_default_end_of_rulebase',          'English', 	'Default: end of rulebase');
-INSERT INTO txt VALUES ('prov_opt_app',                              'German', 	'Applikation');
-INSERT INTO txt VALUES ('prov_opt_app',                              'English', 	'Application');
-INSERT INTO txt VALUES ('prov_opt_common_service',                   'German', 	'Common Service');
-INSERT INTO txt VALUES ('prov_opt_common_service',                   'English', 	'Common service');
-INSERT INTO txt VALUES ('prov_opt_supermanager',                     'German', 	'Supermanager');
-INSERT INTO txt VALUES ('prov_opt_supermanager',                     'English', 	'Supermanager');
-INSERT INTO txt VALUES ('prov_opt_submanager',                       'German', 	'Submanager');
-INSERT INTO txt VALUES ('prov_opt_submanager',                       'English', 	'Submanager');
-INSERT INTO txt VALUES ('ext_ticket_templates', 'German', 	'Externe Ticket-Vorlagen');
-INSERT INTO txt VALUES ('ext_ticket_templates', 'English', 	'External ticket templates');
-INSERT INTO txt VALUES ('add_ext_ticket_system', 'German',  'Externes Ticket-System anlegen');
-INSERT INTO txt VALUES ('add_ext_ticket_system', 'English', 'Add external ticket system');
-INSERT INTO txt VALUES ('new_ext_ticket_system', 'German',  'Externes Ticket-System anlegen');
-INSERT INTO txt VALUES ('new_ext_ticket_system', 'English', 'Create external ticket system');
-INSERT INTO txt VALUES ('edit_ext_ticket_system', 'German',  'Externes Ticket-System bearbeiten');
-INSERT INTO txt VALUES ('edit_ext_ticket_system', 'English', 'Edit external ticket system');
-INSERT INTO txt VALUES ('delete_ext_ticket_system', 'German',  'Externes Ticket-System l&ouml;schen');
-INSERT INTO txt VALUES ('delete_ext_ticket_system', 'English', 'Delete external ticket system');
-INSERT INTO txt VALUES ('delete_ext_ticket_system_confirm', 'German',  'Soll dieses externe Ticket-System gel&ouml;scht werden:');
-INSERT INTO txt VALUES ('delete_ext_ticket_system_confirm', 'English', 'Delete this external ticket system:');
+INSERT INTO txt VALUES ('dss_settings',        'German', 	'Ger&auml;tespezifische Einstellungen');
+INSERT INTO txt VALUES ('dss_settings',        'English', 	'Device specific settings');
+INSERT INTO txt VALUES ('dss_settings_intro',  'German', 	'Einstellungen werden von Global &uuml;ber Ger&auml;tetyp und Manager bis zum Gateway vererbt. W&auml;hlen Sie links eine Ebene aus und &uuml;berschreiben Sie bei Bedarf einzelne Werte.');
+INSERT INTO txt VALUES ('dss_settings_intro',  'English', 	'Settings are inherited from Global down through Device Type and Manager to Gateway. Select a level on the left and override individual values where needed.');
+INSERT INTO txt VALUES ('dss_hierarchy_hint',  'German', 	'Global &gt; Ger&auml;tetyp &gt; Manager &gt; Gateway');
+INSERT INTO txt VALUES ('dss_hierarchy_hint',  'English', 	'Global > Device Type > Manager > Gateway');
+INSERT INTO txt VALUES ('dss_import_settings', 'German', 	'Ger&auml;tespezifische Einstellungen importieren');
+INSERT INTO txt VALUES ('dss_import_settings', 'English', 	'Import device specific settings');
+INSERT INTO txt VALUES ('dss_import_source',   'German', 	'Quelle');
+INSERT INTO txt VALUES ('dss_import_source',   'English', 	'Source');
+INSERT INTO txt VALUES ('dss_fwo_version',     'German', 	'FWO-Version');
+INSERT INTO txt VALUES ('dss_fwo_version',     'English', 	'FWO version');
+INSERT INTO txt VALUES ('dss_levels',          'German', 	'Ebenen');
+INSERT INTO txt VALUES ('dss_levels',          'English', 	'levels');
+INSERT INTO txt VALUES ('dss_level',           'German', 	'Ebene');
+INSERT INTO txt VALUES ('dss_level',           'English', 	'Level');
+INSERT INTO txt VALUES ('dss_setting',         'German', 	'Einstellung');
+INSERT INTO txt VALUES ('dss_setting',         'English', 	'Setting');
+INSERT INTO txt VALUES ('dss_old_value',       'German', 	'Bisheriger Wert');
+INSERT INTO txt VALUES ('dss_old_value',       'English', 	'Current value');
+INSERT INTO txt VALUES ('dss_new_value',       'German', 	'Neuer Wert');
+INSERT INTO txt VALUES ('dss_new_value',       'English', 	'New value');
+INSERT INTO txt VALUES ('dss_changes',         'German', 	'&Auml;nderungen');
+INSERT INTO txt VALUES ('dss_changes',         'English', 	'changes');
+INSERT INTO txt VALUES ('dss_change_added',    'German', 	'neu');
+INSERT INTO txt VALUES ('dss_change_added',    'English', 	'added');
+INSERT INTO txt VALUES ('dss_change_changed',  'German', 	'ge&auml;ndert');
+INSERT INTO txt VALUES ('dss_change_changed',  'English', 	'changed');
+INSERT INTO txt VALUES ('dss_change_removed',  'German', 	'entfernt');
+INSERT INTO txt VALUES ('dss_change_removed',  'English', 	'removed');
+INSERT INTO txt VALUES ('dss_import_mode',     'German', 	'Modus');
+INSERT INTO txt VALUES ('dss_import_mode',     'English', 	'Mode');
+INSERT INTO txt VALUES ('dss_import_mode_merge',   'German', 	'Zusammenf&uuml;hren: nur die Werte der Datei setzen');
+INSERT INTO txt VALUES ('dss_import_mode_merge',   'English', 	'Merge: only set the values in the file');
+INSERT INTO txt VALUES ('dss_import_mode_replace', 'German', 	'Ersetzen: die Datei ist der vollst&auml;ndige Stand der genannten Ebenen');
+INSERT INTO txt VALUES ('dss_import_mode_replace', 'English', 	'Replace: the file is the complete state of the levels it names');
+INSERT INTO txt VALUES ('dss_import_errors',   'German', 	'Die Datei kann nicht importiert werden, es wurde nichts ge&auml;ndert:');
+INSERT INTO txt VALUES ('dss_import_errors',   'English', 	'The file cannot be imported, nothing was changed:');
+INSERT INTO txt VALUES ('dss_import_no_changes', 'German', 	'Die Datei entspricht den aktuellen Einstellungen, es gibt nichts zu importieren.');
+INSERT INTO txt VALUES ('dss_import_no_changes', 'English', 	'The file matches the current settings, there is nothing to import.');
+INSERT INTO txt VALUES ('dss_import_preview',  'German', 	'Der Import nimmt folgende &Auml;nderungen vor:');
+INSERT INTO txt VALUES ('dss_import_preview',  'English', 	'The import makes the following changes:');
+INSERT INTO txt VALUES ('dss_import_done',     'German', 	'Import abgeschlossen:');
+INSERT INTO txt VALUES ('dss_import_done',     'English', 	'Import finished:');
+INSERT INTO txt VALUES ('dss_export_warnings', 'German', 	'Nicht exportiert:');
+INSERT INTO txt VALUES ('dss_export_warnings', 'English', 	'Not exported:');
+INSERT INTO txt VALUES ('dss_snapshots',       'German', 	'Versionen');
+INSERT INTO txt VALUES ('dss_snapshots',       'English', 	'Snapshots');
+INSERT INTO txt VALUES ('dss_snapshots_intro', 'German', 	'Gespeicherte Versionen der ger&auml;tespezifischen Einstellungen. Anwenden zeigt zuerst die &Auml;nderungen als Vorschau an.');
+INSERT INTO txt VALUES ('dss_snapshots_intro', 'English', 	'Stored versions of the device specific settings. Applying one first shows the changes as a preview.');
+INSERT INTO txt VALUES ('dss_save_snapshot',   'German', 	'Aktuellen Stand speichern');
+INSERT INTO txt VALUES ('dss_save_snapshot',   'English', 	'Save current settings');
+INSERT INTO txt VALUES ('dss_apply_snapshot',  'German', 	'Anwenden');
+INSERT INTO txt VALUES ('dss_apply_snapshot',  'English', 	'Apply');
+INSERT INTO txt VALUES ('dss_no_snapshots',    'German', 	'Es sind noch keine Versionen gespeichert.');
+INSERT INTO txt VALUES ('dss_no_snapshots',    'English', 	'No snapshots stored yet.');
+INSERT INTO txt VALUES ('dss_snapshots_limited', 'German', 	'Es werden nur die neuesten {0} Versionen angezeigt.');
+INSERT INTO txt VALUES ('dss_snapshots_limited', 'English', 	'Only the newest {0} snapshots are shown.');
+INSERT INTO txt VALUES ('dss_global',          'German', 	'Global');
+INSERT INTO txt VALUES ('dss_global',          'English', 	'Global');
+INSERT INTO txt VALUES ('dss_device_type',     'German', 	'Ger&auml;tetyp');
+INSERT INTO txt VALUES ('dss_device_type',     'English', 	'Device Type');
+INSERT INTO txt VALUES ('dss_manager',         'German', 	'Manager');
+INSERT INTO txt VALUES ('dss_manager',         'English', 	'Manager');
+INSERT INTO txt VALUES ('dss_gateway',         'German', 	'Gateway');
+INSERT INTO txt VALUES ('dss_gateway',         'English', 	'Gateway');
+INSERT INTO txt VALUES ('dss_set_here',        'German', 	'Hier festgelegt');
+INSERT INTO txt VALUES ('dss_set_here',        'English', 	'Set here');
+INSERT INTO txt VALUES ('dss_inherited',       'German', 	'Geerbt');
+INSERT INTO txt VALUES ('dss_inherited',       'English', 	'Inherited');
+INSERT INTO txt VALUES ('dss_inherited_from',  'German', 	'Geerbt von');
+INSERT INTO txt VALUES ('dss_inherited_from',  'English', 	'Inherited from');
+INSERT INTO txt VALUES ('dss_override_here',   'German', 	'Hier &uuml;berschreiben');
+INSERT INTO txt VALUES ('dss_override_here',   'English', 	'Override here');
+INSERT INTO txt VALUES ('dss_compiled_default', 'German', 	'Standardwert (auf keiner Ebene gesetzt)');
+INSERT INTO txt VALUES ('dss_compiled_default', 'English', 	'Default value (not set on any level)');
+INSERT INTO txt VALUES ('dss_unsaved_hint',    'German', 	'Diese Ebene hat ungespeicherte &Auml;nderungen. Speichern oder verwerfen Sie sie, bevor Sie eine andere Ebene ausw&auml;hlen.');
+INSERT INTO txt VALUES ('dss_unsaved_hint',    'English', 	'This level has unsaved changes. Save or discard them before selecting another level.');
+INSERT INTO txt VALUES ('dss_dormant_override', 'German', 	'Inaktive &Uuml;berschreibung');
+INSERT INTO txt VALUES ('dss_dormant_override', 'English', 	'Dormant override');
+INSERT INTO txt VALUES ('dss_dormant_override_hint', 'German', 	'Diese &Uuml;berschreibung ist hier gespeichert, die Einstellung wird auf dieser Ebene oder f&uuml;r den aktuellen Ger&auml;tetyp aber nicht angeboten. Sie bleibt erhalten und kann hier entfernt werden.');
+INSERT INTO txt VALUES ('dss_dormant_override_hint', 'English', 	'This override is stored here, but the setting is not offered on this level or for the current device type. It is retained and can be cleared here.');
+INSERT INTO txt VALUES ('dss_clear_override',  'German', 	'Gespeicherte &Uuml;berschreibung entfernen');
+INSERT INTO txt VALUES ('dss_clear_override',  'English', 	'Clear stored override');
+INSERT INTO txt VALUES ('dss_templates_placeholder', 'German', 	'z.B. Vorlage mit Platzhaltern wie {{rule_name}}');
+INSERT INTO txt VALUES ('dss_templates_placeholder', 'English', 	'e.g. template with placeholders like {{rule_name}}');
+INSERT INTO txt VALUES ('dss_time_object_creation', 'German', 'Anlage Zeitobjekte');
+INSERT INTO txt VALUES ('dss_time_object_creation', 'English', 'Time object creation');
+INSERT INTO txt VALUES ('dss_label_creation', 'German', 'Anlage Labels');
+INSERT INTO txt VALUES ('dss_label_creation', 'English', 'Label creation');
+INSERT INTO txt VALUES ('dss_implementation_mode_for_rules', 'German', 'Umsetzungsmodus f&uuml;r Regeln');
+INSERT INTO txt VALUES ('dss_implementation_mode_for_rules', 'English', 'Implementation mode for rules');
+INSERT INTO txt VALUES ('dss_implementation_mode_for_new_rules', 'German', 'Umsetzungsmodus f&uuml;r neue Regeln');
+INSERT INTO txt VALUES ('dss_implementation_mode_for_new_rules', 'English', 'Implementation mode for new rules');
+INSERT INTO txt VALUES ('dss_owner_id_custom_field_name', 'German', 'Benutzerdefiniertes Feld f&uuml;r Eigent&uuml;mer-ID');
+INSERT INTO txt VALUES ('dss_owner_id_custom_field_name', 'English', 'Owner ID custom field');
+INSERT INTO txt VALUES ('dss_change_id_custom_field_name', 'German', 'Benutzerdefiniertes Feld f&uuml;r &Auml;nderungs-ID');
+INSERT INTO txt VALUES ('dss_change_id_custom_field_name', 'English', 'Change ID custom field');
+INSERT INTO txt VALUES ('dss_auto_plan_implementation', 'German', 'Umsetzung automatisch planen');
+INSERT INTO txt VALUES ('dss_auto_plan_implementation', 'English', 'Auto plan implementation');
+INSERT INTO txt VALUES ('dss_auto_plan_implementation_for_rules', 'German', 'Umsetzung f&uuml;r Regeln automatisch planen');
+INSERT INTO txt VALUES ('dss_auto_plan_implementation_for_rules', 'English', 'Auto plan implementation for rules');
+INSERT INTO txt VALUES ('dss_auto_complete_planning', 'German', 'Planung automatisch abschlie&szlig;en');
+INSERT INTO txt VALUES ('dss_auto_complete_planning', 'English', 'Complete planning automatically');
+INSERT INTO txt VALUES ('dss_auto_plan_rules_hint', 'German', 'Wirkt nur, wenn &quot;Umsetzung automatisch planen&quot; auf Ja steht.');
+INSERT INTO txt VALUES ('dss_auto_plan_rules_hint', 'English', 'Only effective if &quot;Auto plan implementation&quot; is set to Yes.');
+INSERT INTO txt VALUES ('dss_importer_host_name', 'German', 'Importer-Hostname');
+INSERT INTO txt VALUES ('dss_importer_host_name', 'English', 'Importer host name');
+INSERT INTO txt VALUES ('dss_ssh_legacy_key_exchange', 'German', 'SHA-1-SSH-Schl&uuml;sselaustausch erlauben');
+INSERT INTO txt VALUES ('dss_ssh_legacy_key_exchange', 'English', 'Allow SHA-1 SSH key exchange');
+INSERT INTO txt VALUES ('dss_modelling_create_app_zones', 'German', 'Modellierte App-Zonen anlegen');
+INSERT INTO txt VALUES ('dss_modelling_create_app_zones', 'English', 'Create modelling app zones');
+INSERT INTO txt VALUES ('dss_modelling_implement_network_area_objects', 'German', 'Modellierte Netzwerk-Areas umsetzen');
+INSERT INTO txt VALUES ('dss_modelling_implement_network_area_objects', 'English', 'Implement modelling network areas');
+INSERT INTO txt VALUES ('dss_modelling_dyn_ip_labels_visible_as_groups', 'German', 'Dynamische IP-Labels als Gruppen sichtbar');
+INSERT INTO txt VALUES ('dss_modelling_dyn_ip_labels_visible_as_groups', 'English', 'Dynamic IP labels visible as groups');
+INSERT INTO txt VALUES ('dss_modelling_connection_id_field', 'German', 'Feld f&uuml;r Verbindungs-ID');
+INSERT INTO txt VALUES ('dss_modelling_connection_id_field', 'English', 'Connection ID field');
+INSERT INTO txt VALUES ('dss_modelling_connection_id_template', 'German', 'Vorlage f&uuml;r Verbindungs-ID');
+INSERT INTO txt VALUES ('dss_modelling_connection_id_template', 'English', 'Connection ID template');
+INSERT INTO txt VALUES ('dss_provisioning_excluded_object_types', 'German', 'Von Abweichungsanalyse und Bereitstellung ausgeschlossene Objekttypen');
+INSERT INTO txt VALUES ('dss_provisioning_excluded_object_types', 'English', 'Object types excluded from variance analysis and provisioning');
+INSERT INTO txt VALUES ('dss_resolve_service_groups', 'German', 'Servicegruppen aufl&ouml;sen');
+INSERT INTO txt VALUES ('dss_resolve_service_groups', 'English', 'Resolve service groups');
+INSERT INTO txt VALUES ('dss_reroute_to_external_ticket_system', 'German', 'Externes Ticketsystem f&uuml;r Umleitung');
+INSERT INTO txt VALUES ('dss_reroute_to_external_ticket_system', 'English', 'Reroute to external ticket system');
+INSERT INTO txt VALUES ('dss_opt_tufin_securechange', 'German', 'Tufin SecureChange');
+INSERT INTO txt VALUES ('dss_opt_tufin_securechange', 'English', 'Tufin SecureChange');
+INSERT INTO txt VALUES ('dss_sc_url', 'German', 'URL');
+INSERT INTO txt VALUES ('dss_sc_url', 'English', 'URL');
+INSERT INTO txt VALUES ('dss_sc_credential', 'German', 'Login-Daten');
+INSERT INTO txt VALUES ('dss_sc_credential', 'English', 'Credentials');
+INSERT INTO txt VALUES ('dss_sc_lookup_requester_id', 'German', 'Antragsteller-ID nachschlagen');
+INSERT INTO txt VALUES ('dss_sc_lookup_requester_id', 'English', 'Look up requester ID');
+INSERT INTO txt VALUES ('dss_opt_custom_field', 'German', 'Benutzerdefiniertes Feld');
+INSERT INTO txt VALUES ('dss_opt_custom_field', 'English', 'Custom field');
+INSERT INTO txt VALUES ('dss_opt_reroute', 'German', 'Externes Ticketsystem');
+INSERT INTO txt VALUES ('dss_opt_reroute', 'English', 'External ticket system');
+INSERT INTO txt VALUES ('dss_opt_as_for_rules', 'German', 'Wie f&uuml;r Regeln');
+INSERT INTO txt VALUES ('dss_opt_as_for_rules', 'English', 'As for rules');
+INSERT INTO txt VALUES ('dss_opt_any', 'German', 'ANY');
+INSERT INTO txt VALUES ('dss_opt_any', 'English', 'ANY');
+INSERT INTO txt VALUES ('dss_opt_gateways_in_path', 'German', 'Gateways im Pfad');
+INSERT INTO txt VALUES ('dss_opt_gateways_in_path', 'English', 'Gateways in path');
+INSERT INTO txt VALUES ('dss_opt_ignore', 'German', 'Ignorieren');
+INSERT INTO txt VALUES ('dss_opt_ignore', 'English', 'Ignore');
+INSERT INTO txt VALUES ('dss_opt_app_security', 'German', 'Applikationssicherheit');
+INSERT INTO txt VALUES ('dss_opt_app_security', 'English', 'Application security');
+INSERT INTO txt VALUES ('dss_opt_allow_category', 'German', 'Allow-Kategorie: Ende des App-Abschnitts, gemeinsame Services unterscheiden');
+INSERT INTO txt VALUES ('dss_opt_allow_category', 'English', 'Allow category: end of app section, distinguish common services');
+INSERT INTO txt VALUES ('dss_opt_automatic', 'German', 'Automatisch');
+INSERT INTO txt VALUES ('dss_opt_automatic', 'English', 'Automatic');
+INSERT INTO txt VALUES ('dss_implementation_mode', 'German', 	'Umsetzungsmodus f&uuml;r Objekte');
+INSERT INTO txt VALUES ('dss_implementation_mode', 'English', 	'Implementation mode for objects');
+INSERT INTO txt VALUES ('dss_install_on',      'German', 	'Installieren auf');
+INSERT INTO txt VALUES ('dss_install_on',      'English', 	'Install on');
+INSERT INTO txt VALUES ('dss_logging',         'German', 	'Logging');
+INSERT INTO txt VALUES ('dss_logging',         'English', 	'Logging');
+INSERT INTO txt VALUES ('dss_service_object_creation', 'German', 	'Anlage Service-Objekte');
+INSERT INTO txt VALUES ('dss_service_object_creation', 'English', 	'Service object creation');
+INSERT INTO txt VALUES ('dss_address_object_creation', 'German', 	'Anlage Adress-Objekte');
+INSERT INTO txt VALUES ('dss_address_object_creation', 'English', 	'Address object creation');
+INSERT INTO txt VALUES ('dss_rule_type',       'German', 	'Regeltyp');
+INSERT INTO txt VALUES ('dss_rule_type',       'English', 	'Rule type');
+INSERT INTO txt VALUES ('dss_templates',       'German', 	'Vorlagen');
+INSERT INTO txt VALUES ('dss_templates',       'English', 	'Templates');
+INSERT INTO txt VALUES ('dss_request_section', 'German', 	'Externe Anfragen');
+INSERT INTO txt VALUES ('dss_request_section', 'English', 	'External requests');
+INSERT INTO txt VALUES ('dss_request_section_intro', 'German', 	'Antwortzeit und Wiederholungen der externen Anfragen eines Managements, sowohl an Tufin SecureChange als auch beim Schreiben auf die Firewall.');
+INSERT INTO txt VALUES ('dss_request_section_intro', 'English', 	'Response timeout and retries of the external requests of a management, both to Tufin SecureChange and when writing to the firewall.');
+INSERT INTO txt VALUES ('dss_request_response_timeout', 'German', 	'Antwortzeit (Sekunden)');
+INSERT INTO txt VALUES ('dss_request_response_timeout', 'English', 	'Response timeout (seconds)');
+INSERT INTO txt VALUES ('dss_request_max_attempts', 'German', 	'Maximale Versuche');
+INSERT INTO txt VALUES ('dss_request_max_attempts', 'English', 	'Maximum attempts');
+INSERT INTO txt VALUES ('dss_request_cycles_between_attempts', 'German', 	'Zyklen zwischen Versuchen');
+INSERT INTO txt VALUES ('dss_request_cycles_between_attempts', 'English', 	'Cycles between attempts');
+INSERT INTO txt VALUES ('dss_fw_write_section', 'German', 	'Schreiben auf Firewalls');
+INSERT INTO txt VALUES ('dss_fw_write_section', 'English', 	'Firewall write');
+INSERT INTO txt VALUES ('dss_fw_write_section_intro', 'German', 	'Endpunkte und Vorlagen, mit denen Implementierungs-Auftr&auml;ge direkt auf die Firewall geschrieben werden. Ein leerer Wert verwendet die f&uuml;r den Ger&auml;tetyp mitgelieferte Vorgabe.');
+INSERT INTO txt VALUES ('dss_fw_write_section_intro', 'English', 	'Endpoints and templates used to write implementation tasks directly to the firewall. An empty value uses the default shipped for the device type.');
+INSERT INTO txt VALUES ('dss_fw_write_check_certificates', 'German', 	'Zertifikate pr&uuml;fen');
+INSERT INTO txt VALUES ('dss_fw_write_check_certificates', 'English', 	'Check certificates');
+INSERT INTO txt VALUES ('dss_fw_write_install_policy', 'German', 	'Policy installieren');
+INSERT INTO txt VALUES ('dss_fw_write_install_policy', 'English', 	'Install policy');
+INSERT INTO txt VALUES ('dss_fw_write_delete_objects', 'German', 	'Objekte l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_write_delete_objects', 'English', 	'Delete objects');
+INSERT INTO txt VALUES ('dss_fw_write_endpoint', 'German', 	'Endpunkt');
+INSERT INTO txt VALUES ('dss_fw_write_endpoint', 'English', 	'Endpoint');
+INSERT INTO txt VALUES ('dss_fw_write_template', 'German', 	'Vorlage');
+INSERT INTO txt VALUES ('dss_fw_write_template', 'English', 	'Template');
+INSERT INTO txt VALUES ('dss_fw_write_not_supported', 'German', 	'F&uuml;r diesen Ger&auml;tetyp gibt es keine Vorgabe: die Operation wird nur ausgef&uuml;hrt, wenn hier ein Wert gesetzt ist.');
+INSERT INTO txt VALUES ('dss_fw_write_not_supported', 'English', 	'There is no default for this device type: the operation is only executed if a value is set here.');
+INSERT INTO txt VALUES ('dss_reset_to_default', 'German', 	'Auf Vorgabe zur&uuml;cksetzen');
+INSERT INTO txt VALUES ('dss_reset_to_default', 'English', 	'Reset to default');
+INSERT INTO txt VALUES ('dss_edit_default', 'German', 	'Vorgabe bearbeiten');
+INSERT INTO txt VALUES ('dss_edit_default', 'English', 	'Edit default');
+INSERT INTO txt VALUES ('dss_fw_write_uses_default', 'German', 	'Leer: es gilt die grau angezeigte mitgelieferte Vorgabe des Ger&auml;tetyps, auch nach einem Update, das sie korrigiert.');
+INSERT INTO txt VALUES ('dss_fw_write_uses_default', 'English', 	'Empty: the default shipped for the device type (shown in grey) applies, also after an update that corrects it.');
+INSERT INTO txt VALUES ('dss_fw_op_host_create', 'German', 	'Host anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_host_create', 'English', 	'Create host');
+INSERT INTO txt VALUES ('dss_fw_op_host_modify', 'German', 	'Host &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_host_modify', 'English', 	'Modify host');
+INSERT INTO txt VALUES ('dss_fw_op_host_delete', 'German', 	'Host l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_host_delete', 'English', 	'Delete host');
+INSERT INTO txt VALUES ('dss_fw_op_network_create', 'German', 	'Netzwerk anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_network_create', 'English', 	'Create network');
+INSERT INTO txt VALUES ('dss_fw_op_network_modify', 'German', 	'Netzwerk &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_network_modify', 'English', 	'Modify network');
+INSERT INTO txt VALUES ('dss_fw_op_network_delete', 'German', 	'Netzwerk l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_network_delete', 'English', 	'Delete network');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_create', 'German', 	'Adressbereich anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_create', 'English', 	'Create address range');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_modify', 'German', 	'Adressbereich &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_modify', 'English', 	'Modify address range');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_delete', 'German', 	'Adressbereich l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_address_range_delete', 'English', 	'Delete address range');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_create', 'German', 	'IPv6-Host anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_create', 'English', 	'Create IPv6 host');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_modify', 'German', 	'IPv6-Host &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_modify', 'English', 	'Modify IPv6 host');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_delete', 'German', 	'IPv6-Host l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_host_delete', 'English', 	'Delete IPv6 host');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_create', 'German', 	'IPv6-Netzwerk anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_create', 'English', 	'Create IPv6 network');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_modify', 'German', 	'IPv6-Netzwerk &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_modify', 'English', 	'Modify IPv6 network');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_delete', 'German', 	'IPv6-Netzwerk l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_network_delete', 'English', 	'Delete IPv6 network');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_create', 'German', 	'IPv6-Adressbereich anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_create', 'English', 	'Create IPv6 address range');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_modify', 'German', 	'IPv6-Adressbereich &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_modify', 'English', 	'Modify IPv6 address range');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_delete', 'German', 	'IPv6-Adressbereich l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_ipv6_address_range_delete', 'English', 	'Delete IPv6 address range');
+INSERT INTO txt VALUES ('dss_fw_op_service_create', 'German', 	'Service anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_service_create', 'English', 	'Create service');
+INSERT INTO txt VALUES ('dss_fw_op_service_modify', 'German', 	'Service &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_service_modify', 'English', 	'Modify service');
+INSERT INTO txt VALUES ('dss_fw_op_service_delete', 'German', 	'Service l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_service_delete', 'English', 	'Delete service');
+INSERT INTO txt VALUES ('dss_fw_op_group_create', 'German', 	'Gruppe anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_group_create', 'English', 	'Create group');
+INSERT INTO txt VALUES ('dss_fw_op_group_add_members', 'German', 	'Gruppenmitglieder hinzuf&uuml;gen');
+INSERT INTO txt VALUES ('dss_fw_op_group_add_members', 'English', 	'Add group members');
+INSERT INTO txt VALUES ('dss_fw_op_group_remove_members', 'German', 	'Gruppenmitglieder entfernen');
+INSERT INTO txt VALUES ('dss_fw_op_group_remove_members', 'English', 	'Remove group members');
+INSERT INTO txt VALUES ('dss_fw_op_group_delete', 'German', 	'Gruppe l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_group_delete', 'English', 	'Delete group');
+INSERT INTO txt VALUES ('dss_fw_op_label_write', 'German', 	'Label schreiben');
+INSERT INTO txt VALUES ('dss_fw_op_label_write', 'English', 	'Write label');
+INSERT INTO txt VALUES ('dss_fw_op_label_delete', 'German', 	'Label l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_label_delete', 'English', 	'Delete label');
+INSERT INTO txt VALUES ('dss_fw_op_rule_create', 'German', 	'Regel anlegen');
+INSERT INTO txt VALUES ('dss_fw_op_rule_create', 'English', 	'Create rule');
+INSERT INTO txt VALUES ('dss_fw_op_rule_modify', 'German', 	'Regel &auml;ndern');
+INSERT INTO txt VALUES ('dss_fw_op_rule_modify', 'English', 	'Modify rule');
+INSERT INTO txt VALUES ('dss_fw_op_rule_delete', 'German', 	'Regel l&ouml;schen');
+INSERT INTO txt VALUES ('dss_fw_op_rule_delete', 'English', 	'Delete rule');
+INSERT INTO txt VALUES ('dss_fw_op_publish', 'German', 	'Ver&ouml;ffentlichen');
+INSERT INTO txt VALUES ('dss_fw_op_publish', 'English', 	'Publish');
+INSERT INTO txt VALUES ('dss_fw_op_install_policy', 'German', 	'Policy installieren');
+INSERT INTO txt VALUES ('dss_fw_op_install_policy', 'English', 	'Install policy');
+INSERT INTO txt VALUES ('dss_sc_template_section', 'German', 	'SecureChange-Ticket-Vorlagen');
+INSERT INTO txt VALUES ('dss_sc_template_section', 'English', 	'SecureChange ticket templates');
+INSERT INTO txt VALUES ('dss_sc_template_section_intro', 'German', 	'Vorlagen, mit denen Antrags-Auftr&auml;ge als Tickets an Tufin SecureChange gesendet werden. Es gelten die Vorlagen des Managements des Auftrags. Ein leerer Wert verwendet die mitgelieferte Vorlage.');
+INSERT INTO txt VALUES ('dss_sc_template_section_intro', 'English', 	'Templates used to send request tasks as tickets to Tufin SecureChange. The templates of the management of the task apply. An empty value uses the shipped template.');
+INSERT INTO txt VALUES ('dss_sc_template_uses_default', 'German', 	'Leer: es gilt die grau angezeigte mitgelieferte Vorlage, auch nach einem Update, das sie korrigiert.');
+INSERT INTO txt VALUES ('dss_sc_template_uses_default', 'English', 	'Empty: the shipped template (shown in grey) applies, also after an update that corrects it.');
+INSERT INTO txt VALUES ('dss_sc_template_no_default', 'German', 	'Hierf&uuml;r wird keine Vorlage mitgeliefert: der Vorlagenteil bleibt leer, solange hier kein Wert gesetzt ist.');
+INSERT INTO txt VALUES ('dss_sc_template_no_default', 'English', 	'No template is shipped for this: the template part stays empty unless a value is set here.');
+INSERT INTO txt VALUES ('dss_sc_task_access_request', 'German', 	'AccessRequest');
+INSERT INTO txt VALUES ('dss_sc_task_access_request', 'English', 	'AccessRequest');
+INSERT INTO txt VALUES ('dss_sc_task_network_object_modify', 'German', 	'NetworkObjectModify');
+INSERT INTO txt VALUES ('dss_sc_task_network_object_modify', 'English', 	'NetworkObjectModify');
+INSERT INTO txt VALUES ('dss_positioning_algorithm', 'German', 	'Positionierungs-Algorithmus');
+INSERT INTO txt VALUES ('dss_positioning_algorithm', 'English', 	'Positioning algorithm');
+INSERT INTO txt VALUES ('dss_cp_layer_guard_section_name_template', 'German', 	'Check-Point-LayerGuard-Sektionsnamensvorlage');
+INSERT INTO txt VALUES ('dss_cp_layer_guard_section_name_template', 'English', 	'Check Point LayerGuard section name template');
+INSERT INTO txt VALUES ('dss_ruleset_name_format', 'German', 	'Format des Ruleset-Namens');
+INSERT INTO txt VALUES ('dss_ruleset_name_format', 'English', 	'Ruleset name format');
+INSERT INTO txt VALUES ('dss_common_service_ruleset_name_format', 'German', 	'Format des Ruleset-Namens f&uuml;r Common Services');
+INSERT INTO txt VALUES ('dss_common_service_ruleset_name_format', 'English', 	'Ruleset name format for common services');
+INSERT INTO txt VALUES ('dss_cp_layer_guard_zone_name_replacements', 'German', 	'Check-Point-LayerGuard-Zonennamen-Abk&uuml;rzungen');
+INSERT INTO txt VALUES ('dss_cp_layer_guard_zone_name_replacements', 'English', 	'Check Point LayerGuard zone name abbreviations');
+INSERT INTO txt VALUES ('dss_zone_name_substring', 'German', 	'Zonennamen-Teilstring');
+INSERT INTO txt VALUES ('dss_zone_name_substring', 'English', 	'Zone name substring');
+INSERT INTO txt VALUES ('dss_zone_name_replacement', 'German', 	'Abk&uuml;rzung');
+INSERT INTO txt VALUES ('dss_zone_name_replacement', 'English', 	'Abbreviation');
+INSERT INTO txt VALUES ('dss_common_service_separation', 'German', 	'Common Services trennen');
+INSERT INTO txt VALUES ('dss_common_service_separation', 'English', 	'Common service separation');
+INSERT INTO txt VALUES ('dss_security_profiles', 'German', 	'Sicherheitsprofile');
+INSERT INTO txt VALUES ('dss_security_profiles', 'English', 	'Security profiles');
+INSERT INTO txt VALUES ('dss_zone_from',       'German', 	'Zone von');
+INSERT INTO txt VALUES ('dss_zone_from',       'English', 	'Zone from');
+INSERT INTO txt VALUES ('dss_zone_to',         'German', 	'Zone nach');
+INSERT INTO txt VALUES ('dss_zone_to',         'English', 	'Zone to');
+INSERT INTO txt VALUES ('dss_opt_manual',                           'German', 	'Manuell');
+INSERT INTO txt VALUES ('dss_opt_manual',                           'English', 	'Manual');
+INSERT INTO txt VALUES ('dss_opt_log',                              'German', 	'Loggen');
+INSERT INTO txt VALUES ('dss_opt_log',                              'English', 	'Log');
+INSERT INTO txt VALUES ('dss_opt_log_track',                        'German', 	'Loggen und verfolgen');
+INSERT INTO txt VALUES ('dss_opt_log_track',                        'English', 	'Log and track');
+INSERT INTO txt VALUES ('dss_opt_none',                             'German', 	'Keine');
+INSERT INTO txt VALUES ('dss_opt_none',                             'English', 	'None');
+INSERT INTO txt VALUES ('dss_opt_always_access',                    'German', 	'Immer Access (Standard)');
+INSERT INTO txt VALUES ('dss_opt_always_access',                    'English', 	'Always access (standard)');
+INSERT INTO txt VALUES ('dss_opt_access_nat',                       'German', 	'Access und NAT behandeln');
+INSERT INTO txt VALUES ('dss_opt_access_nat',                       'English', 	'Handle access and NAT');
+INSERT INTO txt VALUES ('dss_opt_access_ips',                       'German', 	'Access und IPS behandeln');
+INSERT INTO txt VALUES ('dss_opt_access_ips',                       'English', 	'Handle access and IPS');
+INSERT INTO txt VALUES ('dss_opt_access_nat_ips',                   'German', 	'Access, NAT und IPS behandeln');
+INSERT INTO txt VALUES ('dss_opt_access_nat_ips',                   'English', 	'Handle access, NAT and IPS');
+INSERT INTO txt VALUES ('dss_opt_cp_inline_layer_zone_pair',        'German', 	'Check Point: Inline-Layer pro Zonenpaar');
+INSERT INTO txt VALUES ('dss_opt_cp_inline_layer_zone_pair',        'English', 	'Check Point: inline layer per zone pair');
+INSERT INTO txt VALUES ('dss_opt_fortinet_end_of_zone',             'German', 	'Fortinet: Ende der Zone');
+INSERT INTO txt VALUES ('dss_opt_fortinet_end_of_zone',             'English', 	'Fortinet: end of zone');
+INSERT INTO txt VALUES ('dss_opt_cp_end_of_app_section',            'German', 	'Check Point: Ende der App-Sektion');
+INSERT INTO txt VALUES ('dss_opt_cp_end_of_app_section',            'English', 	'Check Point: end of app section');
+INSERT INTO txt VALUES ('dss_opt_cp_end_of_app_section_common_svc', 'German', 	'Check Point: Ende der App-Sektion, Common Services unterscheiden');
+INSERT INTO txt VALUES ('dss_opt_cp_end_of_app_section_common_svc', 'English', 	'Check Point: end of app section, distinguish common services');
+INSERT INTO txt VALUES ('dss_opt_default_end_of_rulebase',          'German', 	'Standard: Ende des Regelwerks');
+INSERT INTO txt VALUES ('dss_opt_default_end_of_rulebase',          'English', 	'Default: end of rulebase');
+INSERT INTO txt VALUES ('dss_opt_cp_layer_guard_end_of_zone_pair_section', 'German', 'Check Point: Ende der Layer-Guard-Zonenpaar-Sektion');
+INSERT INTO txt VALUES ('dss_opt_cp_layer_guard_end_of_zone_pair_section', 'English', 'Check Point: end of layer-guard zone-pair section');
+INSERT INTO txt VALUES ('dss_opt_gc_end_of_app_ruleset_common_svc', 'German', 'Guardicore: Ende des App-Rulesets, Common Services getrennt');
+INSERT INTO txt VALUES ('dss_opt_gc_end_of_app_ruleset_common_svc', 'English', 'Guardicore: end of app ruleset, common services separate');
+INSERT INTO txt VALUES ('dss_opt_supermanager',                     'German', 	'Supermanager');
+INSERT INTO txt VALUES ('dss_opt_supermanager',                     'English', 	'Supermanager');
+INSERT INTO txt VALUES ('dss_opt_submanager',                       'German', 	'Submanager');
+INSERT INTO txt VALUES ('dss_opt_submanager',                       'English', 	'Submanager');
 INSERT INTO txt VALUES ('ext_ticket_settings',  'German', 	'Einstellungen externes Ticket-System');
 INSERT INTO txt VALUES ('ext_ticket_settings',  'English', 	'Settings external ticket tool');
 INSERT INTO txt VALUES ('modIconify',           'German', 	'Nutzung von Piktogrammen');
@@ -3565,6 +3929,12 @@ INSERT INTO txt VALUES ('confirm_modelling_update', 'German',   'Aktualisierung 
 INSERT INTO txt VALUES ('confirm_modelling_update', 'English',  'Confirm modelling update via UI message');
 INSERT INTO txt VALUES ('confirm_flow_creation',    'German',   'Flow-Erzeugung per UI-Meldung best&auml;tigen');
 INSERT INTO txt VALUES ('confirm_flow_creation',    'English',  'Confirm flow creation via UI message');
+INSERT INTO txt VALUES ('confirm_action_message',   'German',   'Aktion per UI-Meldung best&auml;tigen');
+INSERT INTO txt VALUES ('confirm_action_message',   'English',  'Confirm action via UI message');
+INSERT INTO txt VALUES ('auto_promoted_to',         'German',   'Automatisch in Status ');
+INSERT INTO txt VALUES ('auto_promoted_to',         'English',  'Automatically promoted to state ');
+INSERT INTO txt VALUES ('tasks_bundled_into',       'German',   ' Auftr&auml;ge in B&uuml;ndel gruppiert: ');
+INSERT INTO txt VALUES ('tasks_bundled_into',       'English',  ' request tasks bundled into ');
 INSERT INTO txt VALUES ('flow_creation_succeeded',  'German',   'Flow-DB-Eintr&auml;ge wurden erzeugt.');
 INSERT INTO txt VALUES ('flow_creation_succeeded',  'English',  'Flow DB entries were created.');
 INSERT INTO txt VALUES ('flow_creation_failed',     'German',   'Flow-DB-Eintr&auml;ge konnten nicht erzeugt werden. Pr&uuml;fen Sie das Workflow-Log auf nicht aufl&ouml;sbare Objekte oder Dienste.');
@@ -3607,6 +3977,18 @@ INSERT INTO txt VALUES ('varianceAnalysisStartAt','German', 'Soll-Ist-Abgleich-S
 INSERT INTO txt VALUES ('varianceAnalysisStartAt','English','Variance Analysis start at');
 INSERT INTO txt VALUES ('resolveNetworkAreas',  'German',   'Netzbereiche aufl&ouml;sen');
 INSERT INTO txt VALUES ('resolveNetworkAreas',  'English',  'Resolve Network Areas');
+INSERT INTO txt VALUES ('rule_label_display',   'German',   'Anzeige Quell- und Ziel-Labels');
+INSERT INTO txt VALUES ('rule_label_display',   'English',  'Display of source and destination labels');
+INSERT INTO txt VALUES ('rule_label_display_LabelColumns',      'German',   'Eigene Spalten');
+INSERT INTO txt VALUES ('rule_label_display_LabelColumns',      'English',  'Own columns');
+INSERT INTO txt VALUES ('rule_label_display_LabelsReplaceObjects', 'German', 'Anstelle der Label-Objekte');
+INSERT INTO txt VALUES ('rule_label_display_LabelsReplaceObjects', 'English', 'Instead of the label objects');
+INSERT INTO txt VALUES ('rule_label_display_LabelsWithObjects', 'German',   'Mit den Objekten in einer Zelle');
+INSERT INTO txt VALUES ('rule_label_display_LabelsWithObjects', 'English',  'Together with the objects in one cell');
+INSERT INTO txt VALUES ('rule_label_display_ObjectsOnly',       'German',   'Nur Objekte');
+INSERT INTO txt VALUES ('rule_label_display_ObjectsOnly',       'English',  'Objects only');
+INSERT INTO txt VALUES ('show_rule_level_labels', 'German',   'Regel-Labels anzeigen');
+INSERT INTO txt VALUES ('show_rule_level_labels', 'English',  'Show rule labels');
 INSERT INTO txt VALUES ('complianceCheckSleepTime','German','Compliance-Check-Intervall (in Minuten)');
 INSERT INTO txt VALUES ('complianceCheckSleepTime','English','Compliance Check sleep time (in minutes)');
 INSERT INTO txt VALUES ('complianceCheckStartAt','German',  'Compliance-Check-Start');
@@ -3639,6 +4021,10 @@ INSERT INTO txt VALUES ('existing_violation_hidden_by_filter_not_assessable', 'G
 INSERT INTO txt VALUES ('existing_violation_hidden_by_filter_not_assessable', 'English', 'Not assessable (existing violation hidden by filter setting)');
 INSERT INTO txt VALUES ('complianceCheckRelevantManagements','German', 'Relevante Managements');
 INSERT INTO txt VALUES ('complianceCheckRelevantManagements','English','Relevant managements');
+INSERT INTO txt VALUES ('complianceCheckElementsPerFetch','German', 'Pro Abruf geladene Elemente');
+INSERT INTO txt VALUES ('complianceCheckElementsPerFetch','English','Elements per fetch');
+INSERT INTO txt VALUES ('complianceCheckAvailableProcessors','German', 'Verf&uuml;gbare Prozessoren');
+INSERT INTO txt VALUES ('complianceCheckAvailableProcessors','English','Available processors');
 INSERT INTO txt VALUES ('autoCalcInternetZone','German', 'Internetzone automatisch berechnen');
 INSERT INTO txt VALUES ('autoCalcInternetZone','English','Auto-calculate internet zone');
 INSERT INTO txt VALUES ('add_auto_calculated_internet_zone', 'German', 'Auto-berechnete Internetzone hinzuf&uuml;gen');
@@ -3671,11 +4057,105 @@ INSERT INTO txt VALUES ('importedMatrixReadOnly','German', 'Importierte Matrizen
 INSERT INTO txt VALUES ('importedMatrixReadOnly','English','Imported matrices read-only');
 INSERT INTO txt VALUES ('filterOutInitialViolations','German', 'Filtere initiale Violations raus');
 INSERT INTO txt VALUES ('filterOutInitialViolations','English','Filter out initial violations');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_none', 'German',  'Keine');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_none', 'English', 'None');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_current_phase', 'German',  'Aktuelle Phase');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_current_phase', 'English', 'Current phase');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_all_active_tasks', 'German',  'Alle aktiven Aufgaben');
+INSERT INTO txt VALUES ('ticket_handler_display_mode_all_active_tasks', 'English', 'All active tasks');
+INSERT INTO txt VALUES ('approval_edit_mode', 'German', 'Bearbeitungsmodus Genehmigung');
+INSERT INTO txt VALUES ('approval_edit_mode', 'English', 'Approval edit mode');
+INSERT INTO txt VALUES ('approval_edit_mode_classic', 'German', 'Klassisch');
+INSERT INTO txt VALUES ('approval_edit_mode_classic', 'English', 'Classic');
+INSERT INTO txt VALUES ('approval_edit_mode_access_task_view', 'German', 'Ansicht der Zugriffsaufgaben');
+INSERT INTO txt VALUES ('approval_edit_mode_access_task_view', 'English', 'Access task view');
+INSERT INTO txt VALUES ('approval_edit_mode_list_view', 'German', 'Listenansicht');
+INSERT INTO txt VALUES ('approval_edit_mode_list_view', 'English', 'List view');
+INSERT INTO txt VALUES ('approval_list_access_tasks', 'German', 'Zugriffsauftr&auml;ge');
+INSERT INTO txt VALUES ('approval_list_access_tasks', 'English', 'Access tasks');
+INSERT INTO txt VALUES ('approval_list_address_tasks', 'German', 'Adressauftr&auml;ge');
+INSERT INTO txt VALUES ('approval_list_address_tasks', 'English', 'Address tasks');
+INSERT INTO txt VALUES ('approval_list_service_tasks', 'German', 'Dienstauftr&auml;ge');
+INSERT INTO txt VALUES ('approval_list_service_tasks', 'English', 'Service tasks');
+INSERT INTO txt VALUES ('approval_list_other_tasks', 'German', 'Sonstige Auftr&auml;ge');
+INSERT INTO txt VALUES ('approval_list_other_tasks', 'English', 'Other tasks');
+INSERT INTO txt VALUES ('approval_list_compliance', 'German', 'Compliance');
+INSERT INTO txt VALUES ('approval_list_compliance', 'English', 'Compliance');
+INSERT INTO txt VALUES ('approval_compliance_ok', 'German', 'Ok');
+INSERT INTO txt VALUES ('approval_compliance_ok', 'English', 'Ok');
+INSERT INTO txt VALUES ('approval_compliance_not_allowed', 'German', 'nicht erlaubt');
+INSERT INTO txt VALUES ('approval_compliance_not_allowed', 'English', 'not allowed');
+INSERT INTO txt VALUES ('approval_compliance_violations', 'German', 'Compliance-Verst&ouml;&szlig;e');
+INSERT INTO txt VALUES ('approval_compliance_violations', 'English', 'Compliance violations');
+INSERT INTO txt VALUES ('compliance_task_not_assessable', 'German', 'Der Auftrag kann nicht gepr&uuml;ft werden, da nicht alle Elemente aufgel&ouml;st werden k&ouml;nnen');
+INSERT INTO txt VALUES ('compliance_task_not_assessable', 'English', 'The task cannot be checked, as not all elements can be resolved');
+INSERT INTO txt VALUES ('compliance_task_check_failed', 'German', 'Die Compliance-Pr&uuml;fung konnte nicht durchgef&uuml;hrt werden');
+INSERT INTO txt VALUES ('compliance_task_check_failed', 'English', 'The compliance check could not be performed');
+INSERT INTO txt VALUES ('approval_compliance_check_failed', 'German', 'Pr&uuml;fung fehlgeschlagen');
+INSERT INTO txt VALUES ('approval_compliance_check_failed', 'English', 'check failed');
+INSERT INTO txt VALUES ('approval_compliance_recheck', 'German', 'Compliance neu pr&uuml;fen');
+INSERT INTO txt VALUES ('approval_compliance_recheck', 'English', 'Recheck compliance');
+INSERT INTO txt VALUES ('approval_compliance_filter_not_allowed', 'German', 'Nur nicht erlaubte');
+INSERT INTO txt VALUES ('approval_compliance_filter_not_allowed', 'English', 'Only not allowed');
+INSERT INTO txt VALUES ('planning_edit_mode', 'German', 'Bearbeitungsmodus Planung');
+INSERT INTO txt VALUES ('planning_edit_mode', 'English', 'Planning edit mode');
+INSERT INTO txt VALUES ('planning_edit_mode_classic', 'German', 'Klassisch');
+INSERT INTO txt VALUES ('planning_edit_mode_classic', 'English', 'Classic');
+INSERT INTO txt VALUES ('planning_edit_mode_planning_view', 'German', 'Planungsansicht');
+INSERT INTO txt VALUES ('planning_edit_mode_planning_view', 'English', 'Planning view');
+INSERT INTO txt VALUES ('planning_edit_mode_list_view', 'German', 'Listenansicht');
+INSERT INTO txt VALUES ('planning_edit_mode_list_view', 'English', 'List view');
+INSERT INTO txt VALUES ('planning_list_level', 'German', 'Ebene');
+INSERT INTO txt VALUES ('planning_list_level', 'English', 'Level');
+INSERT INTO txt VALUES ('planning_bundle_action_stopped', 'German', 'Die Aktion wurde f&uuml;r die geb&uuml;ndelten Auftr&auml;ge {0} nicht einzeln ausgef&uuml;hrt: Nach dem vorherigen Auftrag konnte das Ticket nicht neu geladen werden (z.B. weil es nicht mehr sichtbar ist), daher ist ihr aktueller Status unbekannt. Sie k&ouml;nnen bereits mit dem B&uuml;ndel weitergeschaltet worden sein. Bitte das Ticket pr&uuml;fen.');
+INSERT INTO txt VALUES ('planning_bundle_action_stopped', 'English', 'The action was not sent separately for the bundled tasks {0}: the ticket could not be reloaded after the previous task (e.g. because it is no longer visible), so their current state is unknown. They may already have moved with the bundle. Please check the ticket.');
+INSERT INTO txt VALUES ('planning_list_show_impl_tasks', 'German', 'Nur Implementierungs-Auftr&auml;ge');
+INSERT INTO txt VALUES ('planning_list_show_impl_tasks', 'English', 'Only implementation tasks');
+INSERT INTO txt VALUES ('planning_list_show_all_tasks', 'German', 'Alle Auftr&auml;ge');
+INSERT INTO txt VALUES ('planning_list_show_all_tasks', 'English', 'All tasks');
+INSERT INTO txt VALUES ('list_with_request_tasks', 'German', 'Mit Antrags-Auftr&auml;gen starten');
+INSERT INTO txt VALUES ('list_with_request_tasks', 'English', 'Start with request tasks');
+INSERT INTO txt VALUES ('implementation_edit_mode', 'German', 'Anzeigemodus Implementierung');
+INSERT INTO txt VALUES ('implementation_edit_mode', 'English', 'Implementation display mode');
+INSERT INTO txt VALUES ('implementation_edit_mode_classic', 'German', 'Klassisch');
+INSERT INTO txt VALUES ('implementation_edit_mode_classic', 'English', 'Classic');
+INSERT INTO txt VALUES ('implementation_edit_mode_card_view', 'German', 'Kartenansicht');
+INSERT INTO txt VALUES ('implementation_edit_mode_card_view', 'English', 'Card view');
+INSERT INTO txt VALUES ('implementation_edit_mode_list_view', 'German', 'Listenansicht');
+INSERT INTO txt VALUES ('implementation_edit_mode_list_view', 'English', 'List view');
+INSERT INTO txt VALUES ('review_edit_mode', 'German', 'Anzeigemodus Review');
+INSERT INTO txt VALUES ('review_edit_mode', 'English', 'Review display mode');
+INSERT INTO txt VALUES ('reqReviewFourEyes', 'German', 'Vier-Augen-Prinzip im Review');
+INSERT INTO txt VALUES ('reqReviewFourEyes', 'English', 'Four eyes principle in review');
+INSERT INTO txt VALUES ('review_four_eyes', 'German', 'Vier-Augen-Prinzip');
+INSERT INTO txt VALUES ('review_four_eyes', 'English', 'Four eyes principle');
+INSERT INTO txt VALUES ('review_edit_mode_classic', 'German', 'Klassisch');
+INSERT INTO txt VALUES ('review_edit_mode_classic', 'English', 'Classic');
+INSERT INTO txt VALUES ('review_edit_mode_card_view', 'German', 'Kartenansicht');
+INSERT INTO txt VALUES ('review_edit_mode_card_view', 'English', 'Card view');
+INSERT INTO txt VALUES ('review_edit_mode_list_view', 'German', 'Listenansicht');
+INSERT INTO txt VALUES ('review_edit_mode_list_view', 'English', 'List view');
+INSERT INTO txt VALUES ('implemented_rule_uids', 'German', 'Implementierte Regel-Uids');
+INSERT INTO txt VALUES ('implemented_rule_uids', 'English', 'Implemented rule uids');
+INSERT INTO txt VALUES ('approval_access_task_view', 'German', 'Zugriffsaufgaben');
+INSERT INTO txt VALUES ('approval_access_task_view', 'English', 'Access tasks');
+INSERT INTO txt VALUES ('edit_access_task', 'German', 'Zugriffsaufgabe bearbeiten');
+INSERT INTO txt VALUES ('edit_access_task', 'English', 'Edit access task');
+INSERT INTO txt VALUES ('resolved_view', 'German', 'Aufgel&ouml;ste Ansicht');
+INSERT INTO txt VALUES ('resolved_view', 'English', 'Resolved view');
+INSERT INTO txt VALUES ('technical_view', 'German', 'Technische Ansicht');
+INSERT INTO txt VALUES ('technical_view', 'English', 'Technical view');
+INSERT INTO txt VALUES ('unresolved_groups_view', 'German', 'Ansicht mit nicht aufgel&ouml;sten Gruppen');
+INSERT INTO txt VALUES ('unresolved_groups_view', 'English', 'Unresolved groups view');
 
 INSERT INTO txt VALUES ('availableModules',     'German', 	'Verf&uuml;gbare Module');
 INSERT INTO txt VALUES ('availableModules',     'English', 	'Available Modules');
 INSERT INTO txt VALUES ('notification',   		'German', 	'Benachrichtigung');
 INSERT INTO txt VALUES ('notification',   		'English', 	'Notification');
+INSERT INTO txt VALUES ('notification_id',       'German',   'Benachrichtigungs-ID');
+INSERT INTO txt VALUES ('notification_id',       'English',  'Notification Id');
+INSERT INTO txt VALUES ('notification_type',     'German',   'Benachrichtigungstyp');
+INSERT INTO txt VALUES ('notification_type',     'English',  'Notification type');
 INSERT INTO txt VALUES ('notifications',   		'German', 	'Benachrichtigungen');
 INSERT INTO txt VALUES ('notifications',   		'English', 	'Notifications');
 INSERT INTO txt VALUES ('reminder',             'German', 	'Erinnerung');
@@ -3690,6 +4170,14 @@ INSERT INTO txt VALUES ('send_and_log',         'German', 	'Senden und protokoll
 INSERT INTO txt VALUES ('send_and_log',         'English',  'Send and log');
 INSERT INTO txt VALUES ('log_only',             'German', 	'Nur protokollieren');
 INSERT INTO txt VALUES ('log_only',             'English',  'Log only');
+INSERT INTO txt VALUES ('email_priority',       'German', 	'Email-Priorit&auml;t');
+INSERT INTO txt VALUES ('email_priority',       'English',  'Email priority');
+INSERT INTO txt VALUES ('email_priority_low',   'German', 	'Niedrig');
+INSERT INTO txt VALUES ('email_priority_low',   'English',  'Low');
+INSERT INTO txt VALUES ('email_priority_normal','German', 	'Normal');
+INSERT INTO txt VALUES ('email_priority_normal','English',  'Normal');
+INSERT INTO txt VALUES ('email_priority_high',  'German', 	'Hoch');
+INSERT INTO txt VALUES ('email_priority_high',  'English',  'High');
 INSERT INTO txt VALUES ('edit_notification',    'German', 	'Benachrichtigung bearbeiten');
 INSERT INTO txt VALUES ('edit_notification',    'English', 	'Edit Notification');
 INSERT INTO txt VALUES ('delete_notification',  'German', 	'Benachrichtigung l&ouml;schen');
@@ -3718,6 +4206,14 @@ INSERT INTO txt VALUES ('refreshtoken_lifetime','German',   'Refresh Token G&uum
 INSERT INTO txt VALUES ('refreshtoken_lifetime','English',  'Refresh Token Lifetime');
 INSERT INTO txt VALUES ('path_analysis_algorithm','German', 'Pfadanalyse Algorithmus');
 INSERT INTO txt VALUES ('path_analysis_algorithm','English','Path Analysis Algorithm');
+INSERT INTO txt VALUES ('path_algo_none',       'German',   'Keiner');
+INSERT INTO txt VALUES ('path_algo_none',       'English',  'None');
+INSERT INTO txt VALUES ('path_algo_networkZoneTree','German', 'Network Zone Tree');
+INSERT INTO txt VALUES ('path_algo_networkZoneTree','English','Network Zone Tree');
+INSERT INTO txt VALUES ('path_algo_forEachDevice','German', 'F&uuml;r jedes Ger&auml;t');
+INSERT INTO txt VALUES ('path_algo_forEachDevice','English','For each device');
+INSERT INTO txt VALUES ('path_algo_firstDevice','German',   'Erstes Ger&auml;t (falls vorhanden)');
+INSERT INTO txt VALUES ('path_algo_firstDevice','English',  'First device (if available)');
 
 -- monitoring
 INSERT INTO txt VALUES ('system',               'German', 	'System');
@@ -3938,6 +4434,8 @@ INSERT INTO txt VALUES ('search_network_object','German',   'Objekt suchen (ab 3
 INSERT INTO txt VALUES ('search_network_object','English',  'Search object (from 3 characters, name or ip address)');
 INSERT INTO txt VALUES ('search_service_object','German',   'Service suchen (Name ab 3 Zeichen oder Port)');
 INSERT INTO txt VALUES ('search_service_object','English',  'Search service (name from 3 characters or port)');
+INSERT INTO txt VALUES ('search_time_object',   'German',   'Zeitobjekt suchen (Name ab 3 Zeichen)');
+INSERT INTO txt VALUES ('search_time_object',   'English',  'Search time object (name from 3 characters)');
 INSERT INTO txt VALUES ('refine_search',        'German',   'Es werden nur die ersten Treffer angezeigt, bitte die Suche verfeinern.');
 INSERT INTO txt VALUES ('refine_search',        'English',  'Only the first hits are shown, please refine the search.');
 INSERT INTO txt VALUES ('select_management_first','German', 'Bitte zuerst ein Management ausw&auml;hlen.');
@@ -3964,8 +4462,6 @@ INSERT INTO txt VALUES ('TriggerActions',       'German',   'Aktionen ausl&ouml;
 INSERT INTO txt VALUES ('TriggerActions',       'English',  'Trigger actions');
 INSERT INTO txt VALUES ('state_changed',        'German',   'Status wurde ge&auml;ndert');
 INSERT INTO txt VALUES ('state_changed',        'English',  'State has been changed');
-INSERT INTO txt VALUES ('no_workflow_tickets',  'German',   'Keine Workflow-Tickets gefunden');
-INSERT INTO txt VALUES ('no_workflow_tickets',  'English',  'No workflow tickets found');
 INSERT INTO txt VALUES ('reinit_ext_request',   'German',   'Externe Auftr&auml;ge neu anstossen');
 INSERT INTO txt VALUES ('reinit_ext_request',   'English',  'Reinit External Requests');
 INSERT INTO txt VALUES ('reject_ticket',        'German',   'Auftrag als abgelehnt schliessen');
@@ -4050,6 +4546,52 @@ INSERT INTO txt VALUES ('network_areas',        'German',   'Netzwerk-Areas');
 INSERT INTO txt VALUES ('network_areas',        'English',  'Network Areas');
 INSERT INTO txt VALUES ('error',                'German',   'Fehler');
 INSERT INTO txt VALUES ('error',                'English',  'Error');
+INSERT INTO txt VALUES ('debug',                'German',   'Debug');
+INSERT INTO txt VALUES ('debug',                'English',  'Debug');
+INSERT INTO txt VALUES ('fancy_table_preview',  'German',   'FancyTable-Vorschau');
+INSERT INTO txt VALUES ('fancy_table_preview',  'English',  'FancyTable preview');
+INSERT INTO txt VALUES ('fancy_table_examples', 'German',   'FancyTable-Beispiele');
+INSERT INTO txt VALUES ('fancy_table_examples', 'English',  'FancyTable examples');
+INSERT INTO txt VALUES ('fancy_table_ex_default_toolbar',   'German',   'Standard-Toolbar');
+INSERT INTO txt VALUES ('fancy_table_ex_default_toolbar',   'English',  'Default toolbar');
+INSERT INTO txt VALUES ('fancy_table_ex_custom_toolbar',    'German',   'Eigene Toolbar');
+INSERT INTO txt VALUES ('fancy_table_ex_custom_toolbar',    'English',  'Custom toolbar');
+INSERT INTO txt VALUES ('fancy_table_ex_conditional_rows',  'German',   'Bedingte eigene Zeilen');
+INSERT INTO txt VALUES ('fancy_table_ex_conditional_rows',  'English',  'Conditional custom rows');
+INSERT INTO txt VALUES ('fancy_table_ex_column_layout',     'German',   'Spaltenbreite und -reihenfolge');
+INSERT INTO txt VALUES ('fancy_table_ex_column_layout',     'English',  'Resizing and reordering');
+INSERT INTO txt VALUES ('fancy_table_ex_tree_table',        'German',   'Baumtabelle');
+INSERT INTO txt VALUES ('fancy_table_ex_tree_table',        'English',  'Tree table');
+INSERT INTO txt VALUES ('fancy_table_ex_city',              'German',   'Stadt');
+INSERT INTO txt VALUES ('fancy_table_ex_city',              'English',  'City');
+INSERT INTO txt VALUES ('fancy_table_ex_age',               'German',   'Alter');
+INSERT INTO txt VALUES ('fancy_table_ex_age',               'English',  'Age');
+INSERT INTO txt VALUES ('fancy_table_ex_years',             'German',   '{0} Jahre');
+INSERT INTO txt VALUES ('fancy_table_ex_years',             'English',  '{0} yrs');
+INSERT INTO txt VALUES ('fancy_table_ex_sku',               'German',   'Artikelnummer');
+INSERT INTO txt VALUES ('fancy_table_ex_sku',               'English',  'SKU');
+INSERT INTO txt VALUES ('fancy_table_ex_price',             'German',   'Preis');
+INSERT INTO txt VALUES ('fancy_table_ex_price',             'English',  'Price');
+INSERT INTO txt VALUES ('fancy_table_ex_custom_search',     'German',   'Eigene Suche');
+INSERT INTO txt VALUES ('fancy_table_ex_custom_search',     'English',  'Custom search UI');
+INSERT INTO txt VALUES ('fancy_table_ex_search_people',     'German',   'Name oder Stadt suchen...');
+INSERT INTO txt VALUES ('fancy_table_ex_search_people',     'English',  'Search name or city...');
+INSERT INTO txt VALUES ('fancy_table_ex_search_rules',      'German',   'Regeln suchen...');
+INSERT INTO txt VALUES ('fancy_table_ex_search_rules',      'English',  'Search rules...');
+INSERT INTO txt VALUES ('fancy_table_ex_flagged_for_review','German',   '{0} aus {1} ist zur Pr&uuml;fung markiert.');
+INSERT INTO txt VALUES ('fancy_table_ex_flagged_for_review','English',  '{0} is flagged for review from {1}.');
+INSERT INTO txt VALUES ('fancy_table_ex_inspect',           'German',   'Untersuchen');
+INSERT INTO txt VALUES ('fancy_table_ex_inspect',           'English',  'Inspect');
+INSERT INTO txt VALUES ('fancy_table_ex_expand_via_ref',    'German',   'Per @ref aufklappen');
+INSERT INTO txt VALUES ('fancy_table_ex_expand_via_ref',    'English',  'Expand via @ref');
+INSERT INTO txt VALUES ('fancy_table_ex_tree_state',        'German',   '{0} sichtbare Zeilen, {1} aufgeklappte Knoten');
+INSERT INTO txt VALUES ('fancy_table_ex_tree_state',        'English',  '{0} visible rows, {1} expanded nodes');
+INSERT INTO txt VALUES ('fancy_table_ex_opened_details',    'German',   'Details f&uuml;r {0} ge&ouml;ffnet');
+INSERT INTO txt VALUES ('fancy_table_ex_opened_details',    'English',  'Opened details for {0}');
+INSERT INTO txt VALUES ('fancy_table_ex_inspected_section', 'German',   'Abschnitt {0} untersucht');
+INSERT INTO txt VALUES ('fancy_table_ex_inspected_section', 'English',  'Inspected section {0}');
+INSERT INTO txt VALUES ('violation_details',                'German',   'Versto&szlig;details');
+INSERT INTO txt VALUES ('violation_details',                'English',  'Violation details');
 
 -- help pages
 INSERT INTO txt VALUES ('report_types',         'German', 	'Report-Typen');
@@ -4076,6 +4618,8 @@ INSERT INTO txt VALUES ('flow_request_api',     'German',   'Flow-Antr&auml;ge')
 INSERT INTO txt VALUES ('flow_request_api',     'English',  'Flow Requests');
 INSERT INTO txt VALUES ('workflow_api',         'German',   'Workflow API');
 INSERT INTO txt VALUES ('workflow_api',         'English',  'Workflow API');
+INSERT INTO txt VALUES ('path_analysis_api',    'German',   'Pfadanalyse API');
+INSERT INTO txt VALUES ('path_analysis_api',    'English',  'Path Analysis API');
 INSERT INTO txt VALUES ('api_user_mgmt_head',   'German', 	'REST Dokumentation');
 INSERT INTO txt VALUES ('api_user_mgmt_head',   'English', 	'REST Documentation');
 INSERT INTO txt VALUES ('api_umgmt_auth',       'German', 	'Authentisierung');
@@ -4162,6 +4706,30 @@ INSERT INTO txt VALUES ('imported_configuration','German',   'Importierte Konfig
 INSERT INTO txt VALUES ('imported_configuration','English',  'Imported configuration');
 INSERT INTO txt VALUES ('include_visibility_groups','German','Sichtbarkeitsgruppen und Mitglieder einschliessen');
 INSERT INTO txt VALUES ('include_visibility_groups','English','Include visibility groups and members');
+INSERT INTO txt VALUES ('export_phases',           'German',   'Zu exportierende Phasen');
+INSERT INTO txt VALUES ('export_phases',           'English',  'Phases to export');
+INSERT INTO txt VALUES ('export_file_name',        'German',   'Name der Exportdatei');
+INSERT INTO txt VALUES ('export_file_name',        'English',  'Export file name');
+INSERT INTO txt VALUES ('unselect_all',            'German',   'Alle abw&auml;hlen');
+INSERT INTO txt VALUES ('unselect_all',            'English',  'Unselect all');
+INSERT INTO txt VALUES ('import_as_new_configuration', 'German',  'Als neue Konfiguration importieren');
+INSERT INTO txt VALUES ('import_as_new_configuration', 'English', 'Import as new configuration');
+INSERT INTO txt VALUES ('add_to_configuration',    'German',   'Zu Konfiguration hinzuf&uuml;gen');
+INSERT INTO txt VALUES ('add_to_configuration',    'English',  'Add to configuration');
+INSERT INTO txt VALUES ('imported_states',         'German',   'Importierte Status');
+INSERT INTO txt VALUES ('imported_states',         'English',  'Imported states');
+INSERT INTO txt VALUES ('created_transition_groups', 'German',  'Erstellte &Uuml;bergangsgruppen');
+INSERT INTO txt VALUES ('created_transition_groups', 'English', 'Created transition groups');
+INSERT INTO txt VALUES ('created_visibility_groups', 'German',  'Erstellte Sichtbarkeitsgruppen');
+INSERT INTO txt VALUES ('created_visibility_groups', 'English', 'Created visibility groups');
+INSERT INTO txt VALUES ('added_phases',             'German',   'Hinzugef&uuml;gte Phasen');
+INSERT INTO txt VALUES ('added_phases',             'English',  'Added phases');
+INSERT INTO txt VALUES ('merged_phases',            'German',   'Zusammengef&uuml;hrte Phasen');
+INSERT INTO txt VALUES ('merged_phases',            'English',  'Merged phases');
+INSERT INTO txt VALUES ('added_derived_states',     'German',   'Hinzugef&uuml;gte abgeleitete Status');
+INSERT INTO txt VALUES ('added_derived_states',     'English',  'Added derived states');
+INSERT INTO txt VALUES ('added_transition_group_links', 'German', 'Hinzugef&uuml;gte &Uuml;bergangsgruppen-Verkn&uuml;pfungen');
+INSERT INTO txt VALUES ('added_transition_group_links', 'English', 'Added transition-group links');
 INSERT INTO txt VALUES ('phases',                'German',   'Phasen');
 INSERT INTO txt VALUES ('phases',                'English',  'Phases');
 INSERT INTO txt VALUES ('visibility_groups',     'German',   'Sichtbarkeitsgruppen');
@@ -4266,6 +4834,10 @@ INSERT INTO txt VALUES ('U0015', 'German',  'Das L&ouml;schen des Elements wurde
 INSERT INTO txt VALUES ('U0015', 'English', 'The deletion of the element has been completed successfully.');
 INSERT INTO txt VALUES ('U0016', 'German',  'Das Fenster kann geschlossen werden.');
 INSERT INTO txt VALUES ('U0016', 'English', 'Window can be closed.');
+INSERT INTO txt VALUES ('U0017', 'German',  'Stellen Sie der KI Fragen zu den Daten von Firewall Orchestrator. Die KI arbeitet mit Ihren Rollen und sieht nur, was Sie sehen d&uuml;rfen.');
+INSERT INTO txt VALUES ('U0017', 'English', 'Ask the AI about the data of Firewall Orchestrator. The AI works with your roles and only sees what you are permitted to see.');
+INSERT INTO txt VALUES ('U0018', 'German',  'Antworten der KI k&ouml;nnen falsch sein.');
+INSERT INTO txt VALUES ('U0018', 'English', 'Answers of the AI may be wrong.');
 
 INSERT INTO txt VALUES ('U1001', 'German',  'Filter (nur Verbindungen)');
 INSERT INTO txt VALUES ('U1001', 'English', 'Filter (connections only)');
@@ -4330,6 +4902,12 @@ INSERT INTO txt VALUES ('U5016', 'German',  'Verwaltung der externen Auftr&auml;
 INSERT INTO txt VALUES ('U5016', 'English', 'Administration of external requests (only by admin)');
 INSERT INTO txt VALUES ('U5017', 'German',  'Verwaltung der Modul-Einstellungen (nur f&uuml;r Admin)');
 INSERT INTO txt VALUES ('U5017', 'English', 'Administration of module settings (only by admin)');
+INSERT INTO txt VALUES ('U5018', 'German',  'Die Zertifikatspr&uuml;fung ist ausgeschaltet. Diese Verbindungen akzeptieren jedes Serverzertifikat, so dass die dar&uuml;ber gesendeten Zugangsdaten abgefangen werden k&ouml;nnen:');
+INSERT INTO txt VALUES ('U5018', 'English', 'Certificate checking is switched off. These connections accept any server certificate, so credentials sent over them can be intercepted:');
+INSERT INTO txt VALUES ('U5019', 'German',  'Diese Cisco ASA-Managements werden nicht importiert, weil der SSH-Host-Key des Ger&auml;ts unbekannt ist oder sich ge&auml;ndert hat:');
+INSERT INTO txt VALUES ('U5019', 'English', 'These Cisco ASA managements are not imported because the SSH host key of the device is unknown or has changed:');
+INSERT INTO txt VALUES ('U5020', 'German',  'Auf dem Importer-Server den Key mit ssh-keyscan -p &lt;Port&gt; &lt;Host&gt; abrufen, seinen Fingerprint (ssh-keygen -lf) mit dem auf dem Ger&auml;t angezeigten Key vergleichen und ihn in /usr/local/fworch/etc/ssh_known_hosts eintragen. Die Warnung verschwindet nach dem n&auml;chsten erfolgreichen Import.');
+INSERT INTO txt VALUES ('U5020', 'English', 'On the importer host, fetch the key with ssh-keyscan -p &lt;port&gt; &lt;host&gt;, compare its fingerprint (ssh-keygen -lf) with the key shown on the device, and add it to /usr/local/fworch/etc/ssh_known_hosts. The warning disappears after the next successful import.');
 INSERT INTO txt VALUES ('U5101', 'German',  'Sind sie sicher, dass sie folgendes Management l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5101', 'English', 'Are you sure you want to delete management: ');
 INSERT INTO txt VALUES ('U5102', 'German',  'L&ouml;scht alle Beispielmanagements (auf "_demo" endend) und alle zugeordneten Gateways');
@@ -4360,8 +4938,8 @@ INSERT INTO txt VALUES ('U5114', 'German',  'Auto Discovery derzeit nicht implem
 INSERT INTO txt VALUES ('U5114', 'English', 'Auto discovery currently not implemented');
 INSERT INTO txt VALUES ('U5115', 'German',  'per Auto Discovery gefundene &Auml;nderungen');
 INSERT INTO txt VALUES ('U5115', 'English', '# changes found by auto discovery');
-INSERT INTO txt VALUES ('U5116', 'German',  'Verwaltung der Login-Daten der eingebundenen Management-Systeme');
-INSERT INTO txt VALUES ('U5116', 'English', 'Manage credentials for login to connected firewall management systems');
+INSERT INTO txt VALUES ('U5116', 'German',  'Verwaltung der Login-Daten der eingebundenen Management-Systeme und externen Ticket-Systeme');
+INSERT INTO txt VALUES ('U5116', 'English', 'Manage credentials for login to connected firewall management systems and external ticket systems');
 INSERT INTO txt VALUES ('U5117', 'German',  'Sind sie sicher, dass sie folgende Login-Daten l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5117', 'English', 'Are you sure you want to delete credentials: ');
 INSERT INTO txt VALUES ('U5118', 'German',  'Statusanzeige aller externen Auftr&auml;ge. M&ouml;glichkeit zur Status&auml;nderung, wenn n&ouml;tig.');
@@ -4374,6 +4952,8 @@ INSERT INTO txt VALUES ('U5121', 'German',  'Statusanzeige des aktuellen Workflo
 INSERT INTO txt VALUES ('U5121', 'English', 'Shows the current workflow request status per application in Workflow notifications mode.');
 INSERT INTO txt VALUES ('U5122', 'German',  'Antragsstatus zur&uuml;cksetzen f&uuml;r ');
 INSERT INTO txt VALUES ('U5122', 'English', 'Reset request status for ');
+INSERT INTO txt VALUES ('U5123', 'German',  'Sind Sie sicher, dass Sie folgende Version der ger&auml;tespezifischen Einstellungen l&ouml;schen wollen: ');
+INSERT INTO txt VALUES ('U5123', 'English', 'Are you sure you want to delete the following snapshot of the device specific settings: ');
 
 INSERT INTO txt VALUES ('U5201', 'German',  'Sind sie sicher, dass sie folgenden Nutzer l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5201', 'English', 'Are you sure you want to delete user: ');
@@ -4413,6 +4993,8 @@ INSERT INTO txt VALUES ('U5218', 'German',  'L&ouml;scht alle Beispiel-Eigent&uu
 INSERT INTO txt VALUES ('U5218', 'English', 'Deletes all sample owners (ending with "_demo")');
 INSERT INTO txt VALUES ('U5219', 'German',  'Sind sie sicher, dass sie folgenden Lifecycle Status l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5219', 'English', 'Are you sure you want to delete Owner Lifecycle State: ');
+INSERT INTO txt VALUES ('U5220', 'German',  'Sind sie sicher, dass sie folgende LDAP-Verbindung l&ouml;schen wollen: ');
+INSERT INTO txt VALUES ('U5220', 'English', 'Are you sure you want to delete LDAP connection: ');
 
 INSERT INTO txt VALUES ('U5301', 'German',  'Einstellungen ge&auml;ndert.');
 INSERT INTO txt VALUES ('U5301', 'English', 'Settings changed.');
@@ -4424,8 +5006,8 @@ INSERT INTO txt VALUES ('U5304', 'German',  '* Einstellungen k&ouml;nnen vom Nut
 INSERT INTO txt VALUES ('U5304', 'English', '* Settings can be overwritten by user in personal settings or by the owner settings.');
 INSERT INTO txt VALUES ('U5311', 'German',  'Verwaltung der Standard-Voreinstellungen f&uuml;r alle Nutzer und einige technische Parameter');
 INSERT INTO txt VALUES ('U5311', 'English', 'Set default values for all users and some technical parameters');
-INSERT INTO txt VALUES ('U5312', 'German',  'Verwaltung der Passwortregeln');
-INSERT INTO txt VALUES ('U5312', 'English', 'Set the policy for all user passwords');
+INSERT INTO txt VALUES ('U5312', 'German',  'Verwaltung der Passwortregeln. Die Regeln gelten nur f&uuml;r lokale Benutzerkonten, nicht f&uuml;r Benutzer aus externen LDAP-Verzeichnissen.');
+INSERT INTO txt VALUES ('U5312', 'English', 'Set the password policy. The policy only applies to local user accounts, not to users from external LDAP directories.');
 INSERT INTO txt VALUES ('U5313', 'German',  'Verwaltung der Statusdefinitionen f&uuml;r die Workflows. Vorsicht bei &Auml;nderungen an einem bereits verwendeten Workflow!');
 INSERT INTO txt VALUES ('U5313', 'English', 'Set the state definitions of the workflows. Be careful when changing workflow already in use!');
 INSERT INTO txt VALUES ('U5314', 'German',  'Verwaltung der Einstellungen f&uuml;r den Auftrags-Workflow. Vorsicht bei &Auml;nderungen an einem bereits verwendeten Workflow!');
@@ -4440,8 +5022,8 @@ INSERT INTO txt VALUES ('U5318', 'German',  'Sind sie sicher, dass sie die Einst
 INSERT INTO txt VALUES ('U5318', 'English', 'Are you sure you want to reset the settings? Changes on workflows get lost.');
 INSERT INTO txt VALUES ('U5319', 'German',  'Server f&uuml;r ausgehende Emails zur Benachrichtigung verwalten.');
 INSERT INTO txt VALUES ('U5319', 'English', 'Manage email server for outgoing user notifications.');
-INSERT INTO txt VALUES ('U5320', 'German',  'Mehrere Email-Adressen mit Komma trennen');
-INSERT INTO txt VALUES ('U5320', 'English', 'Multiple email addresses can be separated by using commas');
+INSERT INTO txt VALUES ('U5320', 'German',  'Mehrere Email-Adressen mit Komma, Semikolon oder senkrechtem Strich (|) trennen');
+INSERT INTO txt VALUES ('U5320', 'English', 'Multiple email addresses can be separated by using commas, semicolons or vertical bars (|)');
 INSERT INTO txt VALUES ('U5321', 'German',  'Anzeige und &Uuml;berschreiben aller dargestellten Texte');
 INSERT INTO txt VALUES ('U5321', 'English', 'Show and overwrite all shown texts');
 INSERT INTO txt VALUES ('U5322', 'German',  'Verwaltung der Voreinstellungen f&uuml;r die Netzwerk-Modellierung');
@@ -4464,6 +5046,18 @@ INSERT INTO txt VALUES ('U5330', 'German',  'Flow-Datenbank zur&uuml;ckgesetzt.'
 INSERT INTO txt VALUES ('U5330', 'English', 'Flow database reset.');
 INSERT INTO txt VALUES ('U5331', 'German',  'Verwaltung der Internet Einstellungen f&uuml;r alle Nutzer');
 INSERT INTO txt VALUES ('U5331', 'English', 'Administration of internet settings for all users');
+INSERT INTO txt VALUES ('U5332', 'German',  'In diesen Status l&auml;uft die Aktion &quot;Externe Anfragen erzeugen&quot; vor &quot;Implementierungs-Auftr&auml;ge erzeugen&quot;: sie findet noch keine Implementierungs-Auftr&auml;ge, schreibt nichts auf die Firewall, und das Ticket bleibt in diesem Status stehen. Bitte &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; nach oben verschieben. Betroffene Status:');
+INSERT INTO txt VALUES ('U5332', 'English', 'In these states the action &quot;Create external requests&quot; runs before &quot;Create implementation tasks&quot;: it finds no implementation tasks yet, writes nothing to the firewall, and the ticket stays in the state. Move &quot;Create implementation tasks&quot; up. Affected states:');
+INSERT INTO txt VALUES ('U5333', 'German',  'Die Aktion &quot;Externe Anfragen erzeugen&quot; l&auml;uft vor &quot;Implementierungs-Auftr&auml;ge erzeugen&quot;: sie findet noch keine Implementierungs-Auftr&auml;ge, schreibt nichts auf die Firewall, und das Ticket bleibt in diesem Status stehen. Bitte &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; nach oben verschieben.');
+INSERT INTO txt VALUES ('U5333', 'English', 'The action &quot;Create external requests&quot; runs before &quot;Create implementation tasks&quot;: it finds no implementation tasks yet, writes nothing to the firewall, and the ticket stays in this state. Move &quot;Create implementation tasks&quot; up.');
+INSERT INTO txt VALUES ('U5334', 'German',  'Verwaltung der Einstellungen f&uuml;r Labels in Modellierung, App-Daten und Reporting');
+INSERT INTO txt VALUES ('U5334', 'English', 'Administration of the label settings for modelling, app data and reporting');
+INSERT INTO txt VALUES ('U5335', 'German',  'Verwaltung der Einstellungen des KI-Assistenten f&uuml;r alle Nutzer');
+INSERT INTO txt VALUES ('U5335', 'English', 'Administration of the AI assistant settings for all users');
+INSERT INTO txt VALUES ('U5336', 'German',  'Gespeichert und vom KI-Server &uuml;bernommen.');
+INSERT INTO txt VALUES ('U5336', 'English', 'Saved and applied by the AI server.');
+INSERT INTO txt VALUES ('U5337', 'German',  'Gespeichert. Es ist kein KI-Anbieter konfiguriert, die KI-Funktionen sind nicht verf&uuml;gbar.');
+INSERT INTO txt VALUES ('U5337', 'English', 'Saved. No AI provider is configured, the AI functions are not available.');
 
 INSERT INTO txt VALUES ('U5401', 'German',  'Passwort ge&auml;ndert.');
 INSERT INTO txt VALUES ('U5401', 'English', 'Password changed.');
@@ -4486,6 +5080,24 @@ INSERT INTO txt VALUES ('U5502', 'German',  'Sind sie sicher, dass sie folgende 
 INSERT INTO txt VALUES ('U5502', 'English', 'Are you sure you want to delete action: ');
 INSERT INTO txt VALUES ('U5503', 'German',  'Eigent&uuml;merzuordnung neu berechnet.');
 INSERT INTO txt VALUES ('U5503', 'English', 'Owner mapping recalculated.');
+INSERT INTO txt VALUES ('U5504', 'German',  'Auf mindestens einer Ebene der ger&auml;tespezifischen Einstellungen wird die Umsetzung von Regeln automatisch geplant, aber in den Workflow-Anpassungen ist kein Pfadanalyse-Algorithmus gew&auml;hlt. Regel-Auftr&auml;ge ohne im Antrag angegebene Ger&auml;te erhalten dann einen Implementierungs-Auftrag ohne Gateway.');
+INSERT INTO txt VALUES ('U5504', 'English', 'On at least one level of the device specific settings the implementation of rules is planned automatically, but no path analysis algorithm is selected in Workflow Customizing. Rule tasks without devices entered in the request then get one implementation task without gateway.');
+INSERT INTO txt VALUES ('U5505', 'German',  'Auf mindestens einer Ebene der ger&auml;tespezifischen Einstellungen wird die Umsetzung manuell geplant, aber die Planungsphase ist f&uuml;r folgende Auftragstypen nicht aktiv, deren Tickets erhalten dann keine Implementierungs-Auftr&auml;ge:');
+INSERT INTO txt VALUES ('U5505', 'English', 'On at least one level of the device specific settings the implementation is planned manually, but the planning phase is not active for the following task types, so their tickets get no implementation tasks:');
+INSERT INTO txt VALUES ('U5506', 'German',  'Folgende Ebenen haben den Umsetzungsmodus &quot;Externes Ticketsystem&quot;, aber kein externes Ticketsystem ist gew&auml;hlt. Ihre Auftr&auml;ge erhalten keine Implementierungs-Auftr&auml;ge und werden von niemandem umgesetzt:');
+INSERT INTO txt VALUES ('U5506', 'English', 'The following levels have the implementation mode &quot;External ticket system&quot;, but no external ticket system is selected. Their tasks get no implementation tasks and are implemented by nobody:');
+INSERT INTO txt VALUES ('U5507', 'German',  'Folgende Ebenen w&auml;hlen ein externes Ticketsystem, aber weder sie noch eine Ebene darunter haben den Umsetzungsmodus &quot;Externes Ticketsystem&quot;. Die Auswahl allein hat keine Wirkung:');
+INSERT INTO txt VALUES ('U5507', 'English', 'The following levels select an external ticket system, but neither they nor a level below them have the implementation mode &quot;External ticket system&quot;. The selection alone has no effect:');
+INSERT INTO txt VALUES ('U5508', 'German',  'Folgende Gateways weichen beim Umsetzungsmodus f&uuml;r Regeln &quot;Externes Ticketsystem&quot; von ihrem Management ab. Ein externes Ticketsystem &uuml;bernimmt nur ganze Managements: unter einem Management mit externem Ticketsystem wirkt der Wert am Gateway nicht, unter einem anderen Management setzt das Gateway niemand um:');
+INSERT INTO txt VALUES ('U5508', 'English', 'The following gateways differ from their management in the implementation mode &quot;External ticket system&quot; for rules. An external ticket system only takes over whole managements: below a management with external ticket system the gateway value has no effect, below any other management nobody implements the gateway:');
+INSERT INTO txt VALUES ('U5509', 'German',  'Die Objektanlage-Einstellung folgender Sub-Managements weicht von der ihres Super-Managements ab. Ein Auftrag auf dem Super-Management folgt dessen Einstellung, ein Auftrag auf einem Sub-Management der des Sub-Managements, daher werden Objekte je nach Auftrag an unterschiedlichen Stellen angelegt:');
+INSERT INTO txt VALUES ('U5509', 'English', 'The object creation setting of the following sub-managements differs from the one of their super-management. A task on the super-management follows its setting, a task on a sub-management the setting of that sub-management, so objects are created in different places depending on the task:');
+INSERT INTO txt VALUES ('U5510', 'German',  'Folgende Ebenen geben ihre Auftr&auml;ge an Tufin SecureChange, aber f&uuml;r die Verbindung fehlt die URL oder die Login-Daten. Ihre Anfragen k&ouml;nnen nicht angelegt werden:');
+INSERT INTO txt VALUES ('U5510', 'English', 'The following levels hand their tasks to Tufin SecureChange, but the URL or the credentials of the connection are missing. Their requests cannot be created:');
+INSERT INTO txt VALUES ('U5511', 'German',  'Ohne Status werden Antrags-Auftr&auml;ge an ein externes Ticketsystem auf den niedrigsten Eingangsstatus der Implementierung bef&ouml;rdert. Er liegt vor dem Ende einer aktiven Planung oder Pr&uuml;fung, dort bleiben sie stehen. Wird ein externes Ticketsystem genutzt, einen Status von mindestens folgendem einstellen: ');
+INSERT INTO txt VALUES ('U5511', 'English', 'Without a state, request tasks of an external ticket system are promoted to the lowest input state of the implementation. It is before the end of an active planning or verification phase, so they stay there. If an external ticket system is used, set a state of at least: ');
+INSERT INTO txt VALUES ('U5512', 'German',  'Saubere Zonen ben&ouml;tigen eine designierte Zonenmatrix (Einstellungen > Netzwerkmatrix). Es ist keine gesetzt: Bei aktivierten sauberen Zonen werden keine Aufgaben geb&uuml;ndelt.');
+INSERT INTO txt VALUES ('U5512', 'English', 'Clean zones need a designated zone matrix (Settings > Network Matrix). None is set: with clean zones on, no tasks are bundled.');
 
 INSERT INTO txt VALUES ('U5601', 'German',  'Sind sie sicher, dass sie das letzte Senden f&uuml;r folgende Benachrichtigung zur&uuml;cksetzen wollen: ');
 INSERT INTO txt VALUES ('U5601', 'English', 'Are you sure you want to reset the last sending for following notification: ');
@@ -4537,6 +5149,10 @@ INSERT INTO txt VALUES ('U8003', 'German',  'Sind sie sicher, dass sie abbrechen
 INSERT INTO txt VALUES ('U8003', 'English', 'Are you sure you want to cancel? Already Created tasks will be lost.');
 INSERT INTO txt VALUES ('U8004', 'German',  'Sind sie sicher, dass sie einen neuen Eigent&uuml;mer zuweisen wollen? Zust&auml;ndigkeiten k&ouml;nnen sich &auml;ndern.');
 INSERT INTO txt VALUES ('U8004', 'English', 'Are you sure you want to change owner? Responsibilities can be changed.');
+INSERT INTO txt VALUES ('U8005', 'German',  'Von der Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; weitergeschaltet: Der Auftrag wird vom externen Ticketsystem geplant und umgesetzt.');
+INSERT INTO txt VALUES ('U8005', 'English', 'Promoted by the action &quot;Create implementation tasks&quot;: the task is planned and implemented by the external ticket system.');
+INSERT INTO txt VALUES ('U8006', 'German',  'Von der Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; weitergeschaltet: Die Planung ist automatisch abgeschlossen, da alle Implementierungs-Auftr&auml;ge auf Zielen mit &quot;Planung automatisch abschlie&szlig;en&quot; angelegt wurden.');
+INSERT INTO txt VALUES ('U8006', 'English', 'Promoted by the action &quot;Create implementation tasks&quot;: the planning is completed automatically, as all implementation tasks were created on targets with &quot;Complete planning automatically&quot;.');
 
 INSERT INTO txt VALUES ('U9001', 'German',  'Sind sie sicher, dass sie folgende Verbindung l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U9001', 'English', 'Are you sure you want to delete connection: ');
@@ -4572,8 +5188,8 @@ INSERT INTO txt VALUES ('U9018', 'German',  'Antrag abgelehnt.');
 INSERT INTO txt VALUES ('U9018', 'English', 'Ticket rejected.');
 INSERT INTO txt VALUES ('U9019', 'German',  'Sind sie sicher, dass sie die Externen Auftr&auml;ge f&uuml;r folgendes Ticket wiederanstossen wollen: ');
 INSERT INTO txt VALUES ('U9019', 'English', 'Are you sure you want to reinit the external requests for following ticket: ');
-INSERT INTO txt VALUES ('U9020', 'German',  'Die externe Beantragung wurde gestartet.');
-INSERT INTO txt VALUES ('U9020', 'English', 'External Request initialized.');
+INSERT INTO txt VALUES ('U9020', 'German',  'Das Ticket wurde angelegt. Die Umsetzung folgt dem Workflow.');
+INSERT INTO txt VALUES ('U9020', 'English', 'Ticket created. The implementation follows the workflow.');
 INSERT INTO txt VALUES ('U9021', 'German',  'Schnittstellen d&uuml;rfen keine Netzbereiche enthalten.');
 INSERT INTO txt VALUES ('U9021', 'English', 'Interfaces must not contain network areas.');
 INSERT INTO txt VALUES ('U9022', 'German',  'Quelle und Ziel d&uuml;rfen nicht gleichzeitig einen Netzbereich enthalten.');
@@ -4624,6 +5240,12 @@ INSERT INTO txt VALUES ('U9044', 'German',  'Benachrichtigungen an App-Verantwor
 INSERT INTO txt VALUES ('U9044', 'English', 'Notifications were sent to App responsibles.');
 INSERT INTO txt VALUES ('U9045', 'German',  'Die Regel-Eigent&uuml;mer-Zuordnung ist gerade nicht verwendbar. Der Soll-Ist-Abgleich kann deshalb l&auml;nger dauern als gewohnt.');
 INSERT INTO txt VALUES ('U9045', 'English', 'The rule owner mapping cannot be used right now. The variance analysis may therefore take longer than usual.');
+INSERT INTO txt VALUES ('U9046', 'German',  'Dieser Netzbereich darf nicht in Common Services verwendet werden.');
+INSERT INTO txt VALUES ('U9046', 'English', 'This network area must not be used in common services.');
+INSERT INTO txt VALUES ('U9047', 'German',  'Dieser Common Service enth&auml;lt Netzbereiche, die nicht in Common Services verwendet werden d&uuml;rfen: @@OBJECTNAME@@. Bitte entfernen Sie diese vor dem Speichern.');
+INSERT INTO txt VALUES ('U9047', 'English', 'This common service contains network areas which must not be used in common services: @@OBJECTNAME@@. Please remove them before saving.');
+INSERT INTO txt VALUES ('U9048', 'German',  'Diese Bewertung wurde von einer KI erstellt und kann falsch sein. Die Entscheidung liegt weiterhin bei der verantwortlichen Person.');
+INSERT INTO txt VALUES ('U9048', 'English', 'This assessment was generated by an AI and may be wrong. The decision remains with the responsible person.');
 
 -- error messages
 INSERT INTO txt VALUES ('E0001', 'German',  'Nicht klassifizierter Fehler: ');
@@ -4676,6 +5298,8 @@ INSERT INTO txt VALUES ('E2001', 'German',  'Bitte eine Vorlage ausw&auml;hlen')
 INSERT INTO txt VALUES ('E2001', 'English', 'Please select a template');
 INSERT INTO txt VALUES ('E2002', 'German',  'Reporttermin gespeichert, aber die Benachrichtigungs-Einstellungen konnten nicht aktualisiert werden.');
 INSERT INTO txt VALUES ('E2002', 'English', 'Report schedule saved, but notification settings could not be updated.');
+INSERT INTO txt VALUES ('E2003', 'German',  'Das Wiederholungsintervall muss mindestens 1 sein');
+INSERT INTO txt VALUES ('E2003', 'English', 'The repeat interval must be at least 1');
 
 INSERT INTO txt VALUES ('E4001', 'German',  'Bitte Kommentar hinzuf&uuml;gen');
 INSERT INTO txt VALUES ('E4001', 'English', 'Please insert a comment');
@@ -4685,6 +5309,8 @@ INSERT INTO txt VALUES ('E4003', 'German',  'Keine &Auml;nderungen f&uuml;r die 
 INSERT INTO txt VALUES ('E4003', 'English', 'No changes found for given criteria');
 INSERT INTO txt VALUES ('E4004', 'German',  'Nutzungsdaten nicht unterst&uuml;tzt f&uuml;r: ');
 INSERT INTO txt VALUES ('E4004', 'English', 'Usage data not supported for: ');
+INSERT INTO txt VALUES ('E4005', 'German',  'Kein L&ouml;schticket erstellt f&uuml;r diese Regeln, da sie auf keinem Gateway des Reports aktiv sind: ');
+INSERT INTO txt VALUES ('E4005', 'English', 'No delete ticket created for these rules, as they are not active on any gateway of the report: ');
 INSERT INTO txt VALUES ('E4010', 'German',  'Betreff fehlt');
 INSERT INTO txt VALUES ('E4010', 'English', 'Subject missing');
 INSERT INTO txt VALUES ('E4011', 'German',  'Email-Adressen nicht konsistent');
@@ -4718,20 +5344,36 @@ INSERT INTO txt VALUES ('E5111', 'German',  'Es gibt bereits ein Gateway mit der
 INSERT INTO txt VALUES ('E5111', 'English', 'There is already a gateway in the same configuration with import enabled');
 INSERT INTO txt VALUES ('E5112', 'German',  'Gateway konnte nicht angelegt werden');
 INSERT INTO txt VALUES ('E5112', 'English', 'Gateway could not be created');
+INSERT INTO txt VALUES ('E5113', 'German',  'L&ouml;schen der Login-Daten nicht m&ouml;glich, da die Verbindung zu Tufin SecureChange der genannten Ebenen der ger&auml;tespezifischen Einstellungen sie verwendet. Dort zuerst andere Login-Daten ausw&auml;hlen.');
+INSERT INTO txt VALUES ('E5113', 'English', 'Deletion of credentials not allowed as the Tufin SecureChange connection of the device specific settings levels named uses them. Select other credentials there before deleting them.');
+INSERT INTO txt VALUES ('E5114', 'German',  'Der Antrag kann nur vom Antragsteller oder von Verantwortlichen der betroffenen Anwendungen ge&auml;ndert werden.');
+INSERT INTO txt VALUES ('E5114', 'English', 'The ticket can only be changed by its requester or by users responsible for the applications concerned.');
+INSERT INTO txt VALUES ('E5115', 'German',  'Sie haben dieses Ticket geplant und k&ouml;nnen es nach dem Vier-Augen-Prinzip nicht reviewen.');
+INSERT INTO txt VALUES ('E5115', 'English', 'You planned this ticket, so the four eyes principle does not allow you to review it.');
 INSERT INTO txt VALUES ('E5121', 'German',  'Bitte einen Namen f&uuml;r das benutzerdefinierte Flow-Objekt eingeben');
 INSERT INTO txt VALUES ('E5121', 'English', 'Please enter a name for the custom flow object');
 INSERT INTO txt VALUES ('E5122', 'German',  'Bitte mindestens einen Dienst ausw&auml;hlen');
 INSERT INTO txt VALUES ('E5122', 'English', 'Please select at least one service');
 INSERT INTO txt VALUES ('E5123', 'German',  'Die ausgew&auml;hlten Dienste m&uuml;ssen dasselbe Protokoll und denselben Portbereich haben');
 INSERT INTO txt VALUES ('E5123', 'English', 'Selected services must share the same protocol and port range');
-INSERT INTO txt VALUES ('E5124', 'German',  'Bitte ein g&uuml;ltiges Objekt angeben: IP-Adresse, Netz oder Adressbereich bzw. Protokoll und bei TCP/UDP einen Port oder Portbereich.');
-INSERT INTO txt VALUES ('E5124', 'English', 'Please enter a valid object: ip address, network or address range resp. protocol and for TCP/UDP a port or port range.');
+INSERT INTO txt VALUES ('E5124', 'German',  'Bitte ein g&uuml;ltiges Objekt angeben: IP-Adresse, Netz oder Adressbereich bzw. Protokoll und bei TCP/UDP einen Port oder Portbereich bzw. beim Zeitobjekt einen Namen und mindestens Start- oder Endzeit, wobei der Start nicht nach dem Ende liegen darf.');
+INSERT INTO txt VALUES ('E5124', 'English', 'Please enter a valid object: ip address, network or address range resp. protocol and for TCP/UDP a port or port range resp. for a time object a name and at least start or end time, the start not being after the end.');
 INSERT INTO txt VALUES ('E5125', 'German',  'Die eingegebenen Werte entsprechen dem bestehenden Objekt, es wurde nichts ge&auml;ndert.');
 INSERT INTO txt VALUES ('E5125', 'English', 'The values entered equal the existing object, nothing has been changed.');
 INSERT INTO txt VALUES ('E5126', 'German',  'Bitte das zu &auml;ndernde Objekt ausw&auml;hlen.');
 INSERT INTO txt VALUES ('E5126', 'English', 'Please select the object to be modified.');
 INSERT INTO txt VALUES ('E5127', 'German',  'Bitte ein Management ausw&auml;hlen, zu dem das Objekt geh&ouml;rt.');
 INSERT INTO txt VALUES ('E5127', 'English', 'Please select the management the object belongs to.');
+INSERT INTO txt VALUES ('E5128', 'German', 'Zugangsdaten werden von anderen Zugangsdaten verwendet');
+INSERT INTO txt VALUES ('E5128', 'English', 'Credential is used by other credentials');
+INSERT INTO txt VALUES ('E5129', 'German',  'Auf diesem Management werden keine Zeitobjekte angelegt (ger&auml;tespezifische Einstellung &quot;Anlage Zeitobjekte&quot;).');
+INSERT INTO txt VALUES ('E5129', 'English', 'No time objects are created on this management (device specific setting &quot;Time object creation&quot;).');
+INSERT INTO txt VALUES ('E5130', 'German',  'Die ausgew&auml;hlte Gruppe enth&auml;lt zu viele Mitglieder und kann nicht bearbeitet werden.');
+INSERT INTO txt VALUES ('E5130', 'English', 'The selected group has too many members to edit.');
+INSERT INTO txt VALUES ('E5131', 'German',  'Der Name der Login-Daten darf nicht leer sein.');
+INSERT INTO txt VALUES ('E5131', 'English', 'Credentials name cannot be empty.');
+INSERT INTO txt VALUES ('E5132', 'German',  'Zugangsdaten werden von den KI-Einstellungen verwendet');
+INSERT INTO txt VALUES ('E5132', 'English', 'Credential is used by the AI settings');
 INSERT INTO txt VALUES ('E5117', 'German',  'L&ouml;schen der Login-Daten nicht m&ouml;glich, da diese von den genannten Managements verwendet werden. Dort zuerst andere Login-Daten ausw&auml;hlen.');
 INSERT INTO txt VALUES ('E5117', 'English', 'Deletion of credentials not allowed as they are in use by the managements named. Change the credentials of these managements before deleting them.');
 INSERT INTO txt VALUES ('E5118', 'German',  'Die obere Grenze muss gr&ouml;sser als die untere Grenze des Portbereichs sein.');
@@ -4845,6 +5487,10 @@ INSERT INTO txt VALUES ('E5271', 'German',  'Keine Gateways zum Hinzuf&uuml;gen 
 INSERT INTO txt VALUES ('E5271', 'English', 'No remaining gateways found to add');
 INSERT INTO txt VALUES ('E5272', 'German',  'Keine Gateways zum L&ouml;schen gefunden');
 INSERT INTO txt VALUES ('E5272', 'English', 'No remaining gateways found to delete');
+INSERT INTO txt VALUES ('E5273', 'German',  'Die Suchpfade und der Schreibpfad einer aktiven LDAP-Verbindung d&uuml;rfen keinem Pfad einer anderen aktiven Verbindung entsprechen. Jeder DN muss genau einer Verbindung zugeordnet sein. Replikate eines Verzeichnisses werden als Server einer Verbindung eingetragen. &Uuml;berschneidung mit: ');
+INSERT INTO txt VALUES ('E5273', 'English', 'The search and write paths of an active LDAP connection must not equal a path of another active connection. Each DN has to belong to exactly one connection. Enter replicas of one directory as servers of one connection. Overlapping with: ');
+INSERT INTO txt VALUES ('E5274', 'German',  'Bitte h&ouml;chstens 10 Server angeben.');
+INSERT INTO txt VALUES ('E5274', 'English', 'Please enter at most 10 servers.');
 INSERT INTO txt VALUES ('E5281', 'German',  'Mandant konnte im LDAP nicht angelegt werden');
 INSERT INTO txt VALUES ('E5281', 'English', 'Tenant could not be added in LDAP');
 INSERT INTO txt VALUES ('E5282', 'German',  'Mandant konnte im LDAP nicht gel&ouml;scht werden');
@@ -4874,6 +5520,62 @@ INSERT INTO txt VALUES ('E5298', 'English', 'Duplicate zone patterns cannot be s
 
 INSERT INTO txt VALUES ('E5301', 'German',  'Konfiguration konnte nicht gelesen oder verarbeitet werden.');
 INSERT INTO txt VALUES ('E5301', 'English', 'Error reading or processing Config.');
+INSERT INTO txt VALUES ('E5302', 'German',  'Die Check-Point-LayerGuard-Sektionsnamensvorlage ist ung&uuml;ltig. Erlaubt sind fester Text und die Platzhalter @@SOURCE_ZONE@@ und @@DESTINATION_ZONE@@.');
+INSERT INTO txt VALUES ('E5302', 'English', 'The Check Point LayerGuard section name template is invalid. Use fixed text and the placeholders @@SOURCE_ZONE@@ and @@DESTINATION_ZONE@@.');
+INSERT INTO txt VALUES ('E5303', 'German',  'Die Datei ist keine g&uuml;ltige Exportdatei ger&auml;tespezifischer Einstellungen oder gr&ouml;&szlig;er als 1 MiB.');
+INSERT INTO txt VALUES ('E5303', 'English', 'The file is no valid export of device specific settings or larger than 1 MiB.');
+INSERT INTO txt VALUES ('E5304', 'German',  'Die Version konnte nicht gespeichert werden. Der Name muss eindeutig sein.');
+INSERT INTO txt VALUES ('E5304', 'English', 'The snapshot could not be stored. Its name must be unique.');
+INSERT INTO txt VALUES ('E5305', 'German',  'Die ger&auml;tespezifischen Einstellungen &uuml;berschreiten die Grenzen einer Exportdatei ({0} Ebenen, {1} MiB) und k&ouml;nnen nicht exportiert oder als Version gespeichert werden.');
+INSERT INTO txt VALUES ('E5305', 'English', 'The device specific settings exceed the limits of an export file ({0} levels, {1} MiB) and cannot be exported or stored as snapshot.');
+INSERT INTO txt VALUES ('E5306', 'German',  'Die Check-Point-LayerGuard-Zonennamen-Abk&uuml;rzungen sind ung&uuml;ltig. Teilstring und Abk&uuml;rzung d&uuml;rfen nicht leer sein; Teilstrings m&uuml;ssen unabh&auml;ngig von Gro&szlig;-/Kleinschreibung eindeutig sein.');
+INSERT INTO txt VALUES ('E5306', 'English', 'The Check Point LayerGuard zone name abbreviations are invalid. Substring and abbreviation must not be blank; substrings must be unique ignoring case.');
+INSERT INTO txt VALUES ('E5307', 'German',  'Das Format des Ruleset-Namens muss {id} genau einmal und {name} h&ouml;chstens einmal enthalten, keine weiteren geschweiften Klammern und h&ouml;chstens 100 Zeichen. {id} darf weder direkt neben {name} noch neben einem Buchstaben, einer Ziffer, - , _ oder . stehen.');
+INSERT INTO txt VALUES ('E5307', 'English', 'The ruleset name format has to contain {id} exactly once and {name} at most once, no further curly braces and at most 100 characters. {id} must neither stand directly next to {name} nor next to a letter, a digit, - , _ or . .');
+INSERT INTO txt VALUES ('E5350', 'German',  'Bitte ein Modell angeben.');
+INSERT INTO txt VALUES ('E5350', 'English', 'Please enter a model.');
+INSERT INTO txt VALUES ('E5351', 'German',  'Dieser KI-Anbieter ben&ouml;tigt Zugangsdaten: mit dem API-Schl&uuml;ssel als Passwort, bei OAuth 2.0 mit der Client-ID als Benutzername und dem Client-Secret als Passwort.');
+INSERT INTO txt VALUES ('E5351', 'English', 'This AI provider needs a credential: with the API key as secret, for OAuth 2.0 with the client id as user name and the client secret as secret.');
+INSERT INTO txt VALUES ('E5352', 'German',  'Die Endpunkt-URL muss eine absolute http- oder https-URL sein.');
+INSERT INTO txt VALUES ('E5352', 'English', 'The endpoint URL must be an absolute http or https URL.');
+INSERT INTO txt VALUES ('E5353', 'German',  'Der API-Schl&uuml;ssel wird nur &uuml;ber https gesendet, au&szlig;er an eine Loopback-Adresse.');
+INSERT INTO txt VALUES ('E5353', 'English', 'The API key is only sent over https, unless to a loopback address.');
+INSERT INTO txt VALUES ('E5354', 'German',  'Das Kontextfenster muss gr&ouml;&szlig;er als 0 sein.');
+INSERT INTO txt VALUES ('E5354', 'English', 'The context window must be greater than 0.');
+INSERT INTO txt VALUES ('E5355', 'German',  'Die max. Ausgabe-Tokens d&uuml;rfen nicht negativ sein und m&uuml;ssen kleiner als das Kontextfenster sein.');
+INSERT INTO txt VALUES ('E5355', 'English', 'The max. output tokens must not be negative and must be smaller than the context window.');
+INSERT INTO txt VALUES ('E5356', 'German',  'Die max. Modellanfragen pro Frage m&uuml;ssen mindestens 1 sein.');
+INSERT INTO txt VALUES ('E5356', 'English', 'The max. model requests per turn must be at least 1.');
+INSERT INTO txt VALUES ('E5357', 'German',  'Die max. Werkzeugfehler in Folge d&uuml;rfen nicht negativ sein.');
+INSERT INTO txt VALUES ('E5357', 'English', 'The max. consecutive tool errors must not be negative.');
+INSERT INTO txt VALUES ('E5358', 'German',  'Die Reserve f&uuml;r die Verlaufsverdichtung muss kleiner als das Kontextfenster und gr&ouml;&szlig;er als die max. Ausgabe-Tokens sein.');
+INSERT INTO txt VALUES ('E5358', 'English', 'The compaction reserve must be smaller than the context window and larger than the max. output tokens.');
+INSERT INTO txt VALUES ('E5359', 'German',  'OAuth 2.0 wird nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) (einen OpenAI-kompatiblen Server) unterst&uuml;tzt.');
+INSERT INTO txt VALUES ('E5359', 'English', 'OAuth 2.0 is only supported for the providers OpenAI (Chat Completions) and OpenAI (Responses) (an OpenAI compatible server).');
+INSERT INTO txt VALUES ('E5360', 'German',  'Bei OAuth 2.0 bitte die Endpunkt-URL des OpenAI-kompatiblen Servers angeben.');
+INSERT INTO txt VALUES ('E5360', 'English', 'For OAuth 2.0 please enter the endpoint URL of the OpenAI compatible server.');
+INSERT INTO txt VALUES ('E5361', 'German',  'Die Token-URL muss eine absolute https-URL sein; http ist nur f&uuml;r eine Loopback-Adresse erlaubt.');
+INSERT INTO txt VALUES ('E5361', 'English', 'The token URL must be an absolute https URL; http is only allowed for a loopback address.');
+INSERT INTO txt VALUES ('E5362', 'German',  'Die gespeicherten zus&auml;tzlichen HTTP-Header sind nicht lesbar. Bitte die Header neu eintragen und speichern.');
+INSERT INTO txt VALUES ('E5362', 'English', 'The stored additional HTTP headers cannot be read. Please enter the headers again and save.');
+INSERT INTO txt VALUES ('E5363', 'German',  'Es sind h&ouml;chstens 20 zus&auml;tzliche HTTP-Header erlaubt.');
+INSERT INTO txt VALUES ('E5363', 'English', 'At most 20 additional HTTP headers are allowed.');
+INSERT INTO txt VALUES ('E5364', 'German',  'Jeder zus&auml;tzliche HTTP-Header braucht einen Namen aus h&ouml;chstens 128 Zeichen: Buchstaben a-z und A-Z, Ziffern und Sonderzeichen wie - _ . ohne Leerzeichen.');
+INSERT INTO txt VALUES ('E5364', 'English', 'Each additional HTTP header needs a name of at most 128 characters: letters a-z and A-Z, digits and special characters like - _ . without spaces.');
+INSERT INTO txt VALUES ('E5365', 'German',  'Header mit Zugangsdaten (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) und Header, die den Aufbau der Nachricht bestimmen (z.B. Host, Content-Type, Content-Length), k&ouml;nnen nicht gesetzt werden. Der API-Schl&uuml;ssel geh&ouml;rt in die Zugangsdaten.');
+INSERT INTO txt VALUES ('E5365', 'English', 'Headers carrying credentials (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) and headers framing the message (e.g. Host, Content-Type, Content-Length) cannot be set. The API key belongs into the credential.');
+INSERT INTO txt VALUES ('E5366', 'German',  'Jeder zus&auml;tzliche HTTP-Header darf nur einmal vorkommen (ohne Beachtung der Gro&szlig;-/Kleinschreibung).');
+INSERT INTO txt VALUES ('E5366', 'English', 'Each additional HTTP header may occur only once (ignoring case).');
+INSERT INTO txt VALUES ('E5367', 'German',  'Jeder zus&auml;tzliche HTTP-Header braucht einen Wert aus h&ouml;chstens 2048 sichtbaren ASCII-Zeichen und Leerzeichen (keine Umlaute, keine Zeilenumbr&uuml;che).');
+INSERT INTO txt VALUES ('E5367', 'English', 'Each additional HTTP header needs a value of at most 2048 visible ASCII characters and spaces (no umlauts, no line breaks).');
+INSERT INTO txt VALUES ('E5368', 'German',  'Das Zeitlimit pro Anfrage muss zwischen 1 und 3600 Sekunden liegen.');
+INSERT INTO txt VALUES ('E5368', 'English', 'The request timeout must be between 1 and 3600 seconds.');
+INSERT INTO txt VALUES ('E5369', 'German',  'Gespeichert, aber der KI-Server kann die KI-Einstellungen nicht verwenden, die KI-Funktionen sind nicht verf&uuml;gbar. Grund:');
+INSERT INTO txt VALUES ('E5369', 'English', 'Saved, but the AI server cannot use the AI settings, the AI functions are not available. Reason:');
+INSERT INTO txt VALUES ('E5370', 'German',  'Gespeichert, aber der KI-Server konnte die KI-Einstellungen nicht lesen. Er versucht es regelm&auml;&szlig;ig erneut; bis dahin gelten die bisherigen Einstellungen.');
+INSERT INTO txt VALUES ('E5370', 'English', 'Saved, but the AI server could not read the AI settings. It tries again periodically; until then the previous settings stay in effect.');
+INSERT INTO txt VALUES ('E5371', 'German',  'Gespeichert, aber der KI-Server hat die &Uuml;bernahme nicht best&auml;tigt. Er &uuml;bernimmt die KI-Einstellungen sp&auml;testens bei seiner n&auml;chsten regelm&auml;&szlig;igen Abfrage.');
+INSERT INTO txt VALUES ('E5371', 'English', 'Saved, but the AI server did not confirm applying them. It applies the AI settings at its next periodic reading at the latest.');
 
 INSERT INTO txt VALUES ('E5401', 'German',  'Bitte das alte Passwort eintragen');
 INSERT INTO txt VALUES ('E5401', 'English', 'Please insert the old password');
@@ -4899,6 +5601,10 @@ INSERT INTO txt VALUES ('E5422', 'German',  'Eintrag enth&auml;lt nicht alle erf
 INSERT INTO txt VALUES ('E5422', 'English', 'Entry does not contain all required columns');
 INSERT INTO txt VALUES ('E5423', 'German',  'IP-Adresse/IP-Bereich ist fehlerhaft');
 INSERT INTO txt VALUES ('E5423', 'English', 'IP Address/IP Range malformed');
+INSERT INTO txt VALUES ('E5424', 'German',  'Unbekannte Spalten werden ignoriert (erlaubt sind zus&auml;tzlich nur Spalten label:&lt;Schl&uuml;ssel&gt;)');
+INSERT INTO txt VALUES ('E5424', 'English', 'Unknown columns are ignored (only columns label:&lt;key&gt; are allowed additionally)');
+INSERT INTO txt VALUES ('E5425', 'German',  'Die App-Server wurden gespeichert, ihre Labels konnten aber nicht geschrieben werden');
+INSERT INTO txt VALUES ('E5425', 'English', 'The app servers were saved, but their labels could not be written');
 INSERT INTO txt VALUES ('E5430', 'German',  'Hochgeladener Dateityp ist nicht erlaubt');
 INSERT INTO txt VALUES ('E5430', 'English', 'Uploaded Filetype is not allowed');
 INSERT INTO txt VALUES ('E5431', 'German',  'Hochgeladene Datei &uuml;berschreitet Maximum');
@@ -4918,6 +5624,14 @@ INSERT INTO txt VALUES ('E5506', 'German',  'Nur die &Auml;nderungs-ID-Schl&uuml
 INSERT INTO txt VALUES ('E5506', 'English', 'Only the change-ID keys were saved, the owner mapping was left unchanged.');
 INSERT INTO txt VALUES ('E5507', 'German',  'Dieser Schl&uuml;ssel ist bereits vorhanden.');
 INSERT INTO txt VALUES ('E5507', 'English', 'This key already exists.');
+INSERT INTO txt VALUES ('E5508', 'German',  'Der Status f&uuml;r Antrags-Auftr&auml;ge an ein externes Ticketsystem muss existieren und darf weder unter dem niedrigsten Eingangsstatus der Implementierung noch unter dem Endstatus einer aktiven Planung oder Pr&uuml;fung liegen. Kleinster erlaubter Status: ');
+INSERT INTO txt VALUES ('E5508', 'English', 'The state for request tasks of an external ticket system must exist and must neither be below the lowest input state of the implementation nor below the end state of an active planning or verification phase. Lowest allowed state: ');
+INSERT INTO txt VALUES ('E5601', 'German',   'Die L&auml;nge des fixen Teils muss gr&ouml;sser als die L&auml;nge des Netzwerkarea-Musters sein.');
+INSERT INTO txt VALUES ('E5601', 'English',  'The fixed part length must be greater than the length of the network area pattern.');
+INSERT INTO txt VALUES ('E5602', 'German',   'Das Muster App Rolle muss genauso lang wie das Muster Netzwerkarea sein.');
+INSERT INTO txt VALUES ('E5602', 'English',  'The app role pattern must have the same length as the network area pattern.');
+INSERT INTO txt VALUES ('E5603', 'German',   'Das Format der Label-Werte muss {id} genau einmal und {name} h&ouml;chstens einmal enthalten, keine weiteren geschweiften Klammern und h&ouml;chstens 100 Zeichen. {id} darf weder direkt neben {name} noch neben einem Buchstaben, einer Ziffer, - , _ oder . stehen.');
+INSERT INTO txt VALUES ('E5603', 'English',  'The format of the label values has to contain {id} exactly once and {name} at most once, no further curly braces and at most 100 characters. {id} must neither stand directly next to {name} nor next to a letter, a digit, - , _ or . .');
 
 INSERT INTO txt VALUES ('E6001', 'German', 	'Der Re-Login war nicht erfolgreich. Haben Sie ein falsches Passwort eingegeben? Schauen Sie f&uuml;r Details bitte in die Logs.');
 INSERT INTO txt VALUES ('E6001', 'English', 'Re-login failed. Did you enter a wrong password? See log for details.');
@@ -4979,6 +5693,8 @@ INSERT INTO txt VALUES ('E8017', 'German',  'Die Aufgabe verweist auf ein Flow-O
 INSERT INTO txt VALUES ('E8017', 'English', 'The task references a flow object or protocol that may not be requested in the request module. Please select the affected elements again.');
 INSERT INTO txt VALUES ('E8018', 'German',  'Die Aktionen dieses Statuswechsels wurden nicht ausgef&uuml;hrt, weil sie f&uuml;r diesen Status bereits ausgef&uuml;hrt wurden. Der Statuswechsel selbst ist gespeichert. Wurde der Status zwischenzeitlich ohne Aktionen gesetzt, etwa &uuml;ber die Workflow-&Uuml;berwachung, m&uuml;ssen Email, externer Antrag und Flow-Erzeugung erneut angesto&szlig;en werden.');
 INSERT INTO txt VALUES ('E8018', 'English', 'The actions of this state change were not executed, because they had already been executed for this state. The state change itself is saved. If the state was set in between without its actions, for instance through workflow monitoring, then mail, external request and flow creation have to be triggered again.');
+INSERT INTO txt VALUES ('E8019', 'German',  'Der Antrag wurde zwischenzeitlich ge&auml;ndert. Sein neuer Status wurde daher nicht gespeichert und die Aktionen dieses Status wurden nicht ausgef&uuml;hrt. Bitte den Antrag neu laden.');
+INSERT INTO txt VALUES ('E8019', 'English', 'The request was changed in the meantime. Its new state was therefore not saved, and the actions of that state were not executed. Please reload the request.');
 
 INSERT INTO txt VALUES ('E8101', 'German',  'Email-Versand kann nicht getestet werden, da der aktuell angemeldete Nutzer keine Email-Adresse hinterlegt hat.');
 INSERT INTO txt VALUES ('E8101', 'English', 'Sending of emails cannot be tested because the logged-in user does not have an email address.');
@@ -5045,6 +5761,36 @@ INSERT INTO txt VALUES ('E9030', 'German',  'App Rollen dieser Applikation d&uum
 INSERT INTO txt VALUES ('E9030', 'English', 'Application roles of this application may only be changed by its owners with the modeller role.');
 INSERT INTO txt VALUES ('E9031', 'German',  'Nicht alle Benachrichtigungen an App-Verantwortliche konnten gesendet werden.');
 INSERT INTO txt VALUES ('E9031', 'English', 'Not all notifications could be sent to App responsibles.');
+INSERT INTO txt VALUES ('E9032', 'German',  'Eine Verbindung mit Labels braucht eine Seite, die auf eine Applikation beschr&auml;nkt ist: Sie darf nur App-Server, App-Rollen und Label-Gruppen mit dem App-Label einer Applikation enthalten (z.B. App: APP-1001 AND Role: Web).');
+INSERT INTO txt VALUES ('E9032', 'English', 'A connection with labels needs one side restricted to an application: it may only contain app servers, app roles and label groups with the App label of an application (e.g. App: APP-1001 AND Role: Web).');
+INSERT INTO txt VALUES ('E9033', 'German',  'Jede Label-Gruppe braucht das App-Label der aktuellen Applikation (z.B. App: APP-1001 AND Role: Web). Das App-Label einer anderen Applikation gen&uuml;gt nicht.');
+INSERT INTO txt VALUES ('E9033', 'English', 'Each label group needs the App label of the current application (e.g. App: APP-1001 AND Role: Web). The App label of another application is not sufficient.');
+INSERT INTO txt VALUES ('E9034', 'German',  'Die KI konnte keine Antwort geben.');
+INSERT INTO txt VALUES ('E9034', 'English', 'The AI could not answer.');
+INSERT INTO txt VALUES ('E9035', 'German',  'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
+INSERT INTO txt VALUES ('E9035', 'English', 'Your session has expired. Please log in again.');
+INSERT INTO txt VALUES ('E9036', 'German',  'Sie sind nicht berechtigt, den KI-Assistenten zu nutzen.');
+INSERT INTO txt VALUES ('E9036', 'English', 'You are not permitted to use the AI assistant.');
+INSERT INTO txt VALUES ('E9037', 'German',  'Zu viele KI-Anfragen. Bitte versuchen Sie es sp&auml;ter erneut.');
+INSERT INTO txt VALUES ('E9037', 'English', 'Too many AI requests. Please try again later.');
+INSERT INTO txt VALUES ('E9038', 'German',  'Zu viele KI-Anfragen. Bitte versuchen Sie es in @@SECONDS@@ Sekunden erneut.');
+INSERT INTO txt VALUES ('E9038', 'English', 'Too many AI requests. Please try again in @@SECONDS@@ seconds.');
+INSERT INTO txt VALUES ('E9040', 'German',  'Die Anfrage an den KI-Assistenten ist zu gro&szlig;.');
+INSERT INTO txt VALUES ('E9040', 'English', 'The request to the AI assistant is too large.');
+INSERT INTO txt VALUES ('E9041', 'German',  'Der KI-Assistent ist nicht erreichbar oder nicht installiert. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9041', 'English', 'The AI assistant cannot be reached or is not installed. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9042', 'German',  'Der KI-Assistent hat einen Fehler gemeldet, z.B. weil kein KI-Anbieter konfiguriert ist. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9042', 'English', 'The AI assistant failed, e.g. because no AI provider is configured. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9043', 'German',  'Der KI-Assistent hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es sp&auml;ter erneut.');
+INSERT INTO txt VALUES ('E9043', 'English', 'The AI assistant did not answer in time. Please try again later.');
+INSERT INTO txt VALUES ('E9044', 'German',  'Die Antwort des KI-Assistenten war ung&uuml;ltig.');
+INSERT INTO txt VALUES ('E9044', 'English', 'The answer of the AI assistant was invalid.');
+INSERT INTO txt VALUES ('E9045', 'German',  'Der KI-Anbieter hat keine verwertbare Antwort geliefert oder einen Fehler gemeldet. Die Details stehen im Log des KI-Assistenten. Bitte wenden Sie sich an den Administrator.');
+INSERT INTO txt VALUES ('E9045', 'English', 'The AI provider sent no usable answer or reported an error. The details are in the log of the AI assistant. Please contact the administrator.');
+INSERT INTO txt VALUES ('E9046', 'German',  'Die Begr&uuml;ndung ist leer oder l&auml;nger als @@MAX_LENGTH@@ Zeichen.');
+INSERT INTO txt VALUES ('E9046', 'English', 'The reason is empty or longer than @@MAX_LENGTH@@ characters.');
+INSERT INTO txt VALUES ('E9047', 'German',  'Die KI wollte eine Aktion ausf&uuml;hren, die Daten &auml;ndert. Das wird bei der Pr&uuml;fung der Begr&uuml;ndung nicht unterst&uuml;tzt.');
+INSERT INTO txt VALUES ('E9047', 'English', 'The AI wanted to run an action that changes data. This is not supported when checking the reason.');
 INSERT INTO txt VALUES ('E9101', 'German',  'Fehler bei externer Auftragserzeugung.');
 INSERT INTO txt VALUES ('E9101', 'English', 'Error at external ticket creation.');
 INSERT INTO txt VALUES ('E9102', 'German',  'Fehler beim &Auml;ndern des externen Auftragsstatus.');
@@ -5106,6 +5852,8 @@ INSERT INTO txt VALUES ('T0008', 'German',  '(f&uuml;r zuk&uuml;nftige Anwendung
 INSERT INTO txt VALUES ('T0008', 'English', '(for future use) users who can request firewall changes');
 INSERT INTO txt VALUES ('T0009', 'German',  '(f&uuml;r zuk&uuml;nftige Anwendung) Nutzer zum Anlegen von change request workflows');
 INSERT INTO txt VALUES ('T0009', 'English', '(for future use) users who can create change request workflows');
+INSERT INTO txt VALUES ('T0010', 'German',  'Technischer Nutzer des KI-Servers: liest nur die KI-Einstellungen und die darin gew&auml;hlten Zugangsdaten');
+INSERT INTO txt VALUES ('T0010', 'English', 'technical user of the AI server: reads only the AI settings and the credential they reference');
 INSERT INTO txt VALUES ('T0011', 'German',  'Nutzer mit vollem Zugriff auf den Firewall Orchestrator');
 INSERT INTO txt VALUES ('T0011', 'English', 'users with full access rights to firewall orchestrator');
 INSERT INTO txt VALUES ('T0012', 'German',  'Nutzer mit Berechtigung zum Rezertifizieren von Regeln');
@@ -5238,6 +5986,8 @@ INSERT INTO txt VALUES ('C9033', 'German',  'Aufgabenteilung erlauben: Wenn deak
 INSERT INTO txt VALUES ('C9033', 'English', 'Allow task split: If disabled, mixed group modifications are not split. They then get the earlier of the two priorities for "added members" or "removed members". If enabled, mixed group modifications are split into two separate tasks before sorting.');
 INSERT INTO txt VALUES ('C9034', 'German',  'Sortierpriorit&auml;ten f&uuml;r Antragsaufgaben: Hier kann die Reihenfolge festgelegt werden, in der neue Antragsaufgaben vor dem Speichern sortiert werden. Die Reihenfolge gilt von oben nach unten; gemischte Gruppen&auml;nderungen k&ouml;nnen optional in getrennte Teilaufgaben aufgespalten werden.');
 INSERT INTO txt VALUES ('C9034', 'English', 'Request task sort priorities: Defines the order used to sort newly created request tasks before saving. The order applies from top to bottom; mixed group modifications can optionally be split into separate subtasks.');
+INSERT INTO txt VALUES ('C9035', 'German',  'Die Labels passen nicht zum Modus der Label-Modellierung (z.B. nach dessen Wechsel): Die Verbindung l&auml;sst sich erst nach einer Anpassung speichern und ausrollen.');
+INSERT INTO txt VALUES ('C9035', 'English', 'The labels do not fit the label modelling mode (e.g. after it was changed): the connection can only be saved and rolled out after it was adapted.');
 
 -- help pages
 INSERT INTO txt VALUES ('H0001', 'German',  'Firewall Orchestrator ist eine Anwendung zum Erzeugen und Verwalten von verschiedenen Reports aus Konfigurationsdaten verteilter Firewallsysteme.
@@ -5249,6 +5999,78 @@ INSERT INTO txt VALUES ('H0001', 'English', 'Firewall Orchestrator is an applica
     The data is imported directly via APIs from the connected systems. There are several possibilities to customize the report creation by filters, templates and scheduling.
     The reports can be exported in different output formats. Additionally a recertification workflow is supported.
     Firewall Orchestrator has an internal user management, but is also able to connect to external user management systems.
+');
+INSERT INTO txt VALUES ('H0002', 'German',  'Im KI-Chat stellen Sie der KI Fragen, die sie mit dem Wissen des konfigurierten KI-Modells beantwortet. Von den Daten von Firewall Orchestrator kann sie bisher nur lesen,
+    wer Sie sind (Benutzername und Rollen). Regeln, Objekte, Modellierung oder Antr&auml;ge kann sie noch nicht lesen; Antworten dazu beruhen also nicht auf Ihren Daten.
+    Ein Administrator schaltet ihn in den <a href="/help/settings/ai">KI-Einstellungen</a> ein; er ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.
+    Dann erscheint in der Navigationsleiste die Schaltfl&auml;che "KI-Chat". Die KI arbeitet mit Ihren Rollen und Berechtigungen: sie sieht nur die Daten, die Sie auch in der Oberfl&auml;che sehen.
+');
+INSERT INTO txt VALUES ('H0002', 'English', 'In the AI chat you ask the AI questions, which it answers with the knowledge of the configured AI model. Of the data of Firewall Orchestrator it can so far only read
+    who you are (user name and roles). It cannot read rules, objects, modelling or requests yet, so answers about them are not based on your data.
+    An administrator switches it on in the <a href="/help/settings/ai">AI settings</a>; it needs the AI server with a configured AI provider.
+    Then the button "AI chat" appears in the navigation bar. The AI works with your roles and permissions: it only sees the data you also see in the user interface.
+');
+INSERT INTO txt VALUES ('H0003', 'German',  'Fenster: Die Schaltfl&auml;che "KI-Chat" &ouml;ffnet den Chat rechts &uuml;ber der Seite und minimiert ihn wieder, ebenso die Schaltfl&auml;che "Minimieren" im Chat.
+    Die Breite l&auml;sst sich durch Ziehen am linken Rand &auml;ndern. Solange der Chat offen ist, erscheinen die Meldungen am unteren Rand links davon.
+');
+INSERT INTO txt VALUES ('H0003', 'English', 'Window: The button "AI chat" opens the chat on the right over the page and minimizes it again, as does the button "Minimize" in the chat.
+    Its width can be changed by dragging its left edge. While the chat is open, the messages at the bottom are shown to the left of it.
+');
+INSERT INTO txt VALUES ('H0004', 'German',  'Nachrichten: Geben Sie Ihre Frage ein und senden Sie sie mit "Senden" oder Strg+Enter. Die Antwort erscheint, w&auml;hrend die KI sie schreibt, und kann mit "Abbrechen" abgebrochen werden.
+    "Abbrechen" stoppt nur, was die KI gerade tut: Der bisher geschriebene Text bleibt sichtbar, die KI setzt ihn aber nicht fort und kennt ihn sp&auml;ter nicht. Ihre Frage und bereits ausgef&uuml;hrte Aktionen bleiben Teil des Gespr&auml;chs. Eine laufende Aktion erh&auml;lt einige Sekunden, um fertig zu werden; sonst wird sie abgebrochen und wurde m&ouml;glicherweise teilweise ausgef&uuml;hrt.
+    Eine Antwort l&auml;uft auch bei minimiertem Chat weiter. Ein Symbol an der Schaltfl&auml;che "KI-Chat" zeigt, dass die KI antwortet, dass eine neue Antwort vorliegt oder dass die KI auf Ihre Freigabe wartet.
+');
+INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and send it with "Send" or Ctrl+Enter. The answer appears while the AI writes it and can be stopped with "Cancel".
+    "Cancel" only stops what the AI is doing at that moment: the text written so far stays visible, but the AI does not continue it and does not know it later. Your question and the actions already run stay part of the conversation. An action that is running gets a few seconds to finish; otherwise it is cancelled and may have been carried out in part.
+    An answer goes on while the chat is minimized. A symbol at the button "AI chat" shows that the AI is answering, that a new answer has arrived, or that the AI is waiting for your approval.
+');
+INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt sie die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.
+    Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet die KI weiter; bis dahin kann keine neue Nachricht gesendet werden.
+    Ist der KI-Server beim Senden der Antworten nicht erreichbar oder lehnt er sie ab, weil er ausgelastet ist, einen Fehler meldet oder Ihre Anmeldung abgelaufen ist,
+    wurde keine Aktion ausgef&uuml;hrt: Die Aktionen warten dann erneut auf Ihre Freigabe.
+    Bricht die Verbindung zum KI-Server ab, nachdem die Antworten gesendet wurden, z.B. weil er neu gestartet wurde, kann eine genehmigte Aktion
+    bereits ausgef&uuml;hrt worden sein: Die Aktionen warten dann nicht erneut auf Ihre Freigabe. Pr&uuml;fen Sie die Daten, bevor Sie die KI die Aktion wiederholen lassen.
+');
+INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before the AI runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
+    The AI goes on once all actions shown are approved or rejected; until then no new message can be sent.
+    If the AI server cannot be reached when the answers are sent, or refuses them because it is busy, reports an error or your login has expired,
+    no action has run: the actions then wait for your approval again.
+    If the connection to the AI server breaks off after the answers were sent, e.g. as it was restarted, an approved action may have run already:
+    the actions then do not wait for your approval again. Check the data before you let the AI repeat the action.
+');
+INSERT INTO txt VALUES ('H0006', 'German',  'Verlauf: Das Gespr&auml;ch bleibt erhalten, solange der Browser-Tab offen ist, auch beim Wechsel zwischen den Seiten. Es wird nicht gespeichert:
+    Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. Die KI kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
+');
+INSERT INTO txt VALUES ('H0006', 'English', 'History: The conversation is kept while the browser tab is open, also when changing between pages. It is not stored:
+    reloading the page, logging out or "New Chat" end it. The AI knows the previous messages of the conversation. Answers of the AI may be wrong, check them before taking a decision.
+');
+INSERT INTO txt VALUES ('H0007', 'German',  'In einigen Funktionen von Firewall Orchestrator hilft ein KI-Assistent. Er l&auml;uft auf dem KI-Server neben der Middleware und nutzt den KI-Anbieter,
+    den ein Administrator in den KI-Einstellungen festlegt, z.B. einen lokalen Ollama-Server oder einen Cloud-Anbieter. Der Assistent arbeitet mit den Rollen und Berechtigungen
+    des jeweiligen Nutzers und sieht nur die Daten, die dieser auch in der Oberfl&auml;che sieht. Die Daten, die eine Funktion nutzt, werden an den KI-Anbieter gesendet.<br>
+    Alle KI-Funktionen sind standardm&auml;&szlig;ig ausgeschaltet und werden einzeln eingeschaltet. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
+');
+INSERT INTO txt VALUES ('H0007', 'English', 'An AI assistant helps in some functions of Firewall Orchestrator. It runs on the AI server next to the middleware and uses the AI provider
+    an administrator sets in the AI settings, e.g. a local Ollama server or a cloud provider. The assistant works with the roles and permissions
+    of the respective user and only sees the data this user also sees in the user interface. The data a function uses is sent to the AI provider.<br>
+    All AI functions are switched off by default and are switched on one by one. Answers of the AI may be wrong, check them before taking a decision.
+');
+INSERT INTO txt VALUES ('H0008', 'German',  '<a href="/help/ai/chat">KI-Chat</a>: Ein Chatfenster rechts &uuml;ber jeder Seite, in dem Sie der KI Fragen stellen. Daten von Firewall Orchestrator wie Regeln oder Objekte kann die KI noch nicht lesen.
+    Aktionen, die Daten &auml;ndern, f&uuml;hrt die KI erst nach Ihrer Freigabe aus.
+');
+INSERT INTO txt VALUES ('H0008', 'English', '<a href="/help/ai/chat">AI chat</a>: a chat window on the right over every page, in which you ask the AI questions. The AI cannot read data of Firewall Orchestrator such as rules or objects yet.
+    Actions that change data only run after your approval.
+');
+INSERT INTO txt VALUES ('H0009', 'German',  '<a href="/help/modelling/connections">KI-Pr&uuml;fung der Begr&uuml;ndung</a>: Bewertet in der Modellierung die fachliche Begr&uuml;ndung einer Verbindung
+    bzw. die Beschreibung einer Schnittstelle und schl&auml;gt eine verbesserte Begr&uuml;ndung vor.
+');
+INSERT INTO txt VALUES ('H0009', 'English', '<a href="/help/modelling/connections">AI check of reason</a>: assesses the functional reason of a connection or the description of an interface
+    in the modelling and proposes an improved justification.
+');
+INSERT INTO txt VALUES ('H0010', 'German',  '<a href="/help/settings/ai">KI-Einstellungen</a>: Hier legt ein Administrator den KI-Anbieter, das Modell und die Grenzen des Assistenten fest
+    und schaltet die KI-Funktionen ein oder aus.
+');
+INSERT INTO txt VALUES ('H0010', 'English', '<a href="/help/settings/ai">AI settings</a>: here an administrator sets the AI provider, the model and the limits of the assistant
+    and switches the AI functions on or off.
 ');
 
 INSERT INTO txt VALUES ('H1001', 'German',  'Die erste Eingabezeile ist die Filterzeile, wo die Parameter f&uuml;r den Report definiert werden.
@@ -5273,7 +6095,8 @@ INSERT INTO txt VALUES ('H1101', 'German',  '<li> Alle Filter sind schreibungsun
     <li> Es gibt verschiedene Varianten f&uuml;r die meisten Schl&uuml;sselw&ouml;rter, z.B. k&ouml;nnen DestinationPort-Filter geschrieben werden als:
         port, dport, dst_port, dst-port, dest-port, destination-port, dest_port, destination_port</li>
     <li> Alle Filterausdr&uuml;cke m&uuml;ssen logisch mit den Operatoren: and, or, not miteinander kombiniert werden.</li>
-    <li> Klammern k&ouml;nnen genutzt werden, um die Filterausdr&uuml;cke zu strukturieren.</li>
+    <li> Klammern k&ouml;nnen genutzt werden, um die Filterausdr&uuml;cke zu strukturieren.
+        Ein Ausdruck darf h&ouml;chstens 100 Ebenen tief in Klammern und not-Operatoren eingeschlossen sein, und ein Filter darf h&ouml;chstens 10000 Zeichen lang sein.</li>
     <li> Anf&uuml;hrungszeichen (") k&ouml;nnen optional f&uuml;r Wertdefinitionen genutzt werden. Wenn Leerzeichen im Wert vorkommen (z.B. f&uuml;r Datum/Zeit-Werte), m&uuml;ssen sie genutzt werden.</li>
     <li> Muss ein Gateway ausgew&auml;hlt werden, kann dies manuell oder &uuml;ber die linke Randleiste, von wo die Auswahl automatisch in den Filter integriert wird, erfolgen.</li>
     <li> Workflow-Ticket-Reports unterst&uuml;tzen zus&auml;tzlich die Filterleisten-Schl&uuml;sselw&ouml;rter tasktype, state/states und phase; Workflow-Ticket&auml;nderungen zus&auml;tzlich reference_date.</li>
@@ -5286,7 +6109,8 @@ INSERT INTO txt VALUES ('H1101', 'English', '<li> All filtering is case insensit
     <li> There are multiple variants for most keywords, e.g. DestinationPort filters can be written as:
         port, dport, dst_port, dst-port, dest-port, destination-port, dest_port, destination_port</li>
     <li> All filter statements must be logically combined using either: and, or, not.</li>
-    <li> Brackets can be used for structuring the filter statement.</li>
+    <li> Brackets can be used for structuring the filter statement.
+        A statement may be enclosed in at most 100 levels of brackets and not operators, and a filter may be at most 10000 characters long.</li>
     <li> Quotation marks (") can be used optionally for the value definition. If there are white spaces in the value (e.g. for date/time values) the quotation marks have to be used.</li>
     <li> If a gateway has to be selected, this can be done manually or via the left sidebar, from where the selection is automatically integrated to the filter.</li>
     <li> Workflow ticket reports additionally support the filter-line keywords tasktype, state/states and phase; workflow ticket change reports additionally support reference_date.</li>
@@ -5399,9 +6223,19 @@ INSERT INTO txt VALUES ('H1153', 'German',  'Regeln: Technisch - wie der aufgel&
 INSERT INTO txt VALUES ('H1153', 'English', 'Rules: Technical - like the resolved rule report, but object names are not shown. Default report time: now');
 INSERT INTO txt VALUES ('H1154', 'German',  'Regeln: Unbenutzt - Anzeige aller Regeln, die das letzte Mal vor einem vorgegebenen Zeitpunkt benutzt wurden.
     Ger&auml;te, die keine Nutzungsinformation liefern, werden ignoriert. Falls der Reporter auch die Rolle "requester" hat, wird bei Selektion ausgegebener Regeln eine Schaltfl&auml;che zur Erzeugung eines L&ouml;schantrags angeboten.
+    Die Auswahl der Regeln richtet sich nach dem j&uuml;ngsten Treffer &uuml;ber alle Gateways. Die Spalte "Letzter Treffer" der Regel-Reports zeigt dagegen den Treffer auf dem Gateway, unter dem die Regel aufgef&uuml;hrt ist:
+    "keine Treffer" steht f&uuml;r eine Regel, die auf diesem Gateway nie getroffen wurde, "nicht unterst&uuml;tzt" f&uuml;r ein Gateway, dessen Management keine Treffer liefert.
+    Ist der Treffer auf dem Gateway nicht bekannt, wird wie bisher der j&uuml;ngste Treffer &uuml;ber alle Gateways angezeigt: bei einem Gateway, f&uuml;r das noch gar keine Treffer importiert wurden
+    (z.B. vor dem ersten Regeltreffer-Import oder bei abgeschaltetem Regeltreffer-Import), und bei Regeln eines anderen Managements (globale Regeln) ohne Treffer auf dem Gateway.
+    In der Management-Regelwerk-Ansicht und im Rezertifizierungs-Report wird der j&uuml;ngste Treffer &uuml;ber alle Gateways angezeigt. Die Regeldetails listen den letzten Treffer je Gateway auf.
 ');
 INSERT INTO txt VALUES ('H1154', 'English', 'Rules: Unused - display all rules where the last hit lies before a given time.
     Devices delivering no usage information are disregarded. If the reporter also has the requester role, a button to create a delete rule request is offered after selecting reported rules.
+    Rules are selected by their latest hit across all gateways. The "Last Hit" column of the rule reports however shows the hit on the gateway the rule is listed below:
+    "no hits" stands for a rule that was never hit on this gateway, "unsupported" for a gateway whose management does not report hits.
+    Where the hit on the gateway is not known, the latest hit across all gateways is shown as before: for a gateway without any imported hit
+    (e.g. before the first rule hit import or with the rule hit import switched off), and for rules of another management (global rules) without a hit on the gateway.
+    The management rulebases view and the recertification report show the latest hit across all gateways. The rule details list the last hit per gateway.
 ');
 INSERT INTO txt VALUES ('H1155', 'German',  'Regeln: NAT - Anzeige der NAT-Regeln und nicht der Zugriffsregeln. Default-Report-Zeitpunkt: jetzt');
 INSERT INTO txt VALUES ('H1155', 'English', 'Rules: NAT - display NAT rules instead of access rules. Default report time: now');
@@ -5411,6 +6245,8 @@ INSERT INTO txt VALUES ('H1157', 'German',  'Changes: Aufgel&ouml;st - Anzeige v
 INSERT INTO txt VALUES ('H1157', 'English', 'Changes: Resolved - display all changes in a defined time interval with groups in source, destination and service resolved. Default report interval: this year');
 INSERT INTO txt VALUES ('H1158', 'German',  'Changes: Technisch - wie der aufgel&ouml;ste Changes-Report, nur dass Objektnamen nicht angezeigt werden. Default-Report-Zeitraum: dieses Jahr');
 INSERT INTO txt VALUES ('H1158', 'English', 'Changes: Technical - like the resolved changes report, but object names are not shown. Default report interval: this year');
+INSERT INTO txt VALUES ('H1158a','German',  'Changes: NAT - Anzeige von &Auml;nderungen an NAT-Regeln in einem bestimmten Zeitraum mit urspr&uuml;nglicher und umgesetzter Quelle, Ziel und Dienst. Bei eingeschlossenen Objekt&auml;nderungen werden nur &Auml;nderungen an Objekten, Diensten und Benutzern angezeigt, die (direkt oder als Gruppenmitglied) in NAT-Regeln verwendet werden. Default-Report-Zeitraum: dieses Jahr');
+INSERT INTO txt VALUES ('H1158a','English', 'Changes: NAT - display all NAT rule changes in a defined time interval with original and translated source, destination and service. If object changes are included, only changes of objects, services and users used in NAT rules (directly or as group member) are shown. Default report interval: this year');
 INSERT INTO txt VALUES ('H1159', 'German',  'Statistik - Anzeige von Statistikdaten &uuml;ber Anzahl von Objekten und Regeln. Default-Report-Zeitpunkt: jetzt');
 INSERT INTO txt VALUES ('H1159', 'English', 'Statistics - display statistical data about the number of objects and rules. Default report time: now');
 INSERT INTO txt VALUES ('H1160', 'German',  'Compliance - Anzeige von Compliance-bezogenen Regeln. Die Tabelle enth&auml;lt zus&auml;tzlich eine Spalte "ExpirationTime", die die erste verf&uuml;gbare Rule-Time-Ablaufzeit anzeigt.');
@@ -5431,9 +6267,17 @@ INSERT INTO txt VALUES ('H1162', 'English', 'Model: App Rules - display all rule
 ');
 INSERT INTO txt VALUES ('H1163', 'German',  'Modell: Soll-Ist - Darstellung aller Abweichungen zwischen den modellierten Verbindungen und den auf den Firewalls gefundenen Objekten und Regeln.
     Optional k&ouml;nnen zus&auml;tzlich die noch nicht modellierten Regeln in Form des App-Regel-Reports aufgelistet werden.
+    Verbindungen mit Modellierungsproblemen (z.B. leere App-Rollen, gel&ouml;schte Objekte, leere Dienstgruppen oder nicht nutzbare Schnittstellen) werden nicht analysiert, sondern mit Grund unter "Nicht analysierte Verbindungen" aufgef&uuml;hrt.
+    Der Report, der Verbindungsstatus auf der Modellierungsseite und die Beantragung analysieren immer dieselben Verbindungen auf dieselbe Weise.
+    Bei abweichenden Regeln werden in Quelle, Dienst und Ziel die &uuml;bereinstimmenden Objekte ohne Hervorhebung angezeigt,
+    in der Firewall-Regel fehlende Objekte rot unter &quot;fehlend in Firewall-Regel&quot; und in der Firewall-Regel zus&auml;tzlich vorhandene Objekte orange unter &quot;zu viel in Firewall-Regel&quot;.
 ');
 INSERT INTO txt VALUES ('H1163', 'English', 'Model: Variances - display all differences between modelled connections and the objects and rules found on the firewalls.
     Optionally, not yet modelled rules can also be listed in the form of the App Rules report.
+    Connections with modelling issues (e.g. empty app roles, deleted objects, empty service groups or unusable interfaces) are not analysed but listed with their reason under "Connections not analysed".
+    The report, the connection state on the modelling page and the request always analyse the same connections in the same way.
+    For differing rules, source, service and destination show matching objects without highlighting,
+    objects missing in the firewall rule in red under &quot;missing in firewall rule&quot; and objects additionally present in the firewall rule in orange under &quot;surplus in firewall rule&quot;.
 ');
 INSERT INTO txt VALUES ('H1164', 'German',  'Zert: Regel-&Uuml;bersicht - Anzeige aller Regeln mit anstehenden Rezertifizierungen. Der Default-Report-Zeitraum kann in den Einstellungen gesetzt werden.');
 INSERT INTO txt VALUES ('H1164', 'English', 'Cert: Rule Overview - display all rules with upcoming recertifications. The default report interval can be configured in settings.');
@@ -5550,6 +6394,8 @@ INSERT INTO txt VALUES ('H1403', 'German',  'Zus&auml;tzlich werden in regelbasi
         <li><b>Changes</b>: &Auml;nderungszeit, &Auml;nderungstyp (Regelnummerierung entf&auml;llt daf&uuml;r)</li>
         <li><b>Regeln: Unbenutzt</b>: Letzter Treffer</li>
         <li><b>Regeln: NAT</b>: Umgesetzte Quelle, Umgesetztes Ziel, Umgesetzte Dienste</li>
+        <li><b>Labels</b> (alle regelbasierten Reporttypen, nur wenn mindestens eine Regel des Reports solche Labels hat): Regel-Labels (die Labels der Regel als Ganzes, z.B. das App-Label), Quell-Labels und Ziel-Labels.
+            Ob Quell- und Ziel-Labels in eigenen Spalten, anstelle der Label-Objekte, zusammen mit den Objekten oder gar nicht angezeigt werden und ob die Regel-Labels angezeigt werden, wird unter Einstellungen - Labels festgelegt.</li>
     </ul>
 ');
 INSERT INTO txt VALUES ('H1403', 'English', 'Additionally, rule-based report types can show further columns:
@@ -5557,6 +6403,8 @@ INSERT INTO txt VALUES ('H1403', 'English', 'Additionally, rule-based report typ
         <li><b>Changes</b>: Change Time, Change Type (but no rule numbering)</li>
         <li><b>Rules: Unused</b>: Last Hit</li>
         <li><b>Rules: NAT</b>: Translated Source, Translated Destination, Translated Services</li>
+        <li><b>Labels</b> (all rule-based report types, only if at least one rule of the report has such labels): rule labels (the labels of the rule as a whole, e.g. the App label), source labels and destination labels.
+            Whether source and destination labels are shown in own columns, instead of the label objects, together with the objects or not at all, and whether the rule labels are shown, is set under Settings - Labels.</li>
     </ul>
 ');
 INSERT INTO txt VALUES ('H1404', 'German',  'Nicht regelbasierte Reports verwenden eigene Ausgabespalten, zum Beispiel:
@@ -5680,6 +6528,10 @@ INSERT INTO txt VALUES ('H1527', 'English', 'In the Rules report, Rules view cho
 INSERT INTO txt VALUES ('H1601', 'German',  'Die rechte Randleiste hat mehrere Reiter, die je nach Report eingeblendet werden: F&uuml;r regelbasierte Reports werden unter "Alle" s&auml;mtliche aktuell abgeholten Objekte dargestellt,
     w&auml;hrend unter "Report" nur die Objekte der im Report vorkommenden Regeln gezeigt werden.
     Im Reiter "Regel" sind dann nur die Objekte der in der Reportausgabe ausgew&auml;hlten Regeln dargestellt.<br>
+    In &Auml;nderungsreports zeigt der Reiter "Report" die Objekte der ge&auml;nderten Regeln in ihren Versionen vor und nach der &Auml;nderung sowie die ge&auml;nderten Objekte selbst.
+    Die Objekt-Links im Report verweisen auf diese Eintr&auml;ge.
+    Wird eine ge&auml;nderte Regel im Report ausgew&auml;hlt, zeigt der Reiter "Regel" ihre Versionen vor und nach der &Auml;nderung.<br>
+    Die Reiter "Report" und "Regel" erscheinen erst, nachdem ein Report erstellt wurde.<br>
     ("Alle"- und "Regel"-Reiter werden mit derselben Funktionalit&auml;t auch im Rezertifizierungsdialog angeboten).<br>
     In eigent&uuml;merbasierten Reports erscheint der Reiter "Benutzte Objekte", in dem alle in den Verbindungen verwendeten Objekte aufgelistet werden.<br>
     Folgende Daten werden soweit verf&uuml;gbar dargestellt, gruppiert nach den ausgew&auml;hlten Devices:
@@ -5687,6 +6539,10 @@ INSERT INTO txt VALUES ('H1601', 'German',  'Die rechte Randleiste hat mehrere R
 INSERT INTO txt VALUES ('H1601', 'English', 'There are several tabs shown in the right sidebar, depending on the report type: In rule based reports the "All" tab displays all currently fetched objects,
     whereas in the "Report" tab only the objects of the rules of the report are shown.
     In the "Rule" tab only objects of rules selected in the report output are dispalyed.<br>
+    In change reports the "Report" tab shows the objects of the changed rules in their versions before and after the change as well as the changed objects themselves.
+    The object links in the report point to these entries.
+    If a changed rule is selected in the report, the "Rule" tab shows its versions before and after the change.<br>
+    The "Report" and "Rule" tabs only appear after a report has been generated.<br>
     ("All" and "Rule" tab are also offered in the Recertification dialogue with the same functionality).<br>
     In owner based reports the Tab "Used Objects" is displayed, where all objects used in the connections are listed.<br>
     The following data are displayed if available, grouped by the selected devices:
@@ -5717,10 +6573,10 @@ INSERT INTO txt VALUES ('H2012', 'English', 'Start date and time: First executio
     Be aware of selecting some minutes ahead if execution should start by today, as there may be a timer delay of some minutes.
 ');
 INSERT INTO txt VALUES ('H2013', 'German',  'Wiederholungsintervall: Es k&ouml;nnen Abst&auml;nde in Tagen, Wochen, Monaten oder Jahren ausgew&auml;hlt werden.
-    Wenn "Niemals" gew&auml;hlt wird, wird der Auftrag nur einmal ausgef&uuml;hrt.
+    Die Anzahl muss mindestens 1 sein. Wenn "Niemals" gew&auml;hlt wird, wird der Auftrag nur einmal ausgef&uuml;hrt.
 ');
 INSERT INTO txt VALUES ('H2013', 'English', 'Repetition interval: Intervals in days, weeks, months or years can be selected.
-    If "Never" is selected, only one execution is scheduled.
+    The number must be at least 1. If "Never" is selected, only one execution is scheduled.
 ');
 INSERT INTO txt VALUES ('H2014', 'German',  'Vorlagen: Hier muss eine der vorbereiteten <a href="/help/reporting/templates">Vorlagen</a> ausgew&auml;hlt werden.');
 INSERT INTO txt VALUES ('H2014', 'English', 'Templates: Here one of the prepared <a href="/help/reporting/templates">Templates</a> has to be selected.');
@@ -5740,8 +6596,8 @@ INSERT INTO txt VALUES ('H2017', 'German',  'Eigent&uuml;mer: Ersteller dieses T
 INSERT INTO txt VALUES ('H2017', 'English', 'Owner: Creator of this schedule.');
 INSERT INTO txt VALUES ('H2018', 'German',  'Z&auml;hler: Z&auml;hlt, wie viele Reports mit diesem Terminauftrag bereits erstellt wurden.');
 INSERT INTO txt VALUES ('H2018', 'English', 'Count: Counts how many reports have already been created with this schedule.');
-INSERT INTO txt VALUES ('H2019', 'German',  'Empf&auml;nger-Email-Adressen f&uuml;r Benachrichtigungen: Komma-separierte Liste von Email-Adressen, an die die durch diesen Termin erzeugten Reports versendet werden. Default-Wert = "leer".');
-INSERT INTO txt VALUES ('H2019', 'English', 'Recipient email addresses for notification emails: A comma-separated list of email addresses to which the reports generated by this schedule will be sent. Default value = "empty".');
+INSERT INTO txt VALUES ('H2019', 'German',  'Empf&auml;nger-Email-Adressen f&uuml;r Benachrichtigungen: Eine Liste von Email-Adressen, getrennt durch Komma (,), Semikolon (;) oder senkrechten Strich (|), an die die durch diesen Termin erzeugten Reports versendet werden. Default-Wert = "leer".');
+INSERT INTO txt VALUES ('H2019', 'English', 'Recipient email addresses for notification emails: A list of email addresses separated by commas (,), semicolons (;) or vertical bars (|) to which the reports generated by this schedule will be sent. Default value = "empty".');
 INSERT INTO txt VALUES ('H2020', 'German',  'Titel der Benachrichtigung: Betreffzeile der Benachrichtigungs-Email f&uuml;r die durch diesen Termin erzeugten Reports. Default-Wert = "leer".');
 INSERT INTO txt VALUES ('H2020', 'English', 'Subject of notification emails: Subject line of the notification email for the reports generated by this schedule. Default value = "empty".');
 INSERT INTO txt VALUES ('H2021', 'German',  'Text der Benachrichtigung: Email-Text f&uuml;r die Benachrichtigung. Der Email werden die durch diesen Termin erzeugten Reports angeh&auml;ngt. Default-Wert = "leer".');
@@ -6195,8 +7051,8 @@ INSERT INTO txt VALUES ('H4105', 'German',  'Benachrichtigungen nach Termin: Def
 INSERT INTO txt VALUES ('H4105', 'English', 'Notifications after Deadline: Defines a time interval for recurring notifications after reaching the reference date with a maximum number of repetitions.
     The initial offset is added only to the first interval (also negative numbers possible).
 ');
-INSERT INTO txt VALUES ('H4106', 'German',  'Email-Betreff: Betreff der Benachrichtigung. Verf&uuml;gbare Platzhalter: @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@USER_NAME@@, @@REQUESTDATE@@.');
-INSERT INTO txt VALUES ('H4106', 'English', 'Email subject: Subject line of the notification. Available placeholders: @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@USER_NAME@@, @@REQUESTDATE@@.');
+INSERT INTO txt VALUES ('H4106', 'German',  'Email-Betreff: Betreff der Benachrichtigung. Verf&uuml;gbare Platzhalter: @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@STATECHANGE_COMMENT@@, @@USER_NAME@@, @@REQUESTDATE@@. @@REASON@@ ist die Begr&uuml;ndung des Antrags, @@STATECHANGE_COMMENT@@ der Kommentar, der mit der ausl&ouml;senden Status&auml;nderung eingegeben wurde, z.B. der Ablehnungsgrund einer Schnittstelle oder der Kommentar einer Genehmigung.');
+INSERT INTO txt VALUES ('H4106', 'English', 'Email subject: Subject line of the notification. Available placeholders: @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@STATECHANGE_COMMENT@@, @@USER_NAME@@, @@REQUESTDATE@@. @@REASON@@ is the reason of the request, @@STATECHANGE_COMMENT@@ the comment entered with the triggering state change, e.g. the reason for rejecting an interface or the comment of an approval.');
 INSERT INTO txt VALUES ('H4107', 'German',  'Empf&auml;nger (To): Es werden verschiedene Rollen (je nach Kontext) als Empf&auml;nger angeboten, zu denen dann automatisch die entsprechenden Adressen ermittelt werden. Bei "Andere Adressen" k&ouml;nnen manuell Adressen eingegeben werden.');
 INSERT INTO txt VALUES ('H4107', 'English', 'Recipient (To): Different roles are offered as recipients (depending on context), for which the addresses are determined automatically. With "Other Addresses" addreesses can be inserted manually.');
 INSERT INTO txt VALUES ('H4108', 'German',  'Empf&auml;nger (Cc). Wie "Empf&auml;nger (To)" f&uuml;r Empf&auml;nger im CC.');
@@ -6205,10 +7061,12 @@ INSERT INTO txt VALUES ('H4108a','German',  'Empf&auml;nger (Bcc). Wie "Empf&aum
 INSERT INTO txt VALUES ('H4108a','English', 'Recipient (Bcc). As "Recipient (To)" for blind-copy recipients.');
 INSERT INTO txt VALUES ('H4109', 'German',  'Name: Name der Benachrichtigung, nur f&uuml;r Darstellungszwecke.');
 INSERT INTO txt VALUES ('H4109', 'English', 'Name: Name of notification, only for display purposes.');
-INSERT INTO txt VALUES ('H4110', 'German',  'Email-Inhalt: Text der Benachrichtigung. Bei Layouts ohne Anhang kann der Platzhalter @@CONTENT@@ verwendet werden, um vom Aufrufer bereitgestellten Inhalt, z.B. einen Ablehnungsgrund, an dieser Stelle einzuf&uuml;gen. Die Platzhalter @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@USER_NAME@@ und @@REQUESTDATE@@ werden ersetzt, wenn der jeweilige Kontext vom Aufrufer bereitgestellt wird.');
-INSERT INTO txt VALUES ('H4110', 'English', 'Email body: Text of the notification. For layouts without attachment, the @@CONTENT@@ placeholder can be used to insert caller-provided content, for example a rejection reason. The placeholders @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@, @@USER_NAME@@ and @@REQUESTDATE@@ are replaced when the caller provides the respective context.');
+INSERT INTO txt VALUES ('H4110', 'German',  'Email-Inhalt: Text der Benachrichtigung. Bei Layouts ohne Anhang kann der Platzhalter @@CONTENT@@ verwendet werden, um vom Aufrufer bereitgestellten Inhalt, z.B. einen Ablehnungsgrund, an dieser Stelle einzuf&uuml;gen. Die Platzhalter @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@ (Begr&uuml;ndung des Antrags), @@STATECHANGE_COMMENT@@ (Kommentar zur ausl&ouml;senden Status&auml;nderung, z.B. Ablehnungsgrund einer Schnittstelle), @@USER_NAME@@ und @@REQUESTDATE@@ werden ersetzt, wenn der jeweilige Kontext vom Aufrufer bereitgestellt wird.');
+INSERT INTO txt VALUES ('H4110', 'English', 'Email body: Text of the notification. For layouts without attachment, the @@CONTENT@@ placeholder can be used to insert caller-provided content, for example a rejection reason. The placeholders @@APPNAME@@, @@APPID@@, @@REQUESTER@@, @@REQUESTING_APPNAME@@, @@REQUESTING_APPID@@, @@INTERFACE_NAME@@, @@INTERFACE_LINK@@, @@NEW_INTERFACE_NAME@@, @@NEW_INTERFACE_LINK@@, @@REASON@@ (reason of the request), @@STATECHANGE_COMMENT@@ (comment entered with the triggering state change, e.g. the reason for rejecting an interface), @@USER_NAME@@ and @@REQUESTDATE@@ are replaced when the caller provides the respective context.');
 INSERT INTO txt VALUES ('H4111', 'German',  'Protokollierungsmodus: Legt fest, ob eine Benachrichtigung nur gesendet, nur protokolliert oder beides gemacht wird.');
 INSERT INTO txt VALUES ('H4111', 'English', 'Logging mode: Defines whether a notification is sent only, logged only, or both.');
+INSERT INTO txt VALUES ('H4112', 'German',  'Email-Priorit&auml;t: Priorit&auml;t, mit der die Email verschickt wird. Bei "Hoch" oder "Niedrig" werden die Header Importance, Priority und X-Priority gesetzt, die g&auml;ngige Email-Programme (z.B. Outlook, Thunderbird, Apple Mail) als Markierung anzeigen; manche (z.B. Gmail) ignorieren sie. "Normal" setzt keine Header.');
+INSERT INTO txt VALUES ('H4112', 'English', 'Email priority: Priority with which the email is sent. With "High" or "Low" the headers Importance, Priority and X-Priority are set, which common email clients (e.g. Outlook, Thunderbird, Apple Mail) display as a marker; some (e.g. Gmail) ignore them. "Normal" sets no headers.');
 
 INSERT INTO txt VALUES ('H5001', 'German',  'In diesem Abschnitt werden die Setup- und Verwaltungseinstellungen behandelt.
     Die meisten Einstellungen k&ouml;nnen nur von Nutzern mit der Administrator-Rolle gesehen und ge&auml;ndert werden.
@@ -6220,11 +7078,11 @@ INSERT INTO txt VALUES ('H5001', 'English', 'In the settings section the setup a
 ');
 INSERT INTO txt VALUES ('H5011', 'German',  'Im ersten Kapitel "Ger&auml;te" wird das Setup der Datenquellen behandelt:
     Die Abschnitte <a href="/help/settings/managements">Managements</a> und <a href="/help/settings/gateways">Gateways</a> dienen der Definition der verbundenen Hardware.
-    Hinzu kommt die Verwaltung der <a href="/help/settings/credentials">Import-Zugangsdaten</a>.
+    Hinzu kommt die Verwaltung der <a href="/help/settings/credentials">Zugangsdaten</a>.
 ');
 INSERT INTO txt VALUES ('H5011', 'English', 'In the first chapter "Devices" the setup of the report data sources is done:
     The sections <a href="/help/settings/managements">Managements</a> and <a href="/help/settings/gateways">Gateways</a> are for the definition of the connected hardware.
-    Additionally there is the administration of the <a href="/help/settings/credentials">Import Credentials</a>.
+    Additionally there is the administration of the <a href="/help/settings/credentials">Credentials</a>.
 ');
 INSERT INTO txt VALUES ('H5012', 'German',  'Das Kapitel "Berechtigungen" bietet die Funktionalit&auml;t f&uuml;r die Nutzerverwaltung:
     In <a href="/help/settings/ldap">LDAP-Verbindungen</a> k&ouml;nnen externe Verbindungen zus&auml;tzlich zum internen LDAP definiert werden.
@@ -6265,6 +7123,30 @@ INSERT INTO txt VALUES ('H5015', 'English', 'The "Workflow" chapter helps the ad
     the used <a href="/help/settings/statedefinitions">states</a>, and the state transitions in the central <a href="/help/settings/statematrix">state matrices</a>.
     In <a href="/help/settings/workflowcustomizing">customizing</a> general workflow settings can be done.
 ');
+INSERT INTO txt VALUES ('H5016',				'German', 	'Diese Seite zeigt den Flow-Netzwerkobjekt-Katalog und die dazu passenden Werkzeuge zur Bereinigung und Pflege.');
+INSERT INTO txt VALUES ('H5016',				'English', 	'This page shows the flow network object catalog and the matching tools for cleanup and maintenance.');
+INSERT INTO txt VALUES ('H5017',				'German', 	'Im Katalog werden Flow-Netzwerkobjekte, doppelte Zuordnungen und benutzerdefinierte Netzwerkobjekte zusammengefasst.');
+INSERT INTO txt VALUES ('H5017',				'English', 	'The catalog brings flow network objects, duplicate mappings, and custom network objects together in one place.');
+INSERT INTO txt VALUES ('H5018',				'German', 	'Verwenden Sie die Seite, um Namensquellen zu setzen, Konflikte zu l&ouml;sen und bei Bedarf einzelne Zuordnungen manuell anzulegen.');
+INSERT INTO txt VALUES ('H5018',				'English', 	'Use the page to set naming sources, resolve conflicts, and create individual mappings manually when needed.');
+INSERT INTO txt VALUES ('H5020',				'German', 	'Die Neuberechnung der Flow-Namen ber&uuml;cksichtigt Netzwerkobjekte, Netzwerkgruppen, Serviceobjekte, Servicegruppen und Zeitobjekte anhand der gew&auml;hlten Management-Reihenfolge.');
+INSERT INTO txt VALUES ('H5020',				'English', 	'Flow name recalculation applies the selected management ranking to network objects, network groups, service objects, service groups, and time objects.');
+INSERT INTO txt VALUES ('H5019',				'German', 	'Die Seite enth&auml;lt au&szlig;erdem einen gef&auml;hrlichen Reset f&uuml;r die komplette Flow-Datenbank, der nur vor einer vollst&auml;ndigen Neu-Synchronisation verwendet werden sollte.');
+INSERT INTO txt VALUES ('H5019',				'English', 	'The page also includes a dangerous reset for the complete flow database, which should only be used before a full re-synchronization.');
+INSERT INTO txt VALUES ('H5025',				'German', 	'Bei doppelten Zuordnungen werden im Katalog und im Auswahldialog die technischen Details des Flow-Objekts angezeigt. In der Katalogansicht wird die Liste bei vielen Eintr&auml;gen gek&uuml;rzt und mit einem Hinweis auf weitere Objekte erg&auml;nzt.');
+INSERT INTO txt VALUES ('H5025',				'English', 	'For duplicate mappings, the catalog and resolver dialog also show the technical details of the flow object. In the catalog view, long lists are shortened and finished with a note about additional objects.');
+INSERT INTO txt VALUES ('H5026',				'German', 	'Die Zonen-Gruppen-Erkennung legt fest, welche Flow-Netzwerkgruppen als Zonen gelten. Es k&ouml;nnen mehrere Muster kombiniert werden, jeweils mit Vergleichsart (Endet mit, Beginnt mit, Enth&auml;lt, Exakt) und optionaler Beachtung der Gro&szlig;- und Kleinschreibung. Eine Gruppe gilt als Zone, sobald ihr Name auf mindestens ein Muster passt. Die Muster werden vom REST-Endpunkt <code>flow/getAddressGroups</code> mit <code>option.separateZoneGroups=true</code> ausgewertet. Muster ohne Wert und doppelte Muster werden beim Speichern abgelehnt.');
+INSERT INTO txt VALUES ('H5026',				'English', 	'Zone group detection defines which flow network groups count as zones. Multiple patterns can be combined, each with a match type (suffix, prefix, contains, exact) and optional case sensitivity. A group is a zone as soon as its name matches at least one pattern. The patterns are evaluated by the REST endpoint <code>flow/getAddressGroups</code> with <code>option.separateZoneGroups=true</code>. Patterns without a value and duplicate patterns are rejected when saving.');
+INSERT INTO txt VALUES ('H5027',				'German', 	'&Uuml;ber das Suchfeld oberhalb der Navigation k&ouml;nnen die Einstellungsseiten gefiltert werden. Gesucht wird in den angezeigten Bezeichnungen der Kapitel und Seiten, Gro&szlig;- und Kleinschreibung sowie Umlaute werden dabei ignoriert. Passt ein Kapitelname, werden alle Seiten dieses Kapitels angezeigt. Seiten, f&uuml;r die die eigene Rolle keine Berechtigung hat, bleiben auch bei einem Treffer ausgeblendet, ebenso Kapitel ohne sichtbare Seiten.');
+INSERT INTO txt VALUES ('H5027',				'English', 	'The search field above the navigation filters the settings pages. It matches the displayed labels of the chapters and pages, ignoring case and diacritics. When a chapter name matches, all pages of that chapter are shown. Pages the own role is not permitted to see stay hidden even when they match, and so do chapters without any visible page.');
+INSERT INTO txt VALUES ('H5021',				'German', 	'Diese Seite verwaltet Flow-Netzwerkgruppen und zeigt die doppelten Zuordnungen der zugrunde liegenden Netzwerkobjekte.');
+INSERT INTO txt VALUES ('H5021',				'English', 	'This page manages flow network groups and shows duplicate mappings for the underlying network objects.');
+INSERT INTO txt VALUES ('H5022',				'German', 	'Diese Seite verwaltet Flow-Serviceobjekte, zeigt doppelte Zuordnungen der zugrunde liegenden Services und erlaubt das Anlegen eigener Serviceobjekte. Beim Anlegen eines eigenen Objekts k&ouml;nnen Management-Zuordnungen wieder abgew&auml;hlt werden; angezeigt werden nur noch nicht zugeordnete protokollbasierte Services ohne Port.');
+INSERT INTO txt VALUES ('H5022',				'English', 	'This page manages flow service objects, shows duplicate mappings for the underlying services, and allows creating custom service objects. Management selections can be cleared again; the dialog now only offers unmapped protocol-based services without a port.');
+INSERT INTO txt VALUES ('H5023',				'German', 	'Diese Seite verwaltet Flow-Dienstgruppen und zeigt die doppelten Zuordnungen der zugrunde liegenden Services.');
+INSERT INTO txt VALUES ('H5023',				'English', 	'This page manages flow service groups and shows duplicate mappings for the underlying services.');
+INSERT INTO txt VALUES ('H5024',				'German', 	'Diese Seite verwaltet Flow-Zeitobjekte und zeigt die doppelten Zuordnungen der zugrunde liegenden Zeitobjekte.');
+INSERT INTO txt VALUES ('H5024',				'English', 	'This page manages flow time objects and shows duplicate mappings for the underlying time objects.');
 
 INSERT INTO txt VALUES ('H5101', 'German',  'Admins k&ouml;nnen mehrere unterschiedliche Managements einrichten und verwalten.<br>
     Die "Klonen"-Schaltfl&auml;che unterst&uuml;tzt beim Definieren eines neuen Managements, indem Daten von einem existierenden kopiert werden.
@@ -6295,6 +7177,7 @@ INSERT INTO txt VALUES ('H5102', 'German',  'Folgende Firewallprodukte k&ouml;nn
                 <li>Palo Alto Firewalls (nicht Panorama)</li>
                 <li>Azure Firewall</li>
                 <li>Cisco FirePower Management Center</li>
+                <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels werden als Netzwerkobjektgruppen ihrer IP-Adressen importiert, die Regeln je Abschnitt (Override Allow, Override Alert, Override Block, Allow, Alert, Block) und Ruleset in verkettete Regelwerke aufgeteilt.</li>
             </ul>
         </li>
     </ul>
@@ -6320,6 +7203,7 @@ INSERT INTO txt VALUES ('H5102', 'English', 'The following firewall products can
                 <li>Palo Alto Firewalls (not Panorama)</li>
                 <li>Azure Firewall</li>
                 <li>Cisco FirePower Management Center</li>
+                <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels are imported as network object groups of their IP addresses, the rules are split into chained rulebases per section (Override Allow, Override Alert, Override Block, Allow, Alert, Block) and ruleset.</li>
             </ul>
         </li>
     </ul>
@@ -6362,18 +7246,20 @@ INSERT INTO txt VALUES ('H5114', 'English', 'Hostname*: Address of the host (eit
     For all firewall platforms which do not possess a separate management, use the IP address or the resolvable name of the firewall gateway.
 ');
 INSERT INTO txt VALUES ('H5115', 'German',  'Port*: Port-Nummer des Hosts.<br>
-    Wenn das Ziel Check Point R8x, FortiManager, Azure oder Cisco FirePower ist, wird die Verbindung via API aufgebaut. Die Standard-Port-Nummer ist 443. Denken Sie daran, den API-Zugang auf Ihrem Firewall Managment zu aktivieren.<br>
+    Wenn das Ziel Check Point R8x, FortiManager, Azure, Cisco FirePower oder Guardicore ist, wird die Verbindung via API aufgebaut. Die Standard-Port-Nummer ist 443. Denken Sie daran, den API-Zugang auf Ihrem Firewall Managment zu aktivieren.<br>
     Wenn das Ziel eine andere Plattform ist, braucht Firewall Orchestrator einen ssh-basierten Zugang. Die Standard-Port-Nummer ist in diesem Fall 22.
 ');
 INSERT INTO txt VALUES ('H5115', 'English', 'Port*: Port number of the host.<br>
-    If the target is Check Point R8x, FortiManager, Azure or Cisco FirePower the connection is established via API. The default port number is 443. Remember to enable API access on your firewall managment.<br>
+    If the target is Check Point R8x, FortiManager, Azure, Cisco FirePower or Guardicore the connection is established via API. The default port number is 443. Remember to enable API access on your firewall managment.<br>
     If the target any other platform Firewall Orchestrator needs ssh-based access. The default port number here is 22.
 ');
 INSERT INTO txt VALUES ('H5116', 'German',  'Login-Daten*: Zugangsdaten f&uuml;r den Import-Nutzer des Managements.<br>
-    Hier kann ein Satz <a href="/help/settings/credentials">Zugangsdaten</a> ausgew&auml;hlt werden, der zum Login auf dem Management dient.
+    Hier kann ein Satz <a href="/help/settings/credentials">Zugangsdaten</a> ausgew&auml;hlt werden, der zum Login auf dem Management dient.<br>
+    F&uuml;r Azure: Client ID und Secret eines Service Principals mit Leserechten auf das Abonnement, entweder als zus&auml;tzliche Zugangsdaten oder direkt als Benutzer und Passwort.
 ');
 INSERT INTO txt VALUES ('H5116', 'English', 'Import Credentials*: User/Password combination for logging into the management.<br>
-    Choose a set of <a href="/help/settings/credentials">credentials</a> which will be used to get the management''s configuration.
+    Choose a set of <a href="/help/settings/credentials">credentials</a> which will be used to get the management''s configuration.<br>
+    For Azure: client id and secret of a service principal with reader role on the subscription, either as additional credentials or directly as user and password.
 ');
 INSERT INTO txt VALUES ('H5117', 'German',  'Login-Daten: Zugangsdaten f&uuml;r den Export-Nutzer des Managements.<br>
     Hier kann ein Satz <a href="/help/settings/credentials">Zugangsdaten</a> ausgew&auml;hlt werden, der zum Schreiben auf das Management dient.
@@ -6382,35 +7268,35 @@ INSERT INTO txt VALUES ('H5117', 'English', 'Export Credentials: User/Password c
     Choose a set of <a href="/help/settings/credentials">credentials</a> which will be used to write on the management.
 ');
 INSERT INTO txt VALUES ('H5119', 'German',  'Domain: Firewall Domain Name <br>
-    f&uuml;r Check Point R8x MDS / Fortimanager Installationen, andernfall leer lassen.
+    f&uuml;r Check Point R8x MDS / Fortimanager Installationen, andernfall leer lassen.<br>
+    F&uuml;r Azure: Name der Ressourcengruppe der Firewall-Richtlinien. &Uuml;bergeordnete Richtlinien d&uuml;rfen in anderen Ressourcengruppen oder Abonnements liegen; der Service Principal braucht dort ebenfalls Leserechte. IP-Gruppen anderer Abonnements werden einzeln gelesen, daf&uuml;r gen&uuml;gen Leserechte auf die verwendeten IP-Gruppen.
 ');
 INSERT INTO txt VALUES ('H5119', 'English', 'Domain: Firewall Domain Name<br>
-    Empty except for Check Point R8x MDS / Fortimanager installations.
+    Empty except for Check Point R8x MDS / Fortimanager installations.<br>
+    For Azure: name of the resource group of the firewall policies. Parent policies may lie in other resource groups or subscriptions; the service principal needs reader rights there as well. IP groups of other subscriptions are read one by one, reader rights on the IP groups in use are sufficient for that.
 ');
-INSERT INTO txt VALUES ('H5120', 'German',  'Importer Hostname: Der Name des Servers, auf dem der Importprozess laufen soll.
-    Muss individuell konfiguriert werden, wenn mehrere verteilte Importmodule laufen sollen, so dass nicht jeder Importer alle Managements importiert.
-');
-INSERT INTO txt VALUES ('H5120', 'English', 'Importer Hostname: This must be the name of the server, the import process should run on.
-    Needs to be individually configured if you want to have multiple distributed import modules, so that not every importer imports all managements.
-');
+INSERT INTO txt VALUES ('H5120', 'German',  'Importer Hostname: wird in den ger&auml;tespezifischen Einstellungen auf den Ebenen Global, Ger&auml;tetyp oder Manager festgelegt.');
+INSERT INTO txt VALUES ('H5120', 'English', 'Importer host name: is set in the device specific settings on the levels Global, device type or manager.');
 INSERT INTO txt VALUES ('H5121', 'German',  'Debug Stufe (0-9): Erlaubt individuelle Debug-Granularit&auml;t pro Management.');
 INSERT INTO txt VALUES ('H5121', 'English', 'Debug Level (0-9): For allowing for individual debug granularity per management.');
 INSERT INTO txt VALUES ('H5122', 'German',  'Import Deaktiviert: Schalter um den Datenimport zu deaktivieren.');
 INSERT INTO txt VALUES ('H5122', 'English', 'Import Disabled: Flag if the data import needs to be disabled.');
 INSERT INTO txt VALUES ('H5123', 'German',  'Nicht sichtbar: Wenn gesetzt ist dieses Management nicht mit Standard-Reporter-Rolle sichtbar.');
 INSERT INTO txt VALUES ('H5123', 'English', 'Hide in UI: If set, this management is not visible to the standard reporter role.');
-INSERT INTO txt VALUES ('H5124', 'German',  'Externe Management Daten: Daten die das Management in externen Systemen kennzeichnen.');
-INSERT INTO txt VALUES ('H5124', 'English', 'External Management Data: Data specifying the management in external systems.');
+INSERT INTO txt VALUES ('H5124', 'German',  'Externe Management Daten: Daten die das Management in externen Systemen kennzeichnen.<br>
+    Die Modellierung beantragt &Auml;nderungen nur auf Managements mit externen Management Daten (Id oder Name), au&szlig;er auf hostbasierten Firewalls (Guardicore), die immer beantragt werden.');
+INSERT INTO txt VALUES ('H5124', 'English', 'External Management Data: Data specifying the management in external systems.<br>
+    Modelling only requests changes on managements with external management data (id or name), except on host based firewalls (Guardicore), which are always requested.');
 
-INSERT INTO txt VALUES ('H5130', 'German',  'Hier werden die Zugangsdaten f&uuml;r den Import der Firewall-Konfigurationen verwaltet.
-Diese k&ouml;nnen auch f&uuml;r den Zugriff auf mehrere Firewall-Managements verwendet werden.
-Ein L&ouml;schen ist erst m&ouml;glich, wenn die Zugangsdaten von keinem Management mehr f&uuml;r Import oder Export verwendet werden. Andernfalls werden die Managements genannt, denen zuerst andere Zugangsdaten zugewiesen werden m&uuml;ssen; das gilt auch f&uuml;r das Entfernen der Beispieldaten.
+INSERT INTO txt VALUES ('H5130', 'German',  'Hier werden die Zugangsdaten f&uuml;r den Zugriff auf Firewall-Managements (Import und Bereitstellung) und externe Ticket-Systeme verwaltet.
+Diese k&ouml;nnen auch f&uuml;r den Zugriff auf mehrere Firewall-Managements oder Ticket-Systeme verwendet werden.
+Ein L&ouml;schen ist erst m&ouml;glich, wenn die Zugangsdaten von keinem Management mehr f&uuml;r Import oder Export und von keinem externen Ticket-System verwendet werden. Andernfalls werden die Managements und Ticket-Systeme genannt, denen zuerst andere Zugangsdaten zugewiesen werden m&uuml;ssen; das gilt auch f&uuml;r das Entfernen der Beispieldaten.
     <br>
     F&uuml;r den FortiGate Stand-Alone Import via REST API:
     <ol>
         <li>Im FortiGate Web Interface: Erstelle ein Read Only Admin Profile z.B. "ro_admin"</li>
         <li>Im FortiGate Web Interface: Erstelle einen "REST API Admin" e.g. "fworch" mit "ro_admin" Profil und kopiere den API Schl&uuml;ssel</li>
-        <li>In der Firewall Orchestrator WebUI: erstelle neue Import Login-Daten mit username "fworch" und Passwort = API Schl&uuml;ssel</li>
+        <li>In der Firewall Orchestrator WebUI: erstelle neue Login-Daten mit username "fworch" und Passwort = API Schl&uuml;ssel</li>
     </ol>
     <br>
     F&uuml;r den OPNsense Import via REST API:
@@ -6419,12 +7305,15 @@ Ein L&ouml;schen ist erst m&ouml;glich, wenn die Zugangsdaten von keinem Managem
         <li>Lade die erzeugte Datei herunter, sie enth&auml;lt je eine Zeile mit Schl&uuml;ssel und Geheimnis, Beispielinhalt:<br>
             <code>key=xxx</code><br>
             <code>secret=yyy</code></li>
-        <li>In der Firewall Orchestrator WebUI: erstelle neue Import Login-Daten mit Import Nutzer = Wert von "key" und Passwort = Wert von "secret"</li>
+        <li>In der Firewall Orchestrator WebUI: erstelle neue Login-Daten mit Import Nutzer = Wert von "key" und Passwort = Wert von "secret"</li>
     </ol>
+    <br>
+    F&uuml;r den Guardicore Import via REST API: erstelle in der Guardicore Management-Konsole einen Nutzer mit Lesezugriff auf Labels, Label-Gruppen, Assets und Segmentierungsregeln und
+    hinterlege seinen Namen und sein Passwort als Import Login-Daten (Nutzer mit Mehr-Faktor-Authentifizierung k&ouml;nnen nicht verwendet werden).
 ');
-INSERT INTO txt VALUES ('H5130', 'English', 'Manage credentials for importing firewall configuration data.
-Credentials can be used for logging in to one or multiple firewall managements.
-Credentials can only be deleted when no management uses them for import or export. Otherwise the managements are named that need other credentials first; this also applies to removing the sample data.
+INSERT INTO txt VALUES ('H5130', 'English', 'Manage credentials for logging in to firewall managements (import and provisioning) and external ticket systems.
+Credentials can be used for logging in to one or multiple firewall managements or ticket systems.
+Credentials can only be deleted when no management uses them for import or export and no external ticket system uses them. Otherwise the managements and ticket systems are named that need other credentials first; this also applies to removing the sample data.
     <br>
     For FortiGate stand-alone import via REST API:
     <ol>
@@ -6441,6 +7330,9 @@ Credentials can only be deleted when no management uses them for import or expor
             <code>secret=4N4yTQZATPa/Tj+IUiyXNFsB2r0Kpjt8lQ6UDjsaNZgo0vd/l+ByD3dBR61T/b/8Jz5rleZytIuzpO6R</code></li>
         <li>In Firewall Orchestrator UI create new credentials with username = value of "key" and password = value of "secret"</li>
     </ol>
+    <br>
+    For Guardicore import via REST API: create a user in the Guardicore management console with read access to labels, label groups, assets and segmentation rules
+    and enter its name and password as import credentials (users with multi-factor authentication cannot be used).
 ');
 INSERT INTO txt VALUES ('H5131', 'German',  'Name*: Ein beliebiger Name, der diese Zugangsdaten eindeutig beschreibt.
 ');
@@ -6468,14 +7360,8 @@ INSERT INTO txt VALUES ('H5135', 'German',  'Schl&uuml;sselpaar*: Handelt es sic
 ');
 INSERT INTO txt VALUES ('H5135', 'English', 'Key Pair*: Do these credentials consist of a private/public SSH key pair or do they contain a standard password.
 ');
-INSERT INTO txt VALUES ('H5136', 'German',  'Cloud Client ID: Nur f&uuml;r Cloud Instanzen (Azure) ben&ouml;tigt - f&uuml;r alle anderen Plattformen kann dieses Feld leer gelassen werden.
-');
-INSERT INTO txt VALUES ('H5136', 'English', 'Cloud Client ID: If you have a cloud installation (e.g. Azure) - enter your Azure client ID here. For all other installations, leave this field empty.
-');
-INSERT INTO txt VALUES ('H5137', 'German',  'Cloud Client Secret: Nur f&uuml;r Cloud Instanzen (Azure) ben&ouml;tigt - f&uuml;r alle anderen Plattformen kann dieses Feld leer gelassen werden.
-');
-INSERT INTO txt VALUES ('H5137', 'English', 'Cloud Client Secret: If you have a cloud installation (e.g. Azure) - enter your Azure client secret here. For all other installations, leave this field empty.
-');
+INSERT INTO txt VALUES ('H5136', 'German', 'Zus&auml;tzliche Zugangsdaten: W&auml;hlen Sie separat angelegte Zugangsdaten, z.B. mit Cloud Client ID als Nutzer und Cloud Client Secret als Passwort oder mit dem Cisco ASA Enable-Passwort (Nutzer frei w&auml;hlbar, z.B. enable). Das Passwort wird verschl&uuml;sselt gespeichert. Entfernen Sie Verweise vor dem L&ouml;schen.');
+INSERT INTO txt VALUES ('H5136', 'English', 'Additional credential: Select separately created credentials, e.g. with the cloud client ID as username and client secret as password, or with the Cisco ASA enable password (any username, e.g. enable). The password is stored encrypted. Remove references before deleting a credential.');
 
 INSERT INTO txt VALUES ('H5141', 'German',  'Admins k&ouml;nnen mehrere unterschiedliche Gateways einrichten und verwalten.<br>
     Die "Klonen"-Schaltfl&auml;che unterst&uuml;tzt beim Definieren eines neuen Gateways, indem Daten von einem existierenden kopiert werden.
@@ -6485,8 +7371,8 @@ INSERT INTO txt VALUES ('H5141', 'English', 'Admins can create and administrate 
     The clone button helps defining new gateways by copying the data from existing ones.
     Before saving at least one of the parameters Device Type, Management or Rulebase has to be different from the existing gateways if the Import Disabled flag is not set.
 ');
-INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways.');
-INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway.');
+INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways. F&uuml;r Azure: die Ressourcen-ID der Azure Firewall, wie sie die Autodiscovery eintr&auml;gt; ohne UID bricht der Import ab.');
+INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway. For Azure: the resource id of the Azure Firewall, as entered by the autodiscovery; the import fails without a UID.');
 INSERT INTO txt VALUES ('H5151', 'German',  'Name*: Name des Gateways. F&uuml;r Legacy Fortinet (ssh) muss dies der reale Name des Firewallgateways sein wie in der Config definiert.');
 INSERT INTO txt VALUES ('H5151', 'English', 'Name*: Name of the Gateway. For legacy Fortinet (ssh) this must be the real name of the firewall gateway as defined in the config.');
 INSERT INTO txt VALUES ('H5152', 'German',  'Kommentar: Optionaler Kommentar zu diesem Gateway.');
@@ -6525,6 +7411,40 @@ INSERT INTO txt VALUES ('H5158', 'German',  'Import Deaktiviert: Schalter um den
 INSERT INTO txt VALUES ('H5158', 'English', 'Import Disabled: Flag if the data import is disabled.');
 INSERT INTO txt VALUES ('H5159', 'German',  'Nicht sichtbar: Wenn gesetzt ist dieses Gateway nicht mit Standard-Reporter-Rolle sichtbar.');
 INSERT INTO txt VALUES ('H5159', 'English', 'Hide in UI: If set, this gateway is not visible to the standard reporter role.');
+INSERT INTO txt VALUES ('H5160', 'German',  'Die ger&auml;tespezifischen Einstellungen legen fest, wie Firewall Orchestrator mit den Firewalls umgeht, z.B. wie Regel&auml;nderungen umgesetzt werden oder welcher Importer-Host verwendet wird. Sie sind hierarchisch aufgebaut: Global &gt; Ger&auml;tetyp &gt; Manager &gt; Gateway. Der Baum links zeigt die tats&auml;chlich vorhandenen Ger&auml;tetypen, Manager und Gateways; ausgeblendete Manager und reine Routing-Ger&auml;te fehlen.');
+INSERT INTO txt VALUES ('H5160', 'English', 'The device specific settings define how Firewall Orchestrator handles the firewalls, e.g. how rule changes are implemented or which importer host is used. They are organised as a hierarchy: Global &gt; Device type &gt; Manager &gt; Gateway. The tree on the left shows the device types, managers and gateways that actually exist; hidden managers and pure routing devices are left out.');
+INSERT INTO txt VALUES ('H5161', 'German',  'Jede Ebene speichert nur die Werte, die sie selbst &uuml;berschreibt. Alle anderen Werte erbt sie von der n&auml;chsth&ouml;heren Ebene, auf der der Wert gesetzt ist. Ist er auf keiner Ebene gesetzt, gilt der Standardwert.');
+INSERT INTO txt VALUES ('H5161', 'English', 'Each level stores only the values it overrides itself. It inherits all other values from the nearest level above on which the value is set. If it is not set on any level, the default value applies.');
+INSERT INTO txt VALUES ('H5162', 'German',  'Hier &uuml;berschreiben: Ist der Schalter aktiv, wird der Wert auf der gew&auml;hlten Ebene gespeichert und gilt f&uuml;r diese Ebene und alle Ebenen darunter, die ihn nicht selbst &uuml;berschreiben. Beim Einschalten wird das Feld mit dem aktuell geltenden Wert vorbelegt; auch ein unver&auml;nderter Wert wird dann gespeichert und &auml;ndert sich nicht mehr mit der Ebene dar&uuml;ber. Wird der Schalter ausgeschaltet, wird der gespeicherte Wert beim Speichern entfernt und die Ebene erbt wieder.');
+INSERT INTO txt VALUES ('H5162', 'English', 'Override here: while the switch is on, the value is stored on the selected level and applies to this level and to all levels below that do not override it themselves. Switching it on fills the field with the value currently in effect; even an unchanged value is then stored and no longer follows the level above. Switching it off removes the stored value when saving, and the level inherits again.');
+INSERT INTO txt VALUES ('H5163', 'German',  'Bei geerbten Werten wird die Ebene angezeigt, von der der Wert stammt. Ein Klick darauf wechselt zu dieser Ebene und hebt das Feld hervor, sodass der Wert dort ge&auml;ndert werden kann.');
+INSERT INTO txt VALUES ('H5163', 'English', 'For inherited values the level the value comes from is shown. Clicking it switches to that level and highlights the field, so that the value can be changed there.');
+INSERT INTO txt VALUES ('H5164', 'German',  'Solange eine Ebene ungespeicherte &Auml;nderungen hat, kann keine andere Ebene ausgew&auml;hlt werden. Die &Auml;nderungen m&uuml;ssen zuerst gespeichert oder verworfen werden. Gespeichert werden nur die Felder, die tats&auml;chlich ge&auml;ndert wurden.');
+INSERT INTO txt VALUES ('H5164', 'English', 'While a level has unsaved changes, no other level can be selected. The changes have to be saved or discarded first. Only the fields that were actually changed are saved.');
+INSERT INTO txt VALUES ('H5165', 'German', 'Administratoren k&ouml;nnen die Einstellungen &auml;ndern, Auditoren k&ouml;nnen sie nur einsehen.');
+INSERT INTO txt VALUES ('H5165', 'English', 'Administrators can change the settings, auditors can only view them.');
+INSERT INTO txt VALUES ('H5166', 'German',  'Die Hierarchie folgt den Ger&auml;ten: Wird der Ger&auml;tetyp eines Managers ge&auml;ndert oder ein Gateway einem anderen Manager zugeordnet, nimmt er seine eigenen Werte mit und erbt ab dann von seinen neuen &uuml;bergeordneten Ebenen.');
+INSERT INTO txt VALUES ('H5166', 'English', 'The hierarchy follows the devices: if the device type of a manager is changed or a gateway is assigned to another manager, it keeps its own values and from then on inherits from its new parent levels.');
+INSERT INTO txt VALUES ('H5167', 'German', 'Nicht jede Einstellung wird auf jeder Ebene angeboten. Objektanlage, Umsetzungsmodus f&uuml;r Objekte, externes Ticketsystem, Regeltyp, Common Services, Fortinet-Zonen, benutzerdefinierte Felder, Importer-Host und die Modellierungseinstellungen werden bis zur Ebene Manager angeboten. Der Umsetzungsmodus f&uuml;r Regeln bietet auf Gateway-Ebene nur automatisch und manuell an, da ein externes Ticketsystem nur ganze Manager &uuml;bernimmt. Sicherheitsprofile gibt es auf den Ebenen Ger&auml;tetyp und Manager, Vorlagen nur auf Ebene Ger&auml;tetyp. Die Fortinet-Zonen werden auf globaler Ebene und unterhalb eines Fortinet-Ger&auml;tetyps angeboten. &Uuml;berschreibungen, die auf einer Ebene gespeichert sind, dort aber nicht angeboten werden (z.B. Fortinet-Werte nach dem Verschieben weg von Fortinet oder &uuml;ber die API auf Gateway-Ebene gespeicherte Werte), bleiben als inaktive &Uuml;berschreibungen sichtbar und k&ouml;nnen dort entfernt werden.');
+INSERT INTO txt VALUES ('H5167', 'English', 'Not every setting is offered on every level. Object creation, implementation mode for objects, external ticket system, rule type, common service separation, Fortinet zones, custom field names, importer host and the modelling settings are offered down to the manager level. The implementation mode for rules offers automatic and manual only on gateway level, as an external ticket system only takes over whole managers. Security profiles are offered on device type and manager level, templates on device type level only. The Fortinet zones are offered on global level and below a Fortinet device type. Overrides stored on a level that does not offer the setting (e.g. Fortinet values after the level was moved away from Fortinet, or values stored on gateway level via the API) remain visible as dormant overrides and can be cleared there.');
+INSERT INTO txt VALUES ('H5168', 'German', 'Umsetzungsmodus f&uuml;r Objekte: gilt nur f&uuml;r Objekt- und Gruppen-Auftr&auml;ge, Regeln haben eine eigene Einstellung. Automatisch (Standard) = die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; legt auf diesem Management einen Implementierungs-Auftrag an; manuell = es wird keiner angelegt, erhalten andere Ziel-Managements des Auftrags einen, weist ein Alarm darauf hin; externes Ticketsystem = es wird keiner angelegt, ein Antrags-Auftrag dieses Managements soll vom gew&auml;hlten externen Ticketsystem umgesetzt werden; die &Uuml;bergabe an das System wird derzeit noch in den Workflow-Einstellungen konfiguriert. Ein solcher Auftrag betrifft nur dieses Management und wird als Ganzes &uuml;bergeben; Super- und Sub-Managements werden nicht ausgewertet. Ist ein solches Management nur Ziel eines Auftrags auf einem anderen Management oder ohne Management und enth&auml;lt das Ticket keinen Objekt-Auftrag dieses Managements, setzt es niemand um; ein Alarm weist darauf hin. Ma&szlig;geblich ist das Management, auf dem das Objekt angelegt wird (siehe Anlage Adress-, Service- und Zeitobjekte). Antrags-Auftr&auml;ge ohne Management (&quot;Alle&quot; oder aus der REST-Schnittstelle) werden auf alle Ziel-Managements mit Modus automatisch verteilt. Global, Ger&auml;tetyp und Manager. Wird &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; als Button angeboten, entscheidet die Person: dann erhalten auch Ziele mit manuell Implementierungs-Auftr&auml;ge, mit externem Ticketsystem nie; auf die Firewall geschrieben wird ein solcher Auftrag nur &uuml;ber den Button &quot;Externe Anfragen erzeugen&quot; an diesem Implementierungs-Auftrag oder am Ticket bzw. Antrags-Auftrag, wenn die Aktion so eingestellt ist (&quot;Implementierungs-Auftr&auml;ge mit Ziel manuell ebenfalls schreiben&quot;).');
+INSERT INTO txt VALUES ('H5168', 'English', 'Implementation mode for objects: applies to object and group tasks only, rules have a setting of their own. Automatic (default) = the action &quot;Create implementation tasks&quot; creates an implementation task on this management; manual = none is created, if other target managements of the task get one, an alert points this out; external ticket system = none is created, a request task of this management is to be implemented by the selected external ticket system; the hand-over to that system is still configured in the workflow customizing settings for now. Such a task covers only this management and is handed over as a whole; super- and sub-managements are not evaluated. If such a management is only the target of a task on another management or without management and the ticket holds no object task of this management, nobody implements it; an alert points this out. The management the object is created on decides (see address, service and time object creation). Request tasks without management (&quot;All&quot; or from the REST interface) are spread over all target managements with mode automatic. Global, device type and manager. If &quot;Create implementation tasks&quot; is offered as a button, the person pressing it decides: targets set to manual then get implementation tasks as well, those set to external ticket system never; such a task is only written to the firewall by the button &quot;Create external requests&quot; on this implementation task, or on the ticket or request task if the action is set to do so (&quot;Also write implementation tasks on targets set to manual&quot;).');
+INSERT INTO txt VALUES ('H5169', 'German', 'Installieren auf: legt fest, auf welchen Gateways eine neue Regel wirkt, die auf die Firewall geschrieben wird. ANY (Standard) = auf allen Zielen ihrer Policy (Check Point: install-on &quot;Policy Targets&quot;, auch auf sp&auml;ter hinzukommenden Gateways); Gateways im Pfad = nur auf den Gateways des Implementierungs-Auftrags. Bestehende Regeln werden beim &Auml;ndern und L&ouml;schen nicht angepasst. Eine selbst angepasste Vorlage f&uuml;r das Anlegen von Regeln muss dazu den Platzhalter @@INSTALL_ON@@ enthalten, sonst gilt der Standard des Herstellers.');
+INSERT INTO txt VALUES ('H5169', 'English', 'Install on: decides on which gateways a new rule written to the firewall takes effect. ANY (default) = on all targets of its policy (Check Point: install-on &quot;Policy Targets&quot;, also on gateways added later); gateways in path = only on the gateways of the implementation task. Existing rules are not adapted when they are modified or deleted. An own template for creating rules has to contain the placeholder @@INSTALL_ON@@ for this, otherwise the default of the vendor applies.');
+INSERT INTO txt VALUES ('H5170', 'German',  'Export, Import und Versionen (nur Admins): Die ger&auml;tespezifischen Einstellungen k&ouml;nnen als Datei gesichert, auf eine andere Installation &uuml;bertragen oder als Version gespeichert werden, z.B. um Testsysteme reproduzierbar aufzusetzen. Ebenen werden dabei &uuml;ber Namen statt Datenbank-IDs angesprochen: Ger&auml;tetyp &uuml;ber Name und Version, Management &uuml;ber seinen Namen, Gateway &uuml;ber Management- und Gateway-Namen.');
+INSERT INTO txt VALUES ('H5170', 'English', 'Export, import and snapshots (admins only): the device specific settings can be saved to a file, moved to another installation or stored as a snapshot, e.g. to set up test systems reproducibly. Levels are addressed by name instead of database IDs: a device type by name and version, a management by its name, a gateway by management and gateway name.');
+INSERT INTO txt VALUES ('H5170a', 'German', 'Exportieren: L&auml;dt alle Ebenen mit mindestens einem &uuml;berschriebenen Wert als JSON-Datei herunter, zusammen mit der FWO-Version und einer Formatversion. Einstellungen, die auf andere Objekte verweisen, enthalten deren Namen (die SecureChange-Anmeldedaten den Namen der Anmeldedaten); Geheimnisse sind nie Teil des Exports. Ebenen von inzwischen gel&ouml;schten Managements oder Gateways und Verweise auf gel&ouml;schte Anmeldedaten werden ausgelassen und gemeldet. Wie beim Import ist eine Exportdatei h&ouml;chstens 1 MiB gro&szlig; und enth&auml;lt h&ouml;chstens 10000 Ebenen, damit sie immer wieder importiert werden kann; gr&ouml;&szlig;ere Einstellungen werden nicht exportiert und nicht als Version gespeichert.');
+INSERT INTO txt VALUES ('H5170a', 'English', 'Export: downloads all levels with at least one overridden value as JSON file, together with the FWO version and a format version. Settings referencing other objects hold their names (the SecureChange credential the name of the credential); secrets are never part of the export. Levels of managements or gateways deleted in the meantime and references to deleted credentials are left out and reported. As for the import, an export file is at most 1 MiB large and holds at most 10000 levels, so that it can always be imported again; larger settings are neither exported nor stored as snapshot.');
+INSERT INTO txt VALUES ('H5170b', 'German', 'Importieren: Pr&uuml;ft die ganze Datei (h&ouml;chstens 1 MiB und 10000 Ebenen), bevor etwas geschrieben wird: nur bekannte Einstellungen, nur auf den Ebenen, auf denen sie gesetzt werden d&uuml;rfen, Werte wie auf dieser Seite gepr&uuml;ft. Unbekannte Ger&auml;tetypen, Managements und Gateways sowie nicht gefundene oder mehrdeutige Anmeldedaten werden mit ihrem Pfad in der Datei gemeldet und nie angelegt. Bei einem Fehler wird nichts ge&auml;ndert.');
+INSERT INTO txt VALUES ('H5170b', 'English', 'Import: checks the whole file (at most 1 MiB and 10000 levels) before anything is written: only known settings, only at the levels they may be set at, values checked like on this page. Unknown device types, managements and gateways as well as missing or ambiguous credentials are reported with their path in the file and never created. If there is an error, nothing is changed.');
+INSERT INTO txt VALUES ('H5170c', 'German', 'Modus: Zusammenf&uuml;hren setzt nur die Werte der Datei, alle anderen &Uuml;berschreibungen bleiben erhalten. Ersetzen macht die Datei zum vollst&auml;ndigen Stand der Ebenen, die sie nennt: deren &uuml;brige &Uuml;berschreibungen werden entfernt, so dass sie wieder geerbt werden. Ebenen, die nicht in der Datei vorkommen, werden in beiden Modi nicht ver&auml;ndert.');
+INSERT INTO txt VALUES ('H5170c', 'English', 'Mode: merge only sets the values in the file, all other overrides are kept. Replace makes the file the complete state of the levels it names: their other overrides are removed, so that they are inherited again. Levels not named in the file are changed in neither mode.');
+INSERT INTO txt VALUES ('H5170d', 'German', 'Pr&uuml;fen zeigt die neuen, ge&auml;nderten und entfernten Werte je Ebene an, ohne etwas zu schreiben. &Auml;nderungen anwenden pr&uuml;ft die Datei erneut gegen den aktuellen Stand und schreibt alle Werte in einem Schritt; noch nicht gespeicherte Ebenen werden dabei unter ihrem aktuellen Ger&auml;tetyp bzw. Management angelegt.');
+INSERT INTO txt VALUES ('H5170d', 'English', 'Check shows the added, changed and removed values per level without writing anything. Apply changes checks the file again against the current state and writes all values in one step; levels not stored yet are created below their current device type or management.');
+INSERT INTO txt VALUES ('H5170e', 'German', 'Versionen: Speichert den aktuellen Stand unter einem eindeutigen Namen mit optionaler Beschreibung. Eine Version kann sp&auml;ter angewendet werden (&uuml;ber die Vorschau des Imports), als Datei heruntergeladen oder gel&ouml;scht werden.');
+INSERT INTO txt VALUES ('H5170e', 'English', 'Snapshots: stores the current settings under a unique name with an optional description. A snapshot can be applied later (through the import preview), downloaded as file or deleted.');
+INSERT INTO txt VALUES ('H5170f', 'German', 'REST-Schnittstelle der Middleware (Rolle admin): GET /api/DeviceSpecificSettings exportiert, POST /api/DeviceSpecificSettings/Import importiert (options.mode merge oder replace, options.dryRun nur pr&uuml;fen), POST /api/DeviceSpecificSettings/Snapshots/List listet die Versionen, GET /api/DeviceSpecificSettings/Snapshots/{id} liest eine Version, POST /api/DeviceSpecificSettings/Snapshots speichert den aktuellen Stand oder eine Datei als Version.');
+INSERT INTO txt VALUES ('H5170f', 'English', 'Middleware REST interface (role admin): GET /api/DeviceSpecificSettings exports, POST /api/DeviceSpecificSettings/Import imports (options.mode merge or replace, options.dryRun only checks), POST /api/DeviceSpecificSettings/Snapshots/List lists the snapshots, GET /api/DeviceSpecificSettings/Snapshots/{id} reads a snapshot, POST /api/DeviceSpecificSettings/Snapshots stores the current settings or a file as snapshot.');
 INSERT INTO txt VALUES ('H5171', 'German',  'Hier wird ein &Uuml;berblick &uuml;ber den Status der Importjobs der verschiedenen Managements gegeben.
     Dabei werden Managements, die Auff&auml;lligkeiten aufweisen (wie sie auch vom <a href="/help/monitoring/daily_checks">T&auml;glichen Check</a> beanstandet w&uuml;rden), rot unterlegt und zuerst aufgelistet,
     danach folgen gelb unterlegt die laufenden Imports, dann erst die &uuml;brigen Managements.
@@ -6557,65 +7477,147 @@ INSERT INTO txt VALUES ('H5186', 'German',  'Erfolg: Zeigt an, ob der letzte Imp
 INSERT INTO txt VALUES ('H5186', 'English', 'Success: Flag showing the success of the last import.');
 INSERT INTO txt VALUES ('H5187', 'German',  'Fehler: Zeigt die Fehlermeldung, falls der letzte Import nicht erfolgreich war.');
 INSERT INTO txt VALUES ('H5187', 'English', 'Errors: Is only filled with an error message, if the success flag is false.');
-INSERT INTO txt VALUES ('H5160', 'German',  'Die Provisionierungs-Einstellungen legen fest, wie Regel&auml;nderungen auf den Firewalls umgesetzt werden. Sie sind hierarchisch aufgebaut: Global &gt; Ger&auml;tetyp &gt; Manager &gt; Gateway. Der Baum links zeigt die tats&auml;chlich vorhandenen Ger&auml;tetypen, Manager und Gateways; ausgeblendete Manager und reine Routing-Ger&auml;te fehlen.');
-INSERT INTO txt VALUES ('H5160', 'English', 'The provisioning settings define how rule changes are implemented on the firewalls. They are organised as a hierarchy: Global &gt; Device type &gt; Manager &gt; Gateway. The tree on the left shows the device types, managers and gateways that actually exist; hidden managers and pure routing devices are left out.');
-INSERT INTO txt VALUES ('H5161', 'German',  'Jede Ebene speichert nur die Werte, die sie selbst &uuml;berschreibt. Alle anderen Werte erbt sie von der n&auml;chsth&ouml;heren Ebene, auf der der Wert gesetzt ist. Ist er auf keiner Ebene gesetzt, gilt der Standardwert.');
-INSERT INTO txt VALUES ('H5161', 'English', 'Each level stores only the values it overrides itself. It inherits all other values from the nearest level above on which the value is set. If it is not set on any level, the default value applies.');
-INSERT INTO txt VALUES ('H5162', 'German',  'Hier &uuml;berschreiben: Ist der Schalter aktiv, wird der Wert auf der gew&auml;hlten Ebene gespeichert und gilt f&uuml;r diese Ebene und alle Ebenen darunter, die ihn nicht selbst &uuml;berschreiben. Beim Einschalten wird das Feld mit dem aktuell geltenden Wert vorbelegt; auch ein unver&auml;nderter Wert wird dann gespeichert und &auml;ndert sich nicht mehr mit der Ebene dar&uuml;ber. Wird der Schalter ausgeschaltet, wird der gespeicherte Wert beim Speichern entfernt und die Ebene erbt wieder.');
-INSERT INTO txt VALUES ('H5162', 'English', 'Override here: while the switch is on, the value is stored on the selected level and applies to this level and to all levels below that do not override it themselves. Switching it on fills the field with the value currently in effect; even an unchanged value is then stored and no longer follows the level above. Switching it off removes the stored value when saving, and the level inherits again.');
-INSERT INTO txt VALUES ('H5163', 'German',  'Bei geerbten Werten wird die Ebene angezeigt, von der der Wert stammt. Ein Klick darauf wechselt zu dieser Ebene und hebt das Feld hervor, sodass der Wert dort ge&auml;ndert werden kann.');
-INSERT INTO txt VALUES ('H5163', 'English', 'For inherited values the level the value comes from is shown. Clicking it switches to that level and highlights the field, so that the value can be changed there.');
-INSERT INTO txt VALUES ('H5164', 'German',  'Solange eine Ebene ungespeicherte &Auml;nderungen hat, kann keine andere Ebene ausgew&auml;hlt werden. Die &Auml;nderungen m&uuml;ssen zuerst gespeichert oder verworfen werden. Gespeichert werden nur die Felder, die tats&auml;chlich ge&auml;ndert wurden.');
-INSERT INTO txt VALUES ('H5164', 'English', 'While a level has unsaved changes, no other level can be selected. The changes have to be saved or discarded first. Only the fields that were actually changed are saved.');
-INSERT INTO txt VALUES ('H5165', 'German',  'Administratoren k&ouml;nnen die Einstellungen &auml;ndern, Auditoren k&ouml;nnen sie nur einsehen.');
-INSERT INTO txt VALUES ('H5165', 'English', 'Administrators can change the settings, auditors can only view them.');
-INSERT INTO txt VALUES ('H5166', 'German',  'Die Hierarchie folgt den Ger&auml;ten: Wird der Ger&auml;tetyp eines Managers ge&auml;ndert oder ein Gateway einem anderen Manager zugeordnet, nimmt er seine eigenen Werte mit und erbt ab dann von seinen neuen &uuml;bergeordneten Ebenen.');
-INSERT INTO txt VALUES ('H5166', 'English', 'The hierarchy follows the devices: if the device type of a manager is changed or a gateway is assigned to another manager, it keeps its own values and from then on inherits from its new parent levels.');
-INSERT INTO txt VALUES ('H5167', 'German',  'Nicht jede Einstellung wird auf jeder Ebene angeboten. Ger&auml;tespezifische Einstellungen gibt es erst ab der Ebene Ger&auml;tetyp, die Anlage von Objekten nur bis zur Ebene Manager, und die Fortinet-spezifischen Einstellungen nur unterhalb eines Fortinet-Ger&auml;tetyps. Wird eine Ebene von Fortinet weg verschoben, bleiben ihre eigenen Fortinet-Werte als inaktive &Uuml;berschreibungen sichtbar und k&ouml;nnen dort entfernt werden.');
-INSERT INTO txt VALUES ('H5167', 'English', 'Not every setting is offered on every level. Device-specific settings are only available from the device type level downwards, object creation only down to the manager level, and the Fortinet-specific settings only below a Fortinet device type. If a level is moved away from Fortinet, its own Fortinet values remain visible as dormant overrides and can be cleared there.');
-INSERT INTO txt VALUES ('H5168', 'German',  'Umsetzungsmodus: Wie Umsetzungsaufgaben f&uuml;r Regel&auml;nderungen erzeugt werden: FWO automatisch, Manuell, Tufin SecureChange oder Keine (keine Implementierungsaufgabe).');
-INSERT INTO txt VALUES ('H5168', 'English', 'Implementation mode: how implementation tasks are created for rule changes: FWO automatic, Manual, Tufin SecureChange, or None (no implementation task).');
-INSERT INTO txt VALUES ('H5169', 'German',  'Installieren auf: Das Installationsziel der erzeugten Regeln, z.B. ANY.');
-INSERT INTO txt VALUES ('H5169', 'English', 'Install on: the install-on target of the generated rules, e.g. ANY.');
 INSERT INTO txt VALUES ('H5190', 'German',  'Logging: Logging-Verhalten der erzeugten Regeln: Loggen, Loggen und verfolgen oder Keine.');
 INSERT INTO txt VALUES ('H5190', 'English', 'Logging: logging behaviour of the generated rules: Log, Log and track, or None.');
-INSERT INTO txt VALUES ('H5191', 'German',  'Anlage Service-Objekte: Ob Service-Objekte im Supermanager oder im Submanager angelegt werden. Nur relevant, wenn ein Supermanager existiert.');
-INSERT INTO txt VALUES ('H5191', 'English', 'Service object creation: whether service objects are created in the supermanager or in the submanager. Only relevant if a supermanager exists.');
-INSERT INTO txt VALUES ('H5192', 'German',  'Anlage Adress-Objekte: Ob Adress-Objekte im Supermanager oder im Submanager angelegt werden. Nur relevant, wenn ein Supermanager existiert.');
-INSERT INTO txt VALUES ('H5192', 'English', 'Address object creation: whether address objects are created in the supermanager or in the submanager. Only relevant if a supermanager exists.');
-INSERT INTO txt VALUES ('H5193', 'German',  'Regeltyp: Welche Regelarten behandelt werden: Immer Access (Standard), Access und NAT, Access und IPS oder Access, NAT und IPS.');
-INSERT INTO txt VALUES ('H5193', 'English', 'Rule type: which rule kinds are handled: Always access (standard), access and NAT, access and IPS, or access, NAT and IPS.');
-INSERT INTO txt VALUES ('H5194', 'German',  'Vorlagen: Freitext-Vorlage(n) mit Platzhaltern wie {{rule_name}}.');
-INSERT INTO txt VALUES ('H5194', 'English', 'Templates: free-text template(s) with placeholders such as {{rule_name}}.');
-INSERT INTO txt VALUES ('H5195', 'German',  'Positionierungs-Algorithmus: Wo neue Regeln im Regelwerk platziert werden: Check Point Inline-Layer pro Zonenpaar, Fortinet Ende der Zone, Check Point Ende der App-Sektion (optional mit Unterscheidung der Common Services) oder Standard: Ende des Regelwerks.');
-INSERT INTO txt VALUES ('H5195', 'English', 'Positioning algorithm: where new rules are placed in the rulebase: Check Point inline layer per zone pair, Fortinet end of zone, Check Point end of app section (optionally distinguishing common services), or Default: end of rulebase.');
-INSERT INTO txt VALUES ('H5196', 'German',  'Regelkategorie: Ob eine Regel als Applikations- oder als Common-Service-Regel behandelt wird.');
-INSERT INTO txt VALUES ('H5196', 'English', 'Rule category: whether a rule is treated as an application rule or as a common-service rule.');
-INSERT INTO txt VALUES ('H5197', 'German',  'Sicherheitsprofile (nur Fortinet): Namen der anzuwendenden Sicherheitsprofile, ein Eintrag pro Zeile.');
-INSERT INTO txt VALUES ('H5197', 'English', 'Security profiles (Fortinet only): names of the security profiles to apply, one entry per row.');
+INSERT INTO txt VALUES ('H5191', 'German',  'Anlage Service-Objekte: Ob Service-Objekte im Supermanager oder im Submanager angelegt werden. Nur relevant, wenn ein Supermanager existiert. Ma&szlig;geblich ist die Einstellung des Managements, auf dem der Auftrag gestellt wird: am Supermanager Supermanager = auf dem Supermanager, Submanager = auf jedem Submanager, der nicht auf Ignorieren steht; am Submanager Submanager = auf diesem Submanager, Supermanager = auf seinem Supermanager. Weicht ein Submanager vom Supermanager ab, weist ein Hinweis darauf hin.');
+INSERT INTO txt VALUES ('H5191', 'English', 'Service object creation: whether service objects are created in the supermanager or in the submanager. Only relevant if a supermanager exists. The setting of the management the task is ordered on decides: on the supermanager, Supermanager = on the supermanager, Submanager = on each submanager not set to ignore; on a submanager, Submanager = on that submanager, Supermanager = on its supermanager. A hint points out submanagers differing from their supermanager.');
+INSERT INTO txt VALUES ('H5192', 'German',  'Anlage Adress-Objekte: Ob Adress-Objekte im Supermanager oder im Submanager angelegt werden. Nur relevant, wenn ein Supermanager existiert. Ma&szlig;geblich ist die Einstellung des Managements, auf dem der Auftrag gestellt wird: am Supermanager Supermanager = auf dem Supermanager, Submanager = auf jedem Submanager, der nicht auf Ignorieren steht; am Submanager Submanager = auf diesem Submanager, Supermanager = auf seinem Supermanager. Weicht ein Submanager vom Supermanager ab, weist ein Hinweis darauf hin. Super- und Submanager k&ouml;nnen verschiedene Ger&auml;tetypen haben (z.B. FortiManager und FortiADOM); dann ist der Wert an beiden Ger&auml;tetypen einzustellen.');
+INSERT INTO txt VALUES ('H5192', 'English', 'Address object creation: whether address objects are created in the supermanager or in the submanager. Only relevant if a supermanager exists. The setting of the management the task is ordered on decides: on the supermanager, Supermanager = on the supermanager, Submanager = on each submanager not set to ignore; on a submanager, Submanager = on that submanager, Supermanager = on its supermanager. A hint points out submanagers differing from their supermanager. Super- and submanagers may have different device types (e.g. FortiManager and FortiADOM); then set the value on both device types.');
+INSERT INTO txt VALUES ('H5193', 'German', 'Regeltyp: Access (Standard), Access und NAT, Access und IPS, Access/NAT/IPS oder Applikationssicherheit.');
+INSERT INTO txt VALUES ('H5193', 'English', 'Rule type: access (default), access and NAT, access and IPS, access/NAT/IPS, or application security.');
+INSERT INTO txt VALUES ('H5194', 'German',  'Vorlagen: Freitext-Vorlage(n) mit Platzhaltern wie {{rule_name}}. Nur Ger&auml;tetyp. Standard: {}.');
+INSERT INTO txt VALUES ('H5194', 'English', 'Templates: free-text template(s) with placeholders such as {{rule_name}}. Device type only. Default: {}.');
+INSERT INTO txt VALUES ('H5195', 'German', 'Positionierungsalgorithmus: auf allen Ebenen verf&uuml;gbar. Die Check-Point-Layer-Guard-Option positioniert neue Regeln automatisch am Ende der Zonenpaar-Sektion in dem eindeutig durch Quell- und Zieladressen bestimmten Inline-Layer. Die Guardicore-Option schreibt die Regeln einer Verbindung in das Ruleset ihrer App und die Regeln von Common Services in ein eigenes Ruleset, benannt nach den Formaten des Ruleset-Namens (z.B. Exchange (COM-1611) und ComSvc COM-1611); fehlende Rulesets werden angelegt, neue Regeln an ihr Ende angeh&auml;ngt, und Regeln in einem anderen Ruleset werden mit dem n&auml;chsten Antrag ihrer Verbindung dorthin verschoben. Ohne sie landen alle Guardicore-Regeln einer App, auch die von Common Services, im Ruleset nach dem Format des Ruleset-Namens. Standard: Ende der Rulebase.');
+INSERT INTO txt VALUES ('H5195', 'English', 'Positioning algorithm: available at all levels. The Check Point layer-guard option automatically places new rules at the end of the zone-pair section in the inline layer uniquely selected by the source and destination addresses. The Guardicore option writes the rules of a connection to the ruleset of its app and the rules of common services to a ruleset of their own, named by the ruleset name formats (e.g. Exchange (COM-1611) and ComSvc COM-1611); missing rulesets are created, new rules are appended at their end, and rules in another ruleset are moved there with the next request of their connection. Without it all Guardicore rules of an app, also those of common services, go to the ruleset named by the ruleset name format. Default: end of rulebase.');
+INSERT INTO txt VALUES ('H5196', 'German', 'Common Services trennen: ob Common-Service-Regeln getrennt von Applikationsregeln behandelt werden. Standard: Nein. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5196', 'English', 'Common service separation: whether common-service rules are handled separately from application rules. Default: No. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5197', 'German', 'Sicherheitsprofile: Namen der anzuwendenden Profile, ein Eintrag pro Zeile. Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5197', 'English', 'Security profiles: names of profiles to apply, one entry per row. Device type and manager.');
 INSERT INTO txt VALUES ('H5198', 'German',  'Zone von (nur Fortinet): Quellzone der erzeugten Regeln.');
 INSERT INTO txt VALUES ('H5198', 'English', 'Zone from (Fortinet only): source zone of the generated rules.');
+INSERT INTO txt VALUES ('H5198a', 'German',  'URL: Basis-URL der Tufin SecureChange API, z.B. https://securechange.example/securechangeworkflow/api/securechange/. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5198a', 'English', 'URL: base URL of the Tufin SecureChange API, e.g. https://securechange.example/securechangeworkflow/api/securechange/. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5198b', 'German',  'Login-Daten: die Login-Daten aus Einstellungen - Login-Daten, mit denen sich FWO an Tufin SecureChange anmeldet. Ge&auml;nderte Login-Daten gelten auch f&uuml;r offene Anfragen. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5198b', 'English', 'Credentials: the credentials from Settings - Credentials FWO logs into Tufin SecureChange with. Changed credentials apply to open requests as well. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5198c', 'German',  'Antragsteller-ID nachschlagen: ob die Tufin-SecureChange-Benutzer-ID des Antragstellers gesucht und als Antragsteller des Tickets gesetzt wird. Global, Ger&auml;tetyp und Manager. Standard: aus.');
+INSERT INTO txt VALUES ('H5198c', 'English', 'Look up requester ID: whether the Tufin SecureChange user ID of the requester is looked up and set as requester of the ticket. Global, device type and manager. Default: off.');
 INSERT INTO txt VALUES ('H5199', 'German',  'Zone nach (nur Fortinet): Zielzone der erzeugten Regeln.');
 INSERT INTO txt VALUES ('H5199', 'English', 'Zone to (Fortinet only): destination zone of the generated rules.');
+INSERT INTO txt VALUES ('H5199a', 'German', 'Wo Zeitobjekte angelegt werden; ignore deaktiviert die Anlage. Wie bei den Adress-Objekten entscheidet die Einstellung des Managements, auf dem der Auftrag gestellt wird; ein Submanager auf ignore erh&auml;lt auch bei einem Auftrag auf dem Supermanager keinen. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199a', 'English', 'Where time objects are created; ignore disables creation. As for address objects, the setting of the management the task is ordered on decides; a submanager set to ignore gets none from a task on the supermanager either. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199b', 'German', 'Wo Labels angelegt werden; ignore deaktiviert die Anlage. Bei Managements, die Gruppen als Labels schreiben (Guardicore), gilt die Einstellung f&uuml;r Netzwerkobjekte und Gruppen anstelle der Einstellung f&uuml;r Adressobjekte. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199b', 'English', 'Where labels are created; ignore disables creation. For managements that write groups as labels (Guardicore) it applies to network objects and groups instead of the setting for address objects. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199c', 'German', 'Umsetzungsmodus f&uuml;r Regeln: gilt nur f&uuml;r Regel-Auftr&auml;ge (Zugriff, Regel &auml;ndern, Regel l&ouml;schen), unabh&auml;ngig vom Umsetzungsmodus f&uuml;r Objekte. Automatisch (Standard) = ein Gateway mit diesem Modus erh&auml;lt einen Implementierungs-Auftrag; manuell = es erh&auml;lt keinen, erhalten andere Gateways des Antrags-Auftrags einen, weist ein Alarm darauf hin; externes Ticketsystem = es erh&auml;lt keinen, ein Antrags-Auftrag dieses Managements soll vom gew&auml;hlten externen Ticketsystem umgesetzt werden. Ein solcher Auftrag betrifft nur dieses Management und wird als Ganzes &uuml;bergeben; eine Pfadanalyse findet nicht statt. Ein Antrags-Auftrag ohne Management wird je Gateway entschieden. Auf Gateway-Ebene gibt es nur automatisch und manuell, da ein externes Ticketsystem nur ganze Managements &uuml;bernimmt. Ergibt sich (z.B. aus der Pfadanalyse oder der Ger&auml;teauswahl) ein Gateway eines solchen Managements, ohne dass das Ticket einen Regel-Auftrag dieses Managements enth&auml;lt, wird es noch nicht umgesetzt; ein Alarm weist darauf hin. Wird eine Aktion als Button angeboten, entscheidet die Person: dann erhalten auch Gateways mit manuell Implementierungs-Auftr&auml;ge, mit externem Ticketsystem nie. Auf die Firewall geschrieben werden Regeln derzeit nur f&uuml;r Check Point, eine neue Regel nur mit berechneter Position (siehe Positionierungs-Algorithmus); sonst weist ein Alarm darauf hin. Beim &Auml;ndern und L&ouml;schen einer Regel &auml;ndert sich die Regel auf allen Gateways, auf denen sie laut Import wirkt; daher gilt der strengste Umsetzungsmodus dieser Gateways (externes Ticketsystem vor manuell vor automatisch); ein Alarm nennt das Gateway, das ein automatisches Schreiben verhindert, und das Ergebnis nennt die betroffenen Gateways. Ist die zu l&ouml;schende Regel auf der Firewall schon gel&ouml;scht und ihr Layer vorhanden, gilt das L&ouml;schen als erledigt.');
+INSERT INTO txt VALUES ('H5199c', 'English', 'Implementation mode for rules: applies to rule tasks (access, modify rule, delete rule) only, independent of the implementation mode for objects. Automatic (default) = a gateway with this mode gets an implementation task; manual = it gets none, if other gateways of the request task get one, an alert points this out; external ticket system = it gets none, a request task of this management is to be implemented by the selected external ticket system. Such a task covers only this management and is handed over as a whole; no path analysis takes place. A request task without management is decided per gateway. On gateway level only automatic and manual are offered, as an external ticket system only takes over whole managements. If a gateway of such a management is found (e.g. by the path analysis or the device selection) while the ticket holds no rule task of this management, it is not implemented yet; an alert points this out. If an action is offered as a button, the person pressing it decides: gateways set to manual then get implementation tasks as well, those set to external ticket system never. Rules are written to the firewall for Check Point only so far, a new rule only with its calculated position (see positioning algorithm); otherwise an alert points this out. Modifying or deleting a rule changes the rule on all gateways it takes effect on according to the import; therefore the strictest implementation mode of these gateways applies (external ticket system before manual before automatic); an alert names the gateway that prevents an automatic write, and the result names the gateways concerned. If the rule to delete is already deleted on the firewall and its layer exists, the deletion counts as done.');
+INSERT INTO txt VALUES ('H5199d', 'German', 'Name des Manager-Feldes f&uuml;r die Eigent&uuml;mer-ID. Standard: OwnerId. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199d', 'English', 'Name of the manager custom field for the owner ID. Default: OwnerId. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199e', 'German', 'Name des Manager-Feldes f&uuml;r die &Auml;nderungs-ID. Standard: ChangeId. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199e', 'English', 'Name of the manager custom field for the change ID. Default: ChangeId. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199f', 'German', 'Externes Ticketsystem f&uuml;r Umleitung: das externe Ticketsystem, an das die Umsetzung umgeleitet wird, derzeit Tufin SecureChange. Verbindung und Vorlagen stehen im Abschnitt SecureChange. Wirkt nur zusammen mit dem Umsetzungsmodus externes Ticketsystem. Global, Ger&auml;tetyp und Manager. Standard: nicht definiert.');
+INSERT INTO txt VALUES ('H5199f', 'English', 'Reroute to external ticket system: the external ticket system implementation is rerouted to, currently Tufin SecureChange. Its connection and templates are set in the SecureChange section. Only effective together with the implementation mode external ticket system. Global, device type and manager. Default: undefined.');
+INSERT INTO txt VALUES ('H5199g', 'German',  'Umsetzung automatisch planen: Ja = die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; legt die Implementierungs-Auftr&auml;ge eines Antrags-Auftrags an, Nein = ein Planer legt sie an. Gilt f&uuml;r alle Auftragstypen; f&uuml;r Regel-Auftr&auml;ge (Zugriff, Regel &auml;ndern, Regel l&ouml;schen) muss zus&auml;tzlich &quot;Umsetzung f&uuml;r Regeln automatisch planen&quot; auf Ja stehen. Die Einstellung ist unabh&auml;ngig von der Planungsphase: wird manuell geplant, muss die Planungsphase des Auftragstyps aktiv sein. Kann kein Gateway bzw. Management bestimmt werden, wird ein Implementierungs-Auftrag ohne Gateway angelegt. Standard: Ja.');
+INSERT INTO txt VALUES ('H5199g', 'English', 'Auto plan implementation: Yes = the action &quot;Create implementation tasks&quot; creates the implementation tasks of a request task, No = a planner creates them. Applies to all task types; rule tasks (access, modify rule, delete rule) additionally need &quot;Auto plan implementation for rules&quot; set to Yes. The setting is independent of the planning phase: if planned manually, the planning phase of the task type must be active. If no gateway or management can be determined, one implementation task without gateway is created. Default: Yes.');
+INSERT INTO txt VALUES ('H5199h', 'German',  'Umsetzung f&uuml;r Regeln automatisch planen: Ja = die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; legt die Implementierungs-Auftr&auml;ge von Regel-Auftr&auml;gen (Zugriff, Regel &auml;ndern, Regel l&ouml;schen) an, Nein = ein Planer legt sie an. Wirkt nur, wenn &quot;Umsetzung automatisch planen&quot; auf Ja steht. Die Gateways kommen aus dem Antrag oder, falls dort keine angegeben sind, aus dem Pfadanalyse-Algorithmus der Workflow-Anpassungen; kann kein Gateway bestimmt werden, wird ein Implementierungs-Auftrag ohne Gateway angelegt. Standard: Nein.');
+INSERT INTO txt VALUES ('H5199h', 'English', 'Auto plan implementation for rules: Yes = the action &quot;Create implementation tasks&quot; creates the implementation tasks of rule tasks (access, modify rule, delete rule), No = a planner creates them. Only effective if &quot;Auto plan implementation&quot; is set to Yes. The gateways are taken from the request or, if none are entered there, from the path analysis algorithm of Workflow Customizing; if no gateway can be determined, one implementation task without gateway is created. Default: No.');
+INSERT INTO txt VALUES ('H5199i', 'German', 'Ob App-Zonen in den Manager geschrieben werden. Standard: Ja. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199i', 'English', 'Whether app-zone objects are written to the manager. Default: Yes. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199j', 'German', 'Ob Netzwerk-Area-Objekte in den Manager geschrieben werden. Bei Managements, die nach Labels segmentieren (Guardicore), beantragt die Abweichungsanalyse dann f&uuml;r die Netzwerk-Areas der Verbindungen NetworkArea-Labels mit den Adressen der Area. Standard: Nein. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199j', 'English', 'Whether network-area objects are written to the manager. For managements that segment by labels (Guardicore), the variance analysis then requests NetworkArea labels with the addresses of the area for the network areas of the connections. Default: No. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199k', 'German', 'Ob modellierte Verbindungen als dynamische IP-Labels sichtbar als Gruppen dargestellt werden. Standard: Ja. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199k', 'English', 'Whether modelling connections are represented by dynamic IP labels visible as groups. Default: Yes. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199l', 'German', 'Hostname des Servers, dessen Importer die Managements dieser Ebene importiert. Standard: leer, dann importiert jeder Importer sie, was zu Installationen mit nur einem Importer passt. Muss gesetzt werden, wenn mehrere verteilte Importer laufen, damit nicht jeder Importer alle Managements importiert. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199l', 'English', 'Host name of the server whose importer imports the managements of this level. Default: empty, then every importer imports them, which suits installations with a single importer. Set it if several distributed importers run, so that not every importer imports all managements. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199m', 'German',  'Verbindungs-ID: Feld des umgesetzten Objekts (Name, Kommentar oder benutzerdefiniertes Feld), das die ID der Modellierungsverbindung tr&auml;gt, und Vorlage f&uuml;r diesen Wert. Standard: Name und FWOC{ID}. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199m', 'English', 'Connection ID: field of the implemented object (name, comment or custom field) that carries the ID of the modelling connection, and the template for this value. Default: name and FWOC{ID}. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199n', 'German',  'Zertifikate pr&uuml;fen: ob beim Schreiben auf die Firewall das Server-Zertifikat des Managements gepr&uuml;ft wird. Standard: Ja. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199n', 'English', 'Check certificates: whether the server certificate of the management is checked when writing to the firewall. Default: Yes. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199o', 'German',  'Policy installieren: ob die Policy nach dem Schreiben und Ver&ouml;ffentlichen auf dem Gateway installiert wird (Check Point, FortiManager, OPNsense). Standard: Nein. Alle Ebenen.');
+INSERT INTO txt VALUES ('H5199o', 'English', 'Install policy: whether the policy is installed on the gateway after the changes were written and published (Check Point, FortiManager, OPNsense). Default: No. All levels.');
+INSERT INTO txt VALUES ('H5199p', 'German',  'Endpunkt: HTTP-Methode (Auswahlliste: GET, POST, PUT, PATCH oder DELETE) und Pfad des REST-Aufrufs, z.B. POST und &quot;add-host&quot; oder PUT und &quot;/api/v2/cmdb/firewall/address/@@OBJECT_NAME@@&quot;. Der Pfad ist relativ zum Manager und darf Platzhalter enthalten. Leer = mitgelieferte Vorgabe des Ger&auml;tetyps, grau angezeigt; wird nur Methode oder Pfad ge&auml;ndert, wird der andere Teil aus der Vorgabe &uuml;bernommen. Ger&auml;tetyp, Manager und Gateway.');
+INSERT INTO txt VALUES ('H5199p', 'English', 'Endpoint: HTTP method (drop-down: GET, POST, PUT, PATCH or DELETE) and path of the REST call, e.g. POST and &quot;add-host&quot; or PUT and &quot;/api/v2/cmdb/firewall/address/@@OBJECT_NAME@@&quot;. The path is relative to the manager and may contain placeholders. Empty = default shipped for the device type, shown in grey; changing only the method or the path takes the other part over from the default. Device type, manager and gateway.');
+INSERT INTO txt VALUES ('H5199q', 'German',  'Vorlage: JSON-Body des REST-Aufrufs mit Platzhaltern wie @@OBJECT_NAME@@, @@IP@@, @@MEMBERS@@ oder @@RULE_SOURCES@@. Text-Platzhalter stehen in Anf&uuml;hrungszeichen, Listen-Platzhalter und @@RULE_POSITION@@ ohne. Vor dem Senden wird gepr&uuml;ft, dass kein Platzhalter &uuml;brig bleibt, jeder verwendete Platzhalter einen Wert hat und der Body g&uuml;ltiges JSON ist. Leer = mitgelieferte Vorgabe des Ger&auml;tetyps. Ger&auml;tetyp, Manager und Gateway.');
+INSERT INTO txt VALUES ('H5199q', 'English', 'Template: JSON body of the REST call with placeholders such as @@OBJECT_NAME@@, @@IP@@, @@MEMBERS@@ or @@RULE_SOURCES@@. Text placeholders go inside quotes, list placeholders and @@RULE_POSITION@@ without. Before sending, FWO checks that no placeholder is left, every placeholder used has a value and the body is valid JSON. Empty = default shipped for the device type. Device type, manager and gateway.');
+INSERT INTO txt VALUES ('H5199r', 'German',  'F&uuml;r die Ger&auml;tetypen Check Point R8x/MDS, FortiManager (inkl. ADOM/FortiGate), FortiOS, OPNsense, Azure und Guardicore k&ouml;nnen Implementierungs-Auftr&auml;ge direkt per REST auf die Firewall geschrieben werden (&uuml;ber die Aktion &quot;Externe Anfragen erzeugen&quot;; Regeln f&uuml;r Check Point und Guardicore). F&uuml;r jede Operation gibt es einen Endpunkt und eine JSON-Vorlage. Ist ein Feld leer, gilt die f&uuml;r den Ger&auml;tetyp mitgelieferte Vorgabe; sie wird grau angezeigt und gilt auch nach einem Update, das sie korrigiert. &quot;Vorgabe bearbeiten&quot; &uuml;bernimmt sie zum Anpassen in ein &uuml;berschriebenes Feld, &quot;Auf Vorgabe zur&uuml;cksetzen&quot; leert das Feld wieder. IPv6-Netzwerkobjekte haben eigene Operationen mit eigenem Endpunkt und eigener Vorlage; FortiOS und FortiManager schreiben sie in die Tabelle address6, Azure-IP-Gruppen unterst&uuml;tzen kein IPv6. Verwendet werden die Export-Zugangsdaten des Managements. Hat ein verwendeter Platzhalter f&uuml;r den Auftrag keinen Wert, wird nichts gesendet: z.B. eine Regel ohne Quell-, Ziel- oder Service-Element (f&uuml;r &quot;any&quot; muss das any-Objekt ausdr&uuml;cklich beantragt werden), eine Regel ohne Aktion oder ein Gateway ohne Policy-Paket. @@POLICY_NAME@@ ist das Policy-Paket aus den importierten Rulebase-Links, sonst das Paket des Gateways, sonst die Rulebase des Gateways; @@LAYER_NAME@@ ist beim &Auml;ndern und L&ouml;schen einer Regel ihr Layer laut Import (Check Point; fehlt die Regel im Import, wird nichts gesendet), sonst der Layer der berechneten Regelposition, sonst der erste importierte Access-Layer, f&uuml;r Azure die Regelsammlungsgruppe &quot;FWO&quot;, sonst die Rulebase des Gateways; @@INSTALL_ON@@ folgt der Einstellung Installieren auf: ANY = &quot;Policy Targets&quot; (Check Point), Gateways im Pfad = die UIDs der Gateways des Auftrags. Guardicore segmentiert nach Labels: Gruppen werden als Labels mit IP-Kriterien geschrieben (Label schreiben, Label l&ouml;schen), Schl&uuml;ssel und Wert aus einem Gruppennamen &quot;Schl&uuml;ssel: Wert&quot; oder als AppRole, AppZone oder NetworkArea mit dem Namen als Wert, wenn der Antrag die Gruppe so typisiert (Abweichungsanalyse); Netzwerkobjekte existieren nur als Kriterien der Labels. Regeln modellierter Verbindungen werden in den Abschnitt Allow geschrieben, eine Regel pro Protokoll (alle Ports einer Guardicore-Regel gelten f&uuml;r alle ihre Protokolle): Ruleset ist die App-ID, Kommentar die Verbindungskennung (z.B. FWOC123), an der FWO die Regeln der Verbindung wiederfindet; die Regel jedes Protokolls wird ersetzt, falls sie abweicht, sonst angelegt, die &uuml;brigen Regeln der Verbindung werden gel&ouml;scht, und nur nach einer &Auml;nderung wird eine neue Policy-Revision ver&ouml;ffentlicht. Quelle und Ziel nennen Labels (deren IDs FWO nachschl&auml;gt; ein fehlendes Label l&auml;sst den Auftrag scheitern) und Adressen als CIDR-Subnetze; eine neue Guardicore-Regel braucht keine Regelposition. Jedes Label wird zuerst nach Schl&uuml;ssel und Wert gesucht: ein fehlendes wird mit der Vorlage angelegt, weicht ein vorhandenes vom Ziel ab, ersetzt FWO seine Kriterien (Bulk-Update mit override), wobei IP-Kriterien im Ziel und alle nicht von FWO verwalteten Kriterien erhalten bleiben, sodass wiederholte Auftr&auml;ge nichts doppelt anlegen; statische Asset-Zuordnungen von AppRole-, AppZone- und NetworkArea-Labels werden dabei entfernt (die Assets im Ziel behalten das Label &uuml;ber die IP-Kriterien), die anderer Labels bleiben erhalten; zu entfernende Adressen, die kein IP-Kriterium enth&auml;lt (z.B. weitere Adressen eines Assets, das &uuml;ber eine andere Adresse zum Label geh&ouml;rt), lassen den Auftrag mit diesen Adressen scheitern; FWO verwendet die REST-API v4.0, nur die Anmeldung erfolgt &uuml;ber v3.0; Label-Schl&uuml;ssel werden nie gel&ouml;scht.');
+INSERT INTO txt VALUES ('H5199r', 'English', 'For the device types Check Point R8x/MDS, FortiManager (incl. ADOM/FortiGate), FortiOS, OPNsense, Azure and Guardicore, implementation tasks can be written directly to the firewall via REST (through the action &quot;Create external requests&quot;; rules for Check Point and Guardicore). Every operation has an endpoint and a JSON template. If a field is empty, the default shipped for the device type applies; it is shown in grey and also applies after an update that corrects it. &quot;Edit default&quot; takes it over into an overridden field for adapting, &quot;Reset to default&quot; empties the field again. IPv6 network objects have operations of their own, with their own endpoint and template; FortiOS and FortiManager write them to the address6 table, Azure IP groups do not support IPv6. The export credentials of the management are used. If a placeholder used has no value for the task, nothing is sent: e.g. a rule without source, destination or service element (for &quot;any&quot;, the any object has to be requested explicitly), a rule without action or a gateway without policy package. @@POLICY_NAME@@ is the policy package of the imported rulebase links, else the package of the gateway, else the rulebase of the gateway; @@LAYER_NAME@@ is, when a rule is modified or deleted, its layer according to the import (Check Point; if the rule is missing in the import, nothing is sent), else the layer of the calculated rule position, else the first imported access layer, for Azure the rule collection group &quot;FWO&quot;, else the rulebase of the gateway; @@INSTALL_ON@@ follows the setting install on: ANY = &quot;Policy Targets&quot; (Check Point), gateways in path = the uids of the gateways of the task. Guardicore segments by labels: groups are written as labels with IP criteria (write label, delete label), key and value from a group name &quot;key: value&quot; or as AppRole, AppZone or NetworkArea with the name as value when the request types the group so (variance analysis); network objects exist only as criteria of the labels. Rules of modelled connections are written to the Allow section, one rule per protocol (all ports of a Guardicore rule apply to all its protocols): the ruleset is the app id, the comment the connection marker (e.g. FWOC123), by which FWO finds the rules of the connection again; the rule of each protocol is replaced if it differs, else created, the other rules of the connection are deleted, and a new policy revision is only published after a change. Sources and destinations name labels (whose ids FWO looks up; a missing label fails the task) and addresses as CIDR subnets; a new Guardicore rule needs no rule position. Every label is first looked up by key and value: a missing one is created with the template, if an existing one differs from the target, FWO replaces its criteria (bulk update with override), keeping the IP criteria inside the target and all criteria FWO does not manage, so repeated tasks create nothing twice; static asset assignments of AppRole, AppZone and NetworkArea labels are removed (the assets inside the target keep the label through the IP criteria), those of other labels are kept; addresses to remove that no IP criterion holds (e.g. further addresses of an asset belonging to the label through another address) fail the task, naming these addresses; FWO uses REST API v4.0, only the login uses v3.0; label keys are never deleted.');
+INSERT INTO txt VALUES ('H5199s', 'German',  'Platzhalter: Kontext @@MANAGEMENT_NAME@@, @@GATEWAY_NAME@@, @@DEVICE_NAME@@ und @@VDOM_NAME@@ (FortiManager: Gateway &quot;Ger&auml;t_VDOM&quot;), @@POLICY_NAME@@, @@LAYER_NAME@@, @@INSTALL_ON@@ (Liste), @@DOMAIN_NAME@@/@@ADOM_NAME@@/@@RESOURCE_GROUP@@ (Config-Pfad), @@SUBSCRIPTION_ID@@, @@TICKET_ID@@, @@TASK_ID@@, @@TASK_NUMBER@@; Objekte @@OBJECT_NAME@@, @@IP@@, @@IP_END@@, @@IP_CIDR@@, @@SUBNET@@, @@MASK_LENGTH@@, @@NETMASK@@ (nur IPv4), @@COMMENT@@, @@OBJECT_ADDRESSES@@ (Liste); Services @@SERVICE_NAME@@, @@PROTOCOL@@, @@PROTOCOL_ID@@, @@PORT@@, @@PORT_END@@, @@PORT_RANGE@@; Gruppen @@GROUP_NAME@@, @@MEMBERS@@, @@MEMBERS_TO_ADD@@, @@MEMBERS_TO_REMOVE@@, @@MEMBERS_NAME_OBJECTS@@, @@MEMBERS_LINES@@ (ein Name je Zeile), @@MEMBER_ADDRESSES@@, @@MEMBER_NAME@@ (Aufruf je Mitglied, FortiOS); Regeln @@RULE_NAME@@, @@RULE_UID@@, @@RULE_POSITION@@, @@RULE_SOURCES@@, @@RULE_DESTINATIONS@@, @@RULE_SERVICES@@ (jeweils auch mit _TO_ADD, _TO_REMOVE, _NAME_OBJECTS und _CSV), @@RULE_SOURCE_ADDRESSES@@, @@RULE_DESTINATION_ADDRESSES@@, @@RULE_SERVICE_PORTS@@, @@RULE_SERVICE_PROTOCOLS@@, @@RULE_PROTOCOL@@, @@RULE_ACTION@@, @@RULE_TRACKING@@, @@RULE_COMMENT@@, @@RULE_PORTS@@ und @@RULE_PORT_RANGES@@ (Ports des einen Protokolls einer Guardicore-Regel); Namen in einer JSON-RPC-URL (FortiManager) @@OBJECT_NAME_IN_URL@@, @@GROUP_NAME_IN_URL@@, @@SERVICE_NAME_IN_URL@@; zur Laufzeit von der Firewall gelesen @@OBJECT_UUID@@ (OPNsense), @@MERGED_MEMBERS@@ (aktuelle Mitglieder mit den &Auml;nderungen), @@LOCATION@@ (Azure), @@LABEL_ID@@ und @@RULE_ID@@ (Guardicore); Labels @@LABEL_KEY@@, @@LABEL_VALUE@@, @@LABEL_CRITERIA@@ (IP-Kriterien eines neuen Labels).');
+INSERT INTO txt VALUES ('H5199s', 'English', 'Placeholders: context @@MANAGEMENT_NAME@@, @@GATEWAY_NAME@@, @@DEVICE_NAME@@ and @@VDOM_NAME@@ (FortiManager: gateway &quot;device_vdom&quot;), @@POLICY_NAME@@, @@LAYER_NAME@@, @@INSTALL_ON@@ (list), @@DOMAIN_NAME@@/@@ADOM_NAME@@/@@RESOURCE_GROUP@@ (config path), @@SUBSCRIPTION_ID@@, @@TICKET_ID@@, @@TASK_ID@@, @@TASK_NUMBER@@; objects @@OBJECT_NAME@@, @@IP@@, @@IP_END@@, @@IP_CIDR@@, @@SUBNET@@, @@MASK_LENGTH@@, @@NETMASK@@ (IPv4 only), @@COMMENT@@, @@OBJECT_ADDRESSES@@ (list); services @@SERVICE_NAME@@, @@PROTOCOL@@, @@PROTOCOL_ID@@, @@PORT@@, @@PORT_END@@, @@PORT_RANGE@@; groups @@GROUP_NAME@@, @@MEMBERS@@, @@MEMBERS_TO_ADD@@, @@MEMBERS_TO_REMOVE@@, @@MEMBERS_NAME_OBJECTS@@, @@MEMBERS_LINES@@ (one name per line), @@MEMBER_ADDRESSES@@, @@MEMBER_NAME@@ (one call per member, FortiOS); rules @@RULE_NAME@@, @@RULE_UID@@, @@RULE_POSITION@@, @@RULE_SOURCES@@, @@RULE_DESTINATIONS@@, @@RULE_SERVICES@@ (each also with _TO_ADD, _TO_REMOVE, _NAME_OBJECTS and _CSV), @@RULE_SOURCE_ADDRESSES@@, @@RULE_DESTINATION_ADDRESSES@@, @@RULE_SERVICE_PORTS@@, @@RULE_SERVICE_PROTOCOLS@@, @@RULE_PROTOCOL@@, @@RULE_ACTION@@, @@RULE_TRACKING@@, @@RULE_COMMENT@@, @@RULE_PORTS@@ and @@RULE_PORT_RANGES@@ (ports of the one protocol of a Guardicore rule); names in a JSON-RPC url (FortiManager) @@OBJECT_NAME_IN_URL@@, @@GROUP_NAME_IN_URL@@, @@SERVICE_NAME_IN_URL@@; read from the firewall at run time @@OBJECT_UUID@@ (OPNsense), @@MERGED_MEMBERS@@ (current members with the changes), @@LOCATION@@ (Azure), @@LABEL_ID@@ and @@RULE_ID@@ (Guardicore); labels @@LABEL_KEY@@, @@LABEL_VALUE@@, @@LABEL_CRITERIA@@ (IP criteria of a new label).');
+INSERT INTO txt VALUES ('H5199t', 'German',  'Objekte l&ouml;schen: ob Netzwerkobjekte, Services, Gruppen und Label-Werte (Guardicore) auf der Firewall gel&ouml;scht werden, wenn ein Implementierungs-Auftrag sie l&ouml;scht. Standard: Nein, weil sie auf der Firewall noch anderweitig verwendet sein k&ouml;nnen; die nicht gesendeten L&ouml;schungen werden im Ergebnis des Auftrags genannt. Das L&ouml;schen von Regeln ist davon nicht betroffen. Alle Ebenen.');
+INSERT INTO txt VALUES ('H5199t', 'English', 'Delete objects: whether network objects, services, groups and label values (Guardicore) are deleted on the firewall when an implementation task deletes them. Default: No, because they may still be used elsewhere on the firewall; the deletions not sent are listed in the result of the task. Deleting rules is not affected. All levels.');
+INSERT INTO txt VALUES ('H5199u', 'German',  'OPNsense: Gruppen (Aliase) enthalten die Adressen ihrer Mitglieder als CIDR-Eintr&auml;ge, z.B. 10.0.0.1/32; Adressbereiche werden in CIDR-Netze zerlegt. Beim Anlegen einer Gruppe werden daher keine Mitglieds-Aliase angelegt. Mitglieder bestehender Host- und Netzwerk-Aliase werden einzeln per alias_util hinzugef&uuml;gt oder entfernt. OPNsense sperrt dabei die Konfiguration und speichert die jeweilige &Auml;nderung, sodass zwischenzeitliche &Auml;nderungen anderer Mitglieder erhalten bleiben. Mitglieder ohne IP-Adresse werden vor dem Senden abgelehnt, andere Alias-Typen werden nicht ge&auml;ndert. Einzelne Adressen werden dabei ohne /32 bzw. /128 gesendet: OPNsense erg&auml;nzt die Maske in Netzwerk-Aliasen und entfernt einen Eintrag mit und ohne Maske. Ausnahme: IPv6-Adressen, die mit :: beginnen (z.B. ::1), werden mit /128 gesendet, weil OPNsense ihnen sonst die Maske /32 anh&auml;ngen w&uuml;rde. Netze, in Netze zerlegte Adressbereiche und diese IPv6-Adressen k&ouml;nnen nur in Netzwerk-Aliasen ge&auml;ndert werden; f&uuml;r Host-Aliase wird die Aufgabe vor dem Senden abgelehnt. Ein anders geschriebener Eintrag (z.B. eine anders notierte IPv6-Adresse oder eine Alias-Referenz) bleibt bestehen. Alte &Uuml;berschreibungen mit @@MERGED_MEMBERS@@ werden abgelehnt: Endpunkt und Vorlage der Mitglieder-Operationen auf die mitgelieferten Vorgaben zur&uuml;cksetzen.');
+INSERT INTO txt VALUES ('H5199u', 'English', 'OPNsense: groups (aliases) hold the addresses of their members as CIDR entries, e.g. 10.0.0.1/32; address ranges are split into CIDR networks. Creating a group therefore creates no member aliases. Members of existing host and network aliases are added or removed individually via alias_util. OPNsense locks the configuration and persists each change, preserving concurrent changes to other members. Members without an IP address are refused before sending, other alias types are not changed. Single addresses are sent without /32 or /128: OPNsense adds the mask in network aliases and removes an entry with or without the mask. Exception: IPv6 addresses starting with :: (e.g. ::1) are sent with /128, because OPNsense would otherwise append the mask /32 to them. Networks, address ranges split into networks and these IPv6 addresses can only be changed in network aliases; for host aliases the task is refused before sending. An entry written differently (e.g. an IPv6 address in another notation or an alias reference) stays. Old overrides using @@MERGED_MEMBERS@@ are refused: reset the member operation endpoints and templates to the shipped defaults.');
+INSERT INTO txt VALUES ('H5199v', 'German',  'SecureChange-Ticket-Vorlagen: Vorlagen je Tufin-SecureChange-Aufgabentyp (AccessRequest f&uuml;r Zugriff, Regel&auml;nderung und -l&ouml;schung, NetworkObjectModify f&uuml;r Netzwerkgruppen) und Vorlagenteil. Global, Ger&auml;tetyp und Manager.
+    SecureChange &auml;ndert nur Gruppen von Netzwerkobjekten: Antrags-Auftr&auml;ge f&uuml;r Dienstgruppen werden mit einem Konfigurationsfehler abgelehnt.
+    Ein Ticket verwendet die Vorlagen des Managements seiner Antrags-Auftr&auml;ge. Auftr&auml;ge verschiedener Managements werden nur dann in einem Ticket geb&uuml;ndelt, wenn ihre Vorlagen gleich sind.
+    Ein leerer Wert verwendet die mitgelieferte Vorlage; mitgeliefert werden nur Ticket- und Aufgabentext von AccessRequest, alle anderen Vorlagenteile bleiben dann leer. Ist der Ticket- oder Aufgabentext eines Aufgabentyps leer, wird ein Antrags-Auftrag dieses Typs mit einem Konfigurationsfehler abgelehnt.
+    Die Vorlagen werden beim Erzeugen des externen Requests ermittelt und mit ihm gespeichert: ge&auml;nderte Vorlagen gelten f&uuml;r neue Requests, nicht f&uuml;r wartende oder wiederholte.
+    Die Verbindung (URL, Login-Daten, Antragsteller-ID) steht oben in diesem Abschnitt, Antwortzeit und Wiederholungen im Abschnitt Externe Anfragen.');
+INSERT INTO txt VALUES ('H5199v', 'English', 'SecureChange ticket templates: templates per Tufin SecureChange task type (AccessRequest for access, rule modification and rule deletion, NetworkObjectModify for network groups) and template part. Global, device type and manager.
+    SecureChange only modifies groups of network objects: request tasks for service groups are refused with a configuration error.
+    A ticket uses the templates of the management of its request tasks. Tasks of different managements are only bundled into one ticket if their templates are equal.
+    An empty value uses the shipped template; only the ticket and task text of AccessRequest are shipped, all other template parts then stay empty. If the ticket or task text of a task type is empty, a request task of that type is refused with a configuration error.
+    The templates are determined when the external request is created and stored with it: changed templates apply to new requests, not to waiting or retried ones.
+    The connection (URL, credentials, requester ID) is set on top of this section, response timeout and retries in the section External requests.');
+INSERT INTO txt VALUES ('H5199w', 'German',  'Hinweise oben auf der Seite: Sie werden aus den wirksamen Einstellungen aller Ebenen berechnet; eine Ebene wird nur dort genannt, wo die Einstellung entsteht, nicht auf den Ebenen darunter, die sie erben. Gelbe Hinweise zeigen Einstellungen, mit denen Auftr&auml;ge von niemandem umgesetzt werden oder die keine Wirkung haben: Umsetzungsmodus externes Ticketsystem ohne gew&auml;hltes System, ein gew&auml;hltes System ohne diesen Modus, Tufin SecureChange ohne URL oder Login-Daten, ein Gateway, das beim externen Ticketsystem von seinem Management abweicht, und Sub-Managements, deren Objektanlage-Einstellung von der ihres Super-Managements abweicht (Sub-Managements auf Ignorieren ausgenommen).');
+INSERT INTO txt VALUES ('H5199w', 'English', 'Hints on top of the page: they are computed from the effective settings of all levels; a level is only named where the setting arises, not on the levels below that inherit it. Yellow hints show settings with which tasks are implemented by nobody or which have no effect: implementation mode external ticket system without a selected system, a selected system without this mode, Tufin SecureChange without URL or credentials, a gateway differing from its management in the external ticket system, and sub-managements whose object creation setting differs from the one of their super-management (sub-managements set to ignore excepted).');
+INSERT INTO txt VALUES ('H5199x', 'German',  'SHA-1-SSH-Schl&uuml;sselaustausch erlauben: ob der Importer beim SSH-Verbindungsaufbau zus&auml;tzlich den Schl&uuml;sselaustausch diffie-hellman-group14-sha1 anbietet, den aktuelle OpenSSH-Versionen abschalten (Cisco ASA). Nur f&uuml;r Ger&auml;te einschalten, die nichts Besseres anbieten, und diese besser aktualisieren. Standard: Nein. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5199x', 'English', 'Allow SHA-1 SSH key exchange: whether the importer also offers the key exchange diffie-hellman-group14-sha1, which current OpenSSH versions disable, when connecting via SSH (Cisco ASA). Only switch it on for devices that offer nothing better, and better update them. Default: No. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5199y', 'German', 'Check-Point-LayerGuard-Sektionsnamensvorlage: bestimmt den Namen der Sektion f&uuml;r den LayerGuard-Positionierungsalgorithmus. Die Platzhalter <code>@@SOURCE_ZONE@@</code> und <code>@@DESTINATION_ZONE@@</code> sind optional und d&uuml;rfen beliebig oft vorkommen. Nur referenzierte Seiten m&uuml;ssen vollst&auml;ndig und eindeutig zu genau einer gespeicherten Zone aufgel&ouml;st werden. Unbekannte oder unvollst&auml;ndige Platzhalter machen die Konfiguration ung&uuml;ltig. Standard: <code>[@@SOURCE_ZONE@@] -&gt; [@@DESTINATION_ZONE@@]</code>. Global, Ger&auml;tetyp, Manager und Gateway.');
+INSERT INTO txt VALUES ('H5199y', 'English', 'Check Point LayerGuard section name template: determines the section name for the LayerGuard positioning algorithm. The placeholders <code>@@SOURCE_ZONE@@</code> and <code>@@DESTINATION_ZONE@@</code> are optional and may occur any number of times. Only referenced sides must resolve completely and uniquely to exactly one persisted zone. Unknown or incomplete placeholders make the configuration invalid. Default: <code>[@@SOURCE_ZONE@@] -&gt; [@@DESTINATION_ZONE@@]</code>. Global, device type, manager and gateway.');
+INSERT INTO txt VALUES ('H5199ya', 'German', 'Check-Point-LayerGuard-Zonennamen-Abk&uuml;rzungen: ersetzt konfigurierte Teilstrings in Quell- und Zielzonennamen vor dem Erzeugen des Sektionsnamens. Die Suche ist literal und unabh&auml;ngig von Gro&szlig;-/Kleinschreibung; an jeder Position gewinnt der l&auml;ngste passende Teilstring. Erzeugte Abk&uuml;rzungen werden nicht erneut verarbeitet. Standard: leer. Global, Ger&auml;tetyp, Manager und Gateway.');
+INSERT INTO txt VALUES ('H5199ya', 'English', 'Check Point LayerGuard zone name abbreviations: replace configured substrings in source and destination zone names before the section name is rendered. Matching is literal and case-insensitive; at each position, the longest matching substring wins. Produced abbreviations are not processed again. Default: empty. Global, device type, manager and gateway.');
+INSERT INTO txt VALUES ('H5199z', 'German',  'Antwortzeit (Sekunden): wie lange ein Aufruf an Tufin SecureChange oder an die Firewall dauern darf, bevor er als nicht erreichbar abbricht. Gilt bis zur Management-Ebene, Standard 300.');
+INSERT INTO txt VALUES ('H5199z', 'English', 'Response timeout (seconds): how long a call to Tufin SecureChange or to the firewall may take before it fails as unreachable. Applies down to the management, default 300.');
+INSERT INTO txt VALUES ('H5200', 'German',  'Maximale Versuche und Zyklen zwischen Versuchen: Scheitert eine externe Anfrage an einem Fehler, der vor&uuml;bergehen kann (z.B. keine Verbindung), wird sie erneut gesendet, nach so vielen Zyklen des Jobs f&uuml;r externe Anfragen wie die bisherigen Versuche mal die Zyklen zwischen Versuchen. Ist die maximale Zahl der Versuche erreicht, wird die Anfrage abgelehnt. Gilt bis zur Management-Ebene, Standard 3 Versuche und 5 Zyklen.');
+INSERT INTO txt VALUES ('H5200', 'English', 'Maximum attempts and cycles between attempts: if an external request fails with an error that may pass (e.g. no connection), it is sent again after as many cycles of the external request job as the attempts so far times the cycles between attempts. Once the maximum number of attempts is reached, the request is rejected. Applies down to the management, default 3 attempts and 5 cycles.');
+INSERT INTO txt VALUES ('H5200a', 'German',  'Von Abweichungsanalyse und Bereitstellung ausgeschlossene Objekttypen: Gruppen-Typen der Modellierung, ein Name pro Zeile (AppRole, AppZone, NetworkArea, ServiceGroup), die f&uuml;r das Management weder in der Abweichungsanalyse beantragt noch auf die Firewall geschrieben werden. AppServer, Netzwerke und Services sind Mitglieder dieser Gruppen und k&ouml;nnen nicht ausgeschlossen werden. Beim Schreiben hat eine Gruppe oder ein Label den Typ ihres Label-Schl&uuml;ssels (Name &quot;Schl&uuml;ssel: Wert&quot;), sonst den Typ, den ihr Antrag nennt (von der Abweichungsanalyse gesetzt); der Auftrag einer ausgeschlossenen Gruppe wird mit allen Schritten ausgelassen, auch mit den f&uuml;r sie angelegten Mitglieds-Objekten, und die ausgelassenen Schritte werden im Ergebnis genannt. Gruppen ohne solchen Typ (z.B. Servicegruppen aus der createTicket-API) werden immer geschrieben, au&szlig;er Servicegruppen auf Managements, die Labels schreiben (siehe Servicegruppen aufl&ouml;sen). Standard: leer. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5200a', 'English', 'Object types excluded from variance analysis and provisioning: modelling group types, one name per row (AppRole, AppZone, NetworkArea, ServiceGroup), that are neither requested by the variance analysis nor written to the firewall for the management. App servers, networks and services are members of these groups and cannot be excluded. When writing, a group or label has the type of its label key (name &quot;key: value&quot;), else the type its request names (set by the variance analysis); the task of an excluded group is left out with all its steps, including the member objects created for it, and the steps left out are named in the result. Groups without such a type (e.g. service groups from the createTicket API) are always written, except service groups on managements that write labels (see resolve service groups). Default: empty. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5200b', 'German',  'Servicegruppen aufl&ouml;sen: die Abweichungsanalyse beantragt die Services einer Servicegruppe direkt im Zugriffsantrag der Verbindung statt der Servicegruppe als Objekt. Managements, die Gruppen als Labels schreiben (Guardicore), kennen keine Servicegruppen: f&uuml;r sie werden Servicegruppen immer aufgel&ouml;st, daher wird die Einstellung dort nicht angeboten. Auftr&auml;ge f&uuml;r Servicegruppen, die ein solches Management auf anderem Weg erreichen (z.B. &uuml;ber die createTicket-API), werden mit einem Hinweis ausgelassen. Da dort alle Ports einer Regel f&uuml;r alle ihre Protokolle gelten, wird eine Verbindung mit Services verschiedener Protokolle als eine Regel pro Protokoll umgesetzt; die Abweichungsanalyse vergleicht die Verbindung mit allen ihren Regeln zusammen. Standard: an. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5200b', 'English', 'Resolve service groups: the variance analysis requests the services of a service group directly in the access request of the connection instead of the service group as an object. Managements that write groups as labels (Guardicore) know no service groups: service groups are always resolved for them, so the setting is not offered there. Service group tasks that reach such a management in another way (e.g. via the createTicket API) are left out with a note. As all ports of a rule apply to all its protocols there, a connection with services of different protocols is implemented as one rule per protocol; the variance analysis compares the connection with all its rules together. Default: on. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5200c', 'German',  'Umsetzungsmodus f&uuml;r neue Regeln: gilt nur f&uuml;r Zugriffs-Auftr&auml;ge (neue Regeln) und geht dort dem Umsetzungsmodus f&uuml;r Regeln vor; Regel &auml;ndern und Regel l&ouml;schen folgen weiter dem Umsetzungsmodus f&uuml;r Regeln. Wie f&uuml;r Regeln (Standard) = es gilt der Umsetzungsmodus f&uuml;r Regeln; automatisch = ein Gateway erh&auml;lt f&uuml;r eine neue Regel einen Implementierungs-Auftrag, der auf die Firewall geschrieben wird; manuell = es erh&auml;lt keinen, die Regel wird manuell umgesetzt. Ohne Angabe erbt eine Ebene den Wert der dar&uuml;ber liegenden Ebene. Ist der Umsetzungsmodus f&uuml;r Regeln externes Ticketsystem, &uuml;bernimmt dieses auch die neuen Regeln. Beispiel: Check Point mit Umsetzungsmodus f&uuml;r Regeln automatisch und f&uuml;r neue Regeln manuell schreibt ge&auml;nderte und gel&ouml;schte Regeln automatisch, neue Regeln setzt eine Person um.');
+INSERT INTO txt VALUES ('H5200c', 'English', 'Implementation mode for new rules: applies to access tasks (new rules) only and takes precedence over the implementation mode for rules there; modify rule and delete rule keep following the implementation mode for rules. As for rules (default) = the implementation mode for rules applies; automatic = a gateway gets an implementation task for a new rule, which is written to the firewall; manual = it gets none, the rule is implemented manually. Without a value a level inherits the value of the level above. While the implementation mode for rules is external ticket system, that system takes over the new rules as well. Example: Check Point with implementation mode for rules automatic and for new rules manual writes modified and deleted rules automatically, while a person implements new rules.');
+INSERT INTO txt VALUES ('H5200d', 'German',  'Planung automatisch abschlie&szlig;en: Ja = hat die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; die Implementierungs-Auftr&auml;ge eines Antrags-Auftrags angelegt (das ist die Planung) und haben alle ihre Ziele (Gateway bei Regel-Auftr&auml;gen, Management bei Objekt- und Gruppen-Auftr&auml;gen) diese Einstellung, schaltet die Aktion den Antrags-Auftrag an das Ende einer aktiven Planungsphase (z.B. Geplant) weiter; die Implementierungs-Auftr&auml;ge werden dann ohne Planer umgesetzt, z.B. von &quot;Externe Anfragen erzeugen&quot;. Nein (Standard) = ein Planer pr&uuml;ft die Implementierungs-Auftr&auml;ge und schlie&szlig;t die Planung ab. Ohne aktive Planungsphase f&uuml;r den Auftragstyp hat die Einstellung keine Wirkung. Beispiel: Ja f&uuml;r Guardicore, Nein f&uuml;r Check Point - Zugriffs-Auftr&auml;ge auf Guardicore werden vollst&auml;ndig automatisch geplant und geschrieben, die auf Check Point erst nach der Planung.');
+INSERT INTO txt VALUES ('H5200d', 'English', 'Complete planning automatically: Yes = once the action &quot;Create implementation tasks&quot; has created the implementation tasks of a request task (which is the planning) and all their targets (the gateway of rule tasks, the management of object and group tasks) have this setting, the action promotes the request task to the end of an active planning phase (e.g. Planned); the implementation tasks are then implemented without a planner, e.g. by &quot;Create external requests&quot;. No (default) = a planner checks the implementation tasks and completes the planning. Without an active planning phase for the task type the setting has no effect. Example: Yes for Guardicore, No for Check Point - access tasks on Guardicore are planned and written fully automatically, those on Check Point only after the planning.');
+INSERT INTO txt VALUES ('H5200e', 'German',  'Format des Ruleset-Namens: Name des Rulesets, in das FWO die Regeln einer Verbindung schreibt, bei Firewalls, die Regeln nach Rulesets gruppieren (Guardicore), mit den Platzhaltern {name} und {id} der App der Verbindung, z.B. {name} ({id}) f&uuml;r Exchange (COM-1611). {id} muss genau einmal vorkommen, damit jede App ihr eigenes Ruleset erh&auml;lt. Leer oder Standard: {id}, die externe App-ID. Die Einstellung wird bei jeder Bereitstellung und Abweichungsanalyse gelesen und gilt ohne Neustart; Regeln in einem anderen Ruleset werden mit dem n&auml;chsten Antrag ihrer Verbindung verschoben. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5200e', 'English', 'Ruleset name format: name of the ruleset FWO writes the rules of a connection to on firewalls that group rules by ruleset (Guardicore), with the placeholders {name} and {id} of the app of the connection, e.g. {name} ({id}) for Exchange (COM-1611). {id} has to occur exactly once, so that every app gets a ruleset of its own. Empty or default: {id}, the external app id. The setting is read with every provisioning and variance analysis and applies without restart; rules in another ruleset are moved with the next request of their connection. Global, device type and manager.');
+INSERT INTO txt VALUES ('H5200f', 'German',  'Format des Ruleset-Namens f&uuml;r Common Services: Mit dem Positionierungsalgorithmus &quot;Guardicore: Ende des App-Rulesets, Common Services getrennt&quot; schreibt FWO die Regeln von Common Services in ein eigenes Ruleset mit diesem Format (Platzhalter {name} und {id} wie beim Format des Ruleset-Namens), z.B. ComSvc {id} f&uuml;r ComSvc COM-1611 oder ComSvc {name} ({id}) f&uuml;r ComSvc Exchange (COM-1611). Der Import zeigt Rulesets dieses Formats innerhalb eines Abschnitts vor den &uuml;brigen. Leer oder Standard: ComSvc {id}. Global, Ger&auml;tetyp und Manager.');
+INSERT INTO txt VALUES ('H5200f', 'English', 'Ruleset name format for common services: with the positioning algorithm &quot;Guardicore: end of app ruleset, common services separate&quot; FWO writes the rules of common services to a ruleset of their own named by this format (placeholders {name} and {id} as for the ruleset name format), e.g. ComSvc {id} for ComSvc COM-1611 or ComSvc {name} ({id}) for ComSvc Exchange (COM-1611). The import shows the rulesets of this format before the others within a section. Empty or default: ComSvc {id}. Global, device type and manager.');
 INSERT INTO txt VALUES ('H5201', 'German',  'Admins k&ouml;nnen mehrere unterschiedliche Ldap-Verbindungen einrichten und verwalten. Sie k&ouml;nnen alle zur Nutzerauthentifizierung genutzt werden.<br>
     Das interne Ldap (Bestandteil der Installation) wird mindestens f&uuml;r die Rollenzuordnung ben&ouml;tigt, kann aber auch f&uuml;r Nutzerauthentifizierung und Nutzergruppenverwaltung genutzt werden.<br>
     Die Ldap-Verbindungen k&ouml;nnen hinzugef&uuml;gt, ge&auml;ndert oder gel&ouml;scht werden.
     Eine L&ouml;schung ist nur zul&auml;ssig, wenn es nicht das interne Ldap (definiert durch den gesetzten Rollensuchpfad) und nicht das letzte vorhandene Ldap ist.<br>
     Die "Klonen"-Schaltfl&auml;che unterst&uuml;tzt beim Definieren einer neuen Ldap-Verbindung, indem Daten von einem existierenden kopiert werden.
     Vor dem Speichern muss mindestens Adresse oder Portnummer ge&auml;ndert werden.<br>
-    Beim Editieren kann mit der "Verbindung testen"-Schaltfl&auml;che gepr&uuml;ft werden, ob eine Verbindung mit den aktuellen Parametern aufgebaut werden kann.
+    Beim Editieren kann mit der "Verbindung testen"-Schaltfl&auml;che gepr&uuml;ft werden, ob eine Verbindung mit den aktuellen Parametern aufgebaut werden kann.<br>
+    Die Such- und Schreibpfade der aktiven Ldap-Verbindungen d&uuml;rfen sich nicht &uuml;berschneiden: kein Pfad darf einem Pfad einer anderen aktiven Verbindung entsprechen.
+    Liegt ein Pfad unterhalb des Pfads einer anderen Verbindung (z.B. eine Kind-Dom&auml;ne), geh&ouml;rt dieser Teilbaum der Verbindung mit dem spezielleren Pfad.
+    So geh&ouml;rt jeder Distinguished Name (Dn) zu genau einer Verbindung, und Rollen, Gruppen, Verantwortliche und Workflow-Zuordnungen, die einen Dn nennen, gelten nur f&uuml;r den Nutzer dieser Verbindung.
+    Nutzer und Gruppen, deren Dn nicht in den Pfaden der eigenen Verbindung liegt, werden ignoriert.<br>
+    Ein lokaler Nutzer wird bei der Anmeldung mit Passwort an die unver&auml;nderliche Objekt-Id seines Ldap-Eintrags gebunden (objectGUID, entryUUID, nsUniqueId, ipaUniqueID oder GUID).
+    Erh&auml;lt sp&auml;ter ein anderer Eintrag denselben Dn, wird dessen Anmeldung abgewiesen und die Sitzungen des lokalen Nutzers werden beendet, bis ein Admin den lokalen Nutzer l&ouml;scht.
 ');
 INSERT INTO txt VALUES ('H5201', 'English', 'Admins can create and administrate several different Ldap connections. All of them can be used for user authentication.<br>
     The internal Ldap (part of the initial installation) is needed at least for role assignment, but can also be used for user authentication and user group handling.<br>
     The Ldap connections can be added, changed and deleted.
     Deletion is only allowed, if it is not the internal Ldap (defined by the existence of a role search path) and if it is not the last Ldap.<br>
     The clone button helps defining new Ldaps by copying the data from existing ones. Before saving at least the address or port number have to be changed.<br>
-    While editing, a "Test connection" button helps checking, if a connection can be built up with the actual parameters.
+    While editing, a "Test connection" button helps checking, if a connection can be built up with the actual parameters.<br>
+    The search and write paths of the active Ldap connections must not overlap: no path may equal a path of another active connection.
+    If a path lies below the path of another connection (e.g. a child domain), that subtree belongs to the connection with the more specific path.
+    So every distinguished name (Dn) belongs to exactly one connection, and roles, groups, responsibles and workflow assignments naming a Dn only apply to the user of that connection.
+    Users and groups whose Dn is not within the paths of their own connection are ignored.<br>
+    A local user is bound to the immutable object id of its Ldap entry (objectGUID, entryUUID, nsUniqueId, ipaUniqueID or GUID) when logging in with a password.
+    If another entry gets the same Dn later, its login is refused and the sessions of the local user are ended until an admin deletes the local user.
 ');
 INSERT INTO txt VALUES ('H5210', 'German',  'Name*: Name des verbundenen Ldap. Kann frei gew&auml;hlt werden. Wenn nicht vergeben, wird der Host (Adresse:Port) dargestellt.');
 INSERT INTO txt VALUES ('H5210', 'English', 'Name*: Name of the connected Ldap to be freely given. If not assigned the Host (Address:Port) is displayed.');
-INSERT INTO txt VALUES ('H5211', 'German',  'Adresse*: Adresse des verbundenen Ldap (z.B. IP-Adresse)');
-INSERT INTO txt VALUES ('H5211', 'English', 'Address*: Address of the connected Ldap (e.g. IP address).');
+INSERT INTO txt VALUES ('H5211', 'German',  'Adresse*: Namen oder IP-Adressen der Server des verbundenen Ldap, durch Kommas getrennt (h&ouml;chstens 10).
+    Mehrere Server m&uuml;ssen Replikate desselben Verzeichnisses sein und teilen sich alle anderen Einstellungen einschlie&szlig;lich des Ports.
+    Sie werden in der angegebenen Reihenfolge versucht; nach einem Ausfall wird der zuletzt erreichbare Server weiter verwendet.
+');
+INSERT INTO txt VALUES ('H5211', 'English', 'Address*: Names or IP addresses of the servers of the connected Ldap, separated by commas (at most 10).
+    Several servers have to be replicas of the same directory and share all other settings including the port.
+    They are tried in the given order; after a failure the server that answered last is used further on.
+');
 INSERT INTO txt VALUES ('H5212', 'German',  'Port*: Portnummer des verbundenen Ldap.');
 INSERT INTO txt VALUES ('H5212', 'English', 'Port*: Port number of the connected Ldap.');
 INSERT INTO txt VALUES ('H5213', 'German',  'Tls: Zeigt an, ob TLS in der Kommunikation verwendet wird.');
@@ -6710,9 +7712,11 @@ INSERT INTO txt VALUES ('H5261', 'English', 'Here all users known to the system 
 ');
 INSERT INTO txt VALUES ('H5271', 'German',  'Aktionen: Nutzer k&ouml;nnen geklont, ge&auml;ndert oder gel&ouml;scht werden.
     Ausserdem kann der Administrator das Passwort der Nutzer zur&uuml;cksetzen und ein neues setzen, welches den Vorgaben der <a href="/help/settings/passwordpolicy">Passworteinstellungen</a> gen&uuml;gen muss.
+    Das L&ouml;schen eines Nutzers beendet sofort alle seine Sitzungen.
 ');
 INSERT INTO txt VALUES ('H5271', 'English', 'Actions: Users can be cloned, edited or deleted.
     Additionally the administrator has the possibility to reset the password of the users and set a new password which has to comply with the <a href="/help/settings/passwordpolicy">Password Policy</a>.
+    Deleting a user ends all of the user''s sessions at once.
 ');
 INSERT INTO txt VALUES ('H5272', 'German',  'Name: Nutzername.');
 INSERT INTO txt VALUES ('H5272', 'English', 'Name: Name of the user.');
@@ -6762,10 +7766,10 @@ INSERT INTO txt VALUES ('H5302', 'German',  'Wenn Beispieldaten (definiert durch
 INSERT INTO txt VALUES ('H5302', 'English', 'If there are sample data (defined by the ending "_demo" of the group name), a button is displayed to delete them.
     The deletion is only possible, if there are no non-sample users (user name not ending with "_demo") assigned to the group.
 ');
-INSERT INTO txt VALUES ('H5311', 'German',  'Gruppenaktionen: Hier k&ouml;nnen selbstdefinierte Gruppen ge&auml;ndert (zur Zeit nur umbenannt) oder gel&ouml;scht werden.');
-INSERT INTO txt VALUES ('H5311', 'English', 'Group actions: Here is the possibility to edit (currently only rename) or delete self defined user groups.');
-INSERT INTO txt VALUES ('H5312', 'German',  'Nutzeraktionen: Hier k&ouml;nnen dem System bekannte Nutzer (siehe <a href="/help/settings/users">Nutzereinstellungen</a>) oder aus einem zu durchsuchenden Ldap der Gruppe zugeordnet bzw. von dieser entfernt werden.');
-INSERT INTO txt VALUES ('H5312', 'English', 'User actions: Here users known to the system (see <a href="/help/settings/users">User settings</a>) or searched from an Ldap can be assigned to resp. removed from the user groups.');
+INSERT INTO txt VALUES ('H5311', 'German',  'Gruppenaktionen: Hier k&ouml;nnen selbstdefinierte Gruppen ge&auml;ndert (zur Zeit nur umbenannt) oder gel&ouml;scht werden. Das L&ouml;schen einer Gruppe beendet sofort die Sitzungen ihrer Mitglieder; diese m&uuml;ssen sich neu anmelden.');
+INSERT INTO txt VALUES ('H5311', 'English', 'Group actions: Here is the possibility to edit (currently only rename) or delete self defined user groups. Deleting a group ends the sessions of its members at once; they have to log in again.');
+INSERT INTO txt VALUES ('H5312', 'German',  'Nutzeraktionen: Hier k&ouml;nnen dem System bekannte Nutzer (siehe <a href="/help/settings/users">Nutzereinstellungen</a>) oder aus einem zu durchsuchenden Ldap der Gruppe zugeordnet bzw. von dieser entfernt werden. Das Entfernen eines Nutzers aus einer Gruppe beendet sofort seine Sitzungen.');
+INSERT INTO txt VALUES ('H5312', 'English', 'User actions: Here users known to the system (see <a href="/help/settings/users">User settings</a>) or searched from an Ldap can be assigned to resp. removed from the user groups. Removing a user from a group ends the user''s sessions at once.');
 INSERT INTO txt VALUES ('H5313', 'German',  'Name: Name der Nutzergruppe.');
 INSERT INTO txt VALUES ('H5313', 'English', 'Name: Name of the user group.');
 INSERT INTO txt VALUES ('H5314', 'German',  'Nutzer: Liste der der Gruppe zugeordneten Nutzer.');
@@ -6782,10 +7786,12 @@ INSERT INTO txt VALUES ('H5332', 'German',  'Die verf&uuml;gbaren Rollen k&ouml;
 INSERT INTO txt VALUES ('H5332', 'English', 'The provided roles can be divided into several categories:');
 INSERT INTO txt VALUES ('H5341', 'German',  'Aktionen: Der Admin hat die M&ouml;glichkeit, Nutzer den Rollen zuzuordnen oder sie von ihnen zu entfernen,
     ausser f&uuml;r "anonymous" oder "middleware-server", welche nur intern genutzt werden kann.
+    Das Entfernen eines Nutzers oder einer Gruppe aus einer Rolle beendet sofort die Sitzungen der betroffenen Nutzer; diese m&uuml;ssen sich neu anmelden.
     Das Hinzuf&uuml;gen der Nutzer kann auf drei Arten erfolgen:
 ');
 INSERT INTO txt VALUES ('H5341', 'English', 'Actions: The admin can add or delete users from the roles,
     except for "anonymous" or "middleware-server" which can only be used internally.
+    Removing a user or group from a role ends the sessions of the affected users at once; they have to log in again.
     For adding users there are three possibilities:
 ');
 INSERT INTO txt VALUES ('H5342', 'German',  'Name: Rollenname');
@@ -6812,8 +7818,114 @@ INSERT INTO txt VALUES ('H5362', 'German',  'Workflow: requester, approver, plan
 INSERT INTO txt VALUES ('H5362', 'English', 'Workflow: requester, approver, planner, implementer, reviewer');
 INSERT INTO txt VALUES ('H5363', 'German',  '&Uuml;bergeordnete Rollen: admin, auditor, (anonymous)');
 INSERT INTO txt VALUES ('H5363', 'English', 'Superordinate roles: admin, auditor, (anonymous)');
-INSERT INTO txt VALUES ('H5364', 'German',  'Technische Rollen: importer, dbbackup, middleware-server');
-INSERT INTO txt VALUES ('H5364', 'English', 'Technical roles: importer, dbbackup, middleware-server');
+INSERT INTO txt VALUES ('H5364', 'German',  'Technische Rollen: importer, dbbackup, middleware-server, ai-harness');
+INSERT INTO txt VALUES ('H5364', 'English', 'Technical roles: importer, dbbackup, middleware-server, ai-harness');
+INSERT INTO txt VALUES ('H5370', 'German',  'Der KI-Assistent l&auml;uft auf dem KI-Server neben der Middleware.
+    Hier wird eingestellt, welchen KI-Anbieter und welches Modell er verwendet. Solange kein Anbieter gew&auml;hlt ist, sind die KI-Funktionen nicht verf&uuml;gbar.
+');
+INSERT INTO txt VALUES ('H5370', 'English', 'The AI assistant runs on the AI server next to the middleware.
+    These settings define which AI provider and model it uses. As long as no provider is selected, the AI functions are not available.
+');
+INSERT INTO txt VALUES ('H5371', 'German',  'KI-Anbieter: Ollama (meist ein lokaler Modellserver, ohne API-Schl&uuml;ssel), OpenAI (Chat Completions) oder OpenAI (Responses)
+    (OpenAI oder ein OpenAI-kompatibler Server mit der Chat-Completions-API /v1/chat/completions bzw. der Responses-API /v1/responses), Anthropic (Claude) oder Google (Gemini).
+    Keine(r/s) schaltet die KI-Funktionen ab.');
+INSERT INTO txt VALUES ('H5371', 'English', 'AI provider: Ollama (usually a local model server, no API key), OpenAI (Chat Completions) or OpenAI (Responses)
+    (OpenAI or an OpenAI compatible server with the Chat Completions API /v1/chat/completions or the Responses API /v1/responses), Anthropic (Claude) or Google (Gemini).
+    None switches the AI functions off.');
+INSERT INTO txt VALUES ('H5372', 'German',  'Modell: Name des Modells, wie ihn der Anbieter in seiner Dokumentation nennt. Pflichtfeld, sobald ein Anbieter gew&auml;hlt ist.');
+INSERT INTO txt VALUES ('H5372', 'English', 'Model: name of the model as the provider names it in its documentation. Required once a provider is selected.');
+INSERT INTO txt VALUES ('H5373', 'German',  'Endpunkt-URL: Optionale Basis-URL des Anbieters, z.B. eines OpenAI-kompatiblen Servers; leer f&uuml;r die Standard-URL des Anbieters
+    (bei Ollama http://localhost:11434). Wird ein API-Schl&uuml;ssel oder ein Zugriffstoken gesendet, muss sie https verwenden, au&szlig;er bei einer Loopback-Adresse.
+    Bei OAuth 2.0 ist sie erforderlich.');
+INSERT INTO txt VALUES ('H5373', 'English', 'Endpoint URL: optional base URL of the provider, e.g. of an OpenAI compatible server; empty for the default URL of the provider
+    (for Ollama http://localhost:11434). If an API key or an access token is sent, it must use https unless it is a loopback address.
+    Required for OAuth 2.0.');
+INSERT INTO txt VALUES ('H5374', 'German',  'Zugangsdaten: Die Zugangsdaten aus der <a href="/help/settings/credentials">Zugangsdatenverwaltung</a>, deren Passwort
+    der API-Schl&uuml;ssel des Anbieters ist (der Benutzername wird nicht verwendet), bei OAuth 2.0 mit der Client-ID als Benutzername und dem Client-Secret als Passwort.
+    F&uuml;r alle Anbieter au&szlig;er Ollama erforderlich. Schl&uuml;sselpaare k&ouml;nnen nicht gew&auml;hlt werden.');
+INSERT INTO txt VALUES ('H5374', 'English', 'Credential: the credential from the <a href="/help/settings/credentials">credential management</a> whose secret
+    is the API key of the provider (the user name is not used), for OAuth 2.0 with the client id as user name and the client secret as secret.
+    Required for all providers but Ollama. Key pairs cannot be selected.');
+INSERT INTO txt VALUES ('H5375', 'German',  'Kontextfenster: Gr&ouml;&szlig;e des Kontextfensters des Modells in Tokens, laut Dokumentation des Anbieters. Der Assistent fasst
+    das bisherige Gespr&auml;ch zusammen, bevor es das Kontextfenster &uuml;berschreitet; Ollama erh&auml;lt den Wert als num_ctx. Pflichtfeld, sobald ein Anbieter gew&auml;hlt ist.');
+INSERT INTO txt VALUES ('H5375', 'English', 'Context window: size of the context window of the model in tokens, as documented by the provider. The assistant summarizes
+    the conversation so far before it exceeds the context window; Ollama gets the value as num_ctx. Required once a provider is selected.');
+INSERT INTO txt VALUES ('H5376', 'German',  'Max. Ausgabe-Tokens: Maximale L&auml;nge einer Antwort in Tokens; 0 f&uuml;r die Voreinstellung des Anbieters. Muss kleiner als das Kontextfenster sein.');
+INSERT INTO txt VALUES ('H5376', 'English', 'Max. output tokens: maximum length of an answer in tokens; 0 for the default of the provider. Must be smaller than the context window.');
+INSERT INTO txt VALUES ('H5377', 'German',  'Die folgenden Einstellungen begrenzen den Aufwand einer Frage an den Assistenten:');
+INSERT INTO txt VALUES ('H5377', 'English', 'The following settings bound the effort of a question to the assistant:');
+INSERT INTO txt VALUES ('H5378', 'German',  'Max. Modellanfragen pro Frage: Wie oft das Modell zu einer Frage aufgerufen wird, um Werkzeuge zu nutzen (mindestens 1, Voreinstellung 10).');
+INSERT INTO txt VALUES ('H5378', 'English', 'Max. model requests per turn: how often the model is called for one question to use tools (at least 1, default 10).');
+INSERT INTO txt VALUES ('H5379', 'German',  'Max. Werkzeugfehler in Folge: Nach so vielen fehlgeschlagenen Werkzeugaufrufen in Folge wird die Frage abgebrochen (Voreinstellung 3).');
+INSERT INTO txt VALUES ('H5379', 'English', 'Max. consecutive tool errors: after this many failed tool calls in a row the question is aborted (default 3).');
+INSERT INTO txt VALUES ('H5380', 'German',  'Reserve f&uuml;r Verlaufsverdichtung: Tokens des Kontextfensters, die f&uuml;r Anweisungen, Werkzeuge, neue Nachrichten und die Antwort frei bleiben;
+    das bisherige Gespr&auml;ch wird vorher zusammengefasst. 0 f&uuml;r ein Viertel des Kontextfensters. Muss kleiner als das Kontextfenster und gr&ouml;&szlig;er als die max. Ausgabe-Tokens sein.');
+INSERT INTO txt VALUES ('H5380', 'English', 'Compaction reserve: tokens of the context window kept free for instructions, tools, new messages and the answer;
+    the conversation so far is summarized before. 0 for a quarter of the context window. Must be smaller than the context window and larger than the max. output tokens.');
+INSERT INTO txt VALUES ('H5381', 'German',  'Der KI-Server liest die Einstellungen mit einem eigenen technischen Nutzer (Rolle ai-harness), der nur diese Einstellungen und die gew&auml;hlten
+    Zugangsdaten lesen darf, und &uuml;bernimmt &Auml;nderungen ohne Neustart: beim Speichern hier oder der gew&auml;hlten Zugangsdaten sofort, sonst nach sp&auml;testens 30 Sekunden.
+    Nach dem Speichern wird angezeigt, ob der KI-Server die Einstellungen &uuml;bernommen hat oder warum er sie nicht verwenden kann. Hier gew&auml;hlte Zugangsdaten k&ouml;nnen nicht gel&ouml;scht werden.');
+INSERT INTO txt VALUES ('H5381', 'English', 'The AI server reads the settings with a technical user of its own (role ai-harness), which may only read these settings and the selected
+    credential, and applies changes without restart: at once when they or the selected credential are saved, otherwise within 30 seconds.
+    After saving, the page shows whether the AI server applied the settings or why it cannot use them. A credential selected here cannot be deleted.');
+INSERT INTO txt VALUES ('H5382', 'German',  'Authentifizierung: Wie sich der KI-Server beim Anbieter anmeldet. API-Schl&uuml;ssel sendet den API-Schl&uuml;ssel der Zugangsdaten.
+    OAuth 2.0 (Client Credentials) holt mit Client-ID und Client-Secret der Zugangsdaten ein Zugriffstoken von der Token-URL und sendet es statt eines API-Schl&uuml;ssels
+    als Bearer-Token; das Token wird bis kurz vor seinem Ablauf wiederverwendet. Nur f&uuml;r die Anbieter OpenAI (Chat Completions) und OpenAI (Responses) mit der Endpunkt-URL eines OpenAI-kompatiblen Servers.');
+INSERT INTO txt VALUES ('H5382', 'English', 'Authentication: how the AI server logs in at the provider. API key sends the API key of the credential.
+    OAuth 2.0 (client credentials) gets an access token from the token URL with the client id and client secret of the credential and sends it as bearer token
+    instead of an API key; the token is reused until shortly before it expires. Only for the providers OpenAI (Chat Completions) and OpenAI (Responses) with the endpoint URL of an OpenAI compatible server.');
+INSERT INTO txt VALUES ('H5383', 'German',  'Token-URL: Vollst&auml;ndige URL des Token-Endpunkts f&uuml;r OAuth 2.0, bei Keycloak z.B. https://sso.example.com/realms/&lt;Realm&gt;/protocol/openid-connect/token.
+    Pflichtfeld bei OAuth 2.0. Sie muss https verwenden, au&szlig;er bei einer Loopback-Adresse; das Zertifikat wird immer gepr&uuml;ft.');
+INSERT INTO txt VALUES ('H5383', 'English', 'Token URL: full URL of the token endpoint for OAuth 2.0, for Keycloak e.g. https://sso.example.com/realms/&lt;realm&gt;/protocol/openid-connect/token.
+    Required for OAuth 2.0. It must use https unless it is a loopback address; its certificate is always checked.');
+INSERT INTO txt VALUES ('H5384', 'German',  'Hier wird festgelegt, welche KI-Funktionen die Nutzer verwenden k&ouml;nnen und f&uuml;r welche Rollen; alle sind standardm&auml;&szlig;ig ausgeschaltet und ben&ouml;tigen einen konfigurierten KI-Anbieter.
+    Der KI-Server lehnt Anfragen an eine ausgeschaltete Funktion oder von Nutzern ohne eine der gew&auml;hlten Rollen ab, auch wenn sie nicht &uuml;ber die Oberfl&auml;che gestellt werden.');
+INSERT INTO txt VALUES ('H5384', 'English', 'These settings define which AI functions the users can use and for which roles; all of them are switched off by default and need a configured AI provider.
+    The AI server refuses requests to a function that is switched off or from users without one of the selected roles, also if they do not come from the user interface.');
+INSERT INTO txt VALUES ('H5385', 'German',  'KI-Chat: Erlaubt den Nutzern, dem KI-Assistenten eigene Fragen zu stellen und seine Werkzeugaufrufe zu best&auml;tigen. Der Assistent arbeitet mit den Rechten
+    des fragenden Nutzers; die Fragen und die Daten, die er dazu liest, werden an den konfigurierten KI-Anbieter gesendet. Siehe <a href="/help/ai/chat">KI-Chat</a>.');
+INSERT INTO txt VALUES ('H5385', 'English', 'AI chat: allows the users to ask the AI assistant questions of their own and to confirm its tool calls. The assistant works with the rights
+    of the asking user; the questions and the data it reads for them are sent to the configured AI provider. See <a href="/help/ai/chat">AI chat</a>.');
+INSERT INTO txt VALUES ('H5386', 'German',  'KI-Pr&uuml;fung der Begr&uuml;ndung: Zeigt im Bearbeiten-Dialog von Verbindungen und Schnittstellen der Modellierung eine Schaltfl&auml;che, mit der die fachliche
+    Begr&uuml;ndung bzw. Schnittstellenbeschreibung von einer KI bewertet werden kann. Die Begr&uuml;ndung und die Elemente der Verbindung werden dabei an den konfigurierten KI-Anbieter gesendet.');
+INSERT INTO txt VALUES ('H5386', 'English', 'AI check of reason: shows a button in the edit dialog of connections and interfaces in the modelling, with which the functional reason or interface
+    description can be assessed by an AI. The reason and the elements of the connection are sent to the configured AI provider.');
+INSERT INTO txt VALUES ('H5387', 'German',  'Rollen: Beschr&auml;nkt die Funktion auf Nutzer mit mindestens einer der gew&auml;hlten Rollen. Ohne Auswahl (&quot;Alle&quot;) steht sie allen Nutzern zur Verf&uuml;gung, solange sie eingeschaltet ist.
+    Die Rollenauswahl ist nur bei eingeschalteter Funktion aktiv. Beim Ausschalten bleibt die Auswahl erhalten.
+    Angeboten werden die Rollen des internen LDAP. Der KI-Server pr&uuml;ft die Rollen im Anmeldetoken des Nutzers; eine ge&auml;nderte Rollenzuordnung wirkt sich daher erst mit dem n&auml;chsten Token des Nutzers aus.');
+INSERT INTO txt VALUES ('H5387', 'English', 'Roles: restricts the function to users holding at least one of the selected roles. Without a selection (&quot;All&quot;) it is available to all users while it is switched on.
+    The role selection is only active while the function is switched on. Switching it off preserves the selection.
+    The roles of the internal LDAP are offered. The AI server checks the roles in the login token of the user, so a changed role assignment only takes effect with the next token of the user.');
+INSERT INTO txt VALUES ('H5388', 'German',  'Zus&auml;tzliche HTTP-Header: Header, die der KI-Server bei jeder Anfrage an den Anbieter mitsendet, z.B. den Profilnamen, den ein API-Gateway vor dem Modell erwartet
+    (Name x-gateway-profile, Wert mein-profil); nicht an die Token-URL. Zeilen ohne Name und Wert werden nicht gespeichert, h&ouml;chstens 20 Header.
+    Name und Wert werden unverschl&uuml;sselt in der globalen Konfiguration gespeichert, die f&uuml;r alle Nutzer lesbar ist: bitte keine Geheimnisse eintragen.
+    Header mit Zugangsdaten (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) und Header, die den Aufbau der Nachricht bestimmen (z.B. Host, Content-Type), k&ouml;nnen nicht gesetzt werden.');
+INSERT INTO txt VALUES ('H5388', 'English', 'Additional HTTP headers: headers the AI server sends with every request to the provider, e.g. the profile name an API gateway in front of the model expects
+    (name x-gateway-profile, value my-profile); not to the token URL. Rows without name and value are not stored, at most 20 headers.
+    Name and value are stored unencrypted in the global configuration, which all users can read: please do not enter secrets.
+    Headers carrying credentials (Authorization, Proxy-Authorization, Cookie, x-api-key, api-key, x-goog-api-key) and headers framing the message (e.g. Host, Content-Type) cannot be set.');
+INSERT INTO txt VALUES ('H5389', 'German',  'Zeitlimit pro Anfrage: Wie lange der KI-Server h&ouml;chstens auf die Antwort des Anbieters auf eine Anfrage wartet, in Sekunden (1 bis 3600, Voreinstellung 600);
+    danach schl&auml;gt die Frage fehl. Gilt f&uuml;r alle Anbieter, auch f&uuml;r die Zusammenfassung eines langen Gespr&auml;chs, f&uuml;r die ein lokales Modell
+    (z.B. Ollama ohne Grafikkarte) mehrere Minuten brauchen kann.');
+INSERT INTO txt VALUES ('H5389', 'English', 'Request timeout: how long the AI server waits at most for the answer of the provider to a request, in seconds (1 to 3600, default 600);
+    after that the question fails. Applies to all providers, also to the summary of a long conversation, which a local model
+    (e.g. Ollama without graphics card) can take several minutes for.');
+INSERT INTO txt VALUES ('H5390', 'German',  'Denkaufwand: Wie lange das Modell vor seiner Antwort nachdenken soll (reasoning effort). Gilt f&uuml;r alle Anfragen an den Anbieter: Chat, Pr&uuml;fung der Begr&uuml;ndung
+    und Zusammenfassung eines langen Gespr&auml;chs. Mit &quot;Anbieter-Standard&quot; (Voreinstellung) sendet der KI-Server keinen Wert, das Modell nutzt dann seinen eigenen Standard.
+    Jeder Anbieter erh&auml;lt den Wert in seiner Form: OpenAI als reasoning_effort bzw. reasoning.effort (der Wert in Klammern); Anthropic, Google und Ollama schalten bei &quot;Kein&quot; das Nachdenken ab,
+    bei Google und Ollama entspricht &quot;Sehr hoch&quot; dem Wert &quot;Hoch&quot;. Nicht jedes Modell unterst&uuml;tzt jeden Wert: Modelle, die nicht nachdenken k&ouml;nnen, lehnen einen Wert unter Umst&auml;nden ab,
+    und auch Modelle mit Nachdenken unterst&uuml;tzen oft nur einen Teil der Werte (z.B. lehnen viele OpenAI-Modelle &quot;Kein&quot; oder &quot;Sehr hoch&quot; ab). Ein Wert, den das Modell nicht unterst&uuml;tzt,
+    l&auml;sst jede Anfrage scheitern, den Grund nennt das Log des KI-Assistenten; dann hilft ein anderer Wert oder &quot;Anbieter-Standard&quot;.
+    Manche Modelle hinter einem OpenAI-kompatiblen Endpunkt (z.B. einem API-Gateway) unterst&uuml;tzen die Werkzeuge des Chats nur ohne Nachdenken; scheitert der Chat mit einem Fehler des Anbieters
+    zu reasoning_effort im Log des KI-Assistenten, hilft &quot;Kein (none)&quot; oder der Anbieter OpenAI (Responses).');
+INSERT INTO txt VALUES ('H5390', 'English', 'Reasoning effort: how long the model is to think before it answers. Applies to all requests to the provider: chat, check of the reason
+    and summary of a long conversation. With &quot;Provider default&quot; (default) the AI server sends no value, the model then uses its own default.
+    Each provider gets the value in its own form: OpenAI as reasoning_effort or reasoning.effort (the value in brackets); Anthropic, Google and Ollama switch thinking off for &quot;None&quot;,
+    for Google and Ollama &quot;Extra high&quot; means &quot;High&quot;. Not every model supports every value: models that cannot think may reject a value,
+    and models that think often support only some of the values (e.g. many OpenAI models reject &quot;None&quot; or &quot;Extra high&quot;). A value the model does not support
+    makes every request fail, the log of the AI assistant names the reason; then choose another value or &quot;Provider default&quot;.
+    Some models behind an OpenAI compatible endpoint (e.g. an API gateway) support the tools of the chat only without thinking; if the chat fails with an error of the provider
+    about reasoning_effort in the log of the AI assistant, &quot;None (none)&quot; or the provider OpenAI (Responses) helps.');
 INSERT INTO txt VALUES ('H5401', 'German',  'Der Admin kann verschiedene Standardwerte definieren, die dann f&uuml;r alle Nutzer gelten.<br>
     Manche von ihnen k&ouml;nnen in den individuellen Nutzereinstellungen &uuml;berschrieben werden.
 ');
@@ -6892,8 +8004,8 @@ INSERT INTO txt VALUES ('H5426', 'German',  'Autodiscover-Intervall (in Stunden)
 INSERT INTO txt VALUES ('H5426', 'English', 'Auto-discovery sleep time (in hours): defines the interval in which the autodiscovery should be performed.');
 INSERT INTO txt VALUES ('H5426a', 'German',  'Externes Auftrags-Intervall (in Sekunden): legt das Intervall fest, in dem die externen Auftr&auml;ge durchgef&uuml;hrt werden sollen.');
 INSERT INTO txt VALUES ('H5426a', 'English', 'External Request sleep time (in seconds): defines the interval in which the external requests should be performed.');
-INSERT INTO txt VALUES ('H5426b', 'German',  'Anzahl Wartezyklen: legt fest, wie viele Zyklen des Auftrags-Intervalls bei bestimmten Auftr&auml;gen gewartet werden soll (z.B. nach Neuanlegen von Netzwerkobjekten).');
-INSERT INTO txt VALUES ('H5426b', 'English', 'Number wait cycles: defines how many cycles of the external request interval are to be waited in case of some requests (e.g. after creation of new network objects).');
+INSERT INTO txt VALUES ('H5426b', 'German',  'Anzahl Wartezyklen: legt fest, wie viele Zyklen des Auftrags-Intervalls bei bestimmten Anfragen an ein externes Ticketsystem gewartet werden soll (z.B. nach Neuanlegen von Netzwerkobjekten). Beim direkten Schreiben auf die Firewall wird nicht gewartet, da ein Schreibvorgang erst nach dem Ver&ouml;ffentlichen abgeschlossen ist.');
+INSERT INTO txt VALUES ('H5426b', 'English', 'Number wait cycles: defines how many cycles of the external request interval are to be waited in case of some requests to an external ticket system (e.g. after creation of new network objects). Writing directly to the firewall does not wait, as a write is only finished once it is published.');
 INSERT INTO txt VALUES ('H5427', 'German',  'Autodiscover-Start: legt eine Bezugszeit fest, ab dem die Intervalle f&uuml;r die Autodiscovery gerechnet werden.');
 INSERT INTO txt VALUES ('H5427', 'English', 'Auto-discovery start at: defines a referential time from which the autodiscovery intervals are calculated.');
 INSERT INTO txt VALUES ('H5427a', 'German',  'Externer Auftrags-Start: legt eine Bezugszeit fest, ab dem die Intervalle f&uuml;r die externen Auftr&auml;ge gerechnet werden.');
@@ -6904,8 +8016,8 @@ INSERT INTO txt VALUES ('H5429', 'German',  'Rezert Check alle: Abstand der Pr&u
 INSERT INTO txt VALUES ('H5429', 'English', 'Recert Check every: Interval between checks for recertification notifications.');
 INSERT INTO txt VALUES ('H5430', 'German',  'Rezert Check - Email Betreff: Betreff der Benachrichtigungs-Email.');
 INSERT INTO txt VALUES ('H5430', 'English', 'Recert Check - Email subject: Subject line of the notification email.');
-INSERT INTO txt VALUES ('H5431', 'German',  'Der Administrator kann Vorgaben f&uuml;r Passw&ouml;rter definieren, gegen die alle neuen Passw&ouml;rter aller (internen) Nutzer gepr&uuml;ft werden.');
-INSERT INTO txt VALUES ('H5431', 'English', 'The admin user can define a password policy, against which all new passwords of all (internal) users are checked.');
+INSERT INTO txt VALUES ('H5431', 'German',  'Der Administrator kann Vorgaben f&uuml;r Passw&ouml;rter definieren, gegen die alle neuen Passw&ouml;rter gepr&uuml;ft werden. Die Vorgaben gelten nur f&uuml;r lokale Benutzerkonten. F&uuml;r Benutzer aus externen LDAP-Verzeichnissen gelten die Passwortregeln des jeweiligen Verzeichnisses.');
+INSERT INTO txt VALUES ('H5431', 'English', 'The admin user can define a password policy, against which all new passwords are checked. The policy only applies to local user accounts. For users from external LDAP directories the password rules of their directory apply.');
 INSERT INTO txt VALUES ('H5432', 'German',  'Rezert Check - Text &uuml;berf&auml;llig: Text f&uuml;r &uuml;berf&auml;llige Rezertifizierungen (Eskalation). Dieser Text wird als @@CONTENT@@ in den Benachrichtigungstext eingesetzt.');
 INSERT INTO txt VALUES ('H5432', 'English', 'Recert Check - text overdue: Text for overdue recertifications (escalation). This text is inserted as @@CONTENT@@ into the notification body.');
 
@@ -6960,6 +8072,8 @@ INSERT INTO txt VALUES ('H5453', 'German',  'Max erlaubtes Importintervall (in S
 INSERT INTO txt VALUES ('H5453', 'English', 'Max import interval (in hours): Upper limit for the accepted interval between two imports in the daily check.');
 INSERT INTO txt VALUES ('H5453a', 'German',  'Max Laufzeit von Importskripten (in Minuten): Zeit, die ein Importskript (Applikationsdaten, Bereichs-/IP-Daten, Logdaten) laufen darf, bevor es abgebrochen wird. Verhindert, dass ein h&auml;ngendes Skript den Import dauerhaft blockiert.');
 INSERT INTO txt VALUES ('H5453a', 'English', 'Max runtime of import scripts (in minutes): Time an import script (application data, area/ip data, log data) may run before it is stopped. Prevents a stuck script from blocking its import permanently.');
+INSERT INTO txt VALUES ('H5453b', 'German',  'Max Objekte pro REST-API-Antwortseite: H&ouml;chstzahl und Standardwert der Objekte, die ein Listen-Endpunkt der Middleware-REST-API pro Aufruf liefert (Standard 10000, mindestens 100, h&ouml;chstens 100000). Gr&ouml;&szlig;ere Ergebnisse werden mit <code>limit</code> und <code>offset</code> seitenweise abgerufen; der Response-Header <code>X-Has-More</code> zeigt an, ob weitere Objekte folgen.');
+INSERT INTO txt VALUES ('H5453b', 'English', 'Max objects per REST API response page: Maximum and default number of objects a list endpoint of the middleware REST API returns per call (default 10000, at least 100, at most 100000). Larger results are read page by page with <code>limit</code> and <code>offset</code>; the response header <code>X-Has-More</code> tells whether further objects follow.');
 INSERT INTO txt VALUES ('H5454', 'German',  'Regel-Eigent&uuml;merschaftsmodus: (Gemischt/Exklusiv) Wird z. Zt. nicht genutzt.');
 INSERT INTO txt VALUES ('H5454', 'English', 'Rule Ownership Mode: (Mixed/Exclusive) Currently not in use.');
 INSERT INTO txt VALUES ('H5455', 'German',  'Verf&uuml;gbare Reporttypen: Es kann ausgew&auml;hlt werden, welche der technisch vorhandenen Reporttypen zur Verwendung in der Oberfl&auml;che angeboten werden sollen. Die Liste der angebotenen Reporttypen beim Nutzer kann je nach Rolle weiter verk&uuml;rzt sein.');
@@ -6986,17 +8100,45 @@ INSERT INTO txt VALUES ('H5461', 'English', 'Every user can set his own preferre
 ');
 INSERT INTO txt VALUES ('H5462', 'German',  'Regelt den Standardzustand der Klappelemente f&uuml;r die Regelwerkanzeige im Rules Report.');
 INSERT INTO txt VALUES ('H5462', 'English', 'Sets the default state of the collapsible elements for the rule display in the Rules Report.');
-INSERT INTO txt VALUES ('H5463', 'German',  'Reporttyp-Sichtbarkeit je Rolle: F&uuml;r eine ausgew&auml;hlte Rolle kann je Reporttyp festgelegt werden, ob dieser sichtbar, nicht sichtbar oder geerbt (vom Standardverhalten der verf&uuml;gbaren Reporttypen) sein soll. Diese Einstellung schr&auml;nkt die Liste der verf&uuml;gbaren Reporttypen zus&auml;tzlich f&uuml;r Nutzer der jeweiligen Rolle ein bzw. erweitert sie.');
-INSERT INTO txt VALUES ('H5463', 'English', 'Report Type Visibility by Role: For a selected role, each report type can be set to visible, not visible or inherited (from the default behaviour of the available report types). This setting additionally restricts or extends the list of available report types for users of the respective role.');
 INSERT INTO txt VALUES ('H5462a', 'German',  'FW Konfigurations&auml;nderungs-Intervall (in Sekunden): legt das Intervall fest, in dem die FW Konfigurations&auml;nderung durchgef&uuml;hrt werden sollen.');
 INSERT INTO txt VALUES ('H5462a', 'English', 'FW Config Change sleep time (in seconds): defines the interval in which the FW Config Changes should be performed.');
 INSERT INTO txt VALUES ('H5462b', 'German',  'Anzahl Wartezyklen: legt fest, wie viele Zyklen des Konfigurations&auml;nderungs-Intervalls bei bestimmten &auml;nderungen gewartet werden soll (z.B. nach Neuanlegen von Netzwerkobjekten).');
 INSERT INTO txt VALUES ('H5462b', 'English', 'Number wait cycles: defines how many cycles of the FW Config Change interval are to be waited in case of some changes (e.g. after creation of new network objects).');
 INSERT INTO txt VALUES ('H5462c', 'German',  'FW Konfigurations&auml;nderungs-Start: legt eine Bezugszeit fest, ab dem die Intervalle f&uuml;r die FW Konfigurations&auml;nderung gerechnet werden.');
 INSERT INTO txt VALUES ('H5462c', 'English', 'FW Config Change start at: defines a referential time from which the FW Config Change intervals are calculated.');
+INSERT INTO txt VALUES ('H5463', 'German',  'Reporttyp-Sichtbarkeit je Rolle: F&uuml;r eine ausgew&auml;hlte Rolle kann je Reporttyp festgelegt werden, ob dieser sichtbar, nicht sichtbar oder geerbt (vom Standardverhalten der verf&uuml;gbaren Reporttypen) sein soll. Diese Einstellung schr&auml;nkt die Liste der verf&uuml;gbaren Reporttypen zus&auml;tzlich f&uuml;r Nutzer der jeweiligen Rolle ein bzw. erweitert sie.');
+INSERT INTO txt VALUES ('H5463', 'English', 'Report Type Visibility by Role: For a selected role, each report type can be set to visible, not visible or inherited (from the default behaviour of the available report types). This setting additionally restricts or extends the list of available report types for users of the respective role.');
+INSERT INTO txt VALUES ('H5464', 'German',  'Anzeige Quell- und Ziel-Labels: Legt fest, wie regelbasierte Reports (alle Formate) die Labels von Quelle und Ziel einer Regel zeigen.
+    Labels einer Gruppe werden mit AND verkn&uuml;pft (alle m&uuml;ssen zutreffen), mehrere Gruppen einer Seite mit OR (eine Gruppe muss zutreffen).
+    <ul>
+        <li>Eigene Spalten (Standard): Quell- und Ziel-Labels erscheinen in eigenen Spalten.</li>
+        <li>Anstelle der Label-Objekte: Die Labels erscheinen in der Zelle von Quelle bzw. Ziel anstelle der Objekte, die aus ihnen gebildet wurden (z.B. die Gruppen der Guardicore-Labels); die &uuml;brigen Objekte bleiben. CSV und JSON enthalten die Labels als eigene Felder und weiterhin alle Objekte.</li>
+        <li>Mit den Objekten in einer Zelle: Die Labels erscheinen unter den Objekten von Quelle bzw. Ziel. CSV und JSON enthalten sie weiterhin als eigene Felder.</li>
+        <li>Nur Objekte: Die Labels werden nicht angezeigt, sondern nur die Objekte (z.B. die aus Guardicore-Labels gebildeten Gruppen).</li>
+    </ul>
+    Der JSON-Export enth&auml;lt die Labels in ihrer Gruppenstruktur. Label-Spalten und -Felder erscheinen nur, wenn mindestens eine Regel des Reports solche Labels hat;
+    Reports ohne Labels bleiben daher unver&auml;ndert.');
+INSERT INTO txt VALUES ('H5464', 'English', 'Display of source and destination labels: Defines how rule-based reports (all formats) show the labels of the source and destination of a rule.
+    Labels of a group are joined with AND (all have to match), several groups of a side with OR (one group has to match).
+    <ul>
+        <li>Own columns (default): source and destination labels are shown in own columns.</li>
+        <li>Instead of the label objects: the labels are shown in the source or destination cell instead of the objects built from them (e.g. the groups of Guardicore labels); the other objects stay. Csv and json contain the labels as own fields and still all objects.</li>
+        <li>Together with the objects in one cell: the labels are shown below the objects of the source or destination. Csv and json still contain them as own fields.</li>
+        <li>Objects only: the labels are not shown, only the objects (e.g. the groups built from Guardicore labels).</li>
+    </ul>
+    The json export contains the labels in their group structure. Label columns and fields only appear if at least one rule of the report has such labels,
+    so reports without labels stay unchanged.');
+INSERT INTO txt VALUES ('H5465', 'German',  'Regel-Labels anzeigen: Zeigt in regelbasierten Reports eine Spalte mit den Labels der Regel als Ganzes (z.B. dem App-Label).
+    Es werden die zum Reportzeitpunkt aktiven Labels angezeigt, in &Auml;nderungsreports die vor bzw. nach der &Auml;nderung. Die Spalte erscheint nur, wenn mindestens eine Regel des Reports solche Labels hat.
+    Diese Einstellung gilt unabh&auml;ngig von der Anzeige der Quell- und Ziel-Labels.');
+INSERT INTO txt VALUES ('H5465', 'English', 'Show rule labels: Shows a column with the labels of the rule as a whole (e.g. the App label) in rule-based reports.
+    The labels active at the report time are shown, in change reports those before and after the change. The column only appears if at least one rule of the report has such labels.
+    This setting is independent of the display of source and destination labels.');
 
-INSERT INTO txt VALUES ('H5466', 'German',  'Nachricht die auf der Anmeldeseite angezeigt werden soll.');
-INSERT INTO txt VALUES ('H5466', 'English', 'Message that is displayed on Login Page.');
+INSERT INTO txt VALUES ('H5466', 'German',  'Willkommensnachricht: Nachricht, die auf der Anmeldeseite angezeigt wird. Zeilenumbr&uuml;che bleiben erhalten.');
+INSERT INTO txt VALUES ('H5466', 'English', 'Welcome message: Message that is displayed on the login page. Line breaks are kept.');
+INSERT INTO txt VALUES ('H5466a', 'German',  'Einfache Formatierungen sind erlaubt: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; und &lt;font&gt;. Farben werden &uuml;ber style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; oder die Klassen text-* und bg-* (z.B. class=text-danger) gesetzt. Andere Tags (z.B. Links, &Uuml;berschriften oder Bilder) werden als Text angezeigt, andere Attribute entfernt.');
+INSERT INTO txt VALUES ('H5466a', 'English', 'Simple formatting is allowed: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; and &lt;font&gt;. Colors are set with style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; or the classes text-* and bg-* (e.g. class=text-danger). Other tags (e.g. links, headings or images) are shown as text, other attributes are removed.');
 INSERT INTO txt VALUES ('H5471', 'German',  'Jeder Nutzer kann einige pers&ouml;nliche Voreinstellungen f&uuml;r die Reporteinstellungen &uuml;berschreiben.
     Ausgangswert ist der vom Admin in den <a href="/help/settings/defaults">Standardeinstellungen</a> gesetzte Wert.
 ');
@@ -7040,6 +8182,18 @@ INSERT INTO txt VALUES ('H5484', 'English', 'Change notification type: Defines h
         <li>Html as Attachment: A Changes Report is created and attached to the email as Html file.</li>
         <li>Json as Attachment: A Changes Report is created and attached to the email as Json file.</li>
     </ul>
+');
+INSERT INTO txt VALUES ('H5484a', 'German',  'Benachrichtigungen &uuml;ber NAT-Regel&auml;nderungen: Werden hier Benachrichtigungen angelegt, wird nach jedem Import mit &Auml;nderungen ein Changes: NAT Report erstellt.
+    Nur wenn dieser NAT-Regel&auml;nderungen oder &Auml;nderungen an Objekten, Diensten oder Benutzern enth&auml;lt, die (direkt oder als Gruppenmitglied) in NAT-Regeln verwendet werden,
+    werden die Benachrichtigungen versendet, je nach Typ mit dem Report als Html in der Email oder als Anhang (ein CSV-Anhang ist f&uuml;r diesen Report nicht m&ouml;glich).
+    Solche Objekt&auml;nderungen werden unabh&auml;ngig von der Einstellung zum Einschlie&szlig;en von Objekt&auml;nderungen gemeldet, da sie die NAT-Regeln ver&auml;ndern.
+    Es gelten dieselben Trigger-Einstellungen wie f&uuml;r die &Auml;nderungsbenachrichtigungen.
+');
+INSERT INTO txt VALUES ('H5484a', 'English', 'NAT rule change notifications: If notifications are defined here, a Changes: NAT report is created after every import with changes.
+    The notifications are only sent if this report contains NAT rule changes or changes of objects, services or users used in NAT rules (directly or as group member),
+    depending on their type with the report as Html in the email body or as attachment (a CSV attachment is not available for this report).
+    Such object changes are notified regardless of the setting for including object changes, as they change the NAT rules.
+    The same trigger settings as for the change notifications apply.
 ');
 INSERT INTO txt VALUES ('H5485', 'German',  '&Auml;nderungsbenachrichtigungs-Intervall (in Sekunden): Zeit zwischen den Checks auf importierte &Auml;nderungen.');
 INSERT INTO txt VALUES ('H5485', 'English', 'Change notification sleep time (in seconds): Time between the checks for imported changes.');
@@ -7088,9 +8242,9 @@ INSERT INTO txt VALUES ('H5491f','English', 'Use dummy email address: For testin
 INSERT INTO txt VALUES ('H5491g','German',  'Dummy-Email-Addresse: Addresse auf welche die Emails umgeleitet werden, wenn Umleitung aktiviert.');
 INSERT INTO txt VALUES ('H5491g','English', 'Dummy email address: Address where emails are directed, if redirection is activated.');
 INSERT INTO txt VALUES ('H5491h','German',  'Zertifikate pr&uuml;fen: Bei StartTls und Tls wird das Zertifikat des Email-Servers gegen den Zertifikatsspeicher des Hosts gepr&uuml;ft.
-    Nur ausschalten, wenn die ausstellende CA dort nicht hinterlegt werden kann: ohne Pr&uuml;fung k&ouml;nnen die Zugangsdaten abgefangen werden.');
+    Nur ausschalten, wenn die ausstellende CA dort nicht hinterlegt werden kann: ohne Pr&uuml;fung k&ouml;nnen die Zugangsdaten abgefangen werden. Solange die Pr&uuml;fung ausgeschaltet ist, sehen Administratoren oben auf jeder Seite eine Warnung.');
 INSERT INTO txt VALUES ('H5491h','English', 'Check certificates: With StartTls and Tls the certificate of the email server is validated against the host trust store.
-    Only switch this off if the issuing CA cannot be added there: without the check the credentials can be intercepted.');
+    Only switch this off if the issuing CA cannot be added there: without the check the credentials can be intercepted. As long as the check is switched off, admins see a warning at the top of every page.');
 INSERT INTO txt VALUES ('H5492','German',   'Verbindung testen: Es wird eine Test-email an die oben eingerichtete email-Adresse versandt.');
 INSERT INTO txt VALUES ('H5492','English',  'Test connection: A test email is sent to the above defined email address.');
 INSERT INTO txt VALUES ('H5495', 'German',  'Die folgenden Einstellungen wirken sich auf das Import-Modul (python) aus. Die Zertifikatspr&uuml;fung der Firewall-Verbindungen gilt au&szlig;erdem f&uuml;r Autodiscovery und Check Point-&Auml;nderungsauftr&auml;ge.');
@@ -7098,34 +8252,48 @@ INSERT INTO txt VALUES ('H5495', 'English', 'The following settings apply to the
 INSERT INTO txt VALUES ('H5496', 'German',  'Importintervall (in Sekunden): Zeitintervall zwischen zwei Import-L&auml;ufen. Default-Wert = 40.');
 INSERT INTO txt VALUES ('H5496', 'English', 'Import sleep time (in seconds): Time between import loops; default value=40.');
 INSERT INTO txt VALUES ('H5497', 'German',  'Zertifikate der Firewall-Verbindungen pr&uuml;fen: Sollen bei allen Verbindungen zu Firewall-Managements (Import, Autodiscovery, Check Point-&Auml;nderungsauftr&auml;ge) nur Zertifikate akzeptiert werden, denen der Zertifikatsspeicher des Hosts vertraut?
-    F&uuml;r selbstsignierte Zertifikate die ausstellende CA im Zertifikatsspeicher der FWO-Server hinterlegen. Ohne Pr&uuml;fung k&ouml;nnen die Zugangsdaten abgefangen werden.
+    F&uuml;r selbstsignierte Zertifikate die ausstellende CA im Zertifikatsspeicher der FWO-Server hinterlegen. Ohne Pr&uuml;fung k&ouml;nnen die Zugangsdaten abgefangen werden. Bei Cisco ASA (Import per SSH) wird stattdessen der SSH-Host-Key gegen die Datei /usr/local/fworch/etc/ssh_known_hosts auf dem Importer-Server gepr&uuml;ft. Solange die Pr&uuml;fung ausgeschaltet ist, sehen Administratoren oben auf jeder Seite eine Warnung.
     Default-Wert bei Neuinstallation = "aktiv"; ein Upgrade &uuml;bernimmt den bisherigen Wert. War die Pr&uuml;fung aktiv, werden nach dem Upgrade auch Autodiscovery und Check Point-&Auml;nderungsauftr&auml;ge gepr&uuml;ft, die bisher jedes Zertifikat akzeptiert haben.
 ');
 INSERT INTO txt VALUES ('H5497', 'English', 'Check certificates of firewall connections: Shall all connections to firewall managements (import, autodiscovery, Check Point change requests) only accept certificates trusted by the host trust store?
-    For self-signed certificates add the issuing CA to the trust store of the FWO servers. Without the check the credentials can be intercepted.
+    For self-signed certificates add the issuing CA to the trust store of the FWO servers. Without the check the credentials can be intercepted. For Cisco ASA (imported over SSH) the SSH host key is checked against the file /usr/local/fworch/etc/ssh_known_hosts on the importer host instead. As long as the check is switched off, admins see a warning at the top of every page.
     Default value for new installations = "active"; an upgrade keeps the previous value. If the check was active, autodiscovery and Check Point change requests, which accepted any certificate so far, are checked as well after the upgrade.
 ');
-INSERT INTO txt VALUES ('H5498', 'German',  'Zertifikatswarnungen unterdr&uuml;cken: Sollen im Log Warnungen bei selbstsignierten oder ung&uuml;ltigen Zertifkaten auf zu importierenden
-    Firewalls ausgegeben werden? Default-Wert = "inaktiv".
+INSERT INTO txt VALUES ('H5498', 'German',  'Zertifikatswarnungen unterdr&uuml;cken: Sollen die Warnungen bei selbstsignierten oder ung&uuml;ltigen Zertifikaten auf zu importierenden
+    Firewalls im Import-Log weggelassen werden? Default-Wert = "inaktiv".
 ');
-INSERT INTO txt VALUES ('H5498', 'English', 'Suppress certificate warnings: Shall warnings about invalid certificates be written to import log? Default value = "inactive".');
+INSERT INTO txt VALUES ('H5498', 'English', 'Suppress certificate warnings: Shall the warnings about invalid certificates of firewalls to be imported be left out of the import log? Default value = "inactive".');
 INSERT INTO txt VALUES ('H5499', 'German',  'FW API - Pro Abruf geholte Elemente: Wie viele Objekte sollen beim Import per Firewall-API Call auf einmal geholt werden? Default-Wert = 150.');
 INSERT INTO txt VALUES ('H5499', 'English', 'FW API - Elements per fetch: How many objects/rules shall be fetched per API call from a firewall management? Default value = 150.');
+INSERT INTO txt VALUES ('H5499a', 'German',  'Nicht unterst&uuml;tzte Regeln &uuml;berspringen: Regeln mit Funktionen, die Firewall Orchestrator nicht abbilden kann (derzeit Azure-Netzwerkregeln mit Geo-Location-Filtern), werden mit einer Warnung im Import-Log &uuml;bersprungen. Ist die Option deaktiviert, bricht der Import des Managements bei einer solchen Regel ab. Default-Wert = "aktiv".');
+INSERT INTO txt VALUES ('H5499a', 'English', 'Skip unsupported rules: Rules using features Firewall Orchestrator cannot represent (currently Azure network rules with geo-location filters) are skipped with a warning in the import log. If deactivated, the import of the management fails on such a rule. Default value = "active".');
+INSERT INTO txt VALUES ('H5499b', 'German',  'Regeltreffer-Importintervall: In welchem Abstand (Minuten, Stunden oder Tage) soll der letzte Treffer (last hit) aller Regeln aktualisiert werden? Der regul&auml;re Import liest keine Treffer mehr. Stattdessen startet der zust&auml;ndige Importer f&uuml;r jedes Management einen eigenen Regeltreffer-Import, der den letzten Treffer je Gateway speichert. Unterst&uuml;tzt werden Check Point (je Gateway) und FortiManager (je Policy Package, f&uuml;r alle Gateways des Packages gespeichert). L&auml;uft gerade ein Import des Managements, wird es bis zum n&auml;chsten Intervall &uuml;bersprungen. 0 schaltet den Regeltreffer-Import ab. Default-Wert = 1 Tag.');
+INSERT INTO txt VALUES ('H5499b', 'English', 'Rule hit import interval: How often (minutes, hours or days) shall the last hit of all rules be refreshed? The regular import no longer reads hits. Instead the responsible importer starts a separate rule hit import for every management, which stores the last hit per gateway. Supported are Check Point (per gateway) and FortiManager (per policy package, stored for all gateways of the package). If an import of the management is running, it is skipped until the next interval. 0 switches the rule hit import off. Default value = 1 day.');
+INSERT INTO txt VALUES ('H5499c', 'German',  'Regeltreffer-Import Start: Zeitpunkt, ab dem der Regeltreffer-Import im eingestellten Intervall angesto&szlig;en wird. Default-Wert = 00:00 Uhr.');
+INSERT INTO txt VALUES ('H5499c', 'English', 'Rule hit import start: Point in time from which the rule hit import is triggered in the configured interval. Default value = 00:00.');
 INSERT INTO txt VALUES ('H5501', 'German',  'Aktionen m&uuml;ssen zuerst in den Einstellungen definiert werden und k&ouml;nnen dann den jeweiligen Status zugeordnet werden.
     Die Aktion wird dann bei Eintreffen der hier definierten Bedingungen angeboten bzw. ausgef&uuml;hrt.
 ');
 INSERT INTO txt VALUES ('H5501', 'English', 'Actions have to be defined first in the customizing settings before they can be assigned to the desired states.
     The action is offered resp. performed when the defined conditions are met.
 ');
+INSERT INTO txt VALUES ('H5502', 'German',  'Implementierungs-Auftr&auml;ge erzeugen: Erzeugt f&uuml;r alle offenen Antrags-Auftr&auml;ge des Tickets die noch fehlenden Implementierungs-Auftr&auml;ge. Nur diese Aktion legt Implementierungs-Auftr&auml;ge automatisch an. Sie wird bei dem Status eingeh&auml;ngt, mit dem die Tickets in die Umsetzung gehen: typischerweise &quot;genehmigt&quot;, ohne Genehmigungsphase der Status am Ende der Antragsphase. Sie legt nur Auftr&auml;ge f&uuml;r Antrags-Auftr&auml;ge an, deren Auftragstyp in diesem Status bereits Implementierungs-Auftr&auml;ge vorsieht. Mit Bereich Ticket l&auml;uft sie erst, wenn alle Antrags-Auftr&auml;ge des Tickets die Genehmigung durchlaufen haben, abgelehnte werden &uuml;bersprungen; mit Bereich Antrags-Auftrag l&auml;uft sie bei jedem genehmigten Antrags-Auftrag und legt die fehlenden Auftr&auml;ge an. Sie folgt den ger&auml;tespezifischen Einstellungen &quot;Umsetzung automatisch planen&quot;: f&uuml;r manuell geplante Gateways und Managements legt sie nichts an. Regel-Auftr&auml;ge (Zugriff, Regel &auml;ndern, Regel l&ouml;schen) brauchen zus&auml;tzlich &quot;Umsetzung f&uuml;r Regeln automatisch planen&quot; = Ja, Standard ist Nein. Im Antrag angegebene Ger&auml;te haben Vorrang vor dem Pfadanalyse-Algorithmus; wird kein Ziel gefunden, entsteht ein Auftrag ohne Gateway. Vorhandene Implementierungs-Auftr&auml;ge bleiben erhalten, ein Gateway oder Management mit vorhandenem Auftrag wird &uuml;bersprungen, es wird nie gel&ouml;scht. Sollen Zugriffs-Auftr&auml;ge vorher geb&uuml;ndelt werden, muss die Aktion &quot;Aufgaben b&uuml;ndeln&quot; im selben Status eine kleinere Reihenfolge haben. Als Button angeboten legt sie die Implementierungs-Auftr&auml;ge auch an, wenn die automatische Anlage aus ist oder das Ziel auf manuell steht; externes Ticketsystem bleibt ausgenommen. Antrags-Auftr&auml;ge, deren Management den Umsetzungsmodus externes Ticketsystem mit gew&auml;hltem System hat, bekommen keine Implementierungs-Auftr&auml;ge, da das externe Ticketsystem sie selbst plant: die Aktion bef&ouml;rdert sie, sobald sie genehmigt sind, auf den in der Aktion eingestellten Status (ohne Angabe der niedrigste Eingangsstatus der Implementierung; empfohlen ist derselbe Status, an dem &quot;Externe Anfragen erzeugen&quot; h&auml;ngt), damit sie das Ticket nicht in der Planung festhalten; jeder bef&ouml;rderte Antrags-Auftrag erh&auml;lt dazu einen Kommentar.');
+INSERT INTO txt VALUES ('H5502', 'English', 'Create implementation tasks: Creates the implementation tasks still missing for all open request tasks of the ticket. Only this action creates implementation tasks automatically. Attach it to the state in which tickets enter the implementation: typically &quot;approved&quot;, without approval phase the state ending the request phase. It only creates tasks for request tasks whose task type already needs implementation tasks in that state. With scope ticket it runs once all request tasks of the ticket have passed the approval, rejected ones are skipped; with scope request task it runs at every approved request task and creates the missing tasks. It follows the device specific settings &quot;Auto plan implementation&quot;: it creates nothing for gateways and managements planned manually. Rule tasks (access, modify rule, delete rule) additionally need &quot;Auto plan implementation for rules&quot; = Yes, the default is No. Devices entered in the request take precedence over the path analysis algorithm; if no target is found, one task without gateway is created. Existing implementation tasks are kept, a gateway or management that already has one is skipped, nothing is ever deleted. If access tasks should be bundled first, the action &quot;Bundle tasks&quot; has to have a lower sort order in the same state. Offered as a button, it creates the implementation tasks also where the automatic creation is off or the target is set to manual; external ticket system stays excluded. Request tasks whose management has the implementation mode external ticket system with a selected system get no implementation tasks, as the external ticket system plans them itself: once they are approved, the action promotes them to the state set in the action (if not set the lowest input state of the implementation; recommended is the state &quot;Create external requests&quot; is attached to), so that they do not hold the ticket in the planning; each promoted request task gets a comment.');
+INSERT INTO txt VALUES ('H5503', 'German',  'Externe Anfragen erzeugen: Startet die Umsetzung des Tickets; nur diese Aktion startet sie, der Rollout der Modellierung nicht mehr (von Hand nur noch Administratoren &uuml;ber das Neu-Ansto&szlig;en im Monitoring). Die Umsetzung l&auml;uft &uuml;ber externe Anfragen, die nacheinander abgearbeitet werden: geordnet nach Antrags-Auftrag und Implementierungs-Auftrag, h&ouml;chstens eine aktive Anfrage pro Ticket. Ein Antrags-Auftrag, dessen Management den Umsetzungsmodus externes Ticketsystem mit gew&auml;hltem System hat, wird als Ganzes an dieses System &uuml;bergeben. Sonst wird jeder Implementierungs-Auftrag, dessen Ziel-Management den Umsetzungsmodus automatisch hat, direkt auf die Firewall geschrieben; Regeln nach dem Umsetzungsmodus f&uuml;r Regeln ihres Gateways, derzeit nur f&uuml;r Check Point und eine neue Regel nur mit berechneter Position, sonst weist ein Alarm darauf hin. Platzhalter-Netzwerkareas der Modellierung werden dabei durch die beantragten Objekte ersetzt; gelingt das nicht eindeutig oder hat die Verbindung andere Sonderkonfigurationen (z.B. NAT), wird die Regel nicht geschrieben, sondern bleibt zur manuellen Umsetzung offen, und ein Alarm nennt den Grund. Was eine Person umsetzt, wartet die Umsetzung ab, damit kein sp&auml;terer Auftrag es &uuml;berholt: Implementierungs-Auftr&auml;ge mit Modus manuell, solche, die nicht geschrieben werden k&ouml;nnen (siehe oben), solche ohne Gateway oder Ziel und Antrags-Auftr&auml;ge ohne Implementierungs-Auftr&auml;ge; nur die &uuml;brigen Implementierungs-Auftr&auml;ge desselben Antrags-Auftrags werden vorher geschrieben. Gewartet wird mit einer externen Anfrage, die in ihren Variablen mit &quot;WaitForPerson&quot; markiert und im Monitoring der externen Anfragen sichtbar ist und in jedem Zyklus pr&uuml;ft, ob noch gewartet wird: ist der Auftrag erledigt oder wird er nach ge&auml;nderter Einstellung von FWO geschrieben, geht es weiter; wird er abgelehnt, werden die folgenden Auftr&auml;ge ebenfalls abgelehnt. Ebenso wird auf einen Antrags-Auftrag gewartet, der noch geplant wird. Auftr&auml;ge ohne Firewall-&Auml;nderung (generisch, neue Schnittstelle) werden nicht ber&uuml;cksichtigt. Hat ein Ziel den Modus externes Ticketsystem, setzt es niemand um; ein Alarm weist darauf hin. Bereits abgeschlossene Auftr&auml;ge, z.B. von Hand auf erledigt gesetzte, werden &uuml;bersprungen; erneutes Ausl&ouml;sen legt nichts doppelt an. Mit Bereich Antrags-Auftrag wird nur dieser Auftrag umgesetzt, geb&uuml;ndelte erst, wenn alle Auftr&auml;ge des B&uuml;ndels so weit sind. Die Aktion wird nach &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; eingeh&auml;ngt, im selben Status mit gr&ouml;&szlig;erer Reihenfolge oder in einem sp&auml;teren Status. Empfohlen ist der Endstatus der letzten aktiven Phase vor der Umsetzung, im Bereich Ticket: in der Standardkonfiguration &quot;Approved&quot;, mit Planungsphase &quot;Planned&quot;, mit Verifikationsphase &quot;Plan Verified&quot;. Denselben Status in &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; als Ziel f&uuml;r Antrags-Auftr&auml;ge an ein externes Ticketsystem einstellen; dann startet die Umsetzung erst, wenn alle Antrags-Auftr&auml;ge des Tickets so weit sind. Den Status &quot;To Implement&quot; erreichen Tickets mit den Standard-Statusmatrizen nicht: er eignet sich nur, wenn die &Uuml;berg&auml;nge dorthin und weiter in die Implementierung in den Statusmatrizen eingetragen sind, sonst wird nichts umgesetzt. Als Button am Ticket oder Antrags-Auftrag angeboten startet sie die Umsetzung wie am Status, z.B. am Ende der Planung; Auftr&auml;ge mit Ziel manuell schreibt sie dabei nur, wenn die Aktion so eingestellt ist (&quot;Implementierungs-Auftr&auml;ge mit Ziel manuell ebenfalls schreiben&quot;), dann endet auch ein Warten auf eine Person. Am Implementierungs-Auftrag schreibt sie nur diesen einen Auftrag, unabh&auml;ngig von der Reihenfolge; als Button angeboten auch mit Ziel manuell. Wartet die Umsetzung des Tickets gerade auf eine Person, beendet dieser Button das Warten, und nach dem Schreiben wird die Umsetzung beim ersten offenen Auftrag fortgesetzt; wird er abgelehnt, werden wie sonst auch die folgenden Auftr&auml;ge abgelehnt, und fortgesetzt wird nur mit offenen Auftr&auml;gen davor. Sonst folgt nichts weiter, und wird er abgelehnt, bleiben die folgenden Auftr&auml;ge unver&auml;ndert. W&uuml;rden mehrere Implementierungs-Auftr&auml;ge eines Antrags-Auftrags eine neue Regel in denselben Layer schreiben (z.B. Gateways mit gemeinsamer Policy), schreibt nur der mit der kleinsten Nummer die Regel, installiert auf den Gateways aller dieser Auftr&auml;ge; die anderen schreiben nichts und &uuml;bernehmen sein Ergebnis, sobald sie an der Reihe sind. Ein von Hand erledigter Auftrag nimmt daran nicht teil, dann schreibt der n&auml;chste offene die Regel f&uuml;r die &uuml;brigen. Ein danach hinzugekommener Auftrag schreibt seine eigene Regel. Wird ein Auftrag abgelehnt, endet die Umsetzung des Tickets: die noch offenen Implementierungs-Auftr&auml;ge desselben Antrags-Auftrags und die folgenden Antrags-Auftr&auml;ge samt ihrer offenen Implementierungs-Auftr&auml;ge werden ebenfalls abgelehnt, jeweils mit dem Grund in der Historie. Ein Implementierungs-Auftrag mit Gateway gilt f&uuml;r das Management des Gateways; passt ein gespeichertes Management nicht dazu oder ist das Gateway unbekannt, wird er nicht geschrieben und ein Alarm weist darauf hin.');
+INSERT INTO txt VALUES ('H5503', 'English', 'Create external requests: Starts implementing the ticket; only this action starts it, the rollout of the modelling no longer does (by hand only administrators via the reinit in the monitoring). The ticket is implemented through external requests processed one after another: ordered by request task and implementation task, at most one active request per ticket. A request task whose management has the implementation mode external ticket system with a selected system is handed to that system as a whole. Otherwise every implementation task whose target management has the implementation mode automatic is written directly to the firewall; rules along the implementation mode for rules of their gateway, currently for Check Point only and a new rule only with its calculated position, otherwise an alert points this out. Placeholder network areas of the modelling are replaced by the requested objects; if this is not unambiguous or the connection has other extra configurations (e.g. NAT), the rule is not written but left open for manual implementation, and an alert names the reason. The implementation waits for whatever a person implements, so that no later task overtakes it: implementation tasks with mode manual, those that cannot be written (see above), those without gateway or target, and request tasks without implementation tasks; only the other implementation tasks of the same request task are written before. It waits with an external request marked with &quot;WaitForPerson&quot; in its variables, shown in the monitoring of the external requests, which checks in every cycle whether it still waits: once the task is done, or written by FWO after a changed setting, it continues; if the task is rejected, the following tasks are rejected as well. It also waits for a request task that is still being planned. Tasks without firewall change (generic, new interface) are not considered. If a target has the mode external ticket system, nobody implements it; an alert points this out. Tasks already finished, e.g. set to done by hand, are skipped; triggering the action again creates nothing twice. With scope request task only this task is implemented, bundled tasks once every task of the bundle has reached the state. Attach the action after &quot;Create implementation tasks&quot;, in the same state with a higher sort order or in a later state. The recommended state is the end state of the last active phase before the implementation, in the scope ticket: &quot;Approved&quot; in the default configuration, &quot;Planned&quot; with planning phase, &quot;Plan Verified&quot; with verification phase. Set the same state in &quot;Create implementation tasks&quot; as target for request tasks of an external ticket system; the implementation then only starts once all request tasks of the ticket have got that far. Tickets do not reach the state &quot;To Implement&quot; with the default state matrices: it only suits if the transitions to it and on into the implementation are added to the state matrices, otherwise nothing is implemented. Offered as a button on a ticket or request task, it starts the implementation like the state does, e.g. at the end of the planning; it only writes tasks on targets set to manual if the action is set to do so (&quot;Also write implementation tasks on targets set to manual&quot;), which also ends a wait for a person. On an implementation task it writes only this one task, regardless of the order; offered as a button also on a target set to manual. If the implementation of the ticket waits for a person, this button ends the wait, and after the write the implementation continues at the first open task; if the write is rejected, the following tasks are rejected as usual, and only open tasks before it are continued with. Otherwise nothing follows, and if it is rejected, the following tasks stay unchanged. If several implementation tasks of one request task would write a new rule to the same layer (e.g. gateways sharing a policy), only the one with the lowest number writes the rule, installed on the gateways of all of these tasks; the others write nothing and take over its result once it is their turn. A task finished by hand does not take part; then the next open one writes the rule for the others. A task added afterwards writes a rule of its own. If a task is rejected, implementing the ticket ends: the still open implementation tasks of the same request task and the following request tasks with their open implementation tasks are rejected as well, each with the reason in its history. An implementation task with a gateway targets the management of the gateway; if a stored management does not match it or the gateway is unknown, the task is not written and an alert points this out.');
+INSERT INTO txt VALUES ('H5504', 'German',  'Implementierungs-Auftr&auml;ge mit Ziel manuell ebenfalls schreiben: nur f&uuml;r &quot;Externe Anfragen erzeugen&quot; als Button am Ticket oder Antrags-Auftrag. Ja = die Person, die den Button dr&uuml;ckt, entscheidet: im Bereich des Buttons (Ticket bzw. Antrags-Auftrag mit B&uuml;ndel) werden auch Implementierungs-Auftr&auml;ge mit Ziel manuell auf die Firewall geschrieben, und ein Warten auf eine Person endet; diese Freigabe gilt, bis der Bereich abgearbeitet ist. Nein (Standard) = der Button startet die Umsetzung wie ein Status, z.B. am Ende der Planung, und auf Auftr&auml;ge mit Ziel manuell wird gewartet. Am Status und am Implementierungs-Auftrag wird die Einstellung nicht angeboten: ein Status schreibt Ziele mit manuell nie, der Button am Implementierungs-Auftrag schreibt seinen Auftrag immer.');
+INSERT INTO txt VALUES ('H5504', 'English', 'Also write implementation tasks on targets set to manual: only for &quot;Create external requests&quot; as a button on a ticket or request task. Yes = the person pressing the button decides: within the scope of the button (ticket, or request task with its bundle) implementation tasks on targets set to manual are written to the firewall as well, and a wait for a person ends; this release lasts until the scope is done. No (default) = the button starts the implementation like a state does, e.g. at the end of the planning, and tasks on targets set to manual are waited for. The setting is not offered on a state or an implementation task: a state never writes manual targets, the button on an implementation task always writes its task.');
 INSERT INTO txt VALUES ('H5511', 'German',  'Allgemeine Parameter f&uuml;r alle Aktionstypen: Hier wird definiert, unter welchen Bedingungen eine Aktion ausgel&ouml;st werden soll.');
 INSERT INTO txt VALUES ('H5511', 'English', 'General parameters for all action types: Here it can be defined, under which conditions an action should be performed.');
 INSERT INTO txt VALUES ('H5512', 'German',  'Name: Der Name, unter dem die Aktion den Status zugeordnet wird (da intern eine Id verarbeitet wird, sind auch doppelt vergebene Namen m&ouml;glich).');
 INSERT INTO txt VALUES ('H5512', 'English', 'Name: The name to be found in the state assignment (as internally the Id is processed, duplicate names are possible).');
-INSERT INTO txt VALUES ('H5513', 'German',  'Ereignis: Es wird zwischen drei Ereignistypen unterschieden: Bei "Beim Erreichen" wird die Aktion beim Erreichen, bei "Beim Verlassen" beim Verlassen des zugeordneten Status ausgel&ouml;st.
+INSERT INTO txt VALUES ('H5513', 'German',  'Ereignis: Es wird zwischen folgenden Ereignistypen unterschieden: Bei "Beim Erreichen" wird die Aktion beim Erreichen, bei "Beim Verlassen" beim Verlassen des zugeordneten Status ausgel&ouml;st.
+    Bei "Solange gesetzt" f&uuml;hrt die Middleware die Aktion im Intervall der Aktionen "Solange gesetzt" wiederholt f&uuml;r jedes Ticket aus, das sich in dem zugeordneten Status befindet. Gedacht ist dies f&uuml;r eine Weiterleitung, die auf etwas wartet, z.B. die bedingte Weiterleitung mit Rollout-Pr&uuml;fung. Das Ereignis steht daher nur f&uuml;r den Aktionstyp "Autom. Weiterleitung" (fester oder bedingter Zielstatus) mit dem Geltungsbereich Ticket zur Verf&uuml;gung; andere Aktionstypen w&uuml;rden bei jedem Durchlauf erneut z.B. Emails versenden oder Daten schreiben. Wird es gew&auml;hlt, solange noch kein Geltungsbereich festgelegt ist, wird der Geltungsbereich Ticket gesetzt; solange es gew&auml;hlt ist, kann nur der Geltungsbereich Ticket ausgew&auml;hlt werden. F&uuml;r die automatische Weiterleitung wird dabei keine Best&auml;tigung per UI-Meldung angeboten, da kein Benutzer beteiligt ist.
     Bei "Schaltfl&auml;che anbieten" wird eine Schaltfl&auml;che zur manuellen Ausf&uuml;hrung in dem ausgew&auml;hlten Objekttyp eingeblendet, solange der zugeordnete Status besteht. In diesem Fall ist auch der auf der Schaltfl&auml;che erscheinende Text auszuf&uuml;llen.
     F&uuml;r den Objekttyp Genehmigung ist die Einblendung von Schaltfl&auml;chen (noch) nicht vorgesehen.
 ');
-INSERT INTO txt VALUES ('H5513', 'English', 'Event: It has to be distinguished between three event types:  For "On set" the action is performed, if the target state is reached, for "On leave", if this state is left.
+INSERT INTO txt VALUES ('H5513', 'English', 'Event: It has to be distinguished between the following event types:  For "On set" the action is performed, if the target state is reached, for "On leave", if this state is left.
+    With "While set" the middleware performs the action repeatedly in the interval of the "While set" actions for every ticket in the assigned state. It is intended for a forward that waits for something, e.g. the conditional forward with rollout check. The event is therefore only available for the action type "Auto-forward" (fixed or conditional target state) with scope Ticket; other action types would e.g. send emails or write data again on every run. Selecting it while no scope is chosen yet sets the scope Ticket; while it is selected, only the scope Ticket can be chosen. For the auto-forward no confirmation via UI message is offered then, as no user is involved.
     With "Offer button" a button for manual execution is displayed in the selected object type as long as it is in the assigned state. In this case also the text for the button has to be filled.
     For approval objects the display of buttons is not provided (yet).
 ');
@@ -7133,9 +8301,11 @@ INSERT INTO txt VALUES ('H5514', 'German',  'Phase: Hier kann die Aktion f&uuml;
 INSERT INTO txt VALUES ('H5514', 'English', 'Phase: Here the action can be permitted for all phases or restricted on a selected phase.');
 INSERT INTO txt VALUES ('H5515', 'German',  'Geltungsbereich: Hier wird festgelegt, auf welchen Objekttyp (Ticket, fachlicher Auftrag, Implementierungs-Auftrag, Genehmigung) sich die Aktion bezieht.
     F&uuml;r Request Task oder Implementation Task kann in einer weiteren Auswahl der zu ber&uuml;cksichtigende Tasktyp eingeschr&auml;nkt werden.
+    Bei dem Ereignis "Solange gesetzt" ist nur der Geltungsbereich Ticket m&ouml;glich.
 ');
 INSERT INTO txt VALUES ('H5515', 'English', 'Scope: Here it can be defined, to which object type (Ticket, Request Task, Implementation Task, Approval) the action should reference.
     For Request Task or Implementation Task the considered task type can be restricted in a further selection field.
+    With the event "While set" only the scope Ticket is possible.
 ');
 INSERT INTO txt VALUES ('H5521', 'German',  'Spezifische Parameter je nach ausgew&auml;hltem Aktionstyp: Hier wird definiert, was bei der Aktion passieren soll.');
 INSERT INTO txt VALUES ('H5521', 'English', 'Specific parameters depending on selected action type: Here can be defined, what should happen in the action.');
@@ -7167,15 +8337,23 @@ INSERT INTO txt VALUES ('H5527', 'German',  'Email verschicken: Es kann zwischen
 INSERT INTO txt VALUES ('H5527', 'English', 'Send Email: There are different options for the direct recipients and optionally for the recipients in Cc to be chosen.
     Furtheron subject and body of the email message have to be defined here. Attached Content defines which workflow content is included in the email: as a file for layouts with attachments, or in place of the @@CONTENT@@ placeholder for layouts without attachments.
 ');
-INSERT INTO txt VALUES ('H5528', 'German',  'Bedingt: W&auml;hlt einen Pr&uuml;faufruf aus. Fuer "Policy-Pr&uuml;fung" wird eine Mehrfachauswahl der verfuegbaren Policies angeboten.
-    Optional kann ein Label gesetzt werden; dann wird dieses mit dem Pr&uuml;fergebnis "true" oder "false" in den AdditionalInfo der gepr&uuml;ften Request Tasks gespeichert.
-    Gepr&uuml;ft werden nur die in den Request Tasks des aufrufenden Tickets angeforderten Regeln. Der Status "Falls konform" wird nur verwendet, wenn alle ausgew&auml;hlten Policies ohne Verstoss pr&uuml;fen.
-    Andernfalls wird "Falls nicht konform" verwendet.
+INSERT INTO txt VALUES ('H5528', 'German',  'Bedingt: W&auml;hlt einen Pr&uuml;faufruf aus: "Policy-Pr&uuml;fung" oder "Rollout-Pr&uuml;fung". Fuer "Policy-Pr&uuml;fung" wird eine Mehrfachauswahl der verfuegbaren Policies angeboten.
+    Optional kann ein Label gesetzt werden; dann wird dieses mit dem Pr&uuml;fergebnis "true" oder "false" des jeweiligen Request Tasks in dessen AdditionalInfo gespeichert.
+    Bei der Policy-Pr&uuml;fung werden die in den Request Tasks angeforderten Regeln gegen die ausgew&auml;hlten Policies gepr&uuml;ft; die &uuml;brigen Request Tasks des Tickets liefern die angeforderten Gruppen und Objekte.
+    Welche Request Tasks entscheiden, h&auml;ngt vom Geltungsbereich der Aktion ab: Beim Ticket entscheiden alle Zugriffs-Tasks des Tickets. Beim fachlichen Auftrag, der Genehmigung und dem Implementierungs-Auftrag entscheidet der zugeh&ouml;rige fachliche Auftrag zusammen mit den mit ihm geb&uuml;ndelten Auftr&auml;gen, da ein B&uuml;ndel gemeinsam weitergeleitet wird.
+    Beim fachlichen Auftrag, der Genehmigung und dem Implementierungs-Auftrag gelten Request Tasks, die keine Regel anfordern (Gruppen, Objekte, L&ouml;schungen, neue Schnittstellen), als konform. Generische Tasks und angeforderte Regeln ohne Quelle, Ziel oder Dienst k&ouml;nnen nicht gepr&uuml;ft werden und gelten als nicht konform. Der Status "Falls konform" wird nur verwendet, wenn alle entscheidenden Request Tasks die ausgew&auml;hlten Policies ohne Verstoss erf&uuml;llen.
+    Andernfalls wird "Falls nicht konform" verwendet, oder der Status bei Fehler, wenn eine Fehlerbedingung zutrifft.
+    Als Zielstatus kann auch "Im Status bleiben" gew&auml;hlt werden: Das Objekt bleibt dann im aktuellen Status, z.B. um die Pr&uuml;fung mit dem Ereignis "Solange gesetzt" sp&auml;ter zu wiederholen. Ein Zielstatus gleich dem aktuellen Status wirkt ebenso.
+    Der Zielstatus "Automatisch" wird bei der bedingten Weiterleitung nicht unterst&uuml;tzt: Mit ihm gespeicherte Aktionen lassen das Objekt im aktuellen Status und schreiben eine Warnung ins Log.
 ');
-INSERT INTO txt VALUES ('H5528', 'English', 'Conditional: Select a check to execute. For "Policy Check", a multiselect of the available policies is shown.
-    You can optionally set a label; if set, that label is stored with the check result "true" or "false" in the AdditionalInfo of the checked request tasks. 
-    Only the rules requested in the request tasks of the calling ticket are checked. The "If compliant state" target is used only if all selected policies pass without violations.
-    Otherwise, the "If not compliant state" target is used.
+INSERT INTO txt VALUES ('H5528', 'English', 'Conditional: Select a check to execute: "Policy Check" or "Rollout Check". For "Policy Check", a multiselect of the available policies is shown.
+    You can optionally set a label; if set, that label is stored with the check result "true" or "false" of each checked request task in its AdditionalInfo.
+    For the policy check, the rules requested in the request tasks are checked against the selected policies; the other request tasks of the ticket provide the requested groups and objects.
+    Which request tasks decide depends on the scope of the action: for the ticket, all access tasks of the ticket decide. For the request task, the approval and the implementation task, the related request task decides together with the request tasks bundled with it, as a bundle is forwarded as a whole.
+    For the request task, the approval and the implementation task, request tasks that request no rule (groups, objects, deletions, new interfaces) count as compliant. Generic tasks and requested rules without source, destination or service cannot be checked and count as not compliant. The "If compliant state" target is used only if all deciding request tasks pass the selected policies without violations.
+    Otherwise, the "If not compliant state" target is used, or the error state if an error condition applies.
+    "Remain in state" can be selected as target as well: the object then stays in its current state, e.g. to repeat the check later with the event "While set". A target equal to the current state has the same effect.
+    The target "Automatic" is not supported by the conditional auto-forward: actions saved with it keep the object in its current state and write a warning to the log.
 ');
 INSERT INTO txt VALUES ('H5529', 'German',  'Modellierung aktualisieren: Hier kann einer der unter Modellierungseinstellungen definierten Integrationsstatus ausgew&auml;hlt werden. Der Wert "Keine(r/s)" bedeutet, dass kein Modellierungsstatus gesetzt wird.');
 INSERT INTO txt VALUES ('H5529', 'English', 'Update Modelling: Select one of the integration states defined in the modelling settings. The value "None" means that no modelling state is set.');
@@ -7197,24 +8375,43 @@ INSERT INTO txt VALUES ('H5532', 'German',  'Externe Status: Um interne Status &
 INSERT INTO txt VALUES ('H5532', 'English', 'External States: To be used by actions, internal states have to be assigned to predefined externally visible states.');
 INSERT INTO txt VALUES ('H5533', 'German',  'Die Statusverwaltung trennt jetzt statische externe Status von manuell angelegten externen Status. Beide werden weiterhin in derselben Zuordnungstabelle gespeichert.');
 INSERT INTO txt VALUES ('H5533', 'English', 'The state editor now separates static external states from manually created external states. Both are still stored in the same mapping table.');
+INSERT INTO txt VALUES ('H5533a', 'German', 'Ein statischer externer Status kann h&ouml;chstens einem internen Status zugeordnet werden, da die Middleware ihn in genau diesen Status &uuml;bersetzt. Ein manueller externer Status kann mehreren internen Status zugeordnet werden; er benennt diese Status nur nach aussen, z.B. im Status eines Tickets &uuml;ber die REST-API.');
+INSERT INTO txt VALUES ('H5533a', 'English', 'A static external state can be assigned to at most one internal state, as the middleware translates it into exactly this state. A manual external state can be assigned to several internal states; it only names these states externally, e.g. in the state of a ticket through the REST API.');
+INSERT INTO txt VALUES ('H5533b', 'German',  'Reihenfolge der Aktionen: Die Aktionen eines Status laufen in der angezeigten Reihenfolge (Sortierung). &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; muss vor &quot;Externe Anfragen erzeugen&quot; stehen, sonst findet diese noch keine Implementierungs-Auftr&auml;ge und schreibt nichts auf die Firewall. Ein Status mit falscher Reihenfolge wird oben auf der Seite und im Bearbeitungsdialog mit einer Warnung angezeigt.');
+INSERT INTO txt VALUES ('H5533b', 'English', 'Order of actions: the actions of a state run in the order shown (sort order). &quot;Create implementation tasks&quot; has to come before &quot;Create external requests&quot;, otherwise the latter finds no implementation tasks yet and writes nothing to the firewall. A state with the wrong order is shown with a warning at the top of the page and in the edit dialog.');
 INSERT INTO txt VALUES ('H5534', 'German',  'Aktualisierung per UI-Meldung best&auml;tigen: Nach erfolgreicher Aktualisierung zeigt die Aktion eine UI-Meldung mit der Anzahl aktualisierter Modellierungsobjekte an.');
 INSERT INTO txt VALUES ('H5534', 'English', 'Confirm modelling update via UI message: After a successful update, the action shows a UI message with the number of updated modelling objects.');
 INSERT INTO txt VALUES ('H5535', 'German',  'Aufgaben b&uuml;ndeln: Der Typ "2 von 3" vergleicht die drei Teile eines Zugriffs-Auftrags: Quellen, Ziele und Dienste. Stimmen zwei dieser drei Teile bei mehreren fachlichen Auftr&auml;gen &uuml;berein, erhalten diese Auftr&auml;ge dieselbe B&uuml;ndel-ID in den AdditionalInfo und k&ouml;nnen anschliessend gemeinsam verarbeitet werden.');
 INSERT INTO txt VALUES ('H5535', 'English', 'Bundle tasks: The type "2 out of 3" compares the three parts of an access request task: sources, destinations, and services. If two of these three parts match across several request tasks, the tasks receive the same bundle id in AdditionalInfo and can be processed together afterwards.');
 INSERT INTO txt VALUES ('H5536', 'German',  'Flow-Erzeugung per UI-Meldung best&auml;tigen: Nach der Flow-Erzeugung zeigt die Aktion eine UI-Meldung an. Bei Fehlern verweist die Meldung auf das Workflow-Log mit Details zu nicht aufl&ouml;sbaren Objekten oder Diensten.');
 INSERT INTO txt VALUES ('H5536', 'English', 'Confirm flow creation via UI message: After flow creation, the action shows a UI message. For failures, the message points to the workflow log with details about unresolved objects or services.');
-INSERT INTO txt VALUES ('H5537', 'German',  'Saubere Zonen: Wenn aktiviert, werden Aufgaben nur geb&uuml;ndelt, wenn ihre Quell- und Zielobjekte anhand der ausgew&auml;hlten Policy-Matrix jeweils denselben Netzwerkzonen zugeordnet werden k&ouml;nnen. Ohne ausgew&auml;hlte Policy oder ohne Matrix in der Policy wird keine saubere Zonen&uuml;bereinstimmung angenommen.');
-INSERT INTO txt VALUES ('H5537', 'English', 'Clean zones: When enabled, tasks are bundled only if their source and destination objects can be mapped to the same network zones using the selected policy matrix. Without a selected policy or without a matrix in the policy, no clean zone match is assumed.');
+INSERT INTO txt VALUES ('H5537', 'German',  'Saubere Zonen: Wenn aktiviert, werden Aufgaben nur geb&uuml;ndelt, wenn ihre Quell- und Zielobjekte anhand der designierten Zonenmatrix (Einstellungen > Netzwerkmatrix) jeweils denselben Netzwerkzonen zugeordnet werden k&ouml;nnen. Das sind dieselben Zonen, die die Auftragslisten anzeigen. Gruppen ohne eigene Adresse (z.B. bereits bestehende App-Rollen oder Netzbereiche) z&auml;hlen mit den Zonen ihrer Mitglieder; Gruppen, die nicht im Ticket beantragt sind, werden dazu &uuml;ber den Flow-Katalog aufgel&ouml;st und m&uuml;ssen dort im Antragsmodul sichtbar sein. Die Option kann nur gew&auml;hlt werden, wenn eine designierte Zonenmatrix gesetzt ist. Ohne diese Matrix wird keine saubere Zonen&uuml;bereinstimmung angenommen und keine Aufgabe geb&uuml;ndelt.');
+INSERT INTO txt VALUES ('H5537', 'English', 'Clean zones: When enabled, tasks are bundled only if their source and destination objects can be mapped to the same network zones using the designated zone matrix (Settings > Network Matrix). These are the same zones the task lists show. Groups without an address of their own (e.g. app roles or network areas that already exist) count with the zones of their members; groups not requested in the ticket are resolved through the Flow catalog for this and must be visible in the request module there. The option can only be selected while a designated zone matrix is set. Without that matrix no clean zone match is assumed and no task is bundled.');
 INSERT INTO txt VALUES ('H5538', 'German',  'Die Aktions&uuml;bersicht zeigt zus&auml;tzlich an, in wie vielen Status die jeweilige Aktion verwendet wird. Der Bearbeitungsdialog ist in die Bereiche "Allgemein", "Aktion spezifisch" und "Verwendende Status" gegliedert; dort werden die zugeordneten Status aufgelistet und k&ouml;nnen direkt hinzugef&uuml;gt oder entfernt werden.');
 INSERT INTO txt VALUES ('H5538', 'English', 'The action overview additionally shows how many states use each action. The edit dialog is split into "General", "Action specific", and "Using states"; the linked states are listed there and can be added or removed directly.');
-INSERT INTO txt VALUES ('H5539', 'German',  'Request Tasks nach Task-Typ b&uuml;ndeln: Wenn aktiviert und Beantragte Verbindungen als angeh&auml;ngter Inhalt gew&auml;hlt ist, enth&auml;lt die Email alle passenden Request Tasks desselben Task-Typs. Eine automatische Einmal-Ausl&ouml;sung pro Task-Typ erfolgt nur, wenn der Workflow die Email-Aktionen gesammelt ausf&uuml;hrt, aktuell im Internal-Work-OnSet-Ablauf. In anderen Abl&auml;ufen beeinflusst die Option den Email-Inhalt, aber nicht zwingend die Anzahl der ausgel&ouml;sten Statusaktionen.');
-INSERT INTO txt VALUES ('H5539', 'English', 'Bundle request tasks by task type: If enabled and Requested Connections is selected as attached content, the email contains all matching request tasks of the same task type. Automatic single delivery per task type is only applied when the workflow executes email actions through a collector, currently in the Internal Work OnSet flow. In other flows, the option affects the email content but does not necessarily reduce the number of triggered state actions.');
+INSERT INTO txt VALUES ('H5539', 'German',  'Request Tasks nach Task-Typ b&uuml;ndeln: Wenn aktiviert und Beantragte Verbindungen als angeh&auml;ngter Inhalt gew&auml;hlt ist, enth&auml;lt die Email alle passenden Request Tasks desselben Task-Typs. Eine automatische Einmal-Ausl&ouml;sung pro Task-Typ erfolgt nur, wenn der Workflow die Email-Aktionen gesammelt ausf&uuml;hrt, d.h. wenn ein Ticket zusammen mit seinen Request Tasks bef&ouml;rdert wird. In anderen Abl&auml;ufen beeinflusst die Option den Email-Inhalt, aber nicht zwingend die Anzahl der ausgel&ouml;sten Statusaktionen.');
+INSERT INTO txt VALUES ('H5539', 'English', 'Bundle request tasks by task type: If enabled and Requested Connections is selected as attached content, the email contains all matching request tasks of the same task type. Automatic single delivery per task type is only applied when the workflow executes email actions through a collector, i.e. when a ticket is promoted together with its request tasks. In other flows, the option affects the email content but does not necessarily reduce the number of triggered state actions.');
+INSERT INTO txt VALUES ('H5540', 'German',  'Antrags-Auftr&auml;ge an externes Ticketsystem bef&ouml;rdern auf: Antrags-Auftr&auml;ge, deren Management den Umsetzungsmodus externes Ticketsystem mit gew&auml;hltem System hat, bekommen keine Implementierungs-Auftr&auml;ge, da das externe Ticketsystem sie selbst plant. Die Aktion setzt sie nach der Genehmigung auf diesen Status, damit sie das Ticket nicht in der Planung festhalten. Empfohlen ist der Status, an dem &quot;Externe Anfragen erzeugen&quot; h&auml;ngt: der Endstatus der letzten aktiven Phase vor der Implementierung, z.B. &quot;Approved&quot;, mit Planungsphase &quot;Planned&quot;. Ohne Angabe gilt der niedrigste Eingangsstatus der Implementierung aus der Statusmatrix des Antrags-Auftrags; liegt dieser unter dem Endstatus einer aktiven Planung oder Pr&uuml;fung, weist das Speichern darauf hin, und der Status muss hier eingestellt werden. Der Status darf weder unter dem niedrigsten Eingangsstatus der Implementierung noch unter dem Endstatus einer aktiven Planung oder Pr&uuml;fung liegen. Ohne solche Antrags-Auftr&auml;ge hat die Einstellung keine Wirkung.');
+INSERT INTO txt VALUES ('H5540', 'English', 'Promote request tasks of an external ticket system to: Request tasks whose management has the implementation mode external ticket system with a selected system get no implementation tasks, as the external ticket system plans them itself. After the approval the action sets them to this state, so that they do not hold the ticket in the planning. Recommended is the state &quot;Create external requests&quot; is attached to: the end state of the last active phase before the implementation, e.g. &quot;Approved&quot;, with planning phase &quot;Planned&quot;. If not set, the lowest input state of the implementation in the state matrix of the request task applies; if it is below the end state of an active planning or verification phase, saving points this out and the state has to be set here. The state must neither be below the lowest input state of the implementation nor below the end state of an active planning or verification phase. Without such request tasks the setting has no effect.');
+INSERT INTO txt VALUES ('H5540a', 'German',  'Rollout-Pr&uuml;fung: Pr&uuml;ft, ob jedes in den Implementierungs-Auftr&auml;gen (bzw. im fachlichen Auftrag ohne Implementierungs-Auftr&auml;ge) des Tickets betroffene Management von einem Import erfolgreich importiert wurde, der nach Abschluss der Implementierung (sp&auml;testes Ende der Implementierungs-Auftr&auml;ge) gestartet ist. Untergeordnete Managements gelten mit dem Import ihres &uuml;bergeordneten Managements als importiert.
+    Typischerweise wird die Aktion (Geltungsbereich Ticket, Ereignis "Solange gesetzt") dem Status zugeordnet, der "alle Implementierungen erledigt" bedeutet, z.B. "Implementiert". Liegen alle Importe vor, wird das Ticket in den Status "Falls importiert" verschoben. F&uuml;r "Falls nicht importiert" wird "Im Status bleiben" gew&auml;hlt, damit bis zum n&auml;chsten Lauf gewartet wird. Ein Status bei Fehler mit Zeit&uuml;berschreitung (sollte mindestens zwei Import-Intervalle abdecken) begrenzt das Warten: Fehlen nach Ablauf der Zeit noch Importe, wird das Ticket in den Status bei Fehler verschoben.
+    Beim Verschieben wird das Ergebnis als Kommentar am Ticket festgehalten. Benachrichtigungen und Alarme werden als Aktionen ("Email verschicken", "Alarm ausl&ouml;sen") der Zielstatus eingerichtet.');
+INSERT INTO txt VALUES ('H5540a', 'English', 'Rollout check: Checks whether every management affected by the implementation tasks of the ticket (resp. by the request task if it has no implementation tasks) has been imported successfully by an import started after the implementation was completed (latest end of the implementation tasks). Sub-managements count as imported with the import of their super management.
+    Typically the action (scope ticket, event "While set") is attached to the state meaning "all implementations done", e.g. "Implemented". If all imports are found, the ticket is moved into the "If imported state". For "If not imported state" select "Remain in state", so that the check waits for the next run. An error state with a timeout (should cover at least two import intervals) limits the waiting time: if imports are still missing when the time is up, the ticket is moved into the error state.
+    When the ticket is moved, the result is recorded as a ticket comment. Notifications and alerts are set up as actions ("Send email", "Set alert") of the target states.');
+INSERT INTO txt VALUES ('H5540b', 'German',  'Status bei Fehler und Fehlerbedingungen: Ist ein Status bei Fehler gesetzt, werden die Fehlerbedingungen gepr&uuml;ft, wenn die Pr&uuml;fung nicht bestanden ist. Trifft eine zu, wird das Objekt in den Status bei Fehler statt in den Status "Falls nicht konform" bzw. "Falls nicht importiert" verschoben. Eine bestandene Pr&uuml;fung f&uuml;hrt immer in den Status "Falls konform" bzw. "Falls importiert", auch nach einer Zeit&uuml;berschreitung.
+    Aktuell gibt es die Bedingung Zeit&uuml;berschreitung: Das Objekt ist l&auml;nger als die angegebenen Minuten im aktuellen Status. Die Zeit wird ab dem von der Middleware aufgezeichneten Statuswechsel gemessen; ohne aufgezeichneten Wechsel in den aktuellen Status greift die Zeit&uuml;berschreitung nicht. Die Zeit&uuml;berschreitung wird zusammen mit dem Ergebnis der Pr&uuml;fung (z.B. den noch fehlenden Managements) als Kommentar am Ticket festgehalten.');
+INSERT INTO txt VALUES ('H5540b', 'English', 'Error state and error conditions: If an error state is set, the error conditions are checked when the check has not passed. If one of them applies, the object is moved into the error state instead of the "If not compliant state" resp. "If not imported state". A passed check always leads to the "If compliant state" resp. "If imported state", even after a timeout.
+    Currently there is the condition timeout: the object has been in its current state for longer than the given minutes. The time is measured from the state change recorded by the middleware; without a recorded change into the current state the timeout does not apply. The timeout is recorded as a ticket comment together with the result of the check (e.g. the managements still missing).');
+INSERT INTO txt VALUES ('H5540c', 'German',  'Intervall der Aktionen "Solange gesetzt" (in Minuten): legt fest, wie oft die Middleware die Aktionen mit dem Ereignis "Solange gesetzt" ausf&uuml;hrt (Standard 10). Mit 0 werden diese Aktionen nicht ausgef&uuml;hrt.');
+INSERT INTO txt VALUES ('H5540c', 'English', 'Interval of "While set" actions (in minutes): defines how often the middleware performs the actions with the event "While set" (default 10). With 0 these actions are not performed.');
 INSERT INTO txt VALUES ('H5541', 'German',  'In der Status-Matrix werden die verarbeitbaren Status pro Phase und Tasktyp festgelegt.
     Es gibt eine Master-Matrix, welche die Eigenschaften auf Ticket-Ebene beschreibt, sowie und f&uuml;r jeden Tasktyp separate Matrizen.
     Oberhalb der Konfigurationsauswahl k&ouml;nnen Sichtbarkeitsgruppen und &Uuml;bergangsgruppen bearbeitet sowie neue leere Konfigurationen oder Kopien einer ausgew&auml;hlten Konfiguration angelegt werden. Nur inaktive Konfigurationen k&ouml;nnen gel&ouml;scht werden; nicht mehr verwendete Phasenmatrizen werden dabei ebenfalls entfernt. Mitglieder von Sichtbarkeitsgruppen k&ouml;nnen als DN eingegeben oder &uuml;ber die Benutzer- und Gruppensuche ausgew&auml;hlt werden. Beim L&ouml;schen einer Sichtbarkeitsgruppe wird ihre Zuordnung zu &Uuml;bergangsgruppen entfernt. Beim L&ouml;schen einer &Uuml;bergangsgruppe werden auch ihre &Uuml;berg&auml;nge und Phasenzuordnungen gel&ouml;scht. Genau eine Konfiguration ist aktiv und wird zur Laufzeit verwendet.
     In der Installation sind diese Matrizen bereits vorbelegt, sie k&ouml;nnen aber nahezu beliebig &uuml;berschrieben werden.
     Die "Speichern"-Schaltfl&auml;che erscheint nur bei ungespeicherten &Auml;nderungen an Phasen, Sonderstatus oder abgeleiteten Status. Vor dem Wechsel der Konfiguration, des Tasktyps oder der Seite wird vor dem Verwerfen solcher &Auml;nderungen gewarnt. &Uuml;bergangsgruppen werden separat und sofort gespeichert.
-    Konfigurationen k&ouml;nnen als versionsbehaftete JSON-Pakete exportiert und als neue inaktive Konfigurationen importiert werden. Das Paket enth&auml;lt alle Phasenmatrizen und verwendeten &Uuml;bergangsgruppen. Sichtbarkeitsgruppen einschliesslich ihrer Mitglied-DNs sind optional und standardm&auml;ssig nicht enthalten; dann werden auch ihre Zuordnungen und Exklusivkennzeichen aus den exportierten &Uuml;bergangsgruppen entfernt. Beim Import werden gleichnamige Gruppen nur wiederverwendet, wenn ihre Definition vollst&auml;ndig &uuml;bereinstimmt; abweichende Definitionen brechen den Import ab. Die im Paket verwendeten Status-IDs m&uuml;ssen im Zielsystem vorhanden sein.
+    Beim Export k&ouml;nnen einzelne Phasen und ein eigener Dateiname ausgew&auml;hlt werden. Das Paket enth&auml;lt die verwendeten Status mit ID, Namen und Automatik-Eigenschaft; fehlende Status werden beim Import angelegt, vorhandene Status nicht &uuml;berschrieben. Der Import kann eine neue Konfiguration anlegen oder eine bestehende erweitern.
+    Konfigurationen k&ouml;nnen als versionsbehaftete JSON-Pakete exportiert und als neue inaktive Konfigurationen importiert werden. Das Paket enth&auml;lt alle ausgew&auml;hlten Phasenmatrizen, verwendeten &Uuml;bergangsgruppen sowie die verwendeten Status mit ID, Namen und Automatik-Eigenschaft. Fehlende Status werden im Zielsystem angelegt, vorhandene Status werden nicht &uuml;berschrieben. Sichtbarkeitsgruppen einschliesslich ihrer Mitglied-DNs sind optional und standardm&auml;&szlig;ig nicht enthalten; dann werden auch ihre Zuordnungen und Exklusivkennzeichen aus den exportierten &Uuml;bergangsgruppen entfernt. Beim Import werden gleichnamige Gruppen nur wiederverwendet, wenn ihre Definition vollst&auml;ndig &uuml;bereinstimmt; abweichende Definitionen brechen den Import ab.
     Alle Status werden zur eindeutigen Identifikation mit ihrer ID in Klammern angezeigt.
     W&auml;hrend die bereits vorhandenen Matrizen bei Software-Upgrades nicht ber&uuml;hrt werden, kann der mitgelieferte Installationsvorschlag aktualisiert werden.
 ');
@@ -7223,7 +8420,8 @@ INSERT INTO txt VALUES ('H5541', 'English', 'In the state matrix the usable stat
     Above the configuration selector, visibility groups and transition groups can be edited and new empty configurations or copies of a selected configuration can be created. Only inactive configurations can be deleted; phase matrices that are no longer used are removed as well. Visibility-group members can be entered as DNs or selected through the user and group lookup. Deleting a visibility group removes its assignment from transition groups. Deleting a transition group also deletes its transitions and phase assignments. Exactly one configuration is active and used at runtime.
     During installation these matrices are already initialized, but they can be overwritten almost arbitrarily.
     The "Save" button appears only for unsaved changes to phases, special states, or derived states. Before changing the configuration, task type, or page, a warning is shown before such changes are discarded. Transition groups are saved separately and immediately.
-    Configurations can be exported as versioned JSON packages and imported as new inactive configurations. The package contains all phase matrices and referenced transition groups. Visibility groups, including their member DNs, are optional and excluded by default; their assignments and exclusive flags are then removed from the exported transition groups as well. During import, groups with matching names are reused only when their complete definitions match; conflicting definitions stop the import. Every state ID referenced by the package must exist on the target system.
+    During export, individual phases and a custom file name can be selected. The package contains referenced states with their IDs, names, and automatic-only property; missing states are created during import, while existing states are not overwritten. Import can create a new configuration or extend an existing one.
+    Configurations can be exported as versioned JSON packages and imported as new inactive configurations. The package contains all selected phase matrices, referenced transition groups, and the referenced states with their IDs, names, and automatic-only property. Missing states are created on the target system; existing states are not overwritten. Visibility groups, including their member DNs, are optional and excluded by default; their assignments and exclusive flags are then removed from the exported transition groups as well. During import, groups with matching names are reused only when their complete definitions match; conflicting definitions stop the import.
     All states are displayed with their ID in brackets for unambiguous identification.
     Existing matrices are not touched by software upgrades, but the supplied installation proposal may be updated.
 ');
@@ -7259,14 +8457,24 @@ INSERT INTO txt VALUES ('H5545', 'German',  'Spezielle Status: F&uuml;r jede Pha
 INSERT INTO txt VALUES ('H5545', 'English', 'Special states: For each phase there are three different ranges to be distinguished: Input, started, exit. They are indicated by special states:');
 INSERT INTO txt VALUES ('H5546', 'German',  'API-Tickets: Hier wird der optionale Anfangsstatus f&uuml;r &uuml;ber die API erzeugte Tickets festgelegt. Ausw&auml;hlbar sind nur Status, die genau einer aktiven Workflow-Phase zugeordnet sind. Ist kein Status gesetzt, wird weiterhin der Standard-Startstatus verwendet.');
 INSERT INTO txt VALUES ('H5546', 'English', 'API tickets: Here the optional initial state for tickets created via the API is defined. Only states that belong to exactly one active workflow phase can be selected. If no state is set, the default start state is still used.');
+INSERT INTO txt VALUES ('H5546a', 'German',  'Vorg&auml;nger-Ticketreferenz: Tickets k&ouml;nnen (z.B. bei Anlage &uuml;ber die API) eine Referenz auf ein Ticket eines vorgelagerten Workflows enthalten. Ist hier eine Bezeichnung (z.B. &quot;ChangeId&quot;) eingetragen, wird die Referenz unter dieser Bezeichnung im Ticket-Dialog, als Spalte der Ticketliste und in der &Uuml;berschrift der Auftragsansichten angezeigt. Ist das Feld leer, wird die Referenz nicht angezeigt.');
+INSERT INTO txt VALUES ('H5546a', 'English', 'Pre-workflow ticket reference: Tickets may contain a reference to a ticket of a preceding workflow (e.g. when created via the API). If a label (e.g. &quot;ChangeId&quot;) is entered here, the reference is displayed with this label in the ticket dialog, as a column of the ticket list and in the headline of the task views. If the field is empty, the reference is not displayed.');
+INSERT INTO txt VALUES ('H5547', 'German',  'Workflow-Konfigurationen &uuml;bertragen: Konfigurationen k&ouml;nnen mit frei w&auml;hlbarem Dateinamen und ausgew&auml;hlten Phasen exportiert werden. Beim Import kann eine neue Konfiguration angelegt oder eine bestehende erweitert werden. Verwendete Status werden mit Namen und Automatik-Eigenschaft &uuml;bertragen; vorhandene Status und Gruppen werden nicht unbemerkt &uuml;berschrieben.');
+INSERT INTO txt VALUES ('H5547', 'English', 'Transfer workflow configurations: Configurations can be exported with a custom file name and selected phases. During import, a new configuration can be created or an existing one can be extended. Referenced states are transferred with their names and automatic-only property; existing states and groups are not silently overwritten.');
 INSERT INTO txt VALUES ('H5551', 'German',  '"Niedrigster Eingangsstatus": Ab diesem Status wird der Auftrag f&uuml;r den Bearbeiter dieser Phase sichtbar.');
 INSERT INTO txt VALUES ('H5551', 'English', '"Lowest input state": From this state on the ticket is visible for the actor in the current phase');
 INSERT INTO txt VALUES ('H5552', 'German',  '"Niedrigster Bearbeitungsstatus": Ab diesem Status gilt der Auftrag als in dieser Phase in Bearbeitung. Phasenspezifische &Auml;nderungen k&ouml;nnen ausgef&uuml;hrt werden.');
 INSERT INTO txt VALUES ('H5552', 'English', '"Lowest started state": From this state the ticket counts as in work. Phase specific changes can be done.');
 INSERT INTO txt VALUES ('H5553', 'German',  '"Niedrigster Ausgangsstatus": Ab diesem Status k&ouml;nnen vom Bearbeiter dieser Phase keine &Auml;nderungen mehr vorgenommen werden. Ein Antrag in diesem Status ist nicht mehr sichtbar.');
 INSERT INTO txt VALUES ('H5553', 'English', '"Lowest exit state": From this state the handler of the current phase can not do any changes anymore. A ticket in this state is not visible anymore.');
-INSERT INTO txt VALUES ('H5554', 'German',  'Nur in der Ticket-Matrix: Beliebige Aufgabe macht das Ticket sichtbar, sobald mindestens eine Aufgabe die Eingangsphase erreicht. Ticketstatus macht das Ticket anhand seines eigenen Status sichtbar.');
-INSERT INTO txt VALUES ('H5554', 'English', 'Ticket matrix only: Any task makes the ticket visible when at least one task reaches the input phase. Ticket state makes the ticket visible according to its own state.');
+INSERT INTO txt VALUES ('H5554', 'German',  'Nur in der Ticket-Matrix: Beliebige Aufgabe macht das Ticket sichtbar, sobald mindestens eine Aufgabe die Eingangsphase erreicht. Ticketstatus macht das Ticket anhand seines eigenen Status sichtbar. Die Liste der Implementierungs-Auftr&auml;ge auf der Implementierungs- und der Review-Seite zeigt nur Auftr&auml;ge, die die Phase erreicht haben, bei Ticketstatus zudem nur Auftr&auml;ge von Tickets, deren Status in der Phase liegt.');
+INSERT INTO txt VALUES ('H5554', 'English', 'Ticket matrix only: Any task makes the ticket visible when at least one task reaches the input phase. Ticket state makes the ticket visible according to its own state. The implementation task list of the implementation and review pages only shows tasks that have reached the phase, with ticket state additionally only tasks of tickets whose state is in the phase.');
+INSERT INTO txt VALUES ('H5555', 'German',  'Nur in der Ticket-Matrix: Legt fest, ob diese Phase vom Ticket, von einzelnen Aufgaben oder auf beide Arten weitergeschaltet werden kann. Die Anfragephase wird immer vom Ticket weitergeschaltet. Auf der Implementierungs- und der Review-Seite kann nur bei Weiterschaltung einzelner Aufgaben (Aufgabe oder beides) zwischen Tickets und Implementierungs-Auftr&auml;gen gew&auml;hlt werden; sonst (Ticket oder nur Aktions-Buttons) werden nur die Tickets angezeigt. Getrennt davon filtern eigene Auswahlen Tickets und Auftr&auml;ge nach Eigent&uuml;mer (alle meine Eigent&uuml;mer oder ein einzelner, nur bei eigent&uuml;merbasiertem Workflow), Gateway und Bearbeiter (alle oder mir zugeordnet); die Filter gelten gemeinsam.');
+INSERT INTO txt VALUES ('H5555', 'English', 'Ticket matrix only: Defines whether this phase can be promoted from the ticket, from individual tasks, or in both ways. The request phase is always promoted from the ticket. On the implementation and review pages, a choice between tickets and implementation tasks is only offered if individual tasks are promoted (task or both); otherwise (ticket or action buttons only) only the tickets are shown. Separate selections filter tickets and tasks by owner (all my owners or a single one, only in an owner based workflow), gateway and handler (all or assigned to me); the filters apply together.');
+INSERT INTO txt VALUES ('H5556', 'German',  'Legt fest, welche Bearbeiter in der Ticketliste angezeigt werden. Keine Anzeige l&auml;dt keine zus&auml;tzlichen Bearbeiterdaten.');
+INSERT INTO txt VALUES ('H5556', 'English', 'Defines which handlers are displayed in the ticket list. None avoids loading additional handler data.');
+INSERT INTO txt VALUES ('H5560', 'German',  'Implementierungs-Auftr&auml;ge pro Management: Objekt-Auftr&auml;ge (Gruppe anlegen, &auml;ndern, l&ouml;schen, Objekt anlegen, &auml;ndern) erhalten je Ziel-Management einen eigenen Implementierungs-Auftrag. Das Ziel ergibt sich aus den ger&auml;tespezifischen Einstellungen &quot;Anlage Adress-Objekte&quot;, &quot;Anlage Service-Objekte&quot; bzw. &quot;Anlage Zeitobjekte&quot; des Managements, auf dem der Auftrag gestellt wird. Auf einem Supermanager: &quot;Supermanager&quot; = ein Auftrag auf dem Supermanager, &quot;Submanager&quot; = je ein Auftrag auf jedem Submanager, der nicht auf &quot;Ignorieren&quot; steht, &quot;Ignorieren&quot; = keiner. Auf einem Submanager: &quot;Submanager&quot; = ein Auftrag auf diesem Submanager, &quot;Supermanager&quot; = ein Auftrag auf seinem Supermanager, &quot;Ignorieren&quot; = keiner. Ein Auftrag ohne Management (&quot;Alle&quot;) wird wie ein Auftrag auf jedem Supermanager und jedem Management ohne Submanager behandelt. Ein Management ohne Submanager ist selbst das Ziel, au&szlig;er es steht selbst auf &quot;Ignorieren&quot;. &quot;Ignorieren&quot; gibt es nur bei &quot;Anlage Zeitobjekte&quot;: Ergibt sich daraus kein Ziel, wird ein Auftrag f&uuml;r ein Zeitobjekt schon beim Speichern abgewiesen.');
+INSERT INTO txt VALUES ('H5560', 'English', 'Implementation tasks per management: Object tasks (create, modify, delete group, create, modify object) get one implementation task per target management. The target follows the device specific settings &quot;Address object creation&quot;, &quot;Service object creation&quot; resp. &quot;Time object creation&quot; of the management the task is ordered on. On a super-management: &quot;Supermanager&quot; = one task on the super-management, &quot;Submanager&quot; = one task on each sub-management not set to &quot;Ignore&quot;, &quot;Ignore&quot; = none. On a sub-management: &quot;Submanager&quot; = one task on that sub-management, &quot;Supermanager&quot; = one task on its super-management, &quot;Ignore&quot; = none. A task without management (&quot;All&quot;) is treated like a task on every super-management and every management without sub-managements. A management without sub-managements is its own target unless it is set to &quot;Ignore&quot; itself. &quot;Ignore&quot; exists for &quot;Time object creation&quot; only: if it leaves no target, a time object task is already rejected when it is saved.');
 INSERT INTO txt VALUES ('H5561', 'German',  'In diesem Abschnitt k&ouml;nnen allgemeine Einstellungen zur Konfiguration der Workflows vorgenommen werden.');
 INSERT INTO txt VALUES ('H5561', 'English', 'In this chapter general settings for workflow configuration can be done.');
 INSERT INTO txt VALUES ('H5562', 'German',  'Verf&uuml;gbare Auftragstypen: Es kann ausgew&auml;hlt werden, welche der technisch vorhandenen Auftragstypen zur Verwendung in den Workflows angeboten werden sollen.');
@@ -7283,46 +8491,64 @@ INSERT INTO txt VALUES ('H5564', 'German', 'Flow DB verwenden: Aktiviert die Nut
 INSERT INTO txt VALUES ('H5564', 'English','Use Flow DB: Enables use of the Flow DB in the workflow module. Flow integration defines whether objects, services, and time objects are selected from the Flow DB, manually, or from both sources. The precision for time objects can also be configured.');
 INSERT INTO txt VALUES ('H5565', 'German',  'Manuelle Eigent&uuml;merverwaltung erlauben: Es wird das manuelle Anlegen und Verwalten von Eigent&uuml;mern durch den Administrator gestattet.');
 INSERT INTO txt VALUES ('H5565', 'English', 'Allow manual owner administration: The manual creation and administration of owners can be permitted.');
-INSERT INTO txt VALUES ('H5566', 'German',  'Autom. Erzeugen von Implementierungs-Auftr&auml;gen: Ist die Planungs-Phase nicht aktiviert, so m&uuml;ssen aus den vorhandenen fachlichen Auftr&auml;gen automatisch jeweils ein oder mehrere Implementierungs-Auftr&auml;ge erzeugt werden.
-    Daf&uuml;r kann zwischen folgenden Optionen gew&auml;hlt werden (gilt nur f&uuml;r Auftragstyp "Zugriff"):
-');
-INSERT INTO txt VALUES ('H5566', 'English', 'Auto-create implementation tasks: If the planning phase is not activated, one or more implementation tasks have to be created automatically from the request task.
-    Therefore the following options can be selected (only valid for Task Type "access"):
-');
+INSERT INTO txt VALUES ('H5566', 'German',  'B&uuml;ndelungsoptionen: Legen fest, wie Antrags-Auftr&auml;ge mit derselben Flow-B&uuml;ndel-ID beim Anlegen der Implementierungs-Auftr&auml;ge und in der Anzeige behandelt werden. Ob Implementierungs-Auftr&auml;ge automatisch angelegt werden, legen die ger&auml;tespezifischen Einstellungen &quot;Umsetzung automatisch planen&quot; fest.');
+INSERT INTO txt VALUES ('H5566', 'English', 'Bundling options: Define how request tasks with the same flow bundle id are handled when the implementation tasks are created and when they are displayed. Whether implementation tasks are created automatically is defined by the device specific settings &quot;Auto plan implementation&quot;.');
+INSERT INTO txt VALUES ('H5566a', 'German',  'Ger&auml;te im Antrag: Legt fest, ob der Antragsteller die betroffenen Ger&auml;te eines Zugriff-Auftrags bereits im Antrag angibt. Angegebene Ger&auml;te haben beim automatischen Anlegen der Implementierungs-Auftr&auml;ge Vorrang vor dem Pfadanalyse-Algorithmus; ob automatisch angelegt wird, legen die ger&auml;tespezifischen Einstellungen &quot;Umsetzung automatisch planen&quot; fest. Folgende Optionen stehen zur Wahl:');
+INSERT INTO txt VALUES ('H5566a', 'English', 'Devices in request: Defines whether the requester already enters the affected devices of an access task in the request. When the implementation tasks are created automatically, entered devices take precedence over the path analysis algorithm; whether they are created automatically is defined by the device specific settings &quot;Auto plan implementation&quot;. The following options can be selected:');
 INSERT INTO txt VALUES ('H5567', 'German',  'Pfadanalyse aktivieren: Dem Planer werden Werkzeuge zur automatischen Pfadanalyse (Pr&uuml;fung, Erzeugen von Implementierungsauftr&auml;gen, Bereinigung) zur Verf&uuml;gung gestellt.');
 INSERT INTO txt VALUES ('H5567', 'English', 'Activate Path Analysis: The planner gets access to tools for automatic path analysis (check, creation of implementation tasks, cleanup).');
 INSERT INTO txt VALUES ('H5568', 'German',  'Eigent&uuml;merbasiert: Darstellung der Antr&auml;ge erfolgt nach Eigent&uuml;mern. Diese k&ouml;nnen gegenseitig zugewiesen werden.');
 INSERT INTO txt VALUES ('H5568', 'English', 'Owner based: Display of tickets by owner. They can be assigned to each other.');
 INSERT INTO txt VALUES ('H5569', 'German',  'Compliance-Modul anzeigen: Das Compliance-Modul wird auch f&uuml;r Nutzer in den Workflow-Rollen (requester, approver, planner, implementer, reviewer) dargestellt.');
 INSERT INTO txt VALUES ('H5569', 'English', 'Show Compliance Module: The Compliance module is also displayed for users in the workflow roles (requester, approver, planner, implementer, reviewer).');
-INSERT INTO txt VALUES ('H5570', 'German',  'Eingeschr&auml;nkte Darstellung: Die Auswahlm&ouml;glichkeiten werden f&uuml;r den Nutzer auf ein Minimum reduziert (z.B. keine Ticketdarstellung in der Implementierungsphase).');
-INSERT INTO txt VALUES ('H5570', 'English', 'Reduced view: Selection possibilities for users are reuduced to minimum (e.g. no ticket display in Implementation Phase).');
-INSERT INTO txt VALUES ('H5571', 'German',  'Niemals: Es wird kein Implementierungs-Auftrag erzeugt (nur sinnvoll, falls Implementierung und folgende Phasen nicht ben&ouml;tigt werden).');
-INSERT INTO txt VALUES ('H5571', 'English', 'Never: No implementation task is created (only reasonable, if implementation and following phases are not needed).');
-INSERT INTO txt VALUES ('H5572', 'German',  'Nur eines wenn Ger&auml;t vorhanden: Bei mindestens einem vorhandenen Ger&auml;t wird das erste der Liste eingetragen
-    (kann z.B. verwendet werden, wenn es nicht auf das Ger&auml;t ankommt, bzw. wenn dies erst sp&auml;ter festgelegt werden soll).
-');
-INSERT INTO txt VALUES ('H5572', 'English', 'Only one if device available: The first device from the list is taken, if there is any at all
-    (can e.g. be used, if the device choice is not important at this stage or can only be determined later).
-');
-INSERT INTO txt VALUES ('H5573', 'German',  'F&uuml;r jedes Ger&auml;t: F&uuml;r jedes der bekannten Ger&auml;te wird ein eigener Implementierungs-Auftrag angelegt (Vorsicht bei grosser Anzahl angeschlossener Ger&auml;te).');
-INSERT INTO txt VALUES ('H5573', 'English', 'For each device: For each of the known devices an own implementation task is created (Take care in case of a big number of connected devices).');
-INSERT INTO txt VALUES ('H5574', 'German',  'Ger&auml;t im Antrag eingeben: Bereits bei Antragstellung wird ein Pflichtfeld zur Auswahl der betroffenen Ger&auml;te eingeblendet,
-    falls vom Tasktypen ben&ouml;tigt (hier wird also schon dem Antragsteller technisches Wissen abverlangt). F&uuml;r jedes ausgew&auml;hlte Ger&auml;t wird ein eigener Implementierungs-Auftrag angelegt; bei Auswahl von Alle also f&uuml;r jedes vorhandene Ger&auml;t.
-');
-INSERT INTO txt VALUES ('H5574', 'English', 'Enter device in request: A mandatory field to select the affected devices is already displayed during request task creation,
-    if needed in the task type (in this case some technical know-how is presumed from the requester). One implementation task is created for each selected device; if all is selected, one task is created for every existing device.
-');
-INSERT INTO txt VALUES ('H5575', 'German',  'Nach Pfadanalyse: F&uuml;r jedes bei der automatischen Pfadanalyse gefundene Ger&auml;t wird ein eigener Implementierungs-Auftrag angelegt.');
-INSERT INTO txt VALUES ('H5575', 'English', 'After path analysis: For each device found in the automatic path analysis an own implementation task is created.');
+INSERT INTO txt VALUES ('H5570', 'German',  'Eingeschr&auml;nkte Darstellung: Die Auswahlm&ouml;glichkeiten werden f&uuml;r den Nutzer auf ein Minimum reduziert (z.B. keine Ticketdarstellung in der Implementierungsphase). Schaltet die Phase Auftr&auml;ge einzeln weiter, bieten die Implementierungs- und die Review-Seite dann nur die Implementierungs-Auftr&auml;ge an (au&szlig;er f&uuml;r Admins).');
+INSERT INTO txt VALUES ('H5570', 'English', 'Reduced view: Selection possibilities for users are reuduced to minimum (e.g. no ticket display in Implementation Phase). If the phase promotes individual tasks, the implementation and review pages then only offer the implementation tasks (except for admins).');
+INSERT INTO txt VALUES ('H5571', 'German',  'Niemals: Im Antrag werden keine Ger&auml;te erfasst; die Gateways eines Zugriff-Auftrags ermittelt der Pfadanalyse-Algorithmus.');
+INSERT INTO txt VALUES ('H5571', 'English', 'Never: No devices are entered in the request; the path analysis algorithm determines the gateways of an access task.');
+INSERT INTO txt VALUES ('H5572', 'German',  'Erstes Ger&auml;t, falls vorhanden (Pfadanalyse-Algorithmus): Bei mindestens einem vorhandenen Ger&auml;t wird das erste der Liste eingetragen (kann z.B. verwendet werden, wenn es nicht auf das Ger&auml;t ankommt, bzw. wenn dies erst sp&auml;ter festgelegt werden soll).');
+INSERT INTO txt VALUES ('H5572', 'English', 'First device, if available (path analysis algorithm): The first device from the list is taken, if there is any at all (can e.g. be used, if the device choice is not important at this stage or can only be determined later).');
+INSERT INTO txt VALUES ('H5573', 'German',  'F&uuml;r jedes Ger&auml;t (Pfadanalyse-Algorithmus): F&uuml;r jedes der bekannten Ger&auml;te wird ein eigener Implementierungs-Auftrag angelegt (Vorsicht bei grosser Anzahl angeschlossener Ger&auml;te).');
+INSERT INTO txt VALUES ('H5573', 'English', 'For each device (path analysis algorithm): For each of the known devices an own implementation task is created (Take care in case of a big number of connected devices).');
+INSERT INTO txt VALUES ('H5574', 'German',  'Ger&auml;t im Antrag eingeben: Bereits bei Antragstellung wird bei Zugriff-Auftr&auml;gen ein Pflichtfeld zur Auswahl der betroffenen Ger&auml;te eingeblendet (hier wird also schon dem Antragsteller technisches Wissen abverlangt). F&uuml;r jedes ausgew&auml;hlte Ger&auml;t wird ein eigener Implementierungs-Auftrag angelegt; bei Auswahl von Alle also f&uuml;r jedes vorhandene Ger&auml;t. Im Antrag angegebene Ger&auml;te haben Vorrang vor dem Pfadanalyse-Algorithmus.');
+INSERT INTO txt VALUES ('H5574', 'English', 'Enter device in request: A mandatory field to select the affected devices is already displayed during the creation of access tasks (in this case some technical know-how is presumed from the requester). One implementation task is created for each selected device; if all is selected, one task is created for every existing device. Devices entered in the request take precedence over the path analysis algorithm.');
+INSERT INTO txt VALUES ('H5575', 'German',  'Network Zone Tree (Pfadanalyse-Algorithmus): F&uuml;r jedes Gateway auf den Pfaden zwischen den Quellen und Zielen des Antrags wird ein eigener Implementierungs-Auftrag angelegt. Ben&ouml;tigt eine festgelegte Zonen-Matrix.');
+INSERT INTO txt VALUES ('H5575', 'English', 'Network Zone Tree (path analysis algorithm): For each gateway on the paths between the sources and destinations of the request an own implementation task is created. Needs a designated zone matrix.');
 INSERT INTO txt VALUES ('H5576', 'German',  'Erlaubte &Auml;nderungen durch Genehmiger: Hier wird festgelegt, welche Ticket- und Auftragsfelder ein Genehmiger in der Genehmigungsphase bearbeiten darf. Felder, die bereits in Implementierungsauftr&auml;ge kopiert wurden, k&ouml;nnen danach nicht mehr ge&auml;ndert werden.');
 INSERT INTO txt VALUES ('H5576', 'English', 'Allowed changes by approver: Defines which ticket and task fields an approver may edit during the approval phase. Fields already copied to implementation tasks can no longer be changed afterwards.');
+INSERT INTO txt VALUES ('H5576a', 'German', 'Bearbeitungsmodus Genehmigung: Im klassischen Modus bleibt die bisherige Ticket- und Auftragsbearbeitung erhalten. In der Ansicht der Zugriffsaufgaben wird das Ticket schreibgesch&uuml;tzt angezeigt; Zugriffs-, Objekt-, Gruppen- und Zeitobjekt-Auftr&auml;ge werden als Karten dargestellt und &Auml;nderungen &uuml;ber die Detailansicht der Aufgaben vorgenommen; Regel &auml;ndern- und Regel l&ouml;schen-Auftr&auml;ge werden schreibgesch&uuml;tzt wie Zugriffsauftr&auml;ge mit Regel-Uid und Ger&auml;t angezeigt (Regel l&ouml;schen ohne Regelinhalt). Die Ansicht wird im Vollbild ge&ouml;ffnet; Zugriffsauftr&auml;ge stehen am Anfang, die &uuml;brigen Auftr&auml;ge sind zun&auml;chst zugeklappt, wenn das Ticket Zugriffsauftr&auml;ge enth&auml;lt. Die f&uuml;r Auftr&auml;ge konfigurierten Aktionen werden in der Kopfzeile jedes Auftrags bzw. in der Listenansicht in der Aktionsspalte angeboten und gelten f&uuml;r alle Auftr&auml;ge eines geb&uuml;ndelt dargestellten B&uuml;ndels; die Aktion &quot;Aufgaben b&uuml;ndeln&quot; wird nur auf Ticket-Ebene angeboten. Eigent&uuml;mer und Management von Zugriffsauftr&auml;gen sowie der Grund von Objekt- und Gruppen-Auftr&auml;gen nutzen den Platz von Feldern, die &uuml;ber die Sichtbarkeitseinstellungen ausgeblendet sind. Zugriffselemente k&ouml;nnen aufgel&ouml;st, technisch oder mit nicht aufgel&ouml;sten Gruppen dargestellt werden; die Zone wird in allen drei Darstellungen angezeigt (bei nicht aufgel&ouml;sten Gruppen die Zonen der Mitglieder). Die Listenansicht zeigt dieselben Informationen in Tabellen mit einer Zeile je Antrags-Auftrag bzw. je geb&uuml;ndelt dargestelltem Auftragsb&uuml;ndel: Zugriffsauftr&auml;ge (Id, Compliance-Status, Quell- und Zielzone, Quelle und Ziel mit Name und IP, Dienst, Zeitbeschr&auml;nkung, ..., Titel, Auftragstyp, Status, Bearbeiter, Zugewiesen; Titel, Bearbeiter und Zugewiesen k&ouml;nnen &uuml;ber die Sichtbarkeit der Zugriff-Aufgabenfelder ausgeblendet werden; Regel &auml;ndern- und Regel l&ouml;schen-Auftr&auml;ge stehen nach den Zugriffsauftr&auml;gen in derselben Tabelle, mit der Regel-Uid nach der Id und ohne Bearbeitung ihrer Regelfelder), Adressauftr&auml;ge f&uuml;r Netzwerkobjekte und -gruppen sowie Dienstauftr&auml;ge f&uuml;r Dienste und Dienstgruppen (jeweils mit Objekt, Inhalt bzw. Mitgliedern und Zone bei Adressen; &Auml;nderungen an Objekten werden als &quot;alt &rarr; neu&quot; angezeigt, Mitglieder ge&auml;nderter Gruppen sind als hinzugef&uuml;gt, entfernt oder unver&auml;ndert gekennzeichnet) und sonstige Auftr&auml;ge; Objekte werden vor Gruppen angezeigt. Die Schaltfl&auml;chen f&uuml;r die Zugriffsauftr&auml;ge stehen in der Listenansicht in der Kopfzeile der Tabelle der Zugriffsauftr&auml;ge direkt vor dem Suchfeld, in der Ansicht der Zugriffsaufgaben &uuml;ber dem ersten Zugriffsauftrag; zum Compliance-Status siehe unten. Die Tabellen k&ouml;nnen bei Bedarf horizontal gescrollt werden; ein Klick auf ein bearbeitbares Feld &ouml;ffnet den zugeh&ouml;rigen Editor; die Aktionsspalte zur Promotion einzelner Auftr&auml;ge erscheint nur, wenn der Promotionsmodus eine auftragsweise Promotion erlaubt. Bearbeitungsschaltfl&auml;chen erscheinen nur f&uuml;r freigegebene Felder, die im aktuellen Status bearbeitet werden d&uuml;rfen.');
+INSERT INTO txt VALUES ('H5576a', 'English', 'Approval edit mode: In classic mode, the existing ticket and task editing remains unchanged. In access-task view mode, the ticket is displayed read-only; access, object, group, and time-object tasks are shown as cards and changes are made through the task details view; rule modify and rule delete tasks are shown read-only like access tasks, with rule uid and device (rule delete without rule content). The view opens full screen; access tasks are shown first, and the other tasks start collapsed if the ticket contains access tasks. The actions configured for tasks are offered in the header line of each task, in the list view in the actions column, and apply to all tasks of a bundle displayed as one; the action &quot;Bundle tasks&quot; is only offered on ticket level. Owner and management of access tasks and the reason of object and group tasks use the space of fields hidden by the visibility settings. Access elements can be displayed resolved, technically, or with groups left unresolved; the zone is shown in all three displays (for unresolved groups the zones of their members). The list view shows the same information in tables with one row per request task or per bundle displayed as one: access tasks (id, compliance status, source and destination zone, source and destination with name and IP, service, time restriction, ..., title, task type, state, handler, assigned; title, handler and assigned can be hidden via the access task field visibility; rule modify and rule delete tasks follow the access tasks in the same table, with the rule uid after the id and without editing of their rule fields), address tasks for network objects and groups, service tasks for services and service groups (each with object, content or members, and zone for addresses; changes to objects are shown as &quot;old &rarr; new&quot;, members of modified groups are marked as added, removed or unchanged), and other tasks; objects are shown before groups. The buttons for the access tasks are shown in the list view in the header line of the access task table just before the search field, in access-task view mode above the first access task; for the compliance status see below. The tables can be scrolled horizontally if necessary; clicking an editable field opens the respective editor; the actions column with the task promotion is only shown if the promotion mode allows task-by-task promotion. Edit buttons appear only for enabled fields that are editable in the current state.');
+INSERT INTO txt VALUES ('H5576b', 'German', 'Suffixe der Zeitobjekt-Herkunft: Optionale Suffixe werden an Zeitobjektnamen angeh&auml;ngt, um ihre Herkunft zu kennzeichnen, zum Beispiel die Antragstellung oder eine &Auml;nderung durch einen Genehmiger. Leere Werte f&uuml;gen kein Suffix hinzu.');
+INSERT INTO txt VALUES ('H5576b', 'English', 'Time-object origin suffixes: Optional suffixes are appended to time-object names to identify their origin, for example the request creation or a change by an approver. Empty values add no suffix.');
+INSERT INTO txt VALUES ('H5576c', 'German', 'Bearbeitungsmodus Planung: Im klassischen Modus bleibt die bisherige Ticket- und Auftragsbearbeitung erhalten. In der Planungsansicht werden die Auftr&auml;ge als Karten dargestellt und die zugeh&ouml;rigen Implementierungsauftr&auml;ge aufgeklappt angezeigt; als einer angezeigte B&uuml;ndel bilden eine Karte mit den Implementierungsauftr&auml;gen aller ihrer Auftr&auml;ge. Die f&uuml;r Antrags- und Implementierungs-Auftr&auml;ge konfigurierten Aktionen werden in der Kopfzeile jedes Auftrags angeboten. Wie in der Genehmigung k&ouml;nnen Quellen, Ziele und Dienste aufgel&ouml;st, technisch oder mit nicht aufgel&ouml;sten Gruppen angezeigt werden; die Umschaltung gilt f&uuml;r Antrags- und Implementierungs-Auftr&auml;ge und wird bei Zugriffs-Auftr&auml;gen in der Planungsansicht &uuml;ber dem ersten Auftrag, in der Listenansicht in der Kopfzeile der Tabelle der Zugriffs-Auftr&auml;ge angeboten. Die Listenansicht zeigt die Auftr&auml;ge im Vollbild in denselben Tabellen wie die Listenansicht der Genehmigung (Zugriffs-, Adress-, Dienst- und sonstige Auftr&auml;ge), ohne Compliance-Status; Implementierungs-Auftr&auml;ge stehen in der Tabelle ihres Antrags-Auftrags. Werden geb&uuml;ndelte Auftr&auml;ge als einer angezeigt, bildet ein B&uuml;ndel eine Zeile, gefolgt von den Implementierungs-Auftr&auml;gen aller seiner Auftr&auml;ge (meist einer f&uuml;r das ganze B&uuml;ndel); konfigurierte Aktionen gelten f&uuml;r alle Auftr&auml;ge des B&uuml;ndels, und ein neu angelegter Implementierungs-Auftrag enth&auml;lt die zusammengef&uuml;hrten Elemente des B&uuml;ndels. &Uuml;ber die Schaltfl&auml;che in der Kopfzeile der ersten Tabelle wird zwischen &quot;Alle Auftr&auml;ge&quot; und &quot;Nur Implementierungs-Auftr&auml;ge&quot; gewechselt: Bei allen Auftr&auml;gen folgen jedem Antrags-Auftrag seine Implementierungs-Auftr&auml;ge (hervorgehoben, die Spalte Ebene unterscheidet beide); bei nur Implementierungs-Auftr&auml;gen ersetzen die Ids der Antrags-Auftr&auml;ge die Spalten, die nur Antragsangaben enthalten (Zonen, Grund), und die Tabellen k&ouml;nnen sortiert werden. Die Eigent&uuml;mer-Spalte zeigt in beiden Modi auch bei den Implementierungs-Auftr&auml;gen den Eigent&uuml;mer ihres Antrags-Auftrags; ge&auml;ndert wird er am Antrags-Auftrag. Die Listenansicht startet mit allen Auftr&auml;gen; ohne die bei gew&auml;hlter Listenansicht angebotene Option &quot;Mit Antrags-Auftr&auml;gen starten&quot; mit den Implementierungs-Auftr&auml;gen allein. Die Spalte Freitext enth&auml;lt auch den Freitext der Implementierungs-Auftr&auml;ge; sie wird daher auch angezeigt, wenn der Freitext der Antrags-Auftr&auml;ge ausgeblendet ist, solange ein Implementierungs-Auftrag der Tabelle einen Freitext hat oder der Benutzer ihm einen geben darf. Management, Ger&auml;t, Freitext und Name von Implementierungs-Auftr&auml;gen werden per Klick auf das Feld bearbeitet; die Aktionsspalte bietet die konfigurierten Aktionen sowie das Anlegen (Antrags-Auftrag) und L&ouml;schen (Implementierungs-Auftrag) von Implementierungs-Auftr&auml;gen.');
+INSERT INTO txt VALUES ('H5576c', 'English', 'Planning edit mode: In classic mode, the existing ticket and task editing remains unchanged. In planning view, request tasks are shown as cards and their implementation tasks are expanded by default; bundles displayed as one form one card with the implementation tasks of all their tasks. The actions configured for request and implementation tasks are offered in the header line of each task. As in the approval, sources, destinations and services can be displayed resolved, technically, or with groups left unresolved; the switch applies to request and implementation tasks and is offered for access tasks in planning view above the first task, in the list view in the header line of the access task table. The list view shows the tasks in full screen in the same tables as the approval list view (access, address, service and other tasks), without compliance status; implementation tasks are shown in the table of their request task. If bundled tasks are displayed as one, a bundle forms one row, followed by the implementation tasks of all its tasks (usually one for the whole bundle); configured actions apply to all tasks of the bundle, and a newly created implementation task contains the merged elements of the bundle. The button in the header line of the first table switches between &quot;All tasks&quot; and &quot;Only implementation tasks&quot;: with all tasks, each request task is followed by its implementation tasks (highlighted, the level column tells them apart); with only implementation tasks, the request task ids replace the columns holding request information only (zones, reason), and the tables can be sorted. In both modes, the owner column also shows the owner of their request task for the implementation tasks; it is changed on the request task. The list view starts with all tasks; without the option &quot;Start with request tasks&quot; offered when the list view is selected, with the implementation tasks only. The free text column also holds the free text of the implementation tasks; it is therefore shown even if the free text of request tasks is hidden, as long as an implementation task of the table has a free text or the user may add one. Management, device, free text and name of implementation tasks are edited by clicking the field; the actions column offers the configured actions as well as creating (request task) and deleting (implementation task) implementation tasks.');
+INSERT INTO txt VALUES ('H5576d', 'German', 'Compliance-Status der Zugriffsauftr&auml;ge: Der Status (in der Listenansicht nach der Id und gegebenenfalls der Aktionsspalte, in der Ansicht der Zugriffsaufgaben am Ende der Kopfzeile des Zugriffsauftrags, im klassischen Modus in der Aktionsspalte) stammt aus derselben Policy-Pr&uuml;fung wie die bedingte automatische Statuspromotion und erscheint nur, wenn diese konfiguriert ist: gr&uuml;n &quot;Ok&quot; oder rot &quot;nicht erlaubt&quot;, wobei die Gr&uuml;nde als Tooltip und per Klick in einem Popup angezeigt werden. Die Pr&uuml;fung l&auml;uft in der Middleware mit dem gespeicherten Stand des Tickets, sodass auch Benutzer ohne Leserechte auf die Policies den Status sehen. Kann sie nicht durchgef&uuml;hrt werden, erscheint gelb &quot;Pr&uuml;fung fehlgeschlagen&quot;; der Filter blendet dann nichts aus. Das Pr&uuml;fergebnis wird je Zugriffsauftrag gespeichert (durch die bedingte automatische Statuspromotion und bei &Auml;nderungen am Ticket); gespeicherte positive Ergebnisse werden ohne erneute Pr&uuml;fung angezeigt, nicht erlaubte und noch nicht gepr&uuml;fte Auftr&auml;ge werden beim Anzeigen gepr&uuml;ft. &Uuml;ber &quot;Compliance neu pr&uuml;fen&quot; werden alle Zugriffsauftr&auml;ge erneut gepr&uuml;ft, z.B. nach einer &Auml;nderung der Policies. &quot;Nur nicht erlaubte&quot; zeigt nur die nicht erlaubten Zugriffsauftr&auml;ge (noch nicht gepr&uuml;fte werden ebenfalls ausgeblendet); alle anderen Auftr&auml;ge bleiben sichtbar. Ein erneuter Klick zeigt wieder alle Zugriffsauftr&auml;ge; beim Schlie&szlig;en der Ansicht wird der Filter zur&uuml;ckgesetzt.');
+INSERT INTO txt VALUES ('H5576d', 'English', 'Compliance status of access tasks: The status (in the list view after the id and the actions column, if shown, in access-task view mode at the end of the access task header line, in classic mode in the actions column) comes from the same policy check as the conditional auto-promotion and is only shown if that check is configured: green &quot;Ok&quot; or red &quot;not allowed&quot;, with the reasons shown as tooltip and, on click, in a popup. The check runs in the middleware on the stored state of the ticket, so users without read access to the policies see the status as well. If it cannot be performed, a yellow &quot;check failed&quot; is shown and the filter hides nothing. The check result is stored per access task (by the conditional auto-promotion and on changes of the ticket); stored positive results are shown without a new check, tasks that are not allowed or not checked yet are checked when displayed. &quot;Recheck compliance&quot; checks all access tasks again, e.g. after a change of the policies. &quot;Only not allowed&quot; shows only the access tasks that are not allowed (tasks not checked yet are hidden as well); all other tasks stay visible. Clicking it again shows all access tasks; the filter is reset when the view is closed.');
+INSERT INTO txt VALUES ('H5576e', 'German', 'Anzeigemodus Review: Im klassischen Modus bleibt die bisherige Anzeige von Ticket und Implementierungs-Auftr&auml;gen erhalten. Die Kartenansicht und die Listenansicht entsprechen der Planungsansicht bzw. der Listenansicht der Planung, zeigen aber alle Auftr&auml;ge schreibgesch&uuml;tzt: Felder k&ouml;nnen nicht bearbeitet und Implementierungs-Auftr&auml;ge weder angelegt noch gel&ouml;scht werden. Die f&uuml;r Antrags- und Implementierungs-Auftr&auml;ge konfigurierten Aktionen (z.B. Status&auml;nderungen) sowie die Aktionen und die Statusweiterschaltung des Tickets bleiben verf&uuml;gbar. Ge&ouml;ffnet wird die Ansicht &uuml;ber &quot;Bearbeiten&quot; in der Ticket-Liste sowie in der Liste der Implementierungs-Auftr&auml;ge &uuml;ber &quot;Review beginnen&quot; bzw. &quot;Review fortsetzen&quot;: Der Auftrag wird wie bisher gestartet bzw. &uuml;bernommen und anschlie&szlig;end sein Ticket in der gew&auml;hlten Ansicht ge&ouml;ffnet. Auch ein direkter Link auf ein Ticket &ouml;ffnet es in der gew&auml;hlten Ansicht, f&uuml;r den Planer bei aktivem Vier-Augen-Prinzip nur zur Anzeige. Die Listenansicht startet mit den Implementierungs-Auftr&auml;gen allein oder, wenn die bei gew&auml;hlter Listenansicht angebotene Option &quot;Mit Antrags-Auftr&auml;gen starten&quot; gesetzt ist, mit allen Auftr&auml;gen; umgeschaltet wird wie in der Planung. Benutzer ohne Schreibrechte erhalten weiterhin die klassische Anzeige. Implementierungs-Auftr&auml;ge f&uuml;r Regeln zeigen in allen drei Modi zus&auml;tzlich die Uids der implementierten Regeln; dieses Feld bleibt vorerst leer, bis die Zuordnung der Regeln aus den importierten Firewall-Daten verf&uuml;gbar ist.');
+INSERT INTO txt VALUES ('H5576e', 'English', 'Review display mode: In classic mode, the existing display of the ticket and its implementation tasks remains unchanged. The card view and the list view correspond to the planning view and the planning list view, but show all tasks read-only: fields cannot be edited and implementation tasks can neither be created nor deleted. The actions configured for request and implementation tasks (e.g. state changes) as well as the ticket actions and the ticket state change remain available. The view is opened via &quot;Edit&quot; in the ticket list, and in the implementation task list via &quot;Start review&quot; or &quot;Continue review&quot;: the task is started or taken over as before, then its ticket is opened in the selected view. A direct link to a ticket also opens it in the selected view, for the planner only for display if the four eyes principle is active. The list view starts with the implementation tasks only or, if the option &quot;Start with request tasks&quot; offered when the list view is selected is set, with all tasks; it is switched as in planning. Users without write access keep the classic display. In all three modes, implementation tasks for rules additionally show the uids of the implemented rules; this field stays empty for now until the rules can be matched from the imported firewall data.');
+INSERT INTO txt VALUES ('H5576f', 'German', 'Vier-Augen-Prinzip im Review: Ist die Einstellung aktiv und die Planungsphase aktiviert, kann der Planer eines Tickets dieses nicht reviewen. Als Planer eines Antrags-Auftrags gilt der Benutzer, der zuletzt in der Planungsphase daran gearbeitet hat (ihn begonnen oder fortgesetzt, seine Implementierungs-Auftr&auml;ge angelegt, ge&auml;ndert oder gel&ouml;scht oder ihn oder sein Ticket weitergeschaltet), unabh&auml;ngig von der genutzten Ansicht; er wird beim Antrags-Auftrag vermerkt. Hat ein Benutzer einen Auftrag des Tickets geplant, ist das ganze Ticket f&uuml;r ihn gesperrt. Er sieht Ticket und Auftr&auml;ge weiterhin, kann aber das Review weder beginnen noch fortsetzen, das Ticket nicht weiterschalten und keine statusver&auml;ndernden Aktionen ausf&uuml;hren; ein Hinweis im Ticket nennt den Grund. Die Regel gilt auch f&uuml;r Admins und f&uuml;r Aktionen &uuml;ber die Workflow-Schnittstelle der Middleware.');
+INSERT INTO txt VALUES ('H5576f', 'English', 'Four eyes principle in review: if the setting is active and the planning phase is enabled, the planner of a ticket cannot review it. The planner of a request task is the user who last worked on it in the planning phase (started or continued it, added, changed or deleted its implementation tasks or promoted it or its ticket), independent of the view used; they are recorded with the request task. If a user planned one task of the ticket, the whole ticket is locked for them. They still see the ticket and its tasks, but can neither start nor continue the review, cannot promote the ticket and cannot execute state changing actions; a hint in the ticket names the reason. The rule also applies to admins and to actions via the workflow interface of the middleware.');
+INSERT INTO txt VALUES ('H5576g', 'German', 'Anzeigemodus Implementierung: Im klassischen Modus bleibt die bisherige Anzeige von Ticket und Implementierungs-Auftr&auml;gen erhalten. Die Kartenansicht und die Listenansicht entsprechen der Planungsansicht bzw. der Listenansicht der Planung, zeigen aber alle Auftr&auml;ge schreibgesch&uuml;tzt: Felder k&ouml;nnen nicht bearbeitet und Implementierungs-Auftr&auml;ge weder angelegt noch gel&ouml;scht werden. Die f&uuml;r Antrags- und Implementierungs-Auftr&auml;ge konfigurierten Aktionen (z.B. Status&auml;nderungen) sowie die Aktionen und die Statusweiterschaltung des Tickets bleiben verf&uuml;gbar. Ge&ouml;ffnet wird die Ansicht &uuml;ber &quot;Bearbeiten&quot; in der Ticket-Liste sowie in der Liste der Implementierungs-Auftr&auml;ge &uuml;ber &quot;Implementierung beginnen&quot; bzw. &quot;Implementierung fortsetzen&quot;: Der Auftrag wird wie bisher gestartet bzw. &uuml;bernommen und anschlie&szlig;end sein Ticket in der gew&auml;hlten Ansicht ge&ouml;ffnet. Auch ein direkter Link auf ein Ticket &ouml;ffnet es in der gew&auml;hlten Ansicht; ein Implementierer &uuml;bernimmt dabei wie bisher den ersten Implementierungs-Auftrag. Die Listenansicht startet mit den Implementierungs-Auftr&auml;gen allein oder, wenn die bei gew&auml;hlter Listenansicht angebotene Option &quot;Mit Antrags-Auftr&auml;gen starten&quot; gesetzt ist, mit allen Auftr&auml;gen; umgeschaltet wird wie in der Planung. Benutzer ohne Schreibrechte erhalten weiterhin die klassische Anzeige.');
+INSERT INTO txt VALUES ('H5576g', 'English', 'Implementation display mode: In classic mode, the existing display of the ticket and its implementation tasks remains unchanged. The card view and the list view correspond to the planning view and the planning list view, but show all tasks read-only: fields cannot be edited and implementation tasks can neither be created nor deleted. The actions configured for request and implementation tasks (e.g. state changes) as well as the ticket actions and the ticket state change remain available. The view is opened via &quot;Edit&quot; in the ticket list, and in the implementation task list via &quot;Start implementation&quot; or &quot;Continue implementation&quot;: the task is started or taken over as before, then its ticket is opened in the selected view. A direct link to a ticket also opens it in the selected view; an implementer takes over its first implementation task as before. The list view starts with the implementation tasks only or, if the option &quot;Start with request tasks&quot; offered when the list view is selected is set, with all tasks; it is switched as in planning. Users without write access keep the classic display.');
 INSERT INTO txt VALUES ('H5577', 'German',  'Ein Auftrag f&uuml;r alle Ger&auml;te: Wie bei Ger&auml;t im Antrag eingeben wird die Ger&auml;teauswahl bereits im Antrag gepflegt. Der Unterschied ist nur: Falls dort Alle gew&auml;hlt ist, wird genau ein Implementierungs-Auftrag angelegt statt eines pro vorhandenem Ger&auml;t.');
 INSERT INTO txt VALUES ('H5577', 'English', 'One task for all devices: As with Enter device in request, the device selection is already maintained in the request. The only difference is this: if all is selected there, exactly one implementation task is created instead of one per existing device.');
 INSERT INTO txt VALUES ('H5578', 'German',  'B&uuml;ndelung ber&uuml;cksichtigen: Wenn aktiviert, werden automatisch erzeugte Implementierungs-Auftr&auml;ge f&uuml;r Antrags-Auftr&auml;ge mit derselben Flow-B&uuml;ndel-ID auf einem zusammengef&uuml;hrten Auftrag erzeugt. Auftr&auml;ge ohne B&uuml;ndel-ID werden weiterhin einzeln behandelt.');
 INSERT INTO txt VALUES ('H5578', 'English', 'Consider bundling: When enabled, automatically created implementation tasks for request tasks with the same flow bundle id are created from one merged task. Tasks without a bundle id are still handled individually.');
+INSERT INTO txt VALUES ('H5578a', 'German',  'Objekte separat anlegen (geplant): Vorgesehen ist, dass Netzwerkobjekte, Services und Zeitobjekte nur noch &uuml;ber eigene Auftr&auml;ge (Objekt anlegen bzw. &auml;ndern) erzeugt werden und Gruppen sie nur noch zuordnen. Die Einstellung hat derzeit noch keine Auswirkung.');
+INSERT INTO txt VALUES ('H5578a', 'English', 'Create objects separately (planned): It is intended that network objects, services and time objects are only created by tasks of their own (create resp. modify object) and that groups just assign them. The setting currently has no effect yet.');
 INSERT INTO txt VALUES ('H5579', 'German',  'Sichtbarkeit ber&uuml;cksichtigen: Aktiviert die Sichtbarkeitseinschr&auml;nkungen f&uuml;r den Workflow. Tickets, Auftr&auml;ge und Genehmigungen werden dann zus&auml;tzlich zu Rolle und Eigentum nach den zugeordneten Sichtbarkeitsgruppen gefiltert. Genehmigungen, die direkt an den eigenen Benutzer oder dessen Gruppe zugewiesen sind, bleiben ebenfalls sichtbar.');
 INSERT INTO txt VALUES ('H5579', 'English', 'Consider visibility: Activates workflow visibility restrictions. Tickets, tasks, and approvals are then filtered by their assigned visibility groups in addition to role and ownership checks. Approvals assigned directly to the current user or the user''s group stay visible as well.');
+INSERT INTO txt VALUES ('H5579a', 'German',  'Sichtbarkeit der Ticketfelder: Legt fest, welche Felder im Ticketdialog angezeigt werden. Antragsteller, Priorit&auml;t, Deadline und Grund sind standardm&auml;&szlig;ig sichtbar; Kommentare sind standardm&auml;&szlig;ig ausgeblendet.');
+INSERT INTO txt VALUES ('H5579a', 'English', 'Ticket field visibility: Defines which fields are displayed in the ticket dialog. Requester, priority, deadline, and reason are visible by default; comments are hidden by default.');
+INSERT INTO txt VALUES ('H5579b', 'German',  'Sichtbarkeit der Zugriff-Aufgabenfelder: Legt fest, welche beschreibenden Felder von Zugriff-Aufgaben angezeigt werden. Management, Eigent&uuml;mer, Regelaktion, Tracking, G&uuml;ltigkeitsdaten, Grund und Kommentare sind standardm&auml;&szlig;ig sichtbar; Freitext ist standardm&auml;&szlig;ig ausgeblendet. Titel, Bearbeiter und Zugewiesen sind standardm&auml;&szlig;ig sichtbar und wirken nur in den Genehmigungsansichten; der Aufgabendialog zeigt sie immer, da der Titel ein Pflichtfeld ist.');
+INSERT INTO txt VALUES ('H5579b', 'English', 'Access task field visibility: Defines which descriptive access-task fields are displayed. Management, owner, rule action, tracking, validity dates, reason, and comments are visible by default; free text is hidden by default. Title, handler, and assigned are visible by default and only apply to the approval views; the task dialog always shows them, as the title is required.');
+INSERT INTO txt VALUES ('H5579c', 'German',  'Geb&uuml;ndelte Auftr&auml;ge als einen Auftrag anzeigen: Wenn in den Workflow-Anpassungen aktiviert, werden geb&uuml;ndelte Zugriff-Auftr&auml;ge mit gleicher Flow-B&uuml;ndel-ID und gleichem Status in der Aufgabenansicht als ein Auftrag dargestellt. Bei unterschiedlichen Status bleiben sie getrennt; die enthaltenen Quellen, Ziele und Dienste werden zusammengef&uuml;hrt und doppelte Elemente entfernt.');
+INSERT INTO txt VALUES ('H5579c', 'English', 'Display bundled tasks as one task: When enabled in Workflow Customizing, bundled access tasks with the same flow bundle ID and state are shown as one task in task views. Different states remain separate; their sources, destinations, and services are merged and duplicates are removed.');
+INSERT INTO txt VALUES ('H5579d', 'German',  'Flow-Details und Herkunft: In schreibgesch&uuml;tzten Aufgaben k&ouml;nnen die Details von Netzwerk- und Service-Objekten &uuml;ber die Flow DB angezeigt werden. Falls ein Objekt dort nicht vorhanden ist, werden die Daten aus parallelen Gruppen- oder Objekt-Auftr&auml;gen desselben Tickets verwendet. Die Herkunft eines Elements wird als Tooltip angezeigt.');
+INSERT INTO txt VALUES ('H5579d', 'English', 'Flow details and origin: In read-only tasks, details of network and service objects can be viewed from the Flow DB. If an object is not available there, data from parallel group or object tasks of the same ticket is used. The origin of an element is shown as a tooltip.');
+INSERT INTO txt VALUES ('H5579e', 'German',  'Sichtbarkeit der Objekt- und Gruppen-Aufgabenfelder: Legt fest, ob Bearbeiter, Zugewiesen, Management und Grund von Objekt- und Gruppen-Aufgaben in den Genehmigungsansichten (Aufgaben- und Listenansicht) angezeigt werden. Alle Felder sind standardm&auml;&szlig;ig sichtbar. Der Grund nutzt den Platz ausgeblendeter Felder.');
+INSERT INTO txt VALUES ('H5579e', 'English', 'Object and group task field visibility: Defines whether handler, assigned, management and reason of object and group tasks are displayed in the approval views (task and list view). All fields are visible by default. The reason uses the space of hidden fields.');
+INSERT INTO txt VALUES ('H5580', 'German',  'Pfadanalyse-Algorithmus: Legt fest, wie die Gateways eines Zugriff-Auftrags beim automatischen Anlegen der Implementierungs-Auftr&auml;ge bestimmt werden, wenn im Antrag keine Ger&auml;te angegeben sind. Bei &quot;None&quot; wird kein Gateway bestimmt, es entsteht ein Implementierungs-Auftrag ohne Gateway. Dasselbe gilt, wenn der Algorithmus kein Gateway findet oder fehlschl&auml;gt. Ob automatisch angelegt wird, legen die ger&auml;tespezifischen Einstellungen &quot;Umsetzung automatisch planen&quot; fest.');
+INSERT INTO txt VALUES ('H5580', 'English', 'Path analysis algorithm: Defines how the gateways of an access task are determined when the implementation tasks are created automatically and no devices are entered in the request. With &quot;None&quot; no gateway is determined and one implementation task without gateway is created. The same applies if the algorithm finds no gateway or fails. Whether implementation tasks are created automatically is defined by the device specific settings &quot;Auto plan implementation&quot;.');
 INSERT INTO txt VALUES ('H5581', 'German',  'In diesem Abschnitt k&ouml;nnen die vorhandenen Eigent&uuml;mer eingesehen und administriert (falls in den <a href="/help/settings/workflowcustomizing">Einstellungen</a> aktiviert) werden.
     Die Eigent&uuml;merschaft muss Nutzern entweder direkt oder &uuml;ber Eigent&uuml;mergruppen zugeordnet werden.
     Es ist geplant, die Eigent&uuml;merschaft mit der Zust&auml;ndigkeit bei der Antragsstellung zu verkn&uuml;pfen.
@@ -7341,6 +8567,8 @@ INSERT INTO txt VALUES ('H5581e', 'German',  'Benutzer ohne Schreibberechtigung 
 INSERT INTO txt VALUES ('H5581e', 'English', 'Users without write permission still keep read access to owners, modelling views and recertification reports.');
 INSERT INTO txt VALUES ('H5582', 'German',  'Name: Name der Eigent&uuml;mers');
 INSERT INTO txt VALUES ('H5582', 'English', 'Name: Owner name');
+INSERT INTO txt VALUES ('H5582a', 'German',  'Text, der bei einer impliziten Genehmigung als Kommentar am Genehmigungsobjekt gespeichert wird.');
+INSERT INTO txt VALUES ('H5582a', 'English', 'Text stored as a comment on the approval object when approval is implicit.');
 INSERT INTO txt VALUES ('H5583', 'German',  'Hauptverantwortlicher (DN): Name und Ldap-Pfad des zugeordneten Nutzers.
     Mindestens eines der Felder "Hauptverantwortlicher (DN)" oder "Gruppe" muss gef&uuml;llt sein.
 ');
@@ -7373,22 +8601,12 @@ INSERT INTO txt VALUES ('H5591a', 'German',  'Rezertifizierung aktiviert: Der Ei
 INSERT INTO txt VALUES ('H5591a', 'English', 'Recertification activated: This owner is to be recertified via Firewall Orchestrator.');
 INSERT INTO txt VALUES ('H5592', 'German',  'Importquelle: Falls importiert das dort vergebene Label (sh. <a href="/help/settings/modelling">Modellierungseinstellungen</a>).');
 INSERT INTO txt VALUES ('H5592', 'English', 'Import Source: If imported the label given there (see <a href="/help/settings/modelling">Modelling Settings</a>).');
-INSERT INTO txt VALUES ('H5593', 'German',  'URL des externen Ticketing Systems: Exakte Adresse inklusive Pfad, unter der die API das externen Ticket Systems erreicht werden kann.');
-INSERT INTO txt VALUES ('H5593', 'English', 'URL of external ticketing system: Exact address and path under which the external ticket system''s API can be reached.');
-INSERT INTO txt VALUES ('H5593a', 'German', 'Antwort Timeout (Sekunden): Gibt an in Sekunden, wie lange maximal auf eine Antwort des externen Systems gewartet wird.');
-INSERT INTO txt VALUES ('H5593a', 'English','Response Timeout (Seconds): Defines in seconds, how long should be waited for a response of the external system.');
-INSERT INTO txt VALUES ('H5593b', 'German', 'Max Versuche: Maximale Anzahl der Versuche, bevor das Ticket zur&uuml;ckgewiesen wird.');
-INSERT INTO txt VALUES ('H5593b', 'English','Max Attempts: Maximal attempts until the ticket is rejected.');
-INSERT INTO txt VALUES ('H5593c', 'German', 'Zyklen zwischen Versuchen: Zyklen zwischen zwei Sendeversuchen. Wird mit der Anzahl der Versuche multipliziert, um den Abstand mit der Zeit zu vergr&ouml;ssern.');
-INSERT INTO txt VALUES ('H5593c', 'English','Cycles between attempts: Cycles between two sending attempts. Will be multiplied with attempt count to enlarge interval with time.');
 INSERT INTO txt VALUES ('H5593d', 'German', 'Zertifikate pr&uuml;fen: Die TLS-Zertifikate aller externen Ticket-Systeme werden gegen den Zertifikatsspeicher des Hosts gepr&uuml;ft.
     Nur ausschalten, wenn die ausstellende CA dort nicht hinterlegt werden kann: ohne Pr&uuml;fung k&ouml;nnen die Zugangsdaten abgefangen werden.
-    Default-Wert bei Neuinstallation = "aktiv"; ein Upgrade mit bereits konfigurierten Ticket-Systemen beh&auml;lt das bisherige Verhalten ("inaktiv").');
+    Default-Wert bei Neuinstallation = "aktiv"; ein Upgrade mit bereits konfigurierten Ticket-Systemen beh&auml;lt das bisherige Verhalten ("inaktiv"). Solange die Pr&uuml;fung ausgeschaltet ist, sehen Administratoren oben auf jeder Seite eine Warnung.');
 INSERT INTO txt VALUES ('H5593d', 'English','Check certificates: The TLS certificates of all external ticket systems are validated against the host trust store.
     Only switch this off if the issuing CA cannot be added there: without the check the credentials can be intercepted.
-    Default value for new installations = "active"; an upgrade with ticket systems already configured keeps the previous behaviour ("inactive").');
-INSERT INTO txt VALUES ('H5594', 'German',  'Authorization-Header-String: Beispielsweise Base64-kodierter String von "Username:Password" mit f&uuml;hrendem "Basic" zur Bezeichnung der Basic Authentication');
-INSERT INTO txt VALUES ('H5594', 'English', 'Authorization header string: E.g. base64 encoded string of "Username:Password" lead by "Basic" to indicate basic authentication');
+    Default value for new installations = "active"; an upgrade with ticket systems already configured keeps the previous behaviour ("inactive"). As long as the check is switched off, admins see a warning at the top of every page.');
 INSERT INTO txt VALUES ('H5595', 'German',  'Template Ticket-Text: Vorlagentext mit verschiedenen Platzhaltern, die durch @@PLACEHOLDER@@ gekennzeichnet sind und f&uuml;r jede Anfrage durch die eigentlichen Anfragedaten ersetzt werden.
     Verf&uuml;gbare Platzhalter: @@TICKET_SUBJECT@@, @@PRIORITY@@, @@ONBEHALF@@, @@TASKS@@, @@REASON@@, @@APPID@@.
 ');
@@ -7417,12 +8635,6 @@ INSERT INTO txt VALUES ('H5596f', 'German', 'Template ICMP: spezielles Template 
 INSERT INTO txt VALUES ('H5596f', 'English','Template ICMP: Special template for protocol type ICMP. Available placeholders: @@SERVICENAME@@.');
 INSERT INTO txt VALUES ('H5596g', 'German', 'Template Ip-Protokoll: Template f&uuml;r alle Protokolltypen ausser TCP, UDP, ICMP, z.B. ESP. Verf&uuml;gbare Platzhalter: @@PROTOCOLNAME@@, @@PROTOCOLID@@, @@SERVICENAME@@.');
 INSERT INTO txt VALUES ('H5596g', 'English','Template Ip-Protokoll: Template for protocol types not TCP, UDP, ICMP, e.g. ESP. Available placeholders: @@PROTOCOLNAME@@, @@PROTOCOLID@@, @@SERVICENAME@@.');
-INSERT INTO txt VALUES ('H5597', 'German',  'Typ des externen Ticketing Systems: Aktuell wird nur TufinSecureChange unterst&uuml;tzt.');
-INSERT INTO txt VALUES ('H5597', 'English', 'Type of external ticketing system: Currently only TufinSecureChange is supported.');
-INSERT INTO txt VALUES ('H5598', 'German',  'Hier werden die globalen Einstellungen f&uuml;r externe Requests sowie die konfigurierten externen Ticket-Systeme und deren Vorlagen verwaltet.');
-INSERT INTO txt VALUES ('H5598', 'English', 'This page is used to manage global external request settings as well as configured external ticket systems and their templates.');
-INSERT INTO txt VALUES ('H5599', 'German',  'Tasktyp: Typ des Tasks im externen Auftragssystem.');
-INSERT INTO txt VALUES ('H5599', 'English', 'Task Type: Type of the task in the external ticket system.');
 INSERT INTO txt VALUES ('H5600', 'German',  'Antragsauftrags-Sortierung: Hier werden die Speichern-Priorit&auml;ten f&uuml;r Gruppenanlage, Gruppen&auml;nderung mit Hinzuf&uuml;gen, Zugriff, Regel&auml;nderung, Regel l&ouml;schen, Gruppen&auml;nderung mit Entfernen und Gruppenl&ouml;schung festgelegt. Wenn eine Gruppen&auml;nderung gleichzeitig Mitglieder hinzuf&uuml;gt und entfernt, kann sie in zwei Teilaufgaben aufgespalten werden.');
 INSERT INTO txt VALUES ('H5600', 'English', 'Request task sorting: Defines the save priorities for group creation, group modification with added members, access, rule modification, rule deletion, group modification with removed members, and group deletion. If a group modification both adds and removes members, it can be split into two separate tasks.');
 
@@ -7444,6 +8656,12 @@ INSERT INTO txt VALUES ('H5603', 'German',  'Server in Verbindung erlauben: Steu
 INSERT INTO txt VALUES ('H5603', 'English', 'Allow Servers in Connection: Controls, if App Servers are offered in the Library besides the App Roles for direct use in the connections.');
 INSERT INTO txt VALUES ('H5604', 'German',  'Einfache Dienste in Verbindung erlauben: Steuert, ob in der Bibliothek neben den Servicegruppen auch einfache Services zur direkten Verwendung in den Verbindungen angeboten werden.');
 INSERT INTO txt VALUES ('H5604', 'English', 'Allow Simple Services in Connection: Controls, if simple Services are offered in the Library besides the Service Groups for direct use in the connections.');
+INSERT INTO txt VALUES ('H5604a', 'German',  'Modellierung mit Labels: Schaltet die Auswahl von Labels als Quelle und Ziel von Verbindungen, Schnittstellen und gemeinsamen Diensten ein (Standard: aus). Ist sie ausgeschaltet, wird nur diese Auswahl ausgeblendet: bereits zugeordnete Labels bleiben gespeichert und werden nur lesend angezeigt, Reports zeigen importierte Labels weiterhin. Welche Firewalls labelbasierte Konfigurationen erhalten, legt die ger&auml;tespezifische Einstellung Anlage Labels fest (Ignorieren schlie&szlig;t ein Management aus). AppRoles und AppZones bleiben Gruppen und werden bei der Provisionierung nach Guardicore zu dynamischen IP-Labels.');
+INSERT INTO txt VALUES ('H5604a', 'English', 'Label-based Modelling: Switches on the selection of labels as source and destination of connections, interfaces and common services (default: off). When it is off, only this selection is hidden: labels already assigned stay stored and are shown read-only, reports keep showing imported labels. Which firewalls get label-based configurations is set by the device specific setting Label creation (Ignore excludes a management). App roles and app zones stay groups and become dynamic IP labels during the provisioning towards Guardicore.');
+INSERT INTO txt VALUES ('H5604b', 'German',  'Format der Gruppen-Label-Werte: Aufbau der Werte der Labels, als die AppRoles, AppZones und Netzwerkareas nach Guardicore geschrieben werden, mit den Platzhaltern {name} (Name der Gruppe) und {id} (ID der Gruppe), z.B. {name} ({id}) f&uuml;r AppRole: FWO-Produktion (AR5003080-005). Der Standard {id} ist die ID allein. {id} muss genau einmal vorkommen, {name} h&ouml;chstens einmal, weitere geschweifte Klammern sind nicht erlaubt, und {id} darf weder direkt neben {name} noch neben einem Buchstaben, einer Ziffer, - , _ oder . stehen (z.B. nicht {name}-{id}), damit die ID eindeutig aus dem Wert gelesen werden kann. Ein vorhandenes Label wird an der ID in seinem Wert erkannt: ein Wert im eingestellten Format an der ID nach dem Format, ein anderer Wert als ganzer Wert oder an der ID in seiner letzten Klammer, auch wenn er mit einem anderen Namen oder Format geschrieben wurde. Die Abweichungsanalyse beantragt dann, es umzubenennen; das Label wird in Guardicore umbenannt, die Regeln behalten es.');
+INSERT INTO txt VALUES ('H5604b', 'English', 'Format of the group label values: structure of the values of the labels app roles, app zones and network areas are written to Guardicore as, with the placeholders {name} (name of the group) and {id} (id of the group), e.g. {name} ({id}) for AppRole: FWO-Produktion (AR5003080-005). The default {id} is the id alone. {id} has to occur exactly once, {name} at most once, further curly braces are not allowed, and {id} must neither stand directly next to {name} nor next to a letter, a digit, - , _ or . (e.g. not {name}-{id}), so that the id can be read back from a value unambiguously. An existing label is recognised by the id in its value: a value of the configured format by the id according to the format, any other value as a whole or by the id in its last parentheses, even if it was written with another name or format. The variance analysis then requests to rename it; the label is renamed in Guardicore and the rules keep it.');
+INSERT INTO txt VALUES ('H5604c', 'German',  'Modus der Label-Modellierung: Legt fest, wie Labels als Quelle und Ziel von Verbindungen und Schnittstellen genutzt werden d&uuml;rfen (Standard: Standard). Standard: Jede Label-Gruppe der eigenen Seiten enth&auml;lt das App-Label der aktuellen Applikation, Labels schr&auml;nken also nur deren Server ein. Eine Seite auf die App beschr&auml;nkt: Labels sind frei, solange eine Seite auf die Server einer Applikation beschr&auml;nkt ist. Gemeinsame Dienste sind ausgenommen. Bestehende Verbindungen werden bei einem Wechsel nicht ge&auml;ndert; passen sie nicht mehr, markiert sie die Varianzanalyse, und sie lassen sich erst nach einer Anpassung speichern und ausrollen. Wirkt nur, solange die Modellierung mit Labels eingeschaltet ist.');
+INSERT INTO txt VALUES ('H5604c', 'English', 'Label modelling mode: Defines how labels may be used as source and destination of connections and interfaces (default: Standard). Standard: each label group of the own sides contains the App label of the current application, so labels only narrow down its servers. One side restricted to the app: labels are free as long as one side is restricted to the servers of an application. Common services are exempt. Existing connections are not changed on a switch; those that no longer fit are flagged by the variance analysis and can only be saved and rolled out after they were adapted. Only effective while label-based modelling is switched on.');
 INSERT INTO txt VALUES ('H5605', 'German',  'Max. Anzahl Zeilen in &Uuml;bersicht: Definiert die Zeilenzahl innerhalb eines Eintrags in der &Uuml;bersichtstabelle der Verbindungen, ab der die Elemente eingeklappt dargestellt werden.
     Wird vom Administrator allgemein vorausgew&auml;hlt, kann aber vom Nutzer in den pers&ouml;nlichen Einstellungen &uuml;berschrieben werden.
 ');
@@ -7486,32 +8704,6 @@ INSERT INTO txt VALUES ('H5611', 'English', 'Path and Name of App data import (w
 ');
 INSERT INTO txt VALUES ('H5611a', 'German',  'Skriptparameter (optional): Zus&auml;tzliche Parameter, die an das Appdaten-Importskript &uuml;bergeben werden, z.B. "-f foldername".');
 INSERT INTO txt VALUES ('H5611a', 'English', 'Script parameters (optional): Additional parameters passed to the app data import script, e.g. "-f foldername".');
-INSERT INTO txt VALUES ('H5694', 'German', 'Pfad und Name des Logdaten-Imports (ohne Endung): Hier werden Logdaten-Importskripte und -dateien unterhalb von scripts/customizing oder etc im konfigurierten Produkt-Verzeichnis eingetragen.');
-INSERT INTO txt VALUES ('H5694', 'English', 'Path and Name of Log data import (without ending): Log data import scripts and files below scripts/customizing or etc in the configured product directory are entered here.');
-INSERT INTO txt VALUES ('H5695', 'German', 'Skriptparameter (optional): Zus&auml;tzliche Parameter, die an das Logdaten-Importskript &uuml;bergeben werden.');
-INSERT INTO txt VALUES ('H5695', 'English', 'Script parameters (optional): Additional parameters passed to the log data import script.');
-INSERT INTO txt VALUES ('H5696', 'German', 'Logdaten-Importintervall: Legt fest, wie oft der Logdaten-Import ausgef&uuml;hrt wird.');
-INSERT INTO txt VALUES ('H5696', 'English', 'Log data import interval: Defines how often log data is imported.');
-INSERT INTO txt VALUES ('H5697', 'German', 'Maximale Anzahl Logeintr&auml;ge pro Applikation: Aus jeder Importdatei werden f&uuml;r jede bekannte Applikation nur so viele Eintr&auml;ge mit den h&ouml;chsten Trefferz&auml;hlern &uuml;bernommen; die &uuml;brigen werden verworfen.');
-INSERT INTO txt VALUES ('H5697', 'English', 'Maximum number of log entries per application: From each import file, only this many entries with the highest log counts are taken for each known application; the remaining entries are discarded.');
-INSERT INTO txt VALUES ('H5698', 'German', 'Logdaten in Verbindungen anzeigen: Blendet die importierten Logdaten des Eigent&uuml;mers unterhalb der Verbindung im Bearbeiten-Dialog ein. F&uuml;r Quell- und Zieladresse werden zus&auml;tzlich zugeh&ouml;rige externe App-IDs, Netzwerk-Areas und der per Reverse-DNS ermittelte Name angezeigt, sofern diese Informationen verf&uuml;gbar sind.');
-INSERT INTO txt VALUES ('H5698', 'English', 'Show log data in connections: Displays the imported log data of the owner below the connection in the edit dialog. For source and destination, matching external application IDs, network areas, and the name found by reverse DNS are also shown when available.');
-INSERT INTO txt VALUES ('H5699', 'German', 'Aufbewahrungsdauer der Logdaten (Tage): Logeintr&auml;ge, deren Logzeitpunkt weiter zur&uuml;ckliegt, werden nach jedem Import gel&ouml;scht. Der Wert muss mindestens 1 betragen, sonst w&uuml;rden alle Eintr&auml;ge sofort wieder entfernt.');
-INSERT INTO txt VALUES ('H5699', 'English', 'Log data retention (days): Log entries whose log time is older are removed after every import. The value must be at least 1, otherwise every entry would be deleted right after it was imported.');
-INSERT INTO txt VALUES ('H5700', 'German', 'Port ohne Protokoll in Logdaten zulassen: Erlaubt Logeintr&auml;ge mit Port, aber ohne Protokollangabe. Ohne diese Option werden solche Eintr&auml;ge verworfen, da ein Port nur zu TCP oder UDP geh&ouml;ren kann.');
-INSERT INTO txt VALUES ('H5700', 'English', 'Allow port without protocol in log data: Accepts log entries which contain a port but no protocol. Without this option such entries are discarded, because a port belongs to TCP or UDP only.');
-INSERT INTO txt VALUES ('H5705', 'German', 'Spalte Zeitpunkt in Logdaten ausblenden: Blendet in der Logdaten-Tabelle die Spalte mit dem Zeitpunkt des letzten Auftretens eines Flows aus. Der Zeitraum, &uuml;ber den die Trefferz&auml;hler aggregiert wurden, steht in der &Uuml;berschrift oder bei unterschiedlichen Zeitr&auml;umen pro Zeile. Standardm&auml;&szlig;ig aktiviert.');
-INSERT INTO txt VALUES ('H5705', 'English', 'Hide log time column in log data: Hides the column with the time of the last occurrence of a flow in the log data table. The period the log counts were aggregated over is shown in the heading or per row when periods differ. Enabled by default.');
-INSERT INTO txt VALUES ('H5706', 'German', 'Standard-Logzeitraum: Zeitraum, &uuml;ber den die Trefferz&auml;hler aggregiert wurden, wenn die Importdatei ihn nicht selbst angibt. Eine JSON-Importdatei kann den Zeitraum im Feld log_time_range_in_seconds angeben und &uuml;berschreibt damit diesen Standardwert; beim Import aus CSV-Dateien gilt immer der Standardwert. Standard ist 7 Tage.');
-INSERT INTO txt VALUES ('H5706', 'English', 'Default log time range: Period the log counts were aggregated over when the import file does not name it. A JSON import file can name the period in field log_time_range_in_seconds, which overrides this default; imports from CSV files always use the default. The default is 7 days.');
-INSERT INTO txt VALUES ('H5707', 'German', 'Reverse-DNS f&uuml;r Logdaten aufl&ouml;sen: Neue Adressen werden asynchron aufgel&ouml;st. Gespeicherte Ergebnisse (auch ohne Namen) werden wiederverwendet, solange die Adresse in den Logdaten vorkommt. Eine Abfrage ohne Antwort des DNS-Servers, z.B. w&auml;hrend eines DNS-Ausfalls, wird beim n&auml;chsten Import wiederholt; ist kein DNS-Server erreichbar, &uuml;berspringt der Import die restlichen Abfragen. Ohne erreichbaren DNS-Server sollte die Option deaktiviert werden. Deaktivieren verhindert neue DNS-Abfragen, erh&auml;lt aber vorhandene Namen. Nach erneuter Aktivierung werden bisher nicht aufgel&ouml;ste Adressen aufgel&ouml;st. Standardm&auml;&szlig;ig aktiviert.');
-INSERT INTO txt VALUES ('H5707', 'English', 'Resolve reverse DNS for log data: New addresses are resolved asynchronously. Stored results (including empty names) are reused while the address occurs in log data. A lookup the DNS server did not answer, e.g. during a DNS outage, is repeated by the next import; if no DNS server can be reached, the import skips its remaining lookups. Without a reachable DNS server, disable this option. Disabling prevents new DNS queries but retains existing names. Re-enabling resolves addresses that have not yet been looked up. Enabled by default.');
-INSERT INTO txt VALUES ('H5708', 'German', 'Logdaten-Zeitraum: Die &Uuml;berschrift beschreibt nur die angezeigten Zeilen mit gemeinsamem Aggregationszeitraum und Importzeitpunkt. Bei unterschiedlichen oder unbekannten Angaben werden Zeitraum und Importzeitpunkt pro Zeile angezeigt. Alte Daten ohne gespeicherten Zeitraum bleiben unbekannt, bis sie erneut importiert werden.');
-INSERT INTO txt VALUES ('H5708', 'English', 'Log data period: The heading describes only displayed rows sharing an aggregation period and import time. When values differ or are unknown, the period and import time are shown per row. Old data without a stored period remains unknown until reimported.');
-INSERT INTO txt VALUES ('H5709', 'German', 'Uhrzeit des Imports in der &Uuml;berschrift anzeigen: Zeigt in der &Uuml;berschrift der Logdaten-Tabelle neben dem Importdatum, mit dem der Aggregationszeitraum endet, auch die Uhrzeit im Format der Benutzersprache an. Standardm&auml;&szlig;ig deaktiviert, sodass nur das Datum angezeigt wird.');
-INSERT INTO txt VALUES ('H5709', 'English', 'Show time of the import in the heading: Includes the time next to the import date, at which the aggregation period ends, in the log data table heading, using the format of the user language. Disabled by default, so only the date is displayed.');
-INSERT INTO txt VALUES ('H5692', 'German', 'Vorhandene Logdaten importierter Applikationen ersetzen: L&ouml;scht beim Import einer JSON-Datei alle vorhandenen Logeintr&auml;ge f&uuml;r jede darin enthaltene, bekannte externe Applikations-ID und ersetzt sie atomar durch die neuen Eintr&auml;ge. Unbekannte Applikations-IDs werden ignoriert.');
-INSERT INTO txt VALUES ('H5692', 'English', 'Replace existing log data of imported applications: When importing a JSON file, deletes all existing log entries for every known external application ID contained in it and atomically replaces them with the new entries. Unknown application IDs are ignored.');
 INSERT INTO txt VALUES ('H5612', 'German',  'Import Appdaten-Intervall (in Stunden): Zeitintervall zwischen zwei Appdaten-Import-L&auml;ufen.
     Ein Wert 0 bedeutet, dass der Appdaten-Import deaktiviert ist. Default-Wert = 0.
 ');
@@ -7607,8 +8799,6 @@ INSERT INTO txt VALUES ('H5630', 'English', 'Receiver of initial request emails:
     If "None" is selected, all other options are disabled. If "Ensure at least one email notification can be sent" is active, selected options are used first. Only if they yield no recipients, non-selected responsible levels are checked from highest to lowest sort order until a level with recipients is found.
     The requester can also be selected as recipient in the desired column.
 ');
-INSERT INTO txt VALUES ('H5631', 'German',  'Servicegruppen aufl&ouml;sen: Ersetze beim Erzeugen eines externen Auftrags die Servicegruppen durch die einzelnen Mitglieder.');
-INSERT INTO txt VALUES ('H5631', 'English', 'Resolve service groups: Replace service groups by its members when creating an external request.');
 INSERT INTO txt VALUES ('H5632', 'German',  'Tasks zusammenfassen: Fasse gleichartige Tasks in einem externen Auftrag zusammen.');
 INSERT INTO txt VALUES ('H5632', 'English', 'Bundle tasks: Bundle tasks of same type in one external request.');
 INSERT INTO txt VALUES ('H5633', 'German',  'App Server Namenspr&auml;fix: Falls der Name nicht schon anderweitig vorbelegt ist, wird er aus Namenspr&auml;fix + Ip-Adresse zusammengesetzt.');
@@ -7622,10 +8812,16 @@ INSERT INTO txt VALUES ('H5636', 'English', 'Create app zones: If this flag is s
 INSERT INTO txt VALUES ('H5637', 'German',  'Hier werden die m&ouml;glichen Werte f&uuml;r Sonderkonfigurationstypen gesetzt, z.B. NAT. Ein Pr&auml;fix "Doku_" (welches in der Benutzeroberfl&auml;che nicht dargestellt wird) bewirkt die Markierung einer Verbindung als nur zu Dokumentationszwecken.
     Sie wird dann bei der Beantragung und dem Soll-Ist-Abgleich nicht ber&uuml;cksichtigt. Endet der Feldinhalt mit dem String "_user" oder "-user" (Case-insensitiv), so wird in den Produktionsdaten mindestens ein Objekt mit dem im zugeh&ouml;rigen Text angegebenen Namen erwartet.
     Diesem werden dann alle (mindestens eines) nicht anderweitig zuzuordnenden modellierten Objekte aus der Spezielle-Nutzer-Liste als enthalten angenommen.
+    Beginnt der Feldinhalt mit "updatable" (Case-insensitiv), so gilt dasselbe f&uuml;r die Netzwerkareas f&uuml;r Updatable Objects.
+    Beim direkten Schreiben auf die Firewall ersetzt FWO die Platzhalter-Netzwerkarea durch die so benannten Objekte. Der Text muss daf&uuml;r genau den Namen eines Objekts auf der Firewall enthalten
+    (Gro&szlig;-/Kleinschreibung egal), ein Eintrag je Objekt. Es gelten die Sonderkonfigurationen, wie sie beantragt wurden, und geschrieben werden nur Objekte, die aus dem Ziel-Management als Access Role bzw. Updatable Object importiert sind; ein neu angelegtes Objekt also erst nach dem n&auml;chsten Import. Verbindungen mit anderen Sonderkonfigurationen (z.B. NAT) werden nicht automatisch geschrieben, sondern bleiben zur manuellen Umsetzung offen.
 ');
 INSERT INTO txt VALUES ('H5637', 'English', 'Set here the possible values for extra configuration types, e.g. NAT. A prefix "Doku_" (which is then not displayed in the UI) leads to marking the connection as for documentation only.
     It will not be regarded in the requesting process and Variance Analysis. If the field content ends with "_user" or "-user"(case insensitive), an object with the name given in the extra configuration text is expected to be found in the production data.
     This object is assumed to contain all modelled objects (at least one) from the special user list, which could not be matched so far.
+    If the field content starts with "updatable" (case insensitive), the same applies to the Network Areas for Updatable Objects.
+    When writing directly to the firewall, FWO replaces the placeholder network area by the objects named this way. The text must then hold exactly the name of an object on the firewall
+    (case insensitive), one entry per object. The extra configurations apply as they were requested, and only objects imported from the target management as access role or updatable object are written; an object created just now therefore only after the next import. Connections with other extra configurations (e.g. NAT) are not written automatically but left open for manual implementation.
 ');
 INSERT INTO txt VALUES ('H5638', 'German',  'Hier wird der Anweisungstext f&uuml;r Sonderkonfigurationen eingetragen.');
 INSERT INTO txt VALUES ('H5638', 'English', 'Insert text for extra configurations.');
@@ -7655,11 +8851,15 @@ INSERT INTO txt VALUES ('H5650', 'German',  'Regelerkennungs-Optionen: Legt fest
     M&ouml;gliche Kriterien sind - jeweils f&uuml;r Netzwerkobjekte und Dienste - Name, IP-Adresse bzw Port/Protokoll, Gruppennname.
     Ausserdem muss festgelegt werden, ob Gruppen aufgel&ouml;st werden sollen; dann werden die einzelnen Objekte unabh&auml;ngig von der Gruppenzugeh&ouml;rigkeit erkannt.
     Wenn der IP-Adressvergleich aktiv ist, entsprechen importierte Identit&auml;tsobjekte wie Check Point Updatable Objects, Access Roles und Domain-Objekte nicht direkt modellierten App Servern &uuml;ber ihre Platzhalter-IP-Felder. In der Soll-Ist-Analyse werden konfigurierte Platzhalter-Areas f&uuml;r Sonderkonfigurationen mit diesen importierten Objekten nach Objekttyp und Name abgeglichen.
+    Bei separater Gruppenanalyse werden die Mitglieder der App-Rollen nach denselben Kriterien verglichen: nur nach IP-Adresse, wenn nur diese gew&auml;hlt ist, nach Name und IP-Adresse, wenn beide gew&auml;hlt sind, sonst nach Name.
+    Hat sich die IP-Adresse eines Mitglieds ge&auml;ndert, wird ein neues Objekt beantragt und das alte Mitglied aus der Gruppe entfernt. Das bestehende Objekt selbst wird nicht ge&auml;ndert, da es in weiteren Regeln verwendet sein kann. Ist sein Name bereits durch ein Objekt mit anderer IP-Adresse belegt, erh&auml;lt das neue Objekt die IP-Adresse als Namenszusatz (z.B. server_10.1.2.3).
 ');
 INSERT INTO txt VALUES ('H5650', 'English', 'Rule Recognition Options: Defines, when implemented rules are regarded as identical to the modelled connections.
     Possible criteria are - separated for network objects and services - Name, IP address resp. Port/Protocol, Group Name.
     Additionally it has to be defined, if groups are resolved; then single objects are identified independently from their group membership.
     When IP address comparison is active, imported identity objects such as Check Point updatable objects, access roles and domain objects do not directly match modelled app servers through their placeholder IP fields. In variance analysis, configured placeholder areas for special configurations are reconciled with these imported objects by object type and name.
+    With separate group analysis, the members of app roles are compared using the same criteria: by IP address only if only this is selected, by name and IP address if both are selected, otherwise by name.
+    If the IP address of a member has changed, a new object is requested and the old member is removed from the group. The existing object itself is not changed, as it may be used in further rules. If its name is already taken by an object with another IP address, the new object gets the IP address appended to its name (e.g. server_10.1.2.3).
 ');
 INSERT INTO txt VALUES ('H5651', 'German',  'Synchroner Soll-Ist-Abgleich: Wenn aktiviert, werden die Status der Verbindungen sofort bei Initialisierung der Seite berechnet.
     Da dies bei gr&ouml;sseren Systemen zu erheblichem Rechenaufwand f&uuml;hrt, kann dies zu einer verz&ouml;gerten Darstellung f&uuml;hren.
@@ -7681,16 +8881,22 @@ INSERT INTO txt VALUES ('H5653', 'German',  'Soll-Ist-Abgleich-Start: Legt eine 
 INSERT INTO txt VALUES ('H5653', 'English', 'Variance Analysis start at: Defines a referential time from which the Variance Analysis intervals are calculated.');
 INSERT INTO txt VALUES ('H5654', 'German',  'Soll-Ist-Abgleich auf Schaltfl&auml;che: Es wird eine Schaltfl&auml;che angeboten, um den Status der Verbindungen mittels Soll-Ist-Abgleich synchron zu ermitteln.');
 INSERT INTO txt VALUES ('H5654', 'English', 'Variance Analysis Refresh Button: A button is offered to calculate the state of the connections synchroneously via Variance Analysis.');
-INSERT INTO txt VALUES ('H5655', 'German',  'Netzwerkareas f&uuml;r Nutzer: Vom Administrator vorgegebene Netzwerkareas, welche f&uuml;r die Zuordnung &uuml;ber die Sonderkonfiguration genutzt werden d&uuml;rfen. Die beiden Auswahlfelder "in Quelle" und "in Ziel" legen fest, wo die Netzwerkarea genutzt werden darf.');
-INSERT INTO txt VALUES ('H5655', 'English', 'Network Areas for Users: Network areas defined by the administrator, which are permitted to be used for assignment via the Extra Configurations. The flags "in Source" and "in Destination" determine, where the Network Areas are allowed to be used.');
+INSERT INTO txt VALUES ('H5655', 'German',  'Netzwerkareas f&uuml;r Nutzer: Vom Administrator vorgegebene Netzwerkareas, welche f&uuml;r die Zuordnung &uuml;ber die Sonderkonfiguration genutzt werden d&uuml;rfen. Die beiden Auswahlfelder "in Quelle" und "in Ziel" legen fest, wo die Netzwerkarea genutzt werden darf.
+    Beim direkten Schreiben auf die Firewall wird die Netzwerkarea durch die in den Sonderkonfigurationen ("..._user" oder "...-user") benannten Objekte, z.B. Access Roles, ersetzt. Das gelingt nur, wenn alle Netzwerkareas dieser Art auf einer Seite der Verbindung stehen; sonst bleibt die Regel zur manuellen Umsetzung offen.');
+INSERT INTO txt VALUES ('H5655', 'English', 'Network Areas for Users: Network areas defined by the administrator, which are permitted to be used for assignment via the Extra Configurations. The flags "in Source" and "in Destination" determine, where the Network Areas are allowed to be used.
+    When writing directly to the firewall, the network area is replaced by the objects named in the extra configurations ("..._user" or "...-user"), e.g. access roles. This works only if all network areas of this kind are on one side of the connection; otherwise the rule is left open for manual implementation.');
 INSERT INTO txt VALUES ('H5656', 'German',  'NAT Heuristik: Wenn die Sonderkonfiguration NAT gesetzt ist, wird, sobald mindestens eine zur Modellierung passend umgesetzte Regel gefunden wird, davon ausgegangen, dass die anderen Regeln mit NAT transformierte Regeln sind und nur auf die Objektzahl gepr&uuml;ft.');
 INSERT INTO txt VALUES ('H5656', 'English', 'NAT Heuristic: When extra config NAT is set, if at least one rule is found fitting to the modelling: the other rules are assumed to be NAT translated and are only checked for object numbers.');
 INSERT INTO txt VALUES ('H5657', 'German',  'Integrierte Rezertifizierung aktivieren: Erm&ouml;glicht die Rezertifizierung der Regeln direkt aus der Modellierung.');
 INSERT INTO txt VALUES ('H5657', 'English', 'Activate Integrated Recertification: Enables the recertification directly from Modelling.');
 INSERT INTO txt VALUES ('H5658', 'German',  'Rezertifizierungstext: Text, der zur Best&auml;tigung der Rezertifizierung angezeigt werden soll. Enth&auml;lt der Text einen Platzhalter "@@APPNAME@@", so wird dieser durch den App-Namen ersetzt.');
 INSERT INTO txt VALUES ('H5658', 'English', 'Recertification Text: Text to be shown to confirm recertification. If the text contains a placeholder "@@APPNAME@@", it is replaced by the app name.');
-INSERT INTO txt VALUES ('H5659', 'German',  'Netzwerkareas f&uuml;r Updatable Objects: Vom Administrator vorgegebene Netzwerkareas, welche f&uuml;r die Zuordnung &uuml;ber die Sonderkonfiguration "Updatable Objects" genutzt werden d&uuml;rfen. Die beiden Auswahlfelder "in Quelle" und "in Ziel" legen fest, wo die Netzwerkarea genutzt werden darf.');
-INSERT INTO txt VALUES ('H5659', 'English', 'Network Areas for Updatable Objects: Network areas defined by the administrator, which are permitted to be used for assignment via the Extra Configurations "Updatable Objects". The flags "in Source" and "in Destination" determine, where the Network Areas are allowed to be used.');
+INSERT INTO txt VALUES ('H5659', 'German',  'Netzwerkareas f&uuml;r Updatable Objects: Vom Administrator vorgegebene Netzwerkareas, welche f&uuml;r die Zuordnung &uuml;ber die Sonderkonfiguration "Updatable Objects" genutzt werden d&uuml;rfen. Die beiden Auswahlfelder "in Quelle" und "in Ziel" legen fest, wo die Netzwerkarea genutzt werden darf.
+    Beim direkten Schreiben auf die Firewall wird die Netzwerkarea durch die in den Sonderkonfigurationen ("updatable...") benannten Updatable Objects ersetzt. Das gelingt nur, wenn alle Netzwerkareas dieser Art auf einer Seite der Verbindung stehen; sonst bleibt die Regel zur manuellen Umsetzung offen.');
+INSERT INTO txt VALUES ('H5659', 'English', 'Network Areas for Updatable Objects: Network areas defined by the administrator, which are permitted to be used for assignment via the Extra Configurations "Updatable Objects". The flags "in Source" and "in Destination" determine, where the Network Areas are allowed to be used.
+    When writing directly to the firewall, the network area is replaced by the updatable objects named in the extra configurations ("updatable..."). This works only if all network areas of this kind are on one side of the connection; otherwise the rule is left open for manual implementation.');
+INSERT INTO txt VALUES ('H5659a', 'German',  'Netzwerkareas nicht in Common Services: Vom Administrator vorgegebene Netzwerkareas, welche weder in der Quelle noch im Ziel von Common Services genutzt werden d&uuml;rfen. In normalen Verbindungen bleiben sie nutzbar. Bereits bestehende Common Services mit einer dieser Netzwerkareas k&ouml;nnen erst wieder gespeichert werden, wenn die Netzwerkarea entfernt wurde.');
+INSERT INTO txt VALUES ('H5659a', 'English', 'Network Areas excluded from Common Services: Network areas defined by the administrator, which must not be used in source or destination of common services. They remain usable in regular connections. Existing common services containing one of these network areas can only be saved again after the network area has been removed.');
 INSERT INTO txt VALUES ('H5660', 'German',  'Empf&auml;nger der Stilllegungsbenachrichtigung: Mehrfachauswahl, an wen die Stilllegungsbenachrichtigung als To, Cc oder Bcc geschickt werden soll.
     Verf&uuml;gbare Optionen sind Keine, Andere Adressen, die Option "Mindestens eine Email-Benachrichtigung sicherstellen" und alle aktiven Verantwortlichkeitsstufen.
     Ist "Keine" gesetzt, sind alle anderen Optionen deaktiviert. Wenn "Mindestens eine Email-Benachrichtigung sicherstellen" aktiv ist, werden zuerst die ausgew&auml;hlten Optionen verwendet. Nur falls daraus keine Empf&auml;nger entstehen, werden nicht ausgew&auml;hlte Verantwortlichkeitsstufen von hoher zu niedriger Sortierreihenfolge durchsucht, bis eine Stufe mit Empf&auml;ngern gefunden wird.');
@@ -7721,9 +8927,11 @@ INSERT INTO txt VALUES ('H5666', 'English', 'In this chapter, Production Lifecyc
 ');
 INSERT INTO txt VALUES ('H5667', 'German',  'Gel&ouml;schte App Server ausrollen: App Server, die nicht mehr im Datenimport geliefert wurden, werden dennoch weiter ausgerollt.
     Dies kann z.B. zur Stabilisierung der Prozesse bei instabilem Datenimport dienen. Zur Rezertifizierung m&uuml;ssen die betroffenen Verbindungen aber bereinigt sein.
+    Die Einstellung gilt gleicherma&szlig;en f&uuml;r den Soll-Ist-Report, den Verbindungsstatus und die Beantragung: betroffene Verbindungen werden &uuml;berall analysiert (aktiviert) oder &uuml;berall als nicht analysiert ausgewiesen (deaktiviert).
 ');
 INSERT INTO txt VALUES ('H5667', 'English', 'Rollout removed App Servers: App servers not delivered anymore in data import are further rolled out.
     This may e.g. stabilize processes on instable data import. Before recertification the affected connections have to be adjusted.
+    The setting applies equally to the variances report, the connection state and the request: affected connections are analysed everywhere (activated) or shown as not analysed everywhere (deactivated).
 ');
 INSERT INTO txt VALUES ('H5668', 'German',  'Nur eigene Objekte beantragen: In Beantragungen werden nur eigene Gruppenobjekte aus genutzten Schnittstellen ber&uuml;cksichtigt. Falls Gruppenobjekte anderer Eigent&uuml;mer enthalten sind, die in Produktion nicht gefunden wurden, wird die Beantragung der Verbindung unterdr&uuml;ckt.');
 INSERT INTO txt VALUES ('H5668', 'English', 'Request only own objects: Requests include only own group objects from used interfaces. If group objects of other owners are included that are not found in production, the request for that connection is suppressed.');
@@ -7743,39 +8951,36 @@ INSERT INTO txt VALUES ('H5675', 'German',  'Nur Administratoren k&ouml;nnen &Au
 INSERT INTO txt VALUES ('H5675', 'English', 'Only administrators can save changes.');
 INSERT INTO txt VALUES ('H5676', 'German',  'Wenn aktiviert, werden Benutzer aus Eigent&uuml;mergruppen entfernt, die nicht im Import enthalten sind. Andernfalls werden nur neue Benutzer hinzugef&uuml;gt.');
 INSERT INTO txt VALUES ('H5676', 'English', 'If enabled, users not listed in the import are removed from owner groups. Otherwise only new users are added.');
+INSERT INTO txt VALUES ('H5676a', 'German',  'Schl&uuml;ssel des App-Labels: Name des Label-Schl&uuml;ssels (Standard App), mit dem FWO jeder Regel und jedem App-Server das App-Label ihres Eigent&uuml;mers gibt. Der Wert hat das Format des App-Label-Werts (Standard: die externe App-ID app_id_external aus der CMDB). Bei Label-basierter Modellierung pflegt FWO die App-Labels in Guardicore: die Varianzanalyse beantragt das App-Label einer App f&uuml;r jedes Guardicore-Management, und das Schreiben in die Firewall weist es genau den Guardicore-Assets (Agenten) zu, deren Adresse unter den App-Servern der App liegt. Andere Zuweisungen und IP-Kriterien dieser Labels entfernt FWO dabei. F&uuml;r eine deaktivierte App ohne verbliebene Verbindungen und Schnittstellen beantragt die Varianzanalyse das L&ouml;schen ihres App-Labels, sofern das Schreiben in die Firewall Objekte l&ouml;schen darf. Regeln erhalten das App-Label &uuml;ber das Regel-Eigent&uuml;mer-Mapping der eingestellten Quelle, App-Server beim App-Daten-Import (der in jedem Lauf auch die App-Server der nicht importierten Eigent&uuml;mer abgleicht) sowie beim Speichern eines App-Servers oder Eigent&uuml;mers in der Oberfl&auml;che. Im App-Daten-Import wird ein Label mit diesem Schl&uuml;ssel abgelehnt. Ein leerer Wert schaltet App-Labels ab. Wird der Schl&uuml;ssel ge&auml;ndert, werden die App-Labels der App-Server beim Speichern auf den neuen Schl&uuml;ssel umgestellt, die der Regeln beim n&auml;chsten Lauf des Regel-Eigent&uuml;mer-Mappings. Eine ge&auml;nderte App-ID eines Eigent&uuml;mers erreicht die Regeln ebenfalls mit dem n&auml;chsten Lauf des Mappings.');
+INSERT INTO txt VALUES ('H5676a', 'English', 'Key of the App label: name of the label key (default App) with which FWO gives every rule and every app server the App label of its owner. The value has the format of the App label value (default: the external app id app_id_external from the CMDB). With label-based modelling FWO maintains the App labels in Guardicore: the variance analysis requests the App label of an app for every Guardicore management, and the firewall write assigns it to exactly the Guardicore assets (agents) with an address among the app servers of the app, removing other assignments and IP criteria of these labels. For a deactivated app without remaining connections and interfaces the variance analysis requests deleting its App label, if the firewall write may delete objects. Rules get the App label via the rule owner mapping of the configured source, app servers with the app data import (which in every run also aligns the app servers of the owners not imported) and when an app server or owner is saved in the UI. In the app data import a label with this key is rejected. An empty value switches App labels off. When the key is changed, the App labels of the app servers are moved to the new key on saving, those of the rules with the next run of the rule owner mapping. A changed app id of an owner also reaches the rules with the next run of the mapping.');
+INSERT INTO txt VALUES ('H5676b', 'German',  'Format des App-Label-Werts: Aufbau der Werte der App-Labels mit den Platzhaltern {name} (Name des Eigent&uuml;mers) und {id} (externe App-ID), z.B. {name} ({id}) f&uuml;r Billing (APP-4711). Der Standard {id} ist die App-ID allein. {id} muss genau einmal vorkommen, {name} h&ouml;chstens einmal, weitere geschweifte Klammern sind nicht erlaubt, und {id} darf weder direkt neben {name} noch neben einem Buchstaben, einer Ziffer, - , _ oder . stehen (z.B. nicht {name}-{id}). Guardicore muss dieselben Werte verwenden. Mit dem Positionierungs-Algorithmus &quot;Guardicore: Ende des App-Rulesets, Common Services getrennt&quot; benennt das Format auch die Rulesets der Apps (nicht die der Common Services); Regeln im Ruleset nach einem fr&uuml;heren Format werden mit dem n&auml;chsten Antrag ihrer Verbindung verschoben. Wird das Format ge&auml;ndert, erhalten die App-Server beim Speichern die App-Labels im neuen Format, die Regeln beim n&auml;chsten Lauf des Regel-Eigent&uuml;mer-Mappings; die Labels im alten Format werden geschlossen. Enth&auml;lt das Format den Namen, erh&auml;lt ein umbenannter Eigent&uuml;mer ebenfalls ein neues App-Label. Modellierer d&uuml;rfen nur App-Labels zuordnen, die FWO f&uuml;r ihre eigenen Apps geschrieben hat.');
+INSERT INTO txt VALUES ('H5676b', 'English', 'Format of the App label value: structure of the values of the App labels with the placeholders {name} (name of the owner) and {id} (external app id), e.g. {name} ({id}) for Billing (APP-4711). The default {id} is the app id alone. {id} has to occur exactly once, {name} at most once, further curly braces are not allowed, and {id} must neither stand directly next to {name} nor next to a letter, a digit, - , _ or . (e.g. not {name}-{id}). Guardicore has to use the same values. With the positioning algorithm &quot;Guardicore: end of app ruleset, common services separate&quot; the format also names the rulesets of the apps (not those of the common services); rules in the ruleset of a former format are moved with the next request of their connection. When the format is changed, the app servers get the App labels in the new format on saving, the rules with the next run of the rule owner mapping; the labels in the former format are closed. If the format contains the name, a renamed owner also gets a new App label. Modellers may only assign App labels FWO wrote for their own apps.');
 INSERT INTO txt VALUES ('H5677', 'German',  'Trage hier die Schl&uuml;ssel ein, die das Feld f&uuml;r den Owner repr&auml;sentieren. Du kannst mehrere Keys hinzuf&uuml;gen, indem du auf das + Symbol klickst.');
 INSERT INTO txt VALUES ('H5677', 'English', 'Enter the keys that represent the Owner field. You can add multiple keys by clicking the + button.');
 INSERT INTO txt VALUES ('H5678', 'German',  'Trage hier die Schl&uuml;ssel ein, die das Feld f&uuml;r die &Auml;nderungsId repr&auml;sentieren. Du kannst mehrere Keys hinzuf&uuml;gen, indem du auf das + Symbol klickst.');
 INSERT INTO txt VALUES ('H5678', 'English', 'Enter the keys that represent the ChangeId field. You can add multiple keys by clicking the + button.');
 INSERT INTO txt VALUES ('H5679', 'German',  'Integrationsmodus: Legt fest, ob Modelling voll integriert arbeitet oder Workflow-Benachrichtigungen erzeugt. Im Workflow-Benachrichtigungsmodus werden Verbindungen beantragt, solange "requested_on_fw" nicht gesetzt ist. "Implemented" und "Rejected" k&ouml;nnen sp&auml;ter f&uuml;r erneute Beantragung nach &Auml;nderungen genutzt werden.');
 INSERT INTO txt VALUES ('H5679', 'English', 'Integration Mode: Defines whether Modelling works fully integrated or creates workflow notifications. In workflow notification mode, connections are requested while "requested_on_fw" is not set. "Implemented" and "Rejected" can later be used for re-requesting after changes.');
-INSERT INTO txt VALUES ('H5680', 'German',  'Hier wird festgelegt, f&uuml;r welche Managements und &Auml;nderungskategorien externe Ticket-Systeme verwendet werden.');
-INSERT INTO txt VALUES ('H5680', 'English', 'This page defines for which managements and change categories external ticket systems are used.');
-INSERT INTO txt VALUES ('H5681', 'German',  'Pro Management kann die Verarbeitung f&uuml;r Konfigurations&auml;nderungen aktiviert oder deaktiviert werden.');
-INSERT INTO txt VALUES ('H5681', 'English', 'For each management, processing for configuration changes can be enabled or disabled.');
-INSERT INTO txt VALUES ('H5682', 'German',  'F&uuml;r jede &Auml;nderungskategorie kann ein konfiguriertes externes Ticket-System ausgew&auml;hlt werden.');
-INSERT INTO txt VALUES ('H5682', 'English', 'A configured external ticket system can be selected for each change category.');
-INSERT INTO txt VALUES ('H5683', 'German',  'Die verf&uuml;gbaren Ticket-Systeme werden auf der Seite Externe Ticket-Vorlagen gepflegt.');
-INSERT INTO txt VALUES ('H5683', 'English', 'The available ticket systems are maintained on the External ticket templates page.');
-INSERT INTO txt VALUES ('H5684', 'German',  'Im oberen Bereich werden die globalen Laufzeitparameter f&uuml;r externe Requests gepflegt. Darunter k&ouml;nnen externe Ticket-Systeme angelegt, bearbeitet und gel&ouml;scht werden.');
-INSERT INTO txt VALUES ('H5684', 'English', 'The upper section contains global runtime parameters for external requests. Below that, external ticket systems can be created, edited, and deleted.');
-INSERT INTO txt VALUES ('H5685', 'German',  'Im Bearbeitungsdialog werden pro Ticket-System die Templates je Task-Typ gepflegt. Diese Vorlagen steuern, wie Anfragen und Aufgaben an das externe System &uuml;bergeben werden.');
-INSERT INTO txt VALUES ('H5685', 'English', 'The edit dialog maintains templates per task type for each ticket system. These templates control how requests and tasks are sent to the external system.');
-INSERT INTO txt VALUES ('H5686', 'German',  'F&uuml;r NetworkObjectModify bei vom Management bereitgestellten Ticket-Systemen. Dieses Template beschreibt den Ticket-Inhalt f&uuml;r die direkte Umsetzung auf der Firewall.');
-INSERT INTO txt VALUES ('H5686', 'English', 'For NetworkObjectModify with management-provided ticket systems. This template defines the ticket content for direct implementation on the firewall.');
-INSERT INTO txt VALUES ('H5687', 'German',  'F&uuml;r NetworkObjectModify bei vom Management bereitgestellten Ticket-Systemen. Dieses Template beschreibt den zu &uuml;bergebenden Aufgabeninhalt.');
-INSERT INTO txt VALUES ('H5687', 'English', 'For NetworkObjectModify with management-provided ticket systems. This template defines the task content to be sent.');
-INSERT INTO txt VALUES ('H5688', 'German',  'F&uuml;r vom Management bereitgestellte Ticket-Systeme wird dieses Template im Fall NetworkObjectModify derzeit nicht verwendet.');
-INSERT INTO txt VALUES ('H5688', 'English', 'For management-provided ticket systems, this template is currently not used in the NetworkObjectModify case.');
-INSERT INTO txt VALUES ('H5689', 'German',  'F&uuml;r Rule Changes kann alternativ zum externen Ticket-System auch ein interner Workflow ausgew&auml;hlt werden.');
-INSERT INTO txt VALUES ('H5689', 'English', 'For rule changes, an internal workflow can be selected as an alternative to an external ticket system.');
-INSERT INTO txt VALUES ('H5690', 'German',  'Bei Auswahl von "Internal workflow only" werden die betroffenen Tasks nicht an ein externes Ticket-System &uuml;bergeben, sondern im internen Workflow weiterverarbeitet.');
-INSERT INTO txt VALUES ('H5690', 'English', 'If "Internal workflow only" is selected, the affected tasks are not handed over to an external ticket system but continue in the internal workflow.');
-INSERT INTO txt VALUES ('H5691', 'German',  'Aktuell wird diese Option nur f&uuml;r Rule Changes unterst&uuml;tzt.');
-INSERT INTO txt VALUES ('H5691', 'English', 'Currently this option is only supported for rule changes.');
+INSERT INTO txt VALUES ('H5680', 'German',  'Hier werden alle Einstellungen zu Labels (z.B. Stage: Prod) verwaltet: die Modellierung mit Labels, das App-Label, das FWO jeder Regel und jedem App-Server gibt, und die Anzeige der Labels in Reports.');
+INSERT INTO txt VALUES ('H5680', 'English', 'All settings concerning labels (e.g. Stage: Prod) are administrated here: label-based modelling, the App label FWO gives every rule and every app server, and the display of labels in reports.');
+INSERT INTO txt VALUES ('H5692', 'German', 'Vorhandene Logdaten importierter Applikationen ersetzen: L&ouml;scht beim Import einer JSON-Datei alle vorhandenen Logeintr&auml;ge f&uuml;r jede darin enthaltene, bekannte externe Applikations-ID und ersetzt sie atomar durch die neuen Eintr&auml;ge. Unbekannte Applikations-IDs werden ignoriert.');
+INSERT INTO txt VALUES ('H5692', 'English', 'Replace existing log data of imported applications: When importing a JSON file, deletes all existing log entries for every known external application ID contained in it and atomically replaces them with the new entries. Unknown application IDs are ignored.');
 INSERT INTO txt VALUES ('H5693', 'German',  'Suche: Filtert die Eigent&uuml;merliste nach sichtbaren Spalteninhalten wie Id, Name, Lifecycle-Status, Verantwortlichen, Tenant, Rezertifizierungsintervall, externer App-Id und Importquelle.');
 INSERT INTO txt VALUES ('H5693', 'English', 'Search: Filters the owner list by visible column content such as id, name, lifecycle state, responsibles, tenant, recertification interval, external app id, and import source.');
-
+INSERT INTO txt VALUES ('H5694', 'German', 'Pfad und Name des Logdaten-Imports (ohne Endung): Hier werden Logdaten-Importskripte und -dateien unterhalb von scripts/customizing oder etc im konfigurierten Produkt-Verzeichnis eingetragen.');
+INSERT INTO txt VALUES ('H5694', 'English', 'Path and Name of Log data import (without ending): Log data import scripts and files below scripts/customizing or etc in the configured product directory are entered here.');
+INSERT INTO txt VALUES ('H5695', 'German', 'Skriptparameter (optional): Zus&auml;tzliche Parameter, die an das Logdaten-Importskript &uuml;bergeben werden.');
+INSERT INTO txt VALUES ('H5695', 'English', 'Script parameters (optional): Additional parameters passed to the log data import script.');
+INSERT INTO txt VALUES ('H5696', 'German', 'Logdaten-Importintervall: Legt fest, wie oft der Logdaten-Import ausgef&uuml;hrt wird.');
+INSERT INTO txt VALUES ('H5696', 'English', 'Log data import interval: Defines how often log data is imported.');
+INSERT INTO txt VALUES ('H5697', 'German', 'Maximale Anzahl Logeintr&auml;ge pro Applikation: Aus jeder Importdatei werden f&uuml;r jede bekannte Applikation nur so viele Eintr&auml;ge mit den h&ouml;chsten Trefferz&auml;hlern &uuml;bernommen; die &uuml;brigen werden verworfen.');
+INSERT INTO txt VALUES ('H5697', 'English', 'Maximum number of log entries per application: From each import file, only this many entries with the highest log counts are taken for each known application; the remaining entries are discarded.');
+INSERT INTO txt VALUES ('H5698', 'German', 'Logdaten in Verbindungen anzeigen: Blendet die importierten Logdaten des Eigent&uuml;mers unterhalb der Verbindung im Bearbeiten-Dialog ein. F&uuml;r Quell- und Zieladresse werden zus&auml;tzlich zugeh&ouml;rige externe App-IDs, Netzwerk-Areas und der per Reverse-DNS ermittelte Name angezeigt, sofern diese Informationen verf&uuml;gbar sind.');
+INSERT INTO txt VALUES ('H5698', 'English', 'Show log data in connections: Displays the imported log data of the owner below the connection in the edit dialog. For source and destination, matching external application IDs, network areas, and the name found by reverse DNS are also shown when available.');
+INSERT INTO txt VALUES ('H5699', 'German', 'Aufbewahrungsdauer der Logdaten (Tage): Logeintr&auml;ge, deren Logzeitpunkt weiter zur&uuml;ckliegt, werden nach jedem Import gel&ouml;scht. Der Wert muss mindestens 1 betragen, sonst w&uuml;rden alle Eintr&auml;ge sofort wieder entfernt.');
+INSERT INTO txt VALUES ('H5699', 'English', 'Log data retention (days): Log entries whose log time is older are removed after every import. The value must be at least 1, otherwise every entry would be deleted right after it was imported.');
+INSERT INTO txt VALUES ('H5700', 'German', 'Port ohne Protokoll in Logdaten zulassen: Erlaubt Logeintr&auml;ge mit Port, aber ohne Protokollangabe. Ohne diese Option werden solche Eintr&auml;ge verworfen, da ein Port nur zu TCP oder UDP geh&ouml;ren kann.');
+INSERT INTO txt VALUES ('H5700', 'English', 'Allow port without protocol in log data: Accepts log entries which contain a port but no protocol. Without this option such entries are discarded, because a port belongs to TCP or UDP only.');
 INSERT INTO txt VALUES ('H5701', 'German',  'Die in der Datenbank hinterlegten sprachabh&auml;ngigen Texte k&ouml;nnen individuell &uuml;berschrieben werden.
     Dabei werden die vom System vorgegebenen Texte nicht ge&auml;ndert, sondern nur durch die hier definierten Texte - falls vorhanden - &uuml;berblendet.
     Die hier gemachten &Auml;nderungen werden in der UI beim n&auml;chsten Login sichtbar, bei Hilfetexten erst nach dem n&auml;chsten Restart.
@@ -7800,12 +9005,24 @@ INSERT INTO txt VALUES ('H5704', 'German',  'In der Tabelle der Suchergebnisse k
 INSERT INTO txt VALUES ('H5704', 'English', 'In the table of search results new texts can be defined per key, existing texts can be marked for deletion by setting the "Delete" flag.
     If only a text is removed, the system text will be overwritten by an empty text! All changes get effective only by pressing the "Save" button.
 ');
+INSERT INTO txt VALUES ('H5705', 'German', 'Spalte Zeitpunkt in Logdaten ausblenden: Blendet in der Logdaten-Tabelle die Spalte mit dem Zeitpunkt des letzten Auftretens eines Flows aus. Der Zeitraum, &uuml;ber den die Trefferz&auml;hler aggregiert wurden, steht in der &Uuml;berschrift oder bei unterschiedlichen Zeitr&auml;umen pro Zeile. Standardm&auml;&szlig;ig aktiviert.');
+INSERT INTO txt VALUES ('H5705', 'English', 'Hide log time column in log data: Hides the column with the time of the last occurrence of a flow in the log data table. The period the log counts were aggregated over is shown in the heading or per row when periods differ. Enabled by default.');
+INSERT INTO txt VALUES ('H5706', 'German', 'Standard-Logzeitraum: Zeitraum, &uuml;ber den die Trefferz&auml;hler aggregiert wurden, wenn die Importdatei ihn nicht selbst angibt. Eine JSON-Importdatei kann den Zeitraum im Feld log_time_range_in_seconds angeben und &uuml;berschreibt damit diesen Standardwert; beim Import aus CSV-Dateien gilt immer der Standardwert. Standard ist 7 Tage.');
+INSERT INTO txt VALUES ('H5706', 'English', 'Default log time range: Period the log counts were aggregated over when the import file does not name it. A JSON import file can name the period in field log_time_range_in_seconds, which overrides this default; imports from CSV files always use the default. The default is 7 days.');
+INSERT INTO txt VALUES ('H5707', 'German', 'Reverse-DNS f&uuml;r Logdaten aufl&ouml;sen: Neue Adressen werden asynchron aufgel&ouml;st. Gespeicherte Ergebnisse (auch ohne Namen) werden wiederverwendet, solange die Adresse in den Logdaten vorkommt. Eine Abfrage ohne Antwort des DNS-Servers, z.B. w&auml;hrend eines DNS-Ausfalls, wird beim n&auml;chsten Import wiederholt; ist kein DNS-Server erreichbar, &uuml;berspringt der Import die restlichen Abfragen. Ohne erreichbaren DNS-Server sollte die Option deaktiviert werden. Deaktivieren verhindert neue DNS-Abfragen, erh&auml;lt aber vorhandene Namen. Nach erneuter Aktivierung werden bisher nicht aufgel&ouml;ste Adressen aufgel&ouml;st. Standardm&auml;&szlig;ig aktiviert.');
+INSERT INTO txt VALUES ('H5707', 'English', 'Resolve reverse DNS for log data: New addresses are resolved asynchronously. Stored results (including empty names) are reused while the address occurs in log data. A lookup the DNS server did not answer, e.g. during a DNS outage, is repeated by the next import; if no DNS server can be reached, the import skips its remaining lookups. Without a reachable DNS server, disable this option. Disabling prevents new DNS queries but retains existing names. Re-enabling resolves addresses that have not yet been looked up. Enabled by default.');
+INSERT INTO txt VALUES ('H5708', 'German', 'Logdaten-Zeitraum: Die &Uuml;berschrift beschreibt nur die angezeigten Zeilen mit gemeinsamem Aggregationszeitraum und Importzeitpunkt. Bei unterschiedlichen oder unbekannten Angaben werden Zeitraum und Importzeitpunkt pro Zeile angezeigt. Alte Daten ohne gespeicherten Zeitraum bleiben unbekannt, bis sie erneut importiert werden.');
+INSERT INTO txt VALUES ('H5708', 'English', 'Log data period: The heading describes only displayed rows sharing an aggregation period and import time. When values differ or are unknown, the period and import time are shown per row. Old data without a stored period remains unknown until reimported.');
+INSERT INTO txt VALUES ('H5709', 'German', 'Uhrzeit des Imports in der &Uuml;berschrift anzeigen: Zeigt in der &Uuml;berschrift der Logdaten-Tabelle neben dem Importdatum, mit dem der Aggregationszeitraum endet, auch die Uhrzeit im Format der Benutzersprache an. Standardm&auml;&szlig;ig deaktiviert, sodass nur das Datum angezeigt wird.');
+INSERT INTO txt VALUES ('H5709', 'English', 'Show time of the import in the heading: Includes the time next to the import date, at which the aggregation period ends, in the log data table heading, using the format of the user language. Disabled by default, so only the date is displayed.');
 INSERT INTO txt VALUES ('H5720', 'German',  'Diese Seite beschreibt die Einstellungen f&uuml;r Regelablauf-Benachrichtigungen. Konfiguriert werden Versandintervalle, Mail-Textvorlage und die Zuordnung von Initiator-Schl&uuml;sseln zu Anzeigetexten.');
 INSERT INTO txt VALUES ('H5720', 'English', 'This page describes the settings for rule expiry notifications. You can configure sending intervals, email body template and the mapping of initiator keys to display texts.');
 INSERT INTO txt VALUES ('H5720a', 'German', 'Der Inhalt geplanter Reports wird in der Sprache des Schedule-Owners erzeugt. Sprachabh&auml;ngige Benachrichtigungs-Platzhalter wie <code>@@TIME_INTERVAL@@</code> und <code>@@RULE_TABLE@@</code> verwenden die konfigurierte Benachrichtigungssprache; falls keine gesetzt ist, wird die globale Standardsprache verwendet.');
 INSERT INTO txt VALUES ('H5720a', 'English','Scheduled report content is generated in the language of the schedule owner. Language-dependent notification placeholders such as <code>@@TIME_INTERVAL@@</code> and <code>@@RULE_TABLE@@</code> use the configured notification language; if none is set, the global default language is used.');
-INSERT INTO txt VALUES ('H5721', 'German',  'Regelablauf - Benachrichtigungen: Konfiguration der Versandintervalle und Empf&auml;nger f&uuml;r RuleTimer-Benachrichtigungen.');
-INSERT INTO txt VALUES ('H5721', 'English', 'Rule expiry notifications: Configure intervals and recipients for RuleTimer notifications.');
+INSERT INTO txt VALUES ('H5721', 'German',  'Regelablauf - Benachrichtigungen: Konfiguration der Versandintervalle und Empf&auml;nger f&uuml;r RuleTimer-Benachrichtigungen.
+    Ber&uuml;cksichtigt werden nur Zugriffsregeln aktiver Owner, die nicht entfernt und nicht deaktiviert (disabled) sind und ein Zeitobjekt mit Ablaufdatum besitzen.');
+INSERT INTO txt VALUES ('H5721', 'English', 'Rule expiry notifications: Configure intervals and recipients for RuleTimer notifications.
+    Only access rules of active owners that are neither removed nor disabled and have a time object with an end time are taken into account.');
 INSERT INTO txt VALUES ('H5721a', 'German', 'Sprache f&uuml;r Benachrichtigungen: Legt fest, in welcher Sprache sprachabh&auml;ngige Platzhalter wie @@TIME_INTERVAL@@ und @@RULE_TABLE@@ erzeugt werden. Standard ist die globale Standardsprache.');
 INSERT INTO txt VALUES ('H5721a', 'English','Notification language: Defines the language used for language-dependent placeholders like @@TIME_INTERVAL@@ and @@RULE_TABLE@@. The default is the global default language.');
 INSERT INTO txt VALUES ('H5722', 'German',  'Regelablauf - Email-Text: Vorlage f&uuml;r den Mail-Text. Platzhalter wie @@APPNAME@@, @@APPID@@, @@TIME_INTERVAL@@ und @@RULE_TABLE@@ werden ersetzt. @@RULE_TABLE@@ definiert die Einf&uuml;geposition der Regeltabelle.');
@@ -7814,8 +9031,10 @@ INSERT INTO txt VALUES ('H5723', 'German',  'Regelablauf - Initiator-Texte: Zuor
 INSERT INTO txt VALUES ('H5723', 'English', 'Rule expiry initiator texts: Mapping of suffix keys from time-object names to display texts in the report.');
 INSERT INTO txt VALUES ('H5724', 'German',  'Neuen Initiator-Eintrag hinzuf&uuml;gen: Schl&uuml;ssel und Text erfassen und mit Plus &uuml;bernehmen.');
 INSERT INTO txt VALUES ('H5724', 'English', 'Add a new initiator entry: Enter key and text and confirm with the plus button.');
-INSERT INTO txt VALUES ('H5725', 'German',  'Aktive Regeln - Benachrichtigungen: Konfiguration der Empf&auml;nger f&uuml;r Benachrichtigungen, wenn ein Owner noch aktive Regeln besitzt.');
-INSERT INTO txt VALUES ('H5725', 'English', 'Active rules notifications: Configure recipients for notifications when an owner still has active rules.');
+INSERT INTO txt VALUES ('H5725', 'German',  'Aktive Regeln - Benachrichtigungen: Konfiguration der Empf&auml;nger f&uuml;r Benachrichtigungen, wenn ein stillgelegter Owner noch aktive Regeln besitzt.
+    Ber&uuml;cksichtigt werden nur Zugriffsregeln, die nicht entfernt und nicht deaktiviert (disabled) sind. Hat ein Owner ausschlie&szlig;lich deaktivierte Regeln, wird keine Benachrichtigung gesendet.');
+INSERT INTO txt VALUES ('H5725', 'English', 'Active rules notifications: Configure recipients for notifications when a decommissioned owner still has active rules.
+    Only access rules that are neither removed nor disabled are taken into account. If an owner only has disabled rules, no notification is sent.');
 INSERT INTO txt VALUES ('H5726', 'German',  'Aktive Regeln - Email-Text: Vorlage f&uuml;r den Mail-Text. Platzhalter wie @@APPNAME@@, @@APPID@@ und @@RULE_TABLE@@ werden ersetzt. @@RULE_TABLE@@ definiert die Einf&uuml;geposition der Regeltabelle.');
 INSERT INTO txt VALUES ('H5726', 'English', 'Active rules email body: Template for the mail body. Placeholders like @@APPNAME@@, @@APPID@@ and @@RULE_TABLE@@ are replaced. @@RULE_TABLE@@ defines where the rule table is inserted.');
 INSERT INTO txt VALUES ('H5801', 'German',  'Compliance-Check-Intervall (in Minuten): legt das Intervall fest, in dem der Compliance-Check durchgef&uuml;hrt werden soll.');
@@ -7910,12 +9129,12 @@ INSERT INTO txt VALUES ('H5846', 'German',  'L&ouml;sche alle Violations');
 INSERT INTO txt VALUES ('H5846', 'English', 'Delete all violations');
 INSERT INTO txt VALUES ('H5848', 'German',  'Initiert einen vollst&auml;ndigen Compliance Check, welcher gefundene Violations als "Initial" markiert.');
 INSERT INTO txt VALUES ('H5848', 'English', 'Initializes a complete compliance check, marking found violations as "initial".');
-INSERT INTO txt VALUES ('H5890', 'German',  'Feste Kriterien k&ouml;nnen als Bausteine f&uuml;r Policies definiert werden. Unterst&uuml;tzt werden derzeit Assessability, ForbiddenService, MinimumCIDRLength, ForbidZonesAsSource, ForbidZonesAsDestination und ForbidBidirectionalDuplicate. F&uuml;r ForbiddenService kann entweder eine Liste von Service-UIDs oder eine Liste von Port/Protokoll-Kombinationen gepflegt werden. F&uuml;r MinimumCIDRLength muss im Inhaltsfeld eine Ganzzahl von 0 bis 32 hinterlegt werden. F&uuml;r ForbidZonesAsSource und ForbidZonesAsDestination muss im Inhaltsfeld ein Textbaustein gepflegt werden; Regeln mit Quell- bzw. Zielobjekten, deren Name diesen Text enth&auml;lt, werden dann verletzt.');
-INSERT INTO txt VALUES ('H5890', 'English', 'Fixed criteria can be defined as building blocks for policies. The currently supported types are Assessability, ForbiddenService, MinimumCIDRLength, ForbidZonesAsSource, ForbidZonesAsDestination, and ForbidBidirectionalDuplicate. ForbiddenService can now be maintained either as a list of service UIDs or as a list of port/protocol combinations. MinimumCIDRLength requires an integer from 0 to 32 in the content field. For ForbidZonesAsSource and ForbidZonesAsDestination, the content field stores a text fragment; rules using source or destination objects whose name contains that text will violate the criterion.');
+INSERT INTO txt VALUES ('H5890', 'German',  'Feste Kriterien k&ouml;nnen als Bausteine f&uuml;r Policies definiert werden. Unterst&uuml;tzt werden derzeit Assessability, ForbiddenService, MinimumCIDRLength, ForbidZonesAsSource, ForbidZonesAsDestination und ForbidBidirectionalDuplicate. F&uuml;r ForbiddenService kann entweder eine Liste von Service-UIDs oder eine Liste von Port/Protokoll-Kombinationen gepflegt werden. F&uuml;r MinimumCIDRLength muss im Inhaltsfeld eine Ganzzahl von 0 bis 32 hinterlegt werden. F&uuml;r ForbidZonesAsSource und ForbidZonesAsDestination muss im Inhaltsfeld ein Textbaustein gepflegt werden; Regeln mit Quell- bzw. Zielobjekten, deren Name diesen Text enth&auml;lt, werden dann verletzt. Ist der Inhalt eines Kriteriums ung&uuml;ltig oder leer oder kann ein Kriterium f&uuml;r eine Regel nicht ausgewertet werden, gilt die Regel f&uuml;r dieses Kriterium als nicht bewertbar und damit nicht konform. Die &uuml;brigen Kriterien werden trotzdem gepr&uuml;ft, und bestehende Verletzungen dieses Kriteriums bleiben erhalten.');
+INSERT INTO txt VALUES ('H5890', 'English', 'Fixed criteria can be defined as building blocks for policies. The currently supported types are Assessability, ForbiddenService, MinimumCIDRLength, ForbidZonesAsSource, ForbidZonesAsDestination, and ForbidBidirectionalDuplicate. ForbiddenService can now be maintained either as a list of service UIDs or as a list of port/protocol combinations. MinimumCIDRLength requires an integer from 0 to 32 in the content field. For ForbidZonesAsSource and ForbidZonesAsDestination, the content field stores a text fragment; rules using source or destination objects whose name contains that text will violate the criterion. If the content of a criterion is invalid or empty, or a criterion cannot be evaluated for a rule, the rule is reported as not assessable for this criterion and is therefore not compliant. The remaining criteria are still checked, and existing violations of this criterion are kept.');
 INSERT INTO txt VALUES ('H5891', 'German',  'Die ausgew&auml;hlte Zonematrix wird als Referenz f&uuml;r weitere Funktionen verwendet.');
 INSERT INTO txt VALUES ('H5891', 'English', 'The selected zone matrix is used as the reference for further features.');
-INSERT INTO txt VALUES ('H5892', 'German', '<p>Eine Matrixpr&uuml;fung wird nur f&uuml;r Accept-Regeln ausgef&uuml;hrt. Die ausgew&auml;hlte Compliance-Policy muss ein Matrix-Kriterium enthalten, das auf die gew&uuml;nschte Netzwerkzonenmatrix verweist.</p><ol><li>Quell- und Zielobjekte einer Regel werden aufgel&ouml;st und jeder Zone zugeordnet, deren Adressbereich sich mit dem Objekt &uuml;berschneidet. Bei &uuml;berlappenden Zonen werden alle zutreffenden Zonen ber&uuml;cksichtigt.</li><li>Jede resultierende Quell-Ziel-Zonenkombination wird gerichtet gegen die Matrix gepr&uuml;ft. Fehlt die erlaubte Kommunikation von der Quellzone zur Zielzone, entsteht eine Matrixverletzung. Eine Regel kann daher mehrere Matrixverletzungen und zus&auml;tzlich Verletzungen anderer Policy-Kriterien haben.</li></ol><p>Bei aktivierter automatischer Internetzone umfasst die gespeicherte Internetzone alle IPv4-Adressen, die nicht durch konfigurierte Zonen oder ausgeschlossene interne und reservierte Bereiche abgedeckt sind. Die undefiniert-interne Zone enth&auml;lt die nicht zugeordneten ausgeschlossenen Bereiche, damit diese nicht als Internet gelten. Die automatische Internetzone muss in jeder verwendeten Matrix existieren; bei manuell angelegten Matrizen kann sie neben dem Hinzuf&uuml;gen normaler Netzwerkzonen erstellt werden. Das Speichern oder L&ouml;schen einer normalen Zone berechnet die automatischen Zonen neu und entfernt deren konfigurierte Kommunikationen. Diese Kommunikationen m&uuml;ssen nach jeder solchen &Auml;nderung &uuml;berpr&uuml;ft werden.</p><p>Sind sowohl automatische Internetzone als auch die Behandlung von dynamischen und Domain-Objekten als Internet aktiviert, werden Objekte dieser Typen der gespeicherten automatischen Internetzone zugeordnet. Existiert keine solche Zone, entsteht aus diesen Objekten keine Zonenkombination und die Matrixpr&uuml;fung erzeugt keine Matrixverletzung. Ist eine der beiden Einstellungen deaktiviert, werden die Objekte wie andere Netzwerkobjekte behandelt. K&ouml;nnen keine IP-Bereiche aufgel&ouml;st werden, werden sie ebenfalls keiner Zone zugeordnet. Ist die automatische Internetzone deaktiviert, werden nicht zugeordnete IP-Bereiche stattdessen einer tempor&auml;ren Internet-Lokal-Zone ohne erlaubte Kommunikation zugeordnet; Verbindungen mit dieser Zone verletzen die Matrix.</p><p>Die Policy kann weitere Kriterien enthalten. Assessability-Verletzungen betreffen nicht auswertbare Objekte; die &uuml;brigen Kriterientypen und ihre Verletzungen sind im Abschnitt zu festen Kriterien beschrieben.</p>');
-INSERT INTO txt VALUES ('H5892', 'English', '<p>A matrix check is performed only for accept rules. The selected compliance policy must contain a Matrix criterion that references the intended network-zone matrix.</p><ol><li>The source and destination objects of a rule are resolved and assigned to every zone whose address range overlaps the object. When zones overlap, every matching zone is considered.</li><li>Every resulting source-to-destination zone pair is checked directionally against the matrix. If communication from the source zone to the destination zone is not allowed, a matrix violation is created. A rule can therefore have multiple matrix violations as well as violations from other policy criteria.</li></ol><p>When auto-calculated Internet zones are enabled, the persisted Internet zone contains IPv4 addresses not covered by configured zones or excluded internal and reserved ranges. The Undefined-internal zone contains the remaining excluded ranges so that they are not treated as Internet. The auto-calculated Internet zone must exist in every matrix used by a policy; for manually created matrices it can be added beside the normal network-zone Add button. Saving or deleting a normal zone recalculates the auto-calculated zones and removes their configured communications. Review these communications after every such change.</p><p>When both auto-calculated Internet zones and Treat dynamic and domain objects as Internet are enabled, objects of those types are assigned to the persisted auto-calculated Internet zone. If that zone does not exist, the objects produce no zone pair and the matrix check creates no matrix violation. If either setting is disabled, the objects are handled like other network objects. If no IP ranges can be resolved, they are likewise not assigned to a zone. When auto-calculated Internet zones are disabled, unmapped IP ranges are instead assigned to a temporary Internet/Local zone with no allowed communication; connections involving that zone violate the matrix.</p><p>The policy may contain further criteria. Assessability violations cover objects that cannot be assessed; the remaining criterion types and their violations are described in the fixed-criteria section.</p>');
+INSERT INTO txt VALUES ('H5892', 'German', '<p>Eine Matrixpr&uuml;fung wird nur f&uuml;r Accept-Regeln ausgef&uuml;hrt. Die ausgew&auml;hlte Compliance-Policy muss ein Matrix-Kriterium enthalten, das auf die gew&uuml;nschte Netzwerkzonenmatrix verweist.</p><ol><li>Quell- und Zielobjekte einer Regel werden aufgel&ouml;st und jeder Zone zugeordnet, deren Adressbereich sich mit dem Objekt &uuml;berschneidet. Bei &uuml;berlappenden Zonen werden alle zutreffenden Zonen ber&uuml;cksichtigt.</li><li>Jede resultierende Quell-Ziel-Zonenkombination wird gerichtet gegen die Matrix gepr&uuml;ft. Fehlt die erlaubte Kommunikation von der Quellzone zur Zielzone, entsteht eine Matrixverletzung. Eine Regel kann daher mehrere Matrixverletzungen und zus&auml;tzlich Verletzungen anderer Policy-Kriterien haben.</li></ol><p>Bei aktivierter automatischer Internetzone umfasst die gespeicherte Internetzone alle IPv4-Adressen, die nicht durch konfigurierte Zonen oder ausgeschlossene interne und reservierte Bereiche abgedeckt sind. Die undefiniert-interne Zone enth&auml;lt die nicht zugeordneten ausgeschlossenen Bereiche, damit diese nicht als Internet gelten. Die automatische Internetzone muss in jeder verwendeten Matrix existieren; bei manuell angelegten Matrizen kann sie neben dem Hinzuf&uuml;gen normaler Netzwerkzonen erstellt werden. Das Speichern oder L&ouml;schen einer normalen Zone berechnet die automatischen Zonen neu und entfernt deren konfigurierte Kommunikationen. Diese Kommunikationen m&uuml;ssen nach jeder solchen &Auml;nderung &uuml;berpr&uuml;ft werden.</p><p>Sind sowohl automatische Internetzone als auch die Behandlung von dynamischen und Domain-Objekten als Internet aktiviert, werden Objekte dieser Typen der gespeicherten automatischen Internetzone zugeordnet. Existiert keine solche Zone, entsteht aus diesen Objekten keine Zonenkombination und die Matrixpr&uuml;fung erzeugt keine Matrixverletzung. Ist eine der beiden Einstellungen deaktiviert, werden die Objekte wie andere Netzwerkobjekte behandelt. K&ouml;nnen keine IP-Bereiche aufgel&ouml;st werden, werden sie ebenfalls keiner Zone zugeordnet. Ist die automatische Internetzone deaktiviert, werden nicht zugeordnete IP-Bereiche stattdessen einer tempor&auml;ren Internet-Lokal-Zone ohne erlaubte Kommunikation zugeordnet; Verbindungen mit dieser Zone verletzen die Matrix. Objekte, deren IP-Adresse nicht gelesen werden kann, werden als nicht bewertbar gemeldet.</p><p>Die Policy kann weitere Kriterien enthalten. Assessability-Verletzungen betreffen nicht auswertbare Objekte; die &uuml;brigen Kriterientypen und ihre Verletzungen sind im Abschnitt zu festen Kriterien beschrieben.</p>');
+INSERT INTO txt VALUES ('H5892', 'English', '<p>A matrix check is performed only for accept rules. The selected compliance policy must contain a Matrix criterion that references the intended network-zone matrix.</p><ol><li>The source and destination objects of a rule are resolved and assigned to every zone whose address range overlaps the object. When zones overlap, every matching zone is considered.</li><li>Every resulting source-to-destination zone pair is checked directionally against the matrix. If communication from the source zone to the destination zone is not allowed, a matrix violation is created. A rule can therefore have multiple matrix violations as well as violations from other policy criteria.</li></ol><p>When auto-calculated Internet zones are enabled, the persisted Internet zone contains IPv4 addresses not covered by configured zones or excluded internal and reserved ranges. The Undefined-internal zone contains the remaining excluded ranges so that they are not treated as Internet. The auto-calculated Internet zone must exist in every matrix used by a policy; for manually created matrices it can be added beside the normal network-zone Add button. Saving or deleting a normal zone recalculates the auto-calculated zones and removes their configured communications. Review these communications after every such change.</p><p>When both auto-calculated Internet zones and Treat dynamic and domain objects as Internet are enabled, objects of those types are assigned to the persisted auto-calculated Internet zone. If that zone does not exist, the objects produce no zone pair and the matrix check creates no matrix violation. If either setting is disabled, the objects are handled like other network objects. If no IP ranges can be resolved, they are likewise not assigned to a zone. When auto-calculated Internet zones are disabled, unmapped IP ranges are instead assigned to a temporary Internet/Local zone with no allowed communication; connections involving that zone violate the matrix. Objects whose IP address cannot be parsed are reported as not assessable.</p><p>The policy may contain further criteria. Assessability violations cover objects that cannot be assessed; the remaining criterion types and their violations are described in the fixed-criteria section.</p>');
 INSERT INTO txt VALUES ('H5849', 'German',  'Initialen Check durchf&uuml;hren');
 INSERT INTO txt VALUES ('H5849', 'English', 'Run initial check');
 INSERT INTO txt VALUES ('H5850', 'German',  'Check starten');
@@ -7924,7 +9143,32 @@ INSERT INTO txt VALUES ('H5851', 'German',  'Sollen festgestellte Objekt&auml;nd
 INSERT INTO txt VALUES ('H5851', 'English', 'Include object changes: When the import detects object changes, they will be included in the change report. Default value = "inactive".');
 INSERT INTO txt VALUES ('H5853', 'German',  'Kompletten Rollback erlauben: Es wird die komplette L&ouml;schung der Importdaten durch den Administrator gestattet.');
 INSERT INTO txt VALUES ('H5853', 'English', 'Allow full rollback: The deletion of all import data by the admin can be permitted.');
-
+INSERT INTO txt VALUES ('H5901', 'German',  'Verantwortlichkeitsstufen f&uuml;r Eigent&uuml;mer verwalten. Sie k&ouml;nnen Stufen anlegen, bearbeiten, reaktivieren und l&ouml;schen. Beim L&ouml;schen pr&uuml;ft FWOrch, ob die Stufe noch verwendet wird.');
+INSERT INTO txt VALUES ('H5901', 'English', 'Manage responsible levels for owners. You can create, edit, reactivate and delete levels. On delete, FWOrch checks whether the level is still in use.');
+INSERT INTO txt VALUES ('H5902', 'German',  'Diese Einstellungen vergeben keine Rollen. Sie steuern nur die UI-Zugriffs- und Aktionsm&ouml;glichkeiten f&uuml;r verantwortliche Benutzer/Gruppen.');
+INSERT INTO txt VALUES ('H5902', 'English', 'These settings do not assign roles. They only control UI access and available actions for responsible users/groups.');
+INSERT INTO txt VALUES ('H5903', 'German',  'Modellierungs- und Rezertifizierungsaktionen sind nur aktiv, wenn der Benutzer die entsprechende Rolle besitzt und eine passende Verantwortlichkeitsstufe die Aktion erlaubt.');
+INSERT INTO txt VALUES ('H5903', 'English', 'Modelling and recertification actions are only enabled when the user has the corresponding role and a matching responsible type allows the action.');
+INSERT INTO txt VALUES ('H5908', 'German',  'Wenn eine Verantwortlichkeitsstufe noch zu Eigent&uuml;mern zugeordnet ist, wird sie beim L&ouml;schvorgang nicht entfernt, sondern automatisch deaktiviert.');
+INSERT INTO txt VALUES ('H5908', 'English', 'If a responsible type is still assigned to owners, delete will not remove it but automatically deactivate it.');
+INSERT INTO txt VALUES ('H5909', 'German',  'Inaktive Stufen k&ouml;nnen &uuml;ber den Reaktivieren-Button wieder aktiviert werden. Rollen werden hier nicht konfiguriert.');
+INSERT INTO txt VALUES ('H5909', 'English', 'Inactive levels can be enabled again via the reactivate button. Roles are not configured in this chapter.');
+INSERT INTO txt VALUES ('H5910', 'German',  'In diesem Kapitel wird die automatische Eigent&uuml;merzuordnung f&uuml;r Regeln konfiguriert und bei Bedarf angestossen.');
+INSERT INTO txt VALUES ('H5910', 'English', 'This chapter configures automatic owner mapping for rules and allows triggering a recalculation when needed.');
+INSERT INTO txt VALUES ('H5911', 'German',  'Quelle ausw&auml;hlen: Legt fest, aus welchem Regelmerkmal die Eigent&uuml;merzuordnung abgeleitet wird (z.B. IP-basiert, Namensfeld oder Custom Field).');
+INSERT INTO txt VALUES ('H5911', 'English', 'Select source: Defines which rule attribute is used to derive owner mapping (e.g. IP-based, name field, or custom field).');
+INSERT INTO txt VALUES ('H5912', 'German',  'Custom-Field-Schl&uuml;ssel: Nur erforderlich bei Quelle "Custom Field". Ohne Schl&uuml;ssel kann die Konfiguration nicht gespeichert werden.');
+INSERT INTO txt VALUES ('H5912', 'English', 'Custom field key: Required only when source is "Custom Field". Configuration cannot be saved without this key.');
+INSERT INTO txt VALUES ('H5913', 'German',  'Neu berechnen: Startet die Aktualisierung der Eigent&uuml;merzuordnung f&uuml;r bestehende Regeln auf Basis der aktuellen Konfiguration.');
+INSERT INTO txt VALUES ('H5913', 'English', 'Recalculate: Starts updating owner mappings for existing rules based on the current configuration.');
+INSERT INTO txt VALUES ('H5914', 'German', 'Standardm&auml;&szlig;ig zeigt der Compliance-Diff-Bericht alle Verst&ouml;&szlig;e, die im ausgew&auml;hlten Zeitraum gefunden wurden. Dies schlie&szlig;t Verst&ouml;&szlig;e f&uuml;r Regeln ein, die schon zu Beginn des Zeitraums nicht konform waren, sowie inzwischen behobene Verst&ouml;&szlig;e. Wenn aktiviert, zeigt der Bericht nur Regeln, die zu Beginn des ausgew&auml;hlten Zeitraums konform waren und danach nicht konform wurden. Behobene Verst&ouml;&szlig;e werden weiterhin angezeigt.');
+INSERT INTO txt VALUES ('H5914', 'English', 'By default, the compliance diff report shows all violations found in the selected interval, including violations for rules that were already non-compliant at the start of the interval and violations that have since been resolved. When enabled, it shows only rules that were compliant at the start of the interval and subsequently became non-compliant. Resolved violations continue to be shown.');
+INSERT INTO txt VALUES ('H5915', 'German',  'Deaktiviert: Es wird keine automatische Eigent&uuml;merzuordnung berechnet. Dies ist die Voreinstellung. Beim Speichern dieser Quelle und beim Neuberechnen werden bereits berechnete Zuordnungen entfernt.');
+INSERT INTO txt VALUES ('H5915', 'English', 'Disabled: No automatic owner mapping is calculated. This is the default. Saving this source and recalculating remove the mappings calculated so far.');
+INSERT INTO txt VALUES ('H5916', 'German', 'Legt fest, wie ausf&uuml;hrlich einzelne nicht zuordenbare Regeln und ung&uuml;ltige Eigent&uuml;mer-Netze im Middleware-Log protokolliert werden. Bei vielen Altregeln ohne Zuordnung erzeugt jeder Lauf sonst eine Meldung pro Regel. Die Zusammenfassung pro Lauf und fehlgeschlagene Importe werden immer protokolliert.');
+INSERT INTO txt VALUES ('H5916', 'English', 'Controls how much detail about single unmappable rules and invalid owner networks is written to the middleware log. With many legacy rules that can never be mapped, every run would otherwise produce one message per rule. The per-run summary and failed imports are always logged.');
+INSERT INTO txt VALUES ('H5917', 'German', '<b>Protokollierung Zuordnungsprobleme</b>: bestimmt, wie ausf&uuml;hrlich einzelne Regeln und Objekte im Middleware-Log auftauchen, die nicht zugeordnet werden konnten. Die Zusammenfassung jedes Laufs, fehlgeschlagene Importe und Alarme werden unabh&auml;ngig davon immer protokolliert. Die Einstellung gilt nur f&uuml;r die Eigent&uuml;merzuordnung und &auml;ndert die Protokollierung anderer Komponenten nicht. Die Stufen bauen aufeinander auf:<ul><li><i>Keine(r/s)</i>: keine Meldungen zu einzelnen Regeln oder Objekten.</li><li><i>Fehler</i>: die Konfiguration selbst ist unbrauchbar, z. B. ein Eigent&uuml;mer-Netz mit ung&uuml;ltigem IP-Bereich oder eine fehlende Markierung. Wenige Meldungen, immer zu pr&uuml;fen.</li><li><i>Warnung</i>: zus&auml;tzlich Regeln, die trotz Modellierung ohne Eigent&uuml;mer bleiben, z. B. wenn die Markierung auf eine Verbindung ohne aktiven Eigent&uuml;mer zeigt. Voreinstellung.</li><li><i>Info</i>: zus&auml;tzlich im Normalbetrieb erwartbare F&auml;lle, z. B. Regeln ganz ohne Netzwerkobjekt.</li><li><i>Debug</i>: zus&auml;tzlich alle nie modellierten Altregeln. Mit Abstand die gr&ouml;&szlig;te Menge.</li></ul>');
+INSERT INTO txt VALUES ('H5917', 'English', '<b>Logging of mapping issues</b>: sets how much detail about single rules and objects that could not be mapped appears in the middleware log. The summary of every run, failed imports and alerts are always logged regardless. The setting applies to the owner mapping only and does not change the logging of any other component. The levels build on each other:<ul><li><i>None</i>: no messages about single rules or objects.</li><li><i>Error</i>: the configuration itself is unusable, for instance an owner network with an invalid IP range or a missing marker. Few messages, always worth checking.</li><li><i>Warning</i>: additionally rules that stay without an owner although they were modelled, for instance when the marker points to a connection without an active owner. Default.</li><li><i>Info</i>: additionally cases that are plausible in normal operation, such as rules without any network object.</li><li><i>Debug</i>: additionally every rule that was never modelled. By far the largest volume.</li></ul>');
 
 INSERT INTO txt VALUES ('H6001', 'German',  'Firewall Orchestrator verf&uuml;gt &uuml;ber zwei APIs:
     <ul>
@@ -8057,12 +9301,118 @@ INSERT INTO txt VALUES ('H6906', 'German',  'Anmelden zur Generierung eines g&uu
 INSERT INTO txt VALUES ('H6906', 'English', 'Login to get a JWT for the steps further below');
 INSERT INTO txt VALUES ('H6907', 'German',  'Auflisten bereits vorhandener Reports im Archiv (hier der letzte generierte zum Schedule)');
 INSERT INTO txt VALUES ('H6907', 'English', 'List generated reports in archive (here we get the last one generated for the respective schedule)');
-INSERT INTO txt VALUES ('H6934', 'German',  'Der <code>GetRulesByFilter</code> Endpunkt gibt Regeln zur&uuml;ck, die entweder zu <code>OwnerId</code> oder zu <code>IpAddress</code> passen. Genau eines dieser beiden Felder muss angegeben werden. Das Objekt <code>Filter</code> wird nur beim Filtern per IP-Adresse verwendet: <code>Action</code> w&auml;hlt zwischen <code>accept</code>, <code>deny</code> oder <code>any</code>, <code>MinPrefixLength</code> setzt die minimale CIDR-Prefix-L&auml;nge und <code>InField</code> entscheidet, ob Quelle, Ziel oder beides f&uuml;r den IP-Treffer gepr&uuml;ft wird. Eine Regel wird als Treffer gewertet, wenn mindestens ein aufgel&ouml;stes Netzwerkobjekt im gepr&uuml;ften Feld die angegebene IPv4-Adresse enth&auml;lt. Unabh&auml;ngig von <code>InField</code> m&uuml;ssen alle unterst&uuml;tzten IPv4-Objekte in Quelle und Ziel die Mindest-Prefix-L&auml;nge erf&uuml;llen. Falls <code>FieldSourceMapping</code> dennoch mitgesendet wird, ignoriert der Server dieses Feld.');
-INSERT INTO txt VALUES ('H6934', 'English', 'The <code>GetRulesByFilter</code> endpoint returns rules that match either <code>OwnerId</code> or <code>IpAddress</code>. Exactly one of those two fields must be provided. The <code>Filter</code> object is only used when filtering by IP address: <code>Action</code> selects <code>accept</code>, <code>deny</code>, or <code>any</code>, <code>MinPrefixLength</code> sets the minimum CIDR prefix length, and <code>InField</code> decides whether source, destination, or both are evaluated for the IP match. A rule counts as a match when at least one resolved network object in the checked field contains the supplied IPv4 address. Independently of <code>InField</code>, all supported IPv4 objects in both source and destination must meet the minimum prefix length. If <code>FieldSourceMapping</code> is still sent, the server ignores it.');
-INSERT INTO txt VALUES ('H6935', 'German',  '<ul><li><code>OwnerId</code>: Gibt alle Regeln f&uuml;r den angegebenen Eigent&uuml;mer zur&uuml;ck.</li><li><code>IpAddress</code>: Sucht Regeln anhand der angegebenen IP-Adresse.</li><li><code>Filter.Action</code>: Pflichtfeld beim IP-Filter; erlaubt sind <code>accept</code>, <code>deny</code> und <code>any</code>.</li><li><code>Filter.MinPrefixLength</code>: Minimale Prefix-L&auml;nge aller unterst&uuml;tzten IPv4-Objekte in Quelle und Ziel von 0 bis 32.</li><li><code>Filter.InField</code>: Legt fest, ob Quelle, Ziel oder beides f&uuml;r den IP-Treffer gepr&uuml;ft wird; die Prefix-Pr&uuml;fung wird immer auf Quelle und Ziel angewendet.</li><li>Eine Regel wird nur zur&uuml;ckgegeben, wenn mindestens ein aufgel&ouml;stes Objekt im gepr&uuml;ften Feld die IP-Adresse enth&auml;lt und kein unterst&uuml;tztes IPv4-Objekt in Quelle oder Ziel die Mindest-Prefix-L&auml;nge verletzt. Nicht unterst&uuml;tzte Objekte werden ignoriert.</li><li><code>service[].port</code> enth&auml;lt den einzelnen bzw. ersten Zielport und den Wert <code>-1</code>, wenn kein Zielport vorhanden ist. <code>service[].portEnd</code> enth&auml;lt nur bei einem echten Portbereich dessen einschlie&szlig;liches Ende; bei einzelnen oder fehlenden Ports wird das Feld nicht ausgegeben.</li><li><code>ownerInformation</code>: Enth&auml;lt die regelbezogene externe App-ID als <code>extAppId</code> sowie die aktiven Datenbank-IDs der Eigent&uuml;mer als Array <code>ownerIds</code>.</li><li><code>additionalInformation</code>: Enth&auml;lt aktuell nur <code>changeId</code>, wenn das entsprechende Mapping konfiguriert ist.</li></ul>');
-INSERT INTO txt VALUES ('H6935', 'English', '<ul><li><code>OwnerId</code>: Returns all rules for the specified owner.</li><li><code>IpAddress</code>: Finds rules by the provided IP address.</li><li><code>Filter.Action</code>: Required for IP-based filtering; allowed values are <code>accept</code>, <code>deny</code>, and <code>any</code>.</li><li><code>Filter.MinPrefixLength</code>: Minimum prefix length of every supported IPv4 object in source and destination, from 0 to 32.</li><li><code>Filter.InField</code>: Defines whether source, destination, or both are evaluated for the IP match; the prefix check always applies to source and destination.</li><li>A rule is returned only when at least one resolved object in the checked field contains the IP address and no supported IPv4 object in source or destination violates the minimum prefix length. Unsupported objects are ignored.</li><li><code>service[].port</code> contains the single or starting destination port and is <code>-1</code> when no destination port is available. <code>service[].portEnd</code> contains the inclusive end only for a genuine port range; the field is omitted for single or missing ports.</li><li><code>ownerInformation</code>: Contains the rule-level external app id as <code>extAppId</code> and the active owner database ids as the <code>ownerIds</code> array.</li><li><code>additionalInformation</code>: Currently contains only <code>changeId</code> when the mapping is configured.</li></ul>');
+INSERT INTO txt VALUES ('H6921', 'German',  'Der Import von Applikationsdaten wird aus einer oder mehreren .json-Dateien mit den in den <a href="/help/settings/owners/appdataimport">App-Daten-Import-Einstellungen</a> definierten Pfaden und Namen gespeist.
+    Dort kann auch jeweils ein gleichnamiges Python-Skript (mit der Endung .py) zur Erzeugung eben dieser Dateien hinterlegt werden. Die .json-Datei hat die folgende Struktur:
+');
+INSERT INTO txt VALUES ('H6921', 'English', 'The import of application data is fed from one or several .json files with paths and names defined in the <a href="/help/settings/owners/appdataimport">App Data Import Settings</a>.
+    There also python scripts with the same names can be provided to create these files. The structure of the .json file is as following:
+');
+INSERT INTO txt VALUES ('H6922', 'German',  'Die einzelnen Felder haben folgende Bedeutung:
+    <ul>
+        <li>app_id_external: Eindeutige Kennzeichnung der Applikation, &uuml;ber die vorhandene Applikationen wiedererkannt werden. Dies ist ggf. &uuml;ber verschiedene Importquellen hinweg sicherzustellen.</li>
+        <li>name: Dargestellter Name der Applikation.</li>
+        <li>main_user: Optionale Kennung oder DN der hauptverantwortlichen Person. Sie wird als Verantwortlicher des Haupt-Verantwortlichentyps &uuml;bernommen, sofern dieser aktiv ist.
+            Mindestens eines der Felder main_user oder responsibles sollte gef&uuml;llt sein, damit ein Zugriff auf diese Applikation m&ouml;glich ist.
+            (Ansonsten muss dieses in den <a href="/help/settings/owners">Eigent&uuml;mer-Einstellungen</a> manuell nachgeholt werden.)</li>
+        <li>responsibles: Optionale Verantwortliche je Verantwortlichentyp. Die Schl&uuml;ssel m&uuml;ssen Zahlen sein: Sie werden aufsteigend sortiert den aktiven Verantwortlichentypen
+            in deren Sortierreihenfolge zugeordnet (kleinster Schl&uuml;ssel zum ersten Typ usw.). Enth&auml;lt eine Applikation einen nicht-numerischen Schl&uuml;ssel, werden ihre Verantwortlichen nicht importiert.
+            Die Werte sind Listen von Benutzer- oder Gruppenkennungen bzw. DNs.</li>
+        <li>Benutzer- und Gruppenkennungen in main_user und responsibles, die keine DN sind, werden &uuml;ber das LDAP aufgel&ouml;st (erst als Benutzer, dann als Gruppe).
+            Nicht aufl&ouml;sbare Kennungen werden &uuml;bersprungen und im Importprotokoll vermerkt.</li>
+        <li>criticality: Hier kann optional ein String zur Kennzeichnung der Kritikalit&auml;t der Applikation definiert werden.</li>
+        <li>owner_lifecycle_state: Optionaler Name eines vorhandenen Lebenszyklus-Status. Ist der Name unbekannt, wird die Applikation nicht importiert.</li>
+        <li>additional_information: Optionale weitere Angaben zur Applikation als Paare aus Schl&uuml;ssel und Wert (jeweils Strings).</li>
+        <li>import_source: String zur Kennzeichnung der Importquelle. Dient zur Unterscheidung bei mehreren Quellen.
+            Applikationen dieser Quelle, die in der Datei fehlen, werden deaktiviert.</li>
+        <li>recert_active: Optional, Vorgabe false. Bei true wird die Rezertifizierung der Applikation aktiviert (wirksam im Rezertifizierungsmodus f&uuml;r Eigent&uuml;mer und Regeln).</li>
+        <li>recert_period_days: Optionales Rezertifizierungsintervall in Tagen. Ohne Angabe gilt das allgemein eingestellte Intervall.</li>
+        <li>days_until_first_recert: Wird zur Zeit nicht ber&uuml;cksichtigt.</li>
+        <li>app_servers: Liste aller zur Applikation zugeordneten Host-Adressen. Sie werden &uuml;ber ip und ip_end wiedererkannt; App-Server der Importquelle, die in der Datei fehlen, werden als gel&ouml;scht markiert.
+            Weitere Felder (z.B. type) werden ignoriert.
+            <ul>
+                <li>name: Optionaler Name zur Darstellung. Je nach Einstellung des App-Daten-Imports wird er durch einen aus dem DNS gebildeten Namen ersetzt.</li>
+                <li>ip: IP-Adresse</li>
+                <li>ip_end: Optionales Ende eines IP-Bereichs, ohne Angabe gilt nur die Adresse aus ip</li>
+                <li>labels: Optionale Liste von Labels mit label_key und label_value, z.B. Stage: Prod. Fehlt das Feld, bleiben die Labels des App-Servers unver&auml;ndert,
+                    eine leere Liste entfernt alle. Unbekannte Schl&uuml;ssel und Werte werden als importiert angelegt. Abgelehnt und im Importprotokoll vermerkt werden
+                    die Schl&uuml;ssel AppRole und AppZone (sie bleiben Gruppen), der Schl&uuml;ssel des App-Labels (Standard App, jeder App-Server erh&auml;lt das App-Label seines Eigent&uuml;mers), mehrere Werte eines Schl&uuml;ssels, der nur einen Wert erlaubt, mehr als 50 Labels pro App-Server
+                    sowie Schl&uuml;ssel mit mehr als 100 und Werte mit mehr als 250 Zeichen.</li>
+            </ul>
+        </li>
+    </ul>
+');
+INSERT INTO txt VALUES ('H6922', 'English', 'These fields have the following meaning:
+    <ul>
+        <li>app_id_external: Unique identification string of the application, used to recognize existing applications. This has to be ensured over several import sources.</li>
+        <li>name: Displayed name of the application.</li>
+        <li>main_user: Optional identifier or DN of the main responsible person. It is taken over as responsible of the main responsible type if that type is active.
+            At least one of the fields main_user or responsibles should be filled to ensure access to the application.
+            (Else this has to be ensured manually in the <a href="/help/settings/owners">Owner Settings</a> afterwards.)</li>
+        <li>responsibles: Optional responsibles per responsible type. The keys have to be numbers: sorted in ascending order they are assigned to the active responsible types
+            in their sort order (lowest key to the first type and so on). If an application contains a non-numeric key, none of its responsibles are imported.
+            The values are lists of user or group identifiers or DNs.</li>
+        <li>User and group identifiers in main_user and responsibles that are no DN are resolved via LDAP (first as user, then as group).
+            Identifiers that cannot be resolved are skipped and noted in the import log.</li>
+        <li>criticality: An optional string to mark the criticality of the application can be defined here.</li>
+        <li>owner_lifecycle_state: Optional name of an existing lifecycle state. If the name is unknown, the application is not imported.</li>
+        <li>additional_information: Optional further information on the application as pairs of key and value (both strings).</li>
+        <li>import_source: String to identify the import source. Necessary to distinguish between several sources.
+            Applications of this source that are missing in the file are deactivated.</li>
+        <li>recert_active: Optional, default false. If true, the recertification of the application is activated (effective in the recertification mode for owners and rules).</li>
+        <li>recert_period_days: Optional recertification interval in days. Without it the generally configured interval applies.</li>
+        <li>days_until_first_recert: Currently not regarded.</li>
+        <li>app_servers: List of all host addresses assigned to the application. They are recognized by ip and ip_end; app servers of the import source that are missing in the file are marked as deleted.
+            Further fields (e.g. type) are ignored.
+            <ul>
+                <li>name: Optional name for display. Depending on the app data import settings it is replaced by a name built from DNS.</li>
+                <li>ip: IP address</li>
+                <li>ip_end: Optional end of an IP range, without it only the address in ip is used</li>
+                <li>labels: Optional list of labels with label_key and label_value, e.g. Stage: Prod. Without this field the labels of the app server stay unchanged,
+                    an empty list removes all of them. Unknown keys and values are created as imported. Rejected and noted in the import log are the keys
+                    AppRole and AppZone (they stay groups), the key of the App label (default App, every app server gets the App label of its owner), several values of a key that allows a single value only, more than 50 labels per app server,
+                    and keys longer than 100 or values longer than 250 characters.</li>
+            </ul>
+        </li>
+    </ul>
+');
+INSERT INTO txt VALUES ('H6931', 'German',  'Der Import von IP-Daten wird aus einer .json-Datei mit dem in den <a href="/help/settings/modelling">Modellierungseinstellungen</a> definierten Pfad und Namen gespeist.
+    Dort kann auch ein gleichnamiges Python-Skript (mit der Endung .py) zur Erzeugung eben dieser Datei hinterlegt werden. Die .json-Datei hat die folgende Struktur:
+');
+INSERT INTO txt VALUES ('H6931', 'English', 'The import of IP data is fed from a .json file with path and name defined in the <a href="/help/settings/modelling">Modelling Settings</a>.
+    There also a python script with the same name can be provided to create this file. the structure of the .json file is as following:
+');
+INSERT INTO txt VALUES ('H6932', 'German',  'Die einzelnen Felder haben folgende Bedeutung:
+    <ul>
+        <li>name: Dargestellter Name der Area.</li>
+        <li>id_string: Eindeutige Kennzeichnung der Area.</li>
+        <li>subnets: Liste alle Subnetze der Area:
+            <li>name: Optionaler Name zur Darstellung.</li>
+            <li>ip: IP-Adresse oder Start-IP-Addresse, falls Bereiche definiert werden sollen.</li>
+            <li>ip_end: Ende-IP-Addresse, falls Bereiche definiert werden sollen. Sonst leer lassen oder denselben Wert wie in "ip" liefern.</li>
+        </li>
+    </ul>
+');
+INSERT INTO txt VALUES ('H6932', 'English', 'These fields have the following meaning:
+    <ul>
+        <li>name: Displayed name of the area</li>
+        <li>id_string: Unique identification string of the area.</li>
+        <li>subnets: List of all subnets of the area:
+            <li>name: Optional name for display.</li>
+            <li>ip: IP address or start IP address, if ranges are to be defined.</li>
+            <li>ip_end: end IP address, if ranges are to be defined. Else leave empty or fill with the same value as "ip".</li>
+        </li>
+    </ul>
+');
+INSERT INTO txt VALUES ('H6934', 'German',  'Der <code>GetRulesByFilter</code> Endpunkt gibt Regeln zur&uuml;ck, die zu <code>OwnerId</code>, <code>IpAddress</code> oder <code>RuleUid</code> passen. Genau eines dieser drei Felder muss angegeben werden. <code>RuleUid</code> wird exakt verglichen; alle aktuellen, nicht entfernten Regeln mit dieser UID werden zur&uuml;ckgegeben. Das Objekt <code>Filter</code> wird nur beim Filtern per IP-Adresse verwendet und bei <code>OwnerId</code> oder <code>RuleUid</code> ignoriert: <code>Action</code> w&auml;hlt zwischen <code>accept</code>, <code>deny</code> oder <code>any</code>, <code>MinPrefixLength</code> setzt die minimale CIDR-Prefix-L&auml;nge und <code>InField</code> entscheidet, ob Quelle, Ziel oder beides f&uuml;r den IP-Treffer gepr&uuml;ft wird. Eine Regel wird als Treffer gewertet, wenn mindestens ein aufgel&ouml;stes Netzwerkobjekt im gepr&uuml;ften Feld die angegebene IPv4-Adresse enth&auml;lt. Unabh&auml;ngig von <code>InField</code> m&uuml;ssen alle unterst&uuml;tzten IPv4-Objekte in Quelle und Ziel die Mindest-Prefix-L&auml;nge erf&uuml;llen. Falls <code>FieldSourceMapping</code> dennoch mitgesendet wird, ignoriert der Server dieses Feld. <code>options.filter.ruleTypes</code> w&auml;hlt f&uuml;r alle drei Selektoren die Regeltypen: <code>access</code> und/oder <code>nat</code> (Kleinschreibung, 1 bis 2 Werte). Fehlt der Filter oder ist er <code>null</code>, werden nur Access-Regeln zur&uuml;ckgegeben; NAT-Regeln nur, wenn <code>nat</code> angegeben ist. Jede Regel nennt ihren Typ in <code>ruleType</code>. NAT-Regeln liefern Quelle, Ziel und Dienst vor der Umsetzung sowie in <code>translation</code> die umgesetzte Quelle, das umgesetzte Ziel und den umgesetzten Dienst. Der IP-Filter pr&uuml;ft bei NAT-Regeln die urspr&uuml;ngliche Quelle bzw. das urspr&uuml;ngliche Ziel. Eine leere Liste oder ein anderer Wert wird mit 400 abgelehnt. Der Filter wird vor dem Paging angewendet.');
+INSERT INTO txt VALUES ('H6934', 'English', 'The <code>GetRulesByFilter</code> endpoint returns rules that match <code>OwnerId</code>, <code>IpAddress</code>, or <code>RuleUid</code>. Exactly one of those three fields must be provided. <code>RuleUid</code> uses an exact match; every current, non-removed rule with that UID is returned. The <code>Filter</code> object is only used when filtering by IP address and is ignored for <code>OwnerId</code> or <code>RuleUid</code>: <code>Action</code> selects <code>accept</code>, <code>deny</code>, or <code>any</code>, <code>MinPrefixLength</code> sets the minimum CIDR prefix length, and <code>InField</code> decides whether source, destination, or both are evaluated for the IP match. A rule counts as a match when at least one resolved network object in the checked field contains the supplied IPv4 address. Independently of <code>InField</code>, all supported IPv4 objects in both source and destination must meet the minimum prefix length. If <code>FieldSourceMapping</code> is still sent, the server ignores it. <code>options.filter.ruleTypes</code> selects the rule types for all three selectors: <code>access</code> and/or <code>nat</code> (lower case, 1 to 2 values). If the filter is omitted or <code>null</code>, only access rules are returned; NAT rules are only returned when <code>nat</code> is listed. Every rule states its type in <code>ruleType</code>. NAT rules return the original source, destination and service, and the translated source, destination and service in <code>translation</code>. For NAT rules the IP filter checks the original source or destination. An empty list or any other value is rejected with 400. The filter is applied before paging.');
+INSERT INTO txt VALUES ('H6935', 'German',  '<ul><li><code>OwnerId</code>: Gibt alle Regeln f&uuml;r den angegebenen Eigent&uuml;mer zur&uuml;ck.</li><li><code>IpAddress</code>: Sucht Regeln anhand der angegebenen IP-Adresse.</li><li><code>RuleUid</code>: Sucht per exakter UID und gibt alle aktuellen, nicht entfernten Treffer zur&uuml;ck; eine UID muss nicht global eindeutig sein und darf h&ouml;chstens 256 Zeichen lang sein.</li><li><code>Filter</code> (in <code>query</code>): Wird nur mit <code>IpAddress</code> ausgewertet und bei <code>OwnerId</code> oder <code>RuleUid</code> ignoriert. Nicht zu verwechseln mit <code>options.filter</code>, das f&uuml;r alle Selektoren gilt.</li><li><code>Filter.Action</code>: Pflichtfeld beim IP-Filter; erlaubt sind <code>accept</code>, <code>deny</code> und <code>any</code>.</li><li><code>Filter.MinPrefixLength</code>: Minimale Prefix-L&auml;nge aller unterst&uuml;tzten IPv4-Objekte in Quelle und Ziel von 0 bis 32.</li><li><code>Filter.InField</code>: Legt fest, ob Quelle, Ziel oder beides f&uuml;r den IP-Treffer gepr&uuml;ft wird; die Prefix-Pr&uuml;fung wird immer auf Quelle und Ziel angewendet.</li><li>Eine Regel wird nur zur&uuml;ckgegeben, wenn mindestens ein aufgel&ouml;stes Objekt im gepr&uuml;ften Feld die IP-Adresse enth&auml;lt und kein unterst&uuml;tztes IPv4-Objekt in Quelle oder Ziel die Mindest-Prefix-L&auml;nge verletzt. Nicht unterst&uuml;tzte Objekte werden ignoriert.</li><li><code>service[].port</code> enth&auml;lt den einzelnen bzw. ersten Zielport und den Wert <code>-1</code>, wenn kein Zielport vorhanden ist. <code>service[].portEnd</code> enth&auml;lt nur bei einem echten Portbereich dessen einschlie&szlig;liches Ende; bei einzelnen oder fehlenden Ports wird das Feld nicht ausgegeben.</li><li><code>options.filter.ruleTypes</code>: W&auml;hlt f&uuml;r alle Selektoren die Regeltypen, 1 bis 2 Werte aus <code>access</code> und <code>nat</code> (Kleinschreibung). Fehlt der Filter oder ist er <code>null</code>, werden nur Access-Regeln zur&uuml;ckgegeben. Eine leere Liste, mehr als 2 Werte oder ein anderer Wert wird mit 400 abgelehnt. Der Filter wird vor dem Paging angewendet.</li><li><code>ruleType</code>: Typ der Regel, <code>access</code> oder <code>nat</code>.</li><li><code>translation</code>: Nur bei NAT-Regeln; enth&auml;lt die umgesetzte Quelle, das umgesetzte Ziel und den umgesetzten Dienst im selben Format wie <code>source</code>, <code>destination</code> und <code>service</code>, die bei NAT-Regeln die urspr&uuml;nglichen Werte enthalten.</li><li><code>ownerInformation</code>: Enth&auml;lt die regelbezogene externe App-ID als <code>extAppId</code> sowie die aktiven Datenbank-IDs der Eigent&uuml;mer als Array <code>ownerIds</code>.</li><li><code>additionalInformation</code>: Enth&auml;lt aktuell nur <code>changeId</code>, wenn das entsprechende Mapping konfiguriert ist.</li><li><code>options.limit</code> und <code>options.offset</code>: Die Regeln sind nach Regel-Id sortiert und werden seitenweise geliefert, h&ouml;chstens so viele wie in &quot;Max Objekte pro REST-API-Antwortseite&quot; (Standard 10000) eingestellt. <code>result.count</code> ist die Anzahl der Regeln der Seite; der Response-Header <code>X-Has-More</code> zeigt an, ob weitere Regeln folgen.</li></ul>');
+INSERT INTO txt VALUES ('H6935', 'English', '<ul><li><code>OwnerId</code>: Returns all rules for the specified owner.</li><li><code>IpAddress</code>: Finds rules by the provided IP address.</li><li><code>RuleUid</code>: Uses an exact UID match and returns every current, non-removed match; a UID need not be globally unique and must not exceed 256 characters.</li><li><code>Filter</code> (in <code>query</code>): Evaluated only with <code>IpAddress</code> and ignored for <code>OwnerId</code> or <code>RuleUid</code>. Not to be confused with <code>options.filter</code>, which applies to all selectors.</li><li><code>Filter.Action</code>: Required for IP-based filtering; allowed values are <code>accept</code>, <code>deny</code>, and <code>any</code>.</li><li><code>Filter.MinPrefixLength</code>: Minimum prefix length of every supported IPv4 object in source and destination, from 0 to 32.</li><li><code>Filter.InField</code>: Defines whether source, destination, or both are evaluated for the IP match; the prefix check always applies to source and destination.</li><li>A rule is returned only when at least one resolved object in the checked field contains the IP address and no supported IPv4 object in source or destination violates the minimum prefix length. Unsupported objects are ignored.</li><li><code>service[].port</code> contains the single or starting destination port and is <code>-1</code> when no destination port is available. <code>service[].portEnd</code> contains the inclusive end only for a genuine port range; the field is omitted for single or missing ports.</li><li><code>options.filter.ruleTypes</code>: Selects the rule types for all selectors, 1 to 2 values out of <code>access</code> and <code>nat</code> (lower case). If the filter is omitted or <code>null</code>, only access rules are returned. An empty list, more than 2 values or any other value is rejected with 400. The filter is applied before paging.</li><li><code>ruleType</code>: Type of the rule, <code>access</code> or <code>nat</code>.</li><li><code>translation</code>: Only for NAT rules; contains the translated source, destination and service in the same format as <code>source</code>, <code>destination</code> and <code>service</code>, which hold the original values for NAT rules.</li><li><code>ownerInformation</code>: Contains the rule-level external app id as <code>extAppId</code> and the active owner database ids as the <code>ownerIds</code> array.</li><li><code>additionalInformation</code>: Currently contains only <code>changeId</code> when the mapping is configured.</li><li><code>options.limit</code> and <code>options.offset</code>: Rules are ordered by rule id and returned page by page, at most as many as set in &quot;Max objects per REST API response page&quot; (default 10000). <code>result.count</code> is the number of rules in the page; the response header <code>X-Has-More</code> tells whether further rules follow.</li></ul>');
 INSERT INTO txt VALUES ('H6936', 'German',  'Hinweis: <code>additionalInformation.changeId</code> wird nur gef&uuml;llt, wenn das konfigurierte Change-ID-Mapping mindestens einen Eintrag hat. Andernfalls bleibt <code>additionalInformation</code> leer. Unbekannte optionale Schl&uuml;ssel in der Anfrage, einschlie&szlig;lich <code>FieldSourceMapping</code>, werden ignoriert.');
 INSERT INTO txt VALUES ('H6936', 'English', 'Note: <code>additionalInformation.changeId</code> is only populated when the configured Change-ID mapping contains at least one entry. Otherwise <code>additionalInformation</code> stays empty. Unknown optional request keys, including <code>FieldSourceMapping</code>, are ignored.');
+INSERT INTO txt VALUES ('H6937', 'German',  'Der Endpunkt <code>POST /api/Rule/GetRuleLastHits</code> gibt zu den aktuellen Regeln eines Managements die letzten Treffer zur&uuml;ck: <code>lastHit</code> ist der j&uuml;ngste Treffer &uuml;ber alle Gateways (<code>null</code>, wenn die Regel nie getroffen wurde), <code>gateways</code> enth&auml;lt den letzten Treffer je Gateway. Die Treffer werden vom zeitgesteuerten Regeltreffer-Import geschrieben; alle Zeitangaben sind in UTC. Erlaubt sind die Rollen admin, auditor, reporter, reporter-viewall und recertifier. admin, auditor und reporter-viewall sehen alle Managements und Gateways. Alle anderen Aufrufer erhalten nur Managements und Gateways, die f&uuml;r ihren Mandanten sichtbar sind: ein nicht sichtbares Management liefert eine leere Liste, und <code>gateways</code> enth&auml;lt nur sichtbare Gateways. Aufrufer eines anderen Mandanten als tenant0 erhalten ein leeres <code>ruleName</code>, und der Filter <code>ruleName</code> liefert f&uuml;r sie kein Ergebnis. Die Regeln sind nach ihrer internen Metadaten-Id sortiert. Die Antwort ist seitenweise begrenzt (<code>options.limit</code>, <code>options.offset</code>); der Antwort-Header <code>X-Has-More</code> zeigt an, ob weitere Regeln folgen. Fehlerhafte Anfragen werden mit 400 und allen gefundenen Fehlern samt Pfad des jeweiligen Schl&uuml;ssels beantwortet.');
+INSERT INTO txt VALUES ('H6937', 'English', 'The endpoint <code>POST /api/Rule/GetRuleLastHits</code> returns the last hits of the current rules of a management: <code>lastHit</code> is the latest hit across all gateways (<code>null</code> if the rule was never hit), <code>gateways</code> holds the last hit per gateway. The hits are written by the scheduled rule hit import; all times are in UTC. The roles admin, auditor, reporter, reporter-viewall and recertifier are allowed. admin, auditor and reporter-viewall see all managements and gateways. All other callers only get managements and gateways visible to their tenant: a management that is not visible returns an empty list, and <code>gateways</code> only holds visible gateways. Callers of a tenant other than tenant0 get an empty <code>ruleName</code>, and the <code>ruleName</code> filter returns no result for them. Rules are ordered by their internal metadata id. The response is paged (<code>options.limit</code>, <code>options.offset</code>); the response header <code>X-Has-More</code> tells whether further rules follow. Invalid requests are answered with 400 and all detected errors, each with the path of its key.');
+INSERT INTO txt VALUES ('H6938', 'German',  '<ul><li><code>managementId</code>: Pflichtfeld; Datenbank-Id des Managements, gr&ouml;&szlig;er als 0.</li><li><code>options</code>: optional, Standard <code>{}</code>.</li><li><code>options.limit</code>: Seitengr&ouml;&szlig;e zwischen 1 und dem konfigurierten <code>maxRestResponseObjectLimit</code> (Standard 10000); ohne Angabe oder mit <code>null</code> gilt das Maximum. Werte au&szlig;erhalb des Bereichs werden abgelehnt.</li><li><code>options.offset</code>: Anzahl der zu &uuml;berspringenden Regeln, mindestens 0.</li><li><code>options.filter</code>: alle Schl&uuml;ssel sind optional, <code>null</code> schr&auml;nkt nicht ein; angegebene Schl&uuml;ssel m&uuml;ssen alle zutreffen.</li><li><code>filter.mgmId</code>: exakte Management-Id; ein anderer Wert als <code>managementId</code> liefert keine Regel.</li><li><code>filter.ruleUid</code>: Liste mit 1 bis 100 Regel-UIDs; eine Regel passt, wenn ihre UID exakt einer davon entspricht.</li><li><code>filter.ruleName</code>, <code>filter.gatewayName</code>: Suche ohne Beachtung der Gro&szlig;-/Kleinschreibung; <code>*</code> steht f&uuml;r beliebig viele Zeichen, <code>?</code> f&uuml;r ein Zeichen, Text ohne Platzhalter wird als Teilstring gesucht. Textfilter sind auf 256 Zeichen begrenzt.</li><li><code>filter.lastHitAfter</code> (einschlie&szlig;lich), <code>filter.lastHitBefore</code> (ausschlie&szlig;lich): Zeitraum des j&uuml;ngsten Treffers im Format ISO 8601 mit Zeitzone. Nie getroffene Regeln passen nicht.</li><li><code>filter.neverHit</code>: <code>true</code> liefert nur Regeln ohne Treffer, <code>false</code> nur Regeln mit Treffer; <code>true</code> ist nicht zusammen mit einer Zeitgrenze erlaubt.</li><li><code>filter.devId</code>, <code>filter.gatewayName</code>: w&auml;hlen die Regeln mit Treffer auf einem passenden Gateway und beschr&auml;nken <code>gateways</code> auf die passenden Gateways.</li><li><code>gateways</code>: je Regel h&ouml;chstens 1000 Gateways, sortiert nach Gateway-Id; <code>gatewaysTruncated</code> zeigt an, dass es weitere gibt. Gateways ohne Treffer werden nicht aufgef&uuml;hrt.</li><li>Beispiel: Regeln des Managements 5, die zuletzt vor dem 01.01.2026 getroffen wurden. Nie getroffene Regeln liefert eine zweite Abfrage mit <code>&quot;neverHit&quot;: true</code>.</li></ul>');
+INSERT INTO txt VALUES ('H6938', 'English', '<ul><li><code>managementId</code>: required; database id of the management, greater than 0.</li><li><code>options</code>: optional, defaults to <code>{}</code>.</li><li><code>options.limit</code>: page size between 1 and the configured <code>maxRestResponseObjectLimit</code> (default 10000); omitted or <code>null</code> selects the maximum. Values out of range are rejected.</li><li><code>options.offset</code>: number of rules to skip, at least 0.</li><li><code>options.filter</code>: every key is optional, <code>null</code> does not restrict; all supplied keys must match.</li><li><code>filter.mgmId</code>: exact management id; a value other than <code>managementId</code> returns no rule.</li><li><code>filter.ruleUid</code>: list of 1 to 100 rule UIDs; a rule matches when its UID exactly equals one of them.</li><li><code>filter.ruleName</code>, <code>filter.gatewayName</code>: case-insensitive search; <code>*</code> matches any character sequence, <code>?</code> a single character, text without wildcards is a contains search. Text filters are limited to 256 characters.</li><li><code>filter.lastHitAfter</code> (inclusive), <code>filter.lastHitBefore</code> (exclusive): time range of the latest hit in ISO 8601 format with time zone. Rules never hit do not match.</li><li><code>filter.neverHit</code>: <code>true</code> returns only rules without a hit, <code>false</code> only rules with a hit; <code>true</code> is not allowed together with a time bound.</li><li><code>filter.devId</code>, <code>filter.gatewayName</code>: select the rules hit on a matching gateway and limit <code>gateways</code> to the matching gateways.</li><li><code>gateways</code>: at most 1000 gateways per rule, ordered by gateway id; <code>gatewaysTruncated</code> tells that there are more. Gateways without a hit are not listed.</li><li>Example: rules of management 5 that were last hit before 2026-01-01. Rules never hit are returned by a second request with <code>&quot;neverHit&quot;: true</code>.</li></ul>');
 INSERT INTO txt VALUES ('H6940', 'German',  'Die Flow-REST-API wird unter dem gemeinsamen Pr&auml;fix <code>/api/flow</code> bereitgestellt.
     Die Endpunkte sind aus Gr&uuml;nden der Lesbarkeit auf drei Controller verteilt, geh&ouml;ren aber fachlich zusammen.
     <ul>
@@ -8097,17 +9447,20 @@ INSERT INTO txt VALUES ('H6941', 'German',  'Der <b>FlowCatalogController</b> st
         <thead><tr><th>Endpunkt</th><th>Zweck</th><th>Wichtige Request-Felder</th></tr></thead>
         <tbody>
             <tr><td><code>getAddressObjects</code></td><td>Liefert sichtbare Adressobjekte.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getAddressGroups</code></td><td>Liefert sichtbare Adressgruppen.</td><td>Optional <code>filter.visibleInRequest</code> und <code>option.separateZoneGroups</code>.</td></tr>
+            <tr><td><code>getAddressGroups</code></td><td>Liefert sichtbare Adressgruppen.</td><td>Optional <code>filter.visibleInRequest</code>, <code>filter.includeTechnicalDetails</code> und <code>option.separateZoneGroups</code>.</td></tr>
             <tr><td><code>getServiceObjects</code></td><td>Liefert sichtbare Dienstobjekte.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getServiceGroups</code></td><td>Liefert sichtbare Dienstgruppen.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
+            <tr><td><code>getServiceGroups</code></td><td>Liefert sichtbare Dienstgruppen.</td><td>Optional <code>filter.visibleInRequest</code> und <code>filter.includeTechnicalDetails</code>.</td></tr>
             <tr><td><code>getTimeObjects</code></td><td>Liefert sichtbare Zeitobjekte.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
             <tr><td><code>getServiceObjectId</code></td><td>L&ouml;st ein Dienstobjekt anhand von Protokoll und Portbereich auf.</td><td><code>protocol</code> erforderlich, dazu <code>portStart</code>, <code>portEnd</code> und optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getAddressObjectId</code></td><td>L&ouml;st ein Adressobjekt anhand eines IP-Bereichs auf.</td><td><code>ipStart</code> und <code>ipEnd</code> erforderlich, optional <code>filter.visibleInRequest</code>.</td></tr>
+            <tr><td><code>getAddressObjectId</code></td><td>L&ouml;st ein Adressobjekt anhand einer IP-Adresse oder eines IP-Bereichs auf.</td><td>Genau eines von <code>ipHost</code>, <code>ipNetwork</code> oder <code>ipRange</code>, optional <code>filter.visibleInRequest</code>.</td></tr>
         </tbody>
     </table>
     Die Filterstruktur ist f&uuml;r diese Endpunkte bewusst klein gehalten und dient vor allem dazu, nur Objekte zur&uuml;ckzugeben, die im Request-Kontext sichtbar sein sollen.
-    F&uuml;r <code>getAddressObjectId</code> akzeptieren <code>ipStart</code> und <code>ipEnd</code> IPv4- und IPv6-Bereiche, ohne Maske oder mit der Hostmaske (<code>/32</code> bzw. <code>/128</code>); jede andere Maske wird abgelehnt.
-    IPv6-Werte, die lediglich eine IPv4-Adresse abbilden - die IPv4-mapped-Form (<code>::ffff:a.b.c.d</code>) und die veraltete IPv4-compatible-Form (<code>::a.b.c.d</code>) - werden ebenfalls abgelehnt; die IPv4-Schreibweise ist zu verwenden.
+    Bei <code>getAddressGroups</code> und <code>getServiceGroups</code> enthalten Mitglieder standardm&auml;&szlig;ig nur <code>id</code> und <code>name</code>. Mit <code>filter.includeTechnicalDetails=true</code> erhalten Adressmitglieder dieselben technischen Felder wie <code>getAddressObjects</code> und Dienstmitglieder dieselben wie <code>getServiceObjects</code>; portlose Dienste enthalten <code>portStart=null</code> und <code>portEnd=null</code>. Der Wert kann mit <code>option.separateZoneGroups=true</code> kombiniert werden. <code>false</code>, <code>null</code> oder ein weggelassenes Feld behalten die kompakte Antwort bei.
+    Die Listen-Endpunkte (<code>getAddressObjects</code>, <code>getAddressGroups</code>, <code>getServiceObjects</code>, <code>getServiceGroups</code>, <code>getTimeObjects</code>) liefern eine Seite pro Request: <code>limit</code> (Standard und Maximum ist die Einstellung &quot;Max Objekte pro REST-API-Antwortseite&quot;, Standard 10000) und <code>offset</code> (Standard 0).
+    Die Eintr&auml;ge sind nach Name und Id sortiert; der Response-Header <code>X-Has-More</code> gibt an, ob weitere Eintr&auml;ge folgen. Ung&uuml;ltige Werte werden mit 400 beantwortet.
+    Passen bei <code>getServiceObjectId</code> mehrere Dienstobjekte (mehrere portlose Dienste desselben Protokolls), wird statt einer Id 409 mit den Kandidaten (<code>candidates</code>) geliefert; Dienste mit Ports und der kanonische ANY-Dienst sind eindeutig.
+    F&uuml;r <code>getAddressObjectId</code> nimmt <code>ipHost</code> eine einzelne maskenlose Adresse, <code>ipNetwork</code> ein CIDR-Netz und <code>ipRange</code> genau zwei maskenlose, geordnete Adressen derselben Familie auf. Genau eines dieser Felder ist erforderlich. Adresstexte folgen dem gemeinsamen FWO-IP-Parser; gesetzte Hostbits in CIDR-Werten werden auf die inklusiven Netzgrenzen normalisiert.
     F&uuml;r <code>getAddressGroups</code> liefert <code>option.separateZoneGroups=false</code> (Standard) weiterhin ein flaches JSON-Array aller Gruppen.
     Mit <code>option.separateZoneGroups=true</code> wird stattdessen ein Objekt mit den Listen <code>standardGroups</code> und <code>zoneGroups</code> zur&uuml;ckgegeben.
     Welche Gruppen als Zonen gelten, wird &uuml;ber die Namensmuster in den allgemeinen Flow-Einstellungen konfiguriert; ohne konfiguriertes Muster bleibt <code>zoneGroups</code> leer.
@@ -8118,17 +9471,20 @@ INSERT INTO txt VALUES ('H6941', 'English', 'The <b>FlowCatalogController</b> ex
         <thead><tr><th>Endpoint</th><th>Purpose</th><th>Important request fields</th></tr></thead>
         <tbody>
             <tr><td><code>getAddressObjects</code></td><td>Returns visible address objects.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getAddressGroups</code></td><td>Returns visible address groups.</td><td>Optional <code>filter.visibleInRequest</code> and <code>option.separateZoneGroups</code>.</td></tr>
+            <tr><td><code>getAddressGroups</code></td><td>Returns visible address groups.</td><td>Optional <code>filter.visibleInRequest</code>, <code>filter.includeTechnicalDetails</code>, and <code>option.separateZoneGroups</code>.</td></tr>
             <tr><td><code>getServiceObjects</code></td><td>Returns visible service objects.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getServiceGroups</code></td><td>Returns visible service groups.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
+            <tr><td><code>getServiceGroups</code></td><td>Returns visible service groups.</td><td>Optional <code>filter.visibleInRequest</code> and <code>filter.includeTechnicalDetails</code>.</td></tr>
             <tr><td><code>getTimeObjects</code></td><td>Returns visible time objects.</td><td>Optional <code>filter.visibleInRequest</code>.</td></tr>
             <tr><td><code>getServiceObjectId</code></td><td>Resolves a service object from protocol and port range.</td><td><code>protocol</code> is required, together with <code>portStart</code>, <code>portEnd</code>, and optional <code>filter.visibleInRequest</code>.</td></tr>
-            <tr><td><code>getAddressObjectId</code></td><td>Resolves an address object from an IP range.</td><td><code>ipStart</code> and <code>ipEnd</code> are required, with optional <code>filter.visibleInRequest</code>.</td></tr>
+            <tr><td><code>getAddressObjectId</code></td><td>Resolves an address object from an IP address or range.</td><td>Exactly one of <code>ipHost</code>, <code>ipNetwork</code>, or <code>ipRange</code>, with optional <code>filter.visibleInRequest</code>.</td></tr>
         </tbody>
     </table>
     The filter structure is intentionally small for these endpoints and is mainly used to restrict results to objects that should be visible in the request context.
-    For <code>getAddressObjectId</code>, <code>ipStart</code> and <code>ipEnd</code> accept IPv4 and IPv6 ranges, without a mask or with the host mask (<code>/32</code> or <code>/128</code>); every other mask is rejected.
-    IPv6 values that merely re-encode an IPv4 address - the IPv4-mapped form (<code>::ffff:a.b.c.d</code>) and the deprecated IPv4-compatible form (<code>::a.b.c.d</code>) - are rejected as well; use the IPv4 notation instead.
+    Members of <code>getAddressGroups</code> and <code>getServiceGroups</code> contain only <code>id</code> and <code>name</code> by default. With <code>filter.includeTechnicalDetails=true</code>, address members receive the same technical fields as <code>getAddressObjects</code> and service members the same fields as <code>getServiceObjects</code>; protocol-only services contain <code>portStart=null</code> and <code>portEnd=null</code>. The flag can be combined with <code>option.separateZoneGroups=true</code>. <code>false</code>, <code>null</code>, or an omitted field retain the compact response.
+    The list endpoints (<code>getAddressObjects</code>, <code>getAddressGroups</code>, <code>getServiceObjects</code>, <code>getServiceGroups</code>, <code>getTimeObjects</code>) return one page per request: <code>limit</code> (default and maximum is the setting &quot;Max objects per REST API response page&quot;, default 10000) and <code>offset</code> (default 0).
+    Entries are ordered by name and id; the response header <code>X-Has-More</code> tells whether further entries follow. Invalid values are answered with 400.
+    If more than one service object matches <code>getServiceObjectId</code> (several portless services of the same protocol), 409 with the <code>candidates</code> is returned instead of an id; services with ports and the canonical ANY service are unique.
+    For <code>getAddressObjectId</code>, <code>ipHost</code> accepts one maskless address, <code>ipNetwork</code> accepts one CIDR network, and <code>ipRange</code> accepts exactly two maskless, ordered addresses of the same family. Exactly one field is required. Address text follows the shared FWO IP parser; set host bits in CIDR values are normalized to the inclusive network bounds.
     For <code>getAddressGroups</code>, <code>option.separateZoneGroups=false</code> (default) still returns a flat JSON array of all groups.
     With <code>option.separateZoneGroups=true</code> an object holding the lists <code>standardGroups</code> and <code>zoneGroups</code> is returned instead.
     Which groups count as zones is configured through the zone name patterns in the general flow settings; without a configured pattern <code>zoneGroups</code> stays empty.
@@ -8142,10 +9498,8 @@ INSERT INTO txt VALUES ('H6942', 'German',  'Der <b>FlowComplianceController</b>
             <tr><td><code>getFlowComplianceState</code></td><td>Pr&uuml;ft einen oder mehrere synthetische Flows gegen ausgew&auml;hlte Policies.</td><td><code>source</code>, <code>destination</code>, <code>service</code> und <code>policies</code>.</td></tr>
         </tbody>
     </table>
-    F&uuml;r <code>getFlowComplianceState</code> werden Quellen und Ziele als IP-Bereiche sowie Dienste als Portbereiche mit Protokoll &uuml;bergeben.
-    <code>ipStart</code> und <code>ipEnd</code> akzeptieren IPv4- und IPv6-Bereiche, ohne Maske oder mit der Hostmaske (<code>/32</code> bzw. <code>/128</code>); jede andere Maske wird abgelehnt.
-    CIDR-Netze werden mit <code>ipNetwork</code> &uuml;bergeben und vor der Pr&uuml;fung in ihre Bereichsgrenzen aufgel&ouml;st. <code>ipNetwork</code> schlie&szlig;t <code>ipStart</code> und <code>ipEnd</code> aus und muss die Netzadresse selbst enthalten; gesetzte Hostbits werden abgelehnt.
-    IPv6-Werte, die lediglich eine IPv4-Adresse abbilden - die IPv4-mapped-Form (<code>::ffff:a.b.c.d</code>) und die veraltete IPv4-compatible-Form (<code>::a.b.c.d</code>) - werden in <code>ipStart</code>, <code>ipEnd</code> und <code>ipNetwork</code> abgelehnt, da sie als IPv6 gelten und deshalb zu keiner IPv4-Zone passen k&ouml;nnten; die IPv4-Schreibweise ist zu verwenden.
+    <code>source</code>, <code>destination</code>, <code>service</code> und <code>policies</code> d&uuml;rfen jeweils h&ouml;chstens 100 Eintr&auml;ge enthalten; l&auml;ngere Listen werden mit 400 abgelehnt.
+    F&uuml;r <code>getFlowComplianceState</code> enth&auml;lt jede Quelle und jedes Ziel genau eines von <code>ipHost</code>, <code>ipNetwork</code> oder <code>ipRange</code>; Dienste werden als Portbereiche mit Protokoll &uuml;bergeben. Hosts und die genau zwei Bereichsgrenzen sind maskenlos. Adresstexte folgen dem gemeinsamen FWO-IP-Parser; <code>ipNetwork</code> wird vor der Pr&uuml;fung auf seine inklusiven Grenzen normalisiert.
     Kriterien, die nur IPv4 unterst&uuml;tzen, melden einen IPv6-Flow als nicht bewertbar (<code>NotAssessable</code>) statt als Verletzung.
     Das gilt auch f&uuml;r die Zonenmatrix: L&auml;sst sich ein Objekt keiner konfigurierten Netzwerkzone zuordnen, wird der Flow als nicht bewertbar gemeldet und nicht als konform.
     Die Antwort liefert pro angefragter Policy einen Block mit <code>policy</code> und <code>violations</code>.
@@ -8160,34 +9514,32 @@ INSERT INTO txt VALUES ('H6942', 'English', 'The <b>FlowComplianceController</b>
             <tr><td><code>getFlowComplianceState</code></td><td>Checks one or more synthetic flows against selected policies.</td><td><code>source</code>, <code>destination</code>, <code>service</code>, and <code>policies</code>.</td></tr>
         </tbody>
     </table>
-    For <code>getFlowComplianceState</code>, sources and destinations are passed as IP ranges and services as port ranges with protocol.
-    <code>ipStart</code> and <code>ipEnd</code> accept IPv4 and IPv6 ranges, without a mask or with the host mask (<code>/32</code> or <code>/128</code>); every other mask is rejected.
-    CIDR networks are supplied through <code>ipNetwork</code> and expanded to their range boundaries before evaluation. <code>ipNetwork</code> excludes <code>ipStart</code> and <code>ipEnd</code> and has to carry the network address itself; set host bits are rejected.
-    IPv6 values that merely re-encode an IPv4 address - the IPv4-mapped form (<code>::ffff:a.b.c.d</code>) and the deprecated IPv4-compatible form (<code>::a.b.c.d</code>) - are rejected in <code>ipStart</code>, <code>ipEnd</code>, and <code>ipNetwork</code>, because they count as IPv6 and could therefore never match an IPv4 zone; use the IPv4 notation instead.
+    <code>source</code>, <code>destination</code>, <code>service</code>, and <code>policies</code> may each contain at most 100 entries; longer lists are rejected with 400.
+    For <code>getFlowComplianceState</code>, every source and destination contains exactly one of <code>ipHost</code>, <code>ipNetwork</code>, or <code>ipRange</code>; services are passed as port ranges with protocol. Hosts and the exactly two range endpoints are maskless. Address text follows the shared FWO IP parser; <code>ipNetwork</code> is normalized to inclusive bounds before evaluation.
     Criteria that only support IPv4 report an IPv6 flow as not assessable (<code>NotAssessable</code>) instead of as a violation.
     This includes the zone matrix: an object that cannot be assigned to any configured network zone is reported as not assessable rather than as compliant.
     The response returns one block per requested policy with <code>policy</code> and <code>violations</code>.
     When a flow is compliant, the <code>violations</code> list is empty.
 ');
-INSERT INTO txt VALUES ('H9085', 'German',  'Kann ein Objekt keiner konfigurierten Netzwerkzone zugeordnet werden, wird dies in geplanten Compliance-Pr&uuml;fungen und Berichten als nicht bewertbar gemeldet. Dies gilt insbesondere f&uuml;r IPv6-Objekte, wenn keine passende IPv6-Zone konfiguriert ist. Als nicht bewertbar wird eine Regel nur dann ausgewiesen, wenn f&uuml;r sie kein einziger echter Versto&szlig; festgestellt wurde; andernfalls bleiben die festgestellten Verst&ouml;&szlig;e der Regel ma&szlig;geblich und im Bericht sichtbar, zusammen mit dem Hinweis auf das nicht bewertbare Objekt.');
-INSERT INTO txt VALUES ('H9085', 'English', 'When an object cannot be assigned to a configured network zone, scheduled compliance checks and reports mark that object as not assessable. This applies especially to IPv6 objects when no matching IPv6 zone is configured. A rule is labelled not assessable only when no real violation was found for it at all; otherwise its detected violations stay decisive and visible in the report, together with the note about the object that could not be assessed.');
 INSERT INTO txt VALUES ('H6943', 'German',  'Der <b>WorkflowTicketController</b> stellt die Workflow-Ticket-Funktionen unter <code>/api/workflow</code> bereit.
     <table class="table table-sm">
         <thead><tr><th>Endpunkt</th><th>Zweck</th><th>Aktueller Stand</th></tr></thead>
         <tbody>
-            <tr><td><code>createTicket</code></td><td>Erzeugt ein neues Workflow-Ticket.</td><td>Implementiert. Request: <code>{"requestorName": "Alice Example", "requestorId": "alice", "title": "Allow HTTPS to application server", "rules": [{...}]}</code><br />Response: <code>{"status": "created", "ticketId": 12345}</code></td></tr>
+            <tr><td><code>createTicket</code></td><td>Erzeugt ein neues Workflow-Ticket.</td><td>Implementiert. Request: <code>{"requestorName": "Alice Example", "requestorId": "alice", "title": "Allow HTTPS to application server", "rules": [{...}]}</code><br />Response: <code>{"status": "created", "ticketId": 12345, "actionsStatus": "completed"}</code>. <code>actionsStatus</code> ist <code>failed</code>, wenn das Ticket gespeichert wurde, aber mindestens eine initiale Workflow-Aktion fehlschlug. Ein Alarm wird erzeugt und der Fehler in der &Auml;nderungshistorie des Tickets vermerkt. Schl&auml;gt nach dem Speichern die Statusermittlung fehl, enth&auml;lt <code>status</code> die numerische Zustands-Id; <code>ticketId</code> und <code>actionsStatus</code> bleiben erhalten. Der Request darf nicht erneut gesendet werden, da er ein zweites Ticket anlegen w&uuml;rde.</td></tr>
             <tr><td><code>getTicketStatus</code></td><td>Liefert den Status eines vorhandenen Workflow-Tickets.</td><td>Implementiert. Request: <code>{"ticketId": 42}</code><br />Response: <code>{"status": "...", "statusComment": "..."}</code></td></tr>
         </tbody>
     </table>
+    Jeder Eintrag in <code>createTicket.addressObjects</code> enth&auml;lt genau eines von <code>ipHost</code>, <code>ipNetwork</code> oder <code>ipRange</code>. Hosts und die genau zwei Bereichsgrenzen sind maskenlos. Adresstexte folgen dem gemeinsamen FWO-IP-Parser; <code>ipNetwork</code> wird intern auf die vorhandenen inklusiven Start-/Endgrenzen des Workflows normalisiert.
 ');
 INSERT INTO txt VALUES ('H6943', 'English', 'The <b>WorkflowTicketController</b> provides workflow ticket functions below <code>/api/workflow</code>.
     <table class="table table-sm">
         <thead><tr><th>Endpoint</th><th>Purpose</th><th>Current state</th></tr></thead>
         <tbody>
-            <tr><td><code>createTicket</code></td><td>Creates a new workflow ticket.</td><td>Implemented. Request: <code>{"requestorName": "Alice Example", "requestorId": "alice", "title": "Allow HTTPS to application server", "rules": [{...}]}</code><br />Response: <code>{"status": "created", "ticketId": 12345}</code></td></tr>
+            <tr><td><code>createTicket</code></td><td>Creates a new workflow ticket.</td><td>Implemented. Request: <code>{"requestorName": "Alice Example", "requestorId": "alice", "title": "Allow HTTPS to application server", "rules": [{...}]}</code><br />Response: <code>{"status": "created", "ticketId": 12345, "actionsStatus": "completed"}</code>. <code>actionsStatus</code> is <code>failed</code> if the ticket was saved but at least one initial workflow action failed. An alert is raised and the failure is recorded in the ticket&#39;s change history. If status enrichment fails after saving, <code>status</code> contains the numeric state ID; <code>ticketId</code> and <code>actionsStatus</code> are still returned. Do not resend the request, as it would create a second ticket.</td></tr>
             <tr><td><code>getTicketStatus</code></td><td>Returns the status of an existing workflow ticket.</td><td>Implemented. Request: <code>{"ticketId": 42}</code><br />Response: <code>{"status": "...", "statusComment": "..."}</code></td></tr>
         </tbody>
     </table>
+    Every <code>createTicket.addressObjects</code> entry contains exactly one of <code>ipHost</code>, <code>ipNetwork</code>, or <code>ipRange</code>. Hosts and the exactly two range endpoints are maskless. Address text follows the shared FWO IP parser; <code>ipNetwork</code> is normalized internally to the workflow''s existing inclusive start/end bounds.
 ');
 INSERT INTO txt VALUES ('H6944', 'German',  'Die Workflow-REST-API stellt lesende Funktionen f&uuml;r Workflow-Tickets unter <code>/api/workflow</code> bereit.
     Alle Endpunkte verwenden <code>POST</code> und stehen Administratoren und Auditoren zur Verf&uuml;gung.
@@ -8206,6 +9558,7 @@ INSERT INTO txt VALUES ('H6944', 'German',  'Die Workflow-REST-API stellt lesend
         <li>Bei <code>getTicket</code> schr&auml;nkt der Filter nur die zur&uuml;ckgegebenen Request Tasks ein. Filterbar sind alle einfachen Felder eines Tasks, z.B. <code>id</code>, <code>taskNumber</code>, <code>taskType</code>, <code>stateId</code>, <code>state</code>, <code>requestAction</code>, <code>managementId</code> oder <code>targetBeginDate</code>. Schlie&szlig;t der Filter alle Tasks aus, wird das Ticket mit leerer Task-Liste geliefert.</li>
         <li><code>state</code> enth&auml;lt den internen Workflow-Status, <code>status</code> den Status, den auch <code>/api/flow/getRequestStatus</code> meldet (bevorzugt der externe Statusname).</li>
         <li>Zeitstempel werden ohne Offset in der Uhrzeit der Installation geliefert, da die zugrunde liegenden Spalten keine Zeitzone speichern.</li>
+        <li>Bei <code>getTicket</code> enth&auml;lt <code>requesterName</code> den beim Anlegen des Tickets &uuml;bergebenen Antragsteller (&quot;Name (Id)&quot; bzw. das &uuml;bergebene der beiden), wie ihn der Ticket-Dialog anzeigt, und nur ohne einen solchen den Benutzernamen des Antragstellers. Der gespeicherte Antragsteller steht in <code>requesterDn</code>.</li>
         <li>Bei <code>getTicket</code> sind Request Tasks und Implementierungs-Tasks nach Task-Nummer sortiert, Elemente, Genehmigungen und Eigent&uuml;mer nach ihrer Id und Kommentare nach Erstellungszeit (&auml;lteste zuerst). Die Reihenfolge ist damit bei wiederholten Abfragen stabil.</li>
         <li>Ung&uuml;ltige Requests werden mit 400 beantwortet, eine unbekannte <code>ticketId</code> mit 404. Beide liefern alle gefundenen Fehler gemeinsam im Format <code>{"errors": [{"path": "options.filter.taskType", "message": "..."}]}</code>.</li>
     </ul>
@@ -8227,78 +9580,51 @@ INSERT INTO txt VALUES ('H6944', 'English', 'The Workflow REST API provides read
         <li>For <code>getTicket</code> the filter only restricts the returned request tasks. Every simple field of a task can be filtered, e.g. <code>id</code>, <code>taskNumber</code>, <code>taskType</code>, <code>stateId</code>, <code>state</code>, <code>requestAction</code>, <code>managementId</code> or <code>targetBeginDate</code>. If the filter excludes every task, the ticket is returned with an empty task list.</li>
         <li><code>state</code> holds the internal workflow state, <code>status</code> the status that <code>/api/flow/getRequestStatus</code> reports as well (the external state name where one is mapped).</li>
         <li>Timestamps are returned without an offset on the wall clock of the installation, because the underlying columns store no time zone.</li>
+        <li>For <code>getTicket</code>, <code>requesterName</code> holds the requestor delivered when the ticket was created (&quot;name (id)&quot;, or whichever of both was given), as the ticket dialog shows it, and only without one the user name of the requester. The stored requester is in <code>requesterDn</code>.</li>
         <li>For <code>getTicket</code>, request tasks and implementation tasks are ordered by task number, elements, approvals and owners by their id, and comments by creation time (oldest first), so repeated calls return the same order.</li>
         <li>Invalid requests are answered with 400, an unknown <code>ticketId</code> with 404. Both report every detected error together in the format <code>{"errors": [{"path": "options.filter.taskType", "message": "..."}]}</code>.</li>
     </ul>
 ');
-INSERT INTO txt VALUES ('H6921', 'German',  'Der Import von Applikationsdaten wird aus einer oder mehreren .json-Dateien mit den in den <a href="/help/settings/modelling">Modellierungseinstellungen</a> definierten Pfaden und Namen gespeist.
-    Dort kann auch jeweils ein gleichnamiges Python-Skript (mit der Endung .py) zur Erzeugung eben dieser Dateien hinterlegt werden. Die .json-Datei hat die folgende Struktur:
-');
-INSERT INTO txt VALUES ('H6921', 'English', 'The import of application data is fed from one or several .json files with paths and names defined in the <a href="/help/settings/modelling">Modelling Settings</a>.
-    There also python scripts with the same names can be provided to create these files. The structure of the .json file is as following:
-');
-INSERT INTO txt VALUES ('H6922', 'German',  'Die einzelnen Felder haben folgende Bedeutung:
+INSERT INTO txt VALUES ('H6945', 'German',  'Die Pfadanalyse-REST-API ermittelt die Firewalls auf den Pfaden zwischen Quell- und Zieladressen unter <code>/api/pathAnalysis</code>.
+    Der Endpunkt verwendet <code>POST</code> und steht Administratoren und Auditoren zur Verf&uuml;gung. Das Ergebnis wird nicht nach Mandanten gefiltert, daher ist er f&uuml;r mandantenbeschr&auml;nkte Rollen nicht freigegeben.
+    <table class="table table-sm">
+        <thead><tr><th>Endpunkt</th><th>Zweck</th><th>Request / Response</th></tr></thead>
+        <tbody>
+            <tr><td><code>resolvePathDevices</code></td><td>Liefert die Firewalls auf den Pfaden von jeder Quelle zu jedem Ziel. Jedes Ger&auml;t erscheint einmal, ohne feste Reihenfolge, zusammen mit dem tats&auml;chlich verwendeten Algorithmus und der verwendeten Zonenmatrix.</td>
+                <td>Request: <code>{"sources": [{"ipHost": "10.1.0.5"}], "destinations": [{"ipNetwork": "10.2.0.0/24"}], "options": {"algorithm": "networkZoneTree", "matrixId": 3, "filter": {"name": "fw-core"}}}</code><br>
+                    Response: <code>{"devices": [{"id": 4, "name": "fw-core"}], "algorithm": "networkZoneTree", "matrixId": 3}</code></td></tr>
+        </tbody>
+    </table>
+    Regeln:
     <ul>
-        <li>app_id_external: Eindeutige Kennzeichnung der Applikation. Dies ist ggf. &uuml;ber verschiedene Importquellen hinweg sicherzustellen.</li>
-        <li>name: Dargestellter Name der Applikation.</li>
-        <li>main_user: Die DN der hauptverantwortlichen Person. Mindestens eines der Felder main_user, modellers oder modeller_groups sollte gef&uuml;llt sein, damit ein Zugriff
-            auf diese Applikation m&ouml;glich ist. (Ansonsten muss dieses in den <a href="/help/settings/owners">Eigent&uuml;mer-Einstellungen</a> manuell nachgeholt werden.)</li>
-        <li>modellers: Hier werden die DNs von allen zur Bearbeitung dieser Applikation Berechtigten angegeben.</li>
-        <li>modeller_groups: Hier k&ouml;nnen die DNs von Gruppen angegeben werden. Zur Zeit werden diese genauso wie die Eintr&auml;ge unter "modellers" behandelt.</li>
-        <li>criticality: Hier kann optional ein String zur Kennzeichnung der Kritikalit&auml;t der Applikation definiert werden.</li>
-        <li>import_source: String zur Kennzeichnung der Importquelle. Dient zur Unterscheidung bei mehreren Quellen.</li>
-        <li>app_servers: Liste aller zur Applikation zugeordneten Host-Adressen.
-            <ul>
-                <li>name: Optionaler Name zur Darstellung</li>
-                <li>ip: IP-Adresse</li>
-            </ul>
-        </li>
+        <li><code>sources</code> und <code>destinations</code> sind Pflicht und enthalten je 1 bis 500 Eintr&auml;ge. Jeder Eintrag hat genau einen der Schl&uuml;ssel <code>ipHost</code> (eine Adresse ohne Maske), <code>ipNetwork</code> (CIDR; Host-Bits werden auf die Netzadresse gesetzt) oder <code>ipRange</code> (genau zwei Adressen ohne Maske, untere zuerst, gleiche Adressfamilie).</li>
+        <li><code>options</code> ist optional und hat den Standardwert <code>{}</code>. <code>options.algorithm</code> w&auml;hlt den Algorithmus (derzeit <code>networkZoneTree</code>, Gro&szlig;-/Kleinschreibung egal); ohne Angabe gilt der Algorithmus aus den Workflow-Einstellungen.</li>
+        <li><code>options.matrixId</code> w&auml;hlt die Zonenmatrix und ist nur zusammen mit <code>networkZoneTree</code> erlaubt; ohne Angabe gilt die festgelegte Zonenmatrix.</li>
+        <li><code>options.filter.id</code> und <code>options.filter.name</code> schr&auml;nken die gelieferten Ger&auml;te ein (exakter Vergleich, der Name ohne Beachtung der Gro&szlig;-/Kleinschreibung); ein fehlender Schl&uuml;ssel oder <code>null</code> schr&auml;nkt nicht ein.</li>
+        <li>Ung&uuml;ltige Requests werden mit 400 beantwortet, auch wenn eine Option fehlt und ihr eingestellter Standardwert nicht nutzbar ist: kein Algorithmus, der einen Pfad analysiert (None oder eine Ger&auml;teauswahl des Workflows), oder keine festgelegte Zonenmatrix. Eine angegebene <code>matrixId</code>, die nicht existiert oder keine Zonen enth&auml;lt, ergibt 404. Beide liefern alle gefundenen Fehler gemeinsam im Format <code>{"errors": [{"path": "sources[0]", "message": "..."}]}</code>.</li>
+        <li>Ist die festgelegte Zonenmatrix bei der Analyse unbrauchbar, antwortet der Endpunkt mit 500; die explizite Angabe von <code>options.matrixId</code> vermeidet das.</li>
+        <li>Der Endpunkt gilt als aufw&auml;ndig: Pro Benutzer laufen standardm&auml;&szlig;ig h&ouml;chstens zwei Anfragen gleichzeitig, weitere werden kurz eingereiht oder mit 429 abgewiesen. Der Request-Body darf h&ouml;chstens 1 MiB gro&szlig; sein.</li>
     </ul>
 ');
-INSERT INTO txt VALUES ('H6922', 'English', 'These fields have the following meaning:
+INSERT INTO txt VALUES ('H6945', 'English', 'The path analysis REST API determines the firewalls on the paths between source and destination addresses below <code>/api/pathAnalysis</code>.
+    The endpoint uses <code>POST</code> and is available to administrators and auditors. Its result is not filtered by tenant, so it is not available to tenant-restricted roles.
+    <table class="table table-sm">
+        <thead><tr><th>Endpoint</th><th>Purpose</th><th>Request / Response</th></tr></thead>
+        <tbody>
+            <tr><td><code>resolvePathDevices</code></td><td>Returns the firewalls on the paths from every source to every destination. Each device is listed once, in no particular order, together with the algorithm and zone matrix actually used.</td>
+                <td>Request: <code>{"sources": [{"ipHost": "10.1.0.5"}], "destinations": [{"ipNetwork": "10.2.0.0/24"}], "options": {"algorithm": "networkZoneTree", "matrixId": 3, "filter": {"name": "fw-core"}}}</code><br>
+                    Response: <code>{"devices": [{"id": 4, "name": "fw-core"}], "algorithm": "networkZoneTree", "matrixId": 3}</code></td></tr>
+        </tbody>
+    </table>
+    Rules:
     <ul>
-        <li>app_id_external: Unique identification string of the application. This has to be ensured over several import sources.</li>
-        <li>name: Displayed name of the application.</li>
-        <li>main_user: DN of the main responsible person. At least one of the fields main_user, modellers or modeller_groups should be filled to ensure access
-            to the application. (Else this has to be ensured manually in the <a href="/help/settings/owners">Owner Settings</a> afterwards.)</li>
-        <li>modellers: Here the DNs of all persons authorized to work on this application have to be delivered.</li>
-        <li>modeller_groups: Here DNs of user groups can be delivered. Currently they are handled the same way as the entries in "modellers".</li>
-        <li>criticality: An optional string to mark the criticality of the application can be defined here.</li>
-        <li>import_source: String to identify the import source. Necessary to distinguish between several sources.</li>
-        <li>app_servers: List of all host addresses assigned to the application:
-            <ul>
-                <li>name: Optional name for display</li>
-                <li>ip: IP address</li>
-            </ul>
-        </li>
-    </ul>
-');
-INSERT INTO txt VALUES ('H6931', 'German',  'Der Import von IP-Daten wird aus einer .json-Datei mit dem in den <a href="/help/settings/modelling">Modellierungseinstellungen</a> definierten Pfad und Namen gespeist.
-    Dort kann auch ein gleichnamiges Python-Skript (mit der Endung .py) zur Erzeugung eben dieser Datei hinterlegt werden. Die .json-Datei hat die folgende Struktur:
-');
-INSERT INTO txt VALUES ('H6931', 'English', 'The import of IP data is fed from a .json file with path and name defined in the <a href="/help/settings/modelling">Modelling Settings</a>.
-    There also a python script with the same name can be provided to create this file. the structure of the .json file is as following:
-');
-INSERT INTO txt VALUES ('H6932', 'German',  'Die einzelnen Felder haben folgende Bedeutung:
-    <ul>
-        <li>name: Dargestellter Name der Area.</li>
-        <li>id_string: Eindeutige Kennzeichnung der Area.</li>
-        <li>subnets: Liste alle Subnetze der Area:
-            <li>name: Optionaler Name zur Darstellung.</li>
-            <li>ip: IP-Adresse oder Start-IP-Addresse, falls Bereiche definiert werden sollen.</li>
-            <li>ip_end: Ende-IP-Addresse, falls Bereiche definiert werden sollen. Sonst leer lassen oder denselben Wert wie in "ip" liefern.</li>
-        </li>
-    </ul>
-');
-INSERT INTO txt VALUES ('H6932', 'English', 'These fields have the following meaning:
-    <ul>
-        <li>name: Displayed name of the area</li>
-        <li>id_string: Unique identification string of the area.</li>
-        <li>subnets: List of all subnets of the area:
-            <li>name: Optional name for display.</li>
-            <li>ip: IP address or start IP address, if ranges are to be defined.</li>
-            <li>ip_end: end IP address, if ranges are to be defined. Else leave empty or fill with the same value as "ip".</li>
-        </li>
+        <li><code>sources</code> and <code>destinations</code> are required and hold 1 to 500 entries each. Every entry has exactly one of <code>ipHost</code> (one address without a mask), <code>ipNetwork</code> (CIDR; host bits are cleared to the network address) or <code>ipRange</code> (exactly two addresses without a mask, lower bound first, same address family).</li>
+        <li><code>options</code> is optional and defaults to <code>{}</code>. <code>options.algorithm</code> selects the algorithm (currently <code>networkZoneTree</code>, case-insensitive); without it the algorithm from the workflow customizing settings applies.</li>
+        <li><code>options.matrixId</code> selects the zone matrix and is only valid together with <code>networkZoneTree</code>; without it the designated zone matrix applies.</li>
+        <li><code>options.filter.id</code> and <code>options.filter.name</code> restrict the returned devices (exact match, the name case-insensitively); an omitted key or <code>null</code> does not restrict the result.</li>
+        <li>Invalid requests are answered with 400, including a missing option whose configured default is not usable: no algorithm that analyses a path (none or a device selection of the workflow) or no designated zone matrix. A given <code>matrixId</code> that does not exist or holds no zones is answered with 404. Both report every detected error together in the format <code>{"errors": [{"path": "sources[0]", "message": "..."}]}</code>.</li>
+        <li>If the designated zone matrix turns out to be unusable during the analysis, the endpoint answers 500; naming <code>options.matrixId</code> explicitly avoids this.</li>
+        <li>The endpoint counts as expensive: by default at most two requests per user run at the same time, further ones are queued briefly or rejected with 429. The request body may be at most 1 MiB.</li>
     </ul>
 ');
 
@@ -8394,9 +9720,21 @@ INSERT INTO txt VALUES ('H7110', 'English', 'The "Other Services on this Host" s
     Like for the UI process the CPU usage relates to all cores combined: 100 % means that all cores are busy.');
 INSERT INTO txt VALUES ('H7030', 'German', 'Die Workflow-Ticket-&Uuml;berwachung zeigt Tickets mit ihren Antrags- und Umsetzungsaufgaben.
     Die Filter f&uuml;r Aufgabentyp und Status greifen auf allen Ebenen: Ein Ticket wird angezeigt, wenn es mindestens eine Aufgabe eines gew&auml;hlten Typs enth&auml;lt und wenn das Ticket selbst, eine Antragsaufgabe, eine Umsetzungsaufgabe oder eine Genehmigung einen der gew&auml;hlten Status besitzt.
+    Die Tickets werden als Baum dargestellt: Unter jedem Ticket lassen sich seine Antragsaufgaben aufklappen, darunter deren Umsetzungsaufgaben und Genehmigungen.
+    Es wird jeweils nur eine Seite geladen. Spaltenfilter und Sortierung wirken auf alle Tickets und werden in der Datenbank ausgef&uuml;hrt. Die Seitenauswahl zeigt die Anzahl aller passenden Tickets; sie wird nur bei ge&auml;nderten Filtern und beim Aktualisieren neu gez&auml;hlt, da das Z&auml;hlen bei vielen Tickets l&auml;nger dauert als das Laden einer Seite.
+    Gefiltert werden kann nach Status, ID, Name, Antragsteller, Start- und Endzeit: Der ID-Filter vergleicht die ID exakt und bietet daher nur &quot;Ist&quot; und &quot;Ist nicht&quot; an. Ein Status- oder ID-Filter findet ein Ticket, wenn das Ticket selbst oder eine seiner Aufgaben bzw. Genehmigungen passt; verneinte Filter (z.B. &quot;enth&auml;lt nicht&quot;) finden nur Tickets, bei denen keine Ebene passt. Der Antragsteller-Filter vergleicht den Benutzernamen des Antragstellers des Tickets.
+    Der Name-Filter vergleicht die Titel von Ticket, Antrags- und Umsetzungsaufgaben sowie die Genehmigergruppe der Genehmigungen und bietet nur &quot;Beginnt mit&quot; (voreingestellt), &quot;Ist&quot; und &quot;Ist nicht&quot; an.
+    Start- und Endzeit werden &uuml;ber eine Datumsauswahl gefiltert (&quot;Ist&quot;, &quot;Nach&quot;, &quot;Ab&quot;, &quot;Vor&quot;, &quot;Bis&quot;, &quot;Zwischen&quot; mit beiden Grenzen eingeschlossen, &quot;Ist leer&quot;); verglichen wird nur der Tag, die Uhrzeit wird ignoriert. Auch diese Filter finden ein Ticket, wenn eine seiner Ebenen passt. Nur &quot;Ist leer&quot; und &quot;Ist nicht leer&quot; pr&uuml;fen das Datum des Tickets selbst: &quot;Endzeit ist leer&quot; findet so die offenen Tickets.
+    Sortiert wird nach den Werten der Tickets, der Status nach seiner Reihenfolge im Workflow. Spalten lassen sich in der Breite anpassen und ausblenden.
 ');
 INSERT INTO txt VALUES ('H7030', 'English', 'Workflow ticket monitoring shows tickets with their request and implementation tasks.
     The task type and state filters apply across all levels: a ticket is shown when it contains at least one task of a selected type and when the ticket itself, a request task, an implementation task, or an approval has one of the selected states.
+    Tickets are shown as a tree: each ticket expands to its request tasks, and each request task to its implementation tasks and approvals.
+    Only one page is loaded at a time. Column filters and sorting apply to all tickets and are executed in the database. The pager shows the number of all matching tickets; it is only counted again when the filters change or the list is refreshed, as counting takes longer than loading a page on many tickets.
+    Tickets can be filtered by state, id, name, requester, start and end time: the id filter compares the id exactly and therefore only offers &quot;Is&quot; and &quot;Is not&quot;. A state or id filter finds a ticket if the ticket itself or one of its tasks or approvals matches; negated filters (e.g. &quot;does not contain&quot;) only find tickets where no level matches. The requester filter compares the user name of the requester of the ticket.
+    The name filter compares the titles of the ticket, its request and implementation tasks and the approver group of the approvals, and only offers &quot;Starts with&quot; (preselected), &quot;Is&quot; and &quot;Is not&quot;.
+    Start and end time are filtered with a date picker (&quot;Is&quot;, &quot;After&quot;, &quot;On or after&quot;, &quot;Before&quot;, &quot;On or before&quot;, &quot;Between&quot; with both bounds included, &quot;Is empty&quot;); only the day is compared, the time is ignored. These filters also find a ticket if one of its levels matches. Only &quot;Is empty&quot; and &quot;Is not empty&quot; check the date of the ticket itself, so &quot;end time is empty&quot; finds the open tickets.
+    Sorting uses the values of the tickets, the state its order in the workflow. Columns can be resized and hidden.
 ');
 INSERT INTO txt VALUES ('H7031', 'German', '&Uuml;ber "Status &auml;ndern" kann der Zielstatus gew&auml;hlt werden. "Nur lokaler Status" &auml;ndert nur das ausgew&auml;hlte Objekt, "Eltern-Status mitziehen" berechnet die Elternobjekte nach den Workflow-Regeln neu, und "Aktionen ausl&ouml;sen" f&uuml;hrt zus&auml;tzlich die konfigurierten Statusaktionen aus.');
 INSERT INTO txt VALUES ('H7031', 'English', '"Change state" opens a dialog for selecting the target state. "Local state only" changes only the selected object, "Cascade parent states" recalculates parent objects according to the workflow rules, and "Trigger actions" also runs the configured state actions.');
@@ -8469,14 +9807,18 @@ INSERT INTO txt VALUES ('H7201', 'German', 'Hier werden die Ergebnisse der autom
     Angegebene Management-Ids und -Namen beziehen sich auf den jeweiligen Multi Domain Manager.
     Die gegebenenfalls erforderlichen Anpassungen der Konfiguration im Firewall Orchestrator werden &uuml;ber die <a href="/help/monitoring/open_alerts">Offenen Alarme</a> (bei der automatischen Autodiscovery)
     oder den Dialog in den <a href="/help/settings/managements">Management-Einstellungen</a> (bei der manuell angestossenen Autodiscovery) abgewickelt.
-    Startzeit und Zeitabstand der automatischen Autodiscovery-L&auml;ufe k&ouml;nnen (vom Administrator) in den <a href="/help/settings/defaults">Standardeinstellungen</a> festgelegt werden.
+    Startzeit und Zeitabstand der automatischen Autodiscovery-L&auml;ufe k&ouml;nnen (vom Administrator) in den <a href="/help/settings/defaults">Standardeinstellungen</a> festgelegt werden.<br>
+    Bei Azure-Managements werden die Azure Firewalls des Abonnements als Gateways gefunden, deren Firewall-Richtlinie in der Ressourcengruppe (Konfigurationspfad) liegt; der Name der Richtlinie wird als lokaler Regelwerksname &uuml;bernommen. Firewalls mit klassischen Regeln (ohne Firewall-Richtlinie) werden nicht ber&uuml;cksichtigt.
+    Vorhandene Gateways werden &uuml;ber die UID (Ressourcen-ID, ohne Beachtung der Gro&szlig;-/Kleinschreibung) zugeordnet, sonst &uuml;ber den Namen; eine Zuordnung nur &uuml;ber den Namen wird als Warnung protokolliert.
 ');
 INSERT INTO txt VALUES ('H7201', 'English', 'Results of the automatic and the manual Autodiscovery are recorded here.
     For each run, number of found changes resp. error messages are displayed.
     Management Ids and Names refer to the respective Multi Domain Manager.
     The required changes in the configuration of the Firewall Orchestrator are handled in <a href="/help/monitoring/open_alerts">Open Alerts</a> (for the automatic Autodiscovery)
     or in the Dialogue of the <a href="/help/settings/managements">Management settings</a> (in case of the manually initialized Autodiscovery).
-    Start time and time interval of the automatic Autodiscovery can be defined in the <a href="/help/settings/defaults">Default settings</a> (by the administrator).
+    Start time and time interval of the automatic Autodiscovery can be defined in the <a href="/help/settings/defaults">Default settings</a> (by the administrator).<br>
+    For Azure managements the Azure Firewalls of the subscription whose firewall policy lies in the resource group (config path) are discovered as gateways; the policy name is taken over as local rulebase name. Firewalls with classic rules (without firewall policy) are not considered.
+    Existing gateways are matched by their UID (resource id, ignoring case), otherwise by name; a match by name only is logged as a warning.
 ');
 INSERT INTO txt VALUES ('H7251', 'German', 'In den T&auml;glichen Checks werden allgemeine Parameter des Firewall Orchestrator-Systems gepr&uuml;ft.
     Der t&auml;gliche Startzeitpunkt kann (vom Administrator) in den <a href="/help/settings/defaults">Standardeinstellungen</a> festgelegt werden.
@@ -8526,7 +9868,7 @@ INSERT INTO txt VALUES ('H7271', 'German', 'Zuordnungen, die dieser Lauf angeleg
 INSERT INTO txt VALUES ('H7271', 'English', 'Mappings this run created because they did not exist before. The running update should have created them.');
 INSERT INTO txt VALUES ('H7272', 'German', 'Zuordnungen, die dieser Lauf entfernt hat, weil sie nicht mehr zutreffen. Die laufende Aktualisierung h&auml;tte sie abr&auml;umen m&uuml;ssen.');
 INSERT INTO txt VALUES ('H7272', 'English', 'Mappings this run removed because they no longer apply. The running update should have cleared them.');
-INSERT INTO txt VALUES ('H7273', 'German', 'Importe, die zu Beginn des Laufs noch nicht verarbeitet waren. Sind hier Nummern eingetragen, erkl&auml;rt der Rückstand den Unterschied und der Lauf sagt nichts &uuml;ber die Qualit&auml;t der laufenden Aktualisierung.');
+INSERT INTO txt VALUES ('H7273', 'German', 'Importe, die zu Beginn des Laufs noch nicht verarbeitet waren. Sind hier Nummern eingetragen, erkl&auml;rt der R&uuml;ckstand den Unterschied und der Lauf sagt nichts &uuml;ber die Qualit&auml;t der laufenden Aktualisierung.');
 INSERT INTO txt VALUES ('H7273', 'English', 'Imports that had not been processed when the run started. If numbers are listed here, the backlog explains the difference and the run says nothing about the quality of the running update.');
 INSERT INTO txt VALUES ('H7274', 'German', 'Was vor diesem Lauf ge&auml;ndert wurde. Deshalb weicht das Ergebnis bewusst vom vorherigen Stand ab, und der Unterschied wird nicht als Problem gemeldet.');
 INSERT INTO txt VALUES ('H7274', 'English', 'What was changed before this run. That is why the result deliberately differs from the previous state, and the difference is not reported as a problem.');
@@ -8593,9 +9935,9 @@ INSERT INTO txt VALUES ('H7413', 'German', 'Die Tabellen sind in Abschnitte gegl
 INSERT INTO txt VALUES ('H7413', 'English', 'The tables are grouped in sections. Use the action column to remove orphaned entries from the connection.
 ');
 
-INSERT INTO txt VALUES ('H7414', 'German', 'Email-Protokoll: Zeigt alle protokollierten Benachrichtigungs-Emails mit Zeitstempel, Benachrichtigungstyp, Empf&auml;ngern und Betreff.
+INSERT INTO txt VALUES ('H7414', 'German', 'Email-Protokoll: Zeigt alle protokollierten Benachrichtigungs-Emails mit Zeitstempel, Benachrichtigungstyp, Empf&auml;ngern und Betreff. Die Eintr&auml;ge k&ouml;nnen nach Benachrichtigungs-ID, Benachrichtigungstyp, Status und Fehler gefiltert werden.
 ');
-INSERT INTO txt VALUES ('H7414', 'English', 'Email log: Shows all logged notification emails with timestamp, notification type, recipients and subject.
+INSERT INTO txt VALUES ('H7414', 'English', 'Email log: Shows all logged notification emails with timestamp, notification type, recipients and subject. Entries can be filtered by notification ID, notification type, status and error.
 ');
 
 INSERT INTO txt VALUES ('H7421', 'German', 'Diese Seite zeigt alle angeforderten Schnittstellen mit beantragender und angefragter Applikation, Ticket, Status und Erstellungsdatum.
@@ -8743,6 +10085,10 @@ INSERT INTO txt VALUES ('H8158', 'German',  'Start: Hier wird automatisch ein Ze
 INSERT INTO txt VALUES ('H8158', 'English', 'Start: Here the timestamp of the first change after planning is set automatically.');
 INSERT INTO txt VALUES ('H8159', 'German',  'Stop: Wird bei Bearbeitung in der Implementierungsphase ein Status im Ausgangsbereich erreicht, wird hier der aktuelle Zeitstempel gesetzt. ');
 INSERT INTO txt VALUES ('H8159', 'English', 'Stop: When reaching a state in the exit range, the actual timestamp is set.');
+INSERT INTO txt VALUES ('H8160', 'German',  'Management: Management, auf dem der Implementierungs-Auftrag umgesetzt wird. Bei Regel-Auftr&auml;gen ist es das Management des Gateways, bei Gruppen- und Objekt-Auftr&auml;gen das Ziel-Management aus den ger&auml;tespezifischen Einstellungen.
+    Ist das Management f&uuml;r den Nutzer nicht sichtbar, wird "Nicht sichtbar" angezeigt.');
+INSERT INTO txt VALUES ('H8160', 'English', 'Management: Management the implementation task is implemented on. For rule tasks it is the management of the gateway, for group and object tasks the target management from the device specific settings.
+    If the management is not visible to the user, "Not Visible" is displayed.');
 INSERT INTO txt VALUES ('H8171', 'German',  'Genehmigungen werden als eigenst&auml;ndige Objekte dem fachlichen Auftrag zugeordnet. Ein Auftrag gilt dann als genehmigt, wenn alle zugeordneten Einzelgenehmigungen den entsprechenden Status aufweisen.
     Eine Genehmigung enth&auml;lt folgende Felder:
 ');
@@ -8789,16 +10135,16 @@ INSERT INTO txt VALUES ('H8211', 'German',  'Generisch: Eine einfache Variante, 
 INSERT INTO txt VALUES ('H8211', 'English', 'Generic: A basic variant, where the requested activity is described in a free text field.');
 INSERT INTO txt VALUES ('H8212', 'German',  'Zugriff: Es wird eine Reihe von Feldern angeboten, die f&uuml;r einen Antrag auf Netzwerkzugriff n&ouml;tig sind.
     Dazu geh&ouml;ren zwingend Angaben zu Quelle, Ziel und Dienst, Aktion, Regel-Aktion, Logging.
-    Bei entsprechender Konfiguration (keine Planungsphase, "Ger&auml;t im Antrag eingeben" in <a href="/help/settings/workflowcustomizing">Einstellungen</a>) m&uuml;ssen auch die betroffenen Gateways selektiert werden.
+    Bei entsprechender Konfiguration ("Ger&auml;t im Antrag eingeben" oder "Ein Auftrag f&uuml;r alle Ger&auml;te" unter "Ger&auml;te im Antrag" in <a href="/help/settings/workflowcustomizing">Einstellungen</a>) m&uuml;ssen auch die betroffenen Gateways selektiert werden.
     Hinzu kommen optionale Angaben wie G&uuml;ltigkeitszeitraum und Grund.
 ');
 INSERT INTO txt VALUES ('H8212', 'English', 'Access: Several fields are offered, which are necessary to handle a request on network access.
     That includes mandatory specifications of source, destination and service, as well as action, rule action and logging.
-    In case of the respective configuration (no planning phase, "Enter device in request" in <a href="/help/settings/workflowcustomizing">Customizing</a>) also the affected devices have to be selected.
+    In case of the respective configuration ("Enter device in request" or "One task for all devices" under "Devices in request" in <a href="/help/settings/workflowcustomizing">Customizing</a>) also the affected devices have to be selected.
     Additionally there are optional specifications like validity range and reason.
 ');
-INSERT INTO txt VALUES ('H8213', 'German',  'Die weiteren vorgesehenen Tasktypen "Gruppe &auml;ndern" und "Gruppe l&ouml;schen" k&ouml;nnen zwar aktiviert und genutzt werden, sind aber noch nicht mit spezifischen Feldern versehen.');
-INSERT INTO txt VALUES ('H8213', 'English', 'Further task types "modify group" and "delete group" can be activated and used, but are not equipped with specific fields yet.');
+INSERT INTO txt VALUES ('H8213', 'German',  'Der Tasktyp "Gruppe l&ouml;schen" kann aktiviert und genutzt werden, ist aber noch nicht mit spezifischen Feldern versehen.');
+INSERT INTO txt VALUES ('H8213', 'English', 'The task type "delete group" can be activated and used, but is not equipped with specific fields yet.');
 INSERT INTO txt VALUES ('H8214', 'German',  'Regel l&ouml;schen: Hier muss zwingend das Gateway und die Uid der zu l&ouml;schenden Regel eingegeben werden.
     Diese wird gegen die tats&auml;chlich auf dem Gateway vorhandenen Uids gepr&uuml;ft.<br>
     Dieser Auftragstyp wird auch bei der automatischen Erzeugung aus dem Unbenutzte-Regel-Report bzw. bei der Dezertifizierung verwendet.
@@ -8815,18 +10161,22 @@ INSERT INTO txt VALUES ('H8215', 'English', 'New Interface: This task type is pr
 ');
 INSERT INTO txt VALUES ('H8216', 'German',  'Gruppe anlegen: Um Netzwerkgruppen zu beantragen, m&auml;ssen der Gruppenname und eine Liste der zugeh&auml;rigen IP-Adressen bzw. IP-Adress-Bereichen angegeben werden.');
 INSERT INTO txt VALUES ('H8216', 'English', 'Create group: To order network groups, the group name and a list of associated IP addresses resp. IP ranges have to be inserted.');
-INSERT INTO txt VALUES ('H8217', 'German',  'Objekt anlegen: Beantragt genau ein einzelnes Netzwerkobjekt (Host, Netz oder Adressbereich) oder einen Service, der ohne Gruppe f&uuml;r sich steht.
+INSERT INTO txt VALUES ('H8217', 'German',  'Objekt anlegen: Beantragt genau ein einzelnes Netzwerkobjekt (Host, Netz oder Adressbereich), einen Service oder ein Zeitobjekt, das ohne Gruppe f&uuml;r sich steht.
     Pflicht sind die IP-Adresse, das Netz mit Maske bzw. Start- und End-Adresse, beim Service das Protokoll und bei TCP/UDP der Port oder Portbereich. Der Name ist optional.
+    Beim Zeitobjekt sind der Name und mindestens die Start- oder Endzeit Pflicht; eine fehlende Start- bzw. Endzeit steht f&uuml;r einen offenen Beginn bzw. ein offenes Ende. Wiederkehrende Zeiten (z.B. Wochentage) werden nicht unterst&uuml;tzt. Steht die ger&auml;tespezifische Einstellung &quot;Anlage Zeitobjekte&quot; f&uuml;r das Management auf &quot;Ignorieren&quot;, wird der Auftrag beim Speichern abgewiesen.
     Wie bei Gruppen kann als Management auch "Alle" gew&auml;hlt werden.');
-INSERT INTO txt VALUES ('H8217', 'English', 'Create object: Orders exactly one single network object (host, network or address range) or service standing alone without a group.
+INSERT INTO txt VALUES ('H8217', 'English', 'Create object: Orders exactly one single network object (host, network or address range), service or time object standing alone without a group.
     Mandatory are the ip address, the network with mask resp. start and end address, for a service the protocol and for TCP/UDP the port or port range. The name is optional.
+    For a time object the name and at least start or end time are mandatory; a missing start or end time stands for an open beginning or end. Recurring times (e.g. week days) are not supported. If the device specific setting &quot;Time object creation&quot; is set to &quot;Ignore&quot; for the management, the task is rejected when it is saved.
     As for groups, "All" may be selected as management.');
-INSERT INTO txt VALUES ('H8218', 'German',  'Objekt &auml;ndern: &Auml;ndert ein bestehendes, importiertes Netzwerkobjekt oder einen Service. Nach Auswahl des Managements wird das Objekt &uuml;ber die Suche (ab 3 Zeichen, Name oder IP-Adresse) ausgew&auml;hlt;
+INSERT INTO txt VALUES ('H8218', 'German',  'Objekt &auml;ndern: &Auml;ndert ein bestehendes, importiertes Netzwerkobjekt, einen Service oder ein Zeitobjekt. Nach Auswahl des Managements wird das Objekt &uuml;ber die Suche (ab 3 Zeichen, Name oder IP-Adresse, Zeitobjekte nach Name) ausgew&auml;hlt;
     die Felder werden mit den bisherigen Werten vorbelegt. Der Auftrag speichert den bisherigen und den neuen Stand und zeigt beide an. Ein Auftrag ohne ge&auml;nderte Werte wird abgewiesen.
     Beide Objekt-Auftragstypen werden noch nicht an externe Ticketsysteme &uuml;bergeben. Enth&auml;lt ein Ticket mit externer Anbindung neben Regel-Auftr&auml;gen auch Objekt-Auftr&auml;ge, werden die Auftr&auml;ge nach dem ersten Objekt-Auftrag nicht mehr &uuml;bergeben. Objekt-Auftr&auml;ge sollten daher in eigenen Tickets beantragt werden.');
-INSERT INTO txt VALUES ('H8218', 'English', 'Modify object: Changes an existing, imported network object or service. After choosing the management the object is selected through the search (from 3 characters, name or ip address);
+INSERT INTO txt VALUES ('H8218', 'English', 'Modify object: Changes an existing, imported network object, service or time object. After choosing the management the object is selected through the search (from 3 characters, name or ip address, time objects by name);
     the fields are prefilled with the current values. The task stores the previous and the new state and shows both. A task without changed values is rejected.
     Both object task types are not yet passed to external ticket systems. If a ticket with external integration contains object tasks besides rule tasks, the tasks after the first object task are no longer passed on. Object tasks should therefore be requested in tickets of their own.');
+INSERT INTO txt VALUES ('H8219', 'German',  'Gruppe &auml;ndern: &Auml;ndert eine bestehende Netzwerk- oder Dienstgruppe. Nach Auswahl des Managements wird die Gruppe &uuml;ber die Suche ausgew&auml;hlt und ihre Mitglieder werden vorbef&uuml;llt. Mitglieder k&ouml;nnen zum Entfernen markiert und neue Netzwerkobjekte bzw. Dienste hinzugef&uuml;gt werden. Der Gruppenname bleibt unver&auml;ndert.');
+INSERT INTO txt VALUES ('H8219', 'English', 'Modify group: Changes an existing network or service group. After choosing the management, select the group through the search; its members are prefilled. Members can be marked for removal and new network objects or services can be added. The group name remains unchanged.');
 INSERT INTO txt VALUES ('H8301', 'German',  'Jeder Verarbeitungsschritt kann nur von Nutzern mit entsprechenden <a href="/help/settings/roles">Rollen</a> get&auml;tigt werden.
     Dabei k&ouml;nnen einzelnen Nutzern auch mehrere Rollen zufallen. Die Rollen k&ouml;nnen individuell oder &uuml;ber <a href="/help/settings/groups">Gruppenzugeh&ouml;rigkeit</a> zugewiesen werden.
     Hinzu kommt die Rolle des admin, welche einen Komplettzugriff erlaubt. Je nach Rolle des Bearbeiters sind nur die f&uuml;r ihn relevanten Teile der folgenden Rubriken sichtbar.
@@ -8835,23 +10185,31 @@ INSERT INTO txt VALUES ('H8301', 'English', 'Each processing step can only be do
     Although, single users can be in possession of several roles. Roles can be assigned individually or via <a href="/help/settings/groups">group membership</a>.
     Additionally there is the role of the admin, who has always full access. Depending on the roles of the user, only the relevant parts of the following chapters are visible.
 ');
+INSERT INTO txt VALUES ('H8302', 'German',  'Der Auditor sieht alle Bearbeitungsstufen und kann jeden Dialog &ouml;ffnen, auch &uuml;ber "In Phasenansicht &ouml;ffnen" anstelle von Beginnen und Fortsetzen.
+    Er kann jedoch nichts &auml;ndern: Speichern, Statuswechsel, Kommentare, Zuweisungen und L&ouml;schen bleiben deaktiviert, und das &Ouml;ffnen ver&auml;ndert weder Status noch Bearbeiter.
+');
+INSERT INTO txt VALUES ('H8302', 'English', 'The auditor sees all processing stages and can open every dialog, also via "Open in phase view" instead of start and continue.
+    The auditor cannot change anything though: saving, state changes, comments, assignments and deletion stay disabled, and opening changes neither state nor handler.
+');
 INSERT INTO txt VALUES ('H8311', 'German',  'Ticket-Liste (Rolle: requester, admin, auditor):
-    Dem Antragsteller steht eine &Uuml;bersicht &uuml;ber alle von ihm selbst angelegten Tickets aller Bearbeitungsstufen zur Verf&uuml;gung. Admin und Auditor k&ouml;nnen hier alle Tickets sehen.
+    Dem Antragsteller steht eine &Uuml;bersicht &uuml;ber alle von ihm selbst angelegten Tickets aller Bearbeitungsstufen zur Verf&uuml;gung, dazu die Tickets der Anwendungen, f&uuml;r die er verantwortlich ist (als beantragte oder bei Schnittstellenantr&auml;gen als beantragende Anwendung). Admin und Auditor k&ouml;nnen hier alle Tickets sehen.
     &Auml;nderungen an den Tickets sind in dieser Ansicht nicht m&ouml;glich.
 ');
 INSERT INTO txt VALUES ('H8311', 'English', 'Ticket List (Role: requester, admin, auditor):
-    The requester gets an overview of all tickets in all processing states created by himself. Admin and auditor have view on all tickets.
+    The requester gets an overview of all tickets in all processing states created by himself, plus the tickets of the applications he is responsible for (as requested application or, for interface requests, as requesting application). Admin and auditor have view on all tickets.
     Changes on the tickets are not possible in this view.
 ');
 INSERT INTO txt VALUES ('H8312', 'German',  'Antrag stellen (Rolle: requester), voreingestellt:
-    Antr&auml;ge k&ouml;nnen nur von Nutzern mit entsprechenden Rechten gestellt werden, definiert durch die Rolle (weitere Einschr&auml;nkungen auf die Eigent&uuml;merschaft ist in sp&auml;teren Versionen vorgesehen).
+    Antr&auml;ge k&ouml;nnen nur von Nutzern mit entsprechenden Rechten gestellt werden, definiert durch die Rolle.
+    Ein Antragsteller sieht und &auml;ndert nur eigene Tickets und Tickets der Anwendungen, f&uuml;r die er verantwortlich ist. Bei Schnittstellenantr&auml;gen gilt das f&uuml;r die beantragte und die beantragende Anwendung. Der Admin sieht und &auml;ndert alle Tickets, der Auditor sieht alle Tickets ohne sie &auml;ndern zu k&ouml;nnen.
     Solange noch kein Status des Ausgangsbereichs erreicht wurde, k&ouml;nnen Tickets beliebig ge&auml;ndert und fachliche Auftr&auml;ge angeh&auml;ngt, ge&auml;ndert oder gel&ouml;scht werden.
     Um Inkonsistenzen zu vermeiden, werden angelegte Auftr&auml;ge erst beim ersten Speichern des Tickets mit erzeugt. Vorher sind sie nur lokal vorhanden und gehen beim Abbruch der Antragstellung verloren.
     Von automatischen Schnittstellen erzeugte Tickets k&ouml;nnen gesperrt sein. Die Sperre sch&uuml;tzt dann die fachlichen Auftr&auml;ge und deren Struktur, w&auml;hrend Kopfdaten des Tickets wie Titel, Priorit&auml;t, Deadline und Grund weiterhin korrigiert werden k&ouml;nnen.
     In sp&auml;teren Phasen sind keine inhaltlichen &Auml;nderungen an Ticket und fachlichen Auftr&auml;gen mehr m&ouml;glich, lediglich an Metadaten wie Status, Start und Stop sowie Kommentierungen.
 ');
 INSERT INTO txt VALUES ('H8312', 'English', 'Create ticket (Role: requester), preselected:
-    Requests can only be created by users with according rights, defined by the roles (further restrictions on ownership are envisaged for later releases).
+    Requests can only be created by users with according rights, defined by the roles.
+    A requester only sees and changes his own tickets and the tickets of the applications he is responsible for. For interface requests this applies to the requested and to the requesting application. The admin sees and changes all tickets, the auditor sees all tickets without being able to change them.
     As long as no state in the exit range is reached, tickets can be changed arbitrarily, and request task can be added, changed or deleted.
     To avoid inconsistencies, already built request tasks are created with the first saving of the ticket. Before, they exist only locally and get lost on cancellation of ticket creation.
     Tickets created by automatic interfaces can be locked. This lock protects request tasks and their structure, while ticket header data such as title, priority, deadline, and reason can still be corrected.
@@ -8861,7 +10219,7 @@ INSERT INTO txt VALUES ('H8313', 'German',  'Genehmigungen (Rolle: approver), vo
     Der Workflow kann einen verpflichtenden Genehmigungsschritt vorsehen, bevor der Antrag weiter bearbeitet werden kann (<a href="/help/settings/statematrix">Status-Matrix</a>).
     Beim erstmaligen Speichern des Antrags wird automatisch pro Auftrag ein Genehmigungsobjekt angelegt.
     Konfigurierbar &uuml;ber <a href="/help/workflow/actions">Aktionen</a> k&ouml;nnen in beliebigen Phasen weitere Genehmigungen angefordert werden.
-    Der Genehmiger kann das Ticket und die Auftr&auml;ge nicht mehr inhaltlich ver&auml;ndern, lediglich einen neuen Status setzen und Kommentare hinzuf&uuml;gen.
+    Der Genehmiger kann das Ticket und die Auftr&auml;ge nicht mehr inhaltlich ver&auml;ndern, lediglich einen neuen Status setzen und Kommentare hinzuf&uuml;gen; ausgenommen sind die unter <a href="/help/settings/workflowcustomizing">Erlaubte &Auml;nderungen durch Genehmiger</a> freigegebenen Felder. Freigegebene Ticketfelder speichert er im klassischen Modus mit &quot;Speichern + Status &auml;ndern&quot;, sonst schaltet er das Ticket mit &quot;Status &auml;ndern&quot; weiter.
     Hinzu kommen gegebenenfalls weitere vorkonfigurierte eingeblendete Aktionen.
     Ein Auftrag gilt dann als genehmigt, wenn alle einzelnen Genehmigungen den entsprechenden Status erreicht haben. Danach kann der Genehmiger keine &Auml;nderungen mehr vornehmen.
 ');
@@ -8869,14 +10227,14 @@ INSERT INTO txt VALUES ('H8313', 'English', 'Approvals (Role: approver), presele
     The workflow can be designed to contain a mandatory approval step before further work on the request ticket can be done (<a href="/help/settings/statematrix">State matrix</a>).
     In the course of first saving the request ticket, an approval object is created automatically for each request task.
     Configurable in <a href="/help/workflow/actions">Actions</a>, further approvals can be requested in arbitrary phases.
-    The approver is not allowed to make changes on the content of ticket and tasks, only set a new state or add comments.
+    The approver is not allowed to make changes on the content of ticket and tasks, only set a new state or add comments, except for the fields enabled under <a href="/help/settings/workflowcustomizing">Allowed changes by approver</a>. In classic mode, enabled ticket fields are saved with &quot;Save + Promote&quot;, otherwise the ticket is promoted with &quot;Change state&quot;.
     Additionally there may be further preconfigured shown actions.
     A request task counts as approved, if all single approvals have reached the appropriate state. Henceforward the approver can not perform changes anymore.
 ');
 INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optional:
     Im Workflow kann vorgesehen werden, dass die Implementierungs-Auftr&auml;ge aus den fachlichen Auftr&auml;gen manuell von einem Planer erzeugt werden.
-    Ist diese Phase aktiviert, greift die automatische Erzeugung der Implementierungs-Auftr&auml;ge nicht (<a href="/help/settings/workflowcustomizing">Einstellungen</a>).
-    Stattdessen kann der Planer beliebige Implementierungs-Auftr&auml;ge erzeugen, editieren und l&ouml;schen.
+    Welche Implementierungs-Auftr&auml;ge die Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; bereits angelegt hat, legen die <a href="/help/settings/devicespecificsettings">ger&auml;tespezifischen Einstellungen</a> (Umsetzung automatisch planen) fest; die Planungsphase spielt daf&uuml;r keine Rolle.
+    Der Planer pr&uuml;ft die vorhandenen Implementierungs-Auftr&auml;ge und erg&auml;nzt die manuell zu planenden. Er kann beliebige Implementierungs-Auftr&auml;ge erzeugen, editieren und l&ouml;schen; sie werden jeweils sofort gespeichert. Die Ticketfelder (Titel, Priorit&auml;t, Frist, Grund) &auml;ndert er nicht, das Ticket schaltet er mit &quot;Status &auml;ndern&quot; weiter.
     Dabei werden die Felder aus den analogen Feldern des fachlichen Auftrags zwar weitgehend vorbelegt, k&ouml;nnen aber beliebig den Erfordernissen entsprechend abge&auml;ndert werden.
     F&uuml;r die Bearbeitung von Zugriffsauftr&auml;gen stehen ihm zus&auml;tzliche Funktionen zur Pfadanalyse zur Verf&uuml;gung (soweit in den <a href="/help/settings/workflowcustomizing">Einstellungen</a> aktiviert):
     Zum &Uuml;berpr&uuml;fen, f&uuml;r welche der bei der Pfadanalyse gefundenen Ger&auml;te bereits Implementierungs-Auftr&auml;ge angelegt sind,
@@ -8888,8 +10246,8 @@ INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optiona
 ');
 INSERT INTO txt VALUES ('H8314', 'English', 'Plannings (Role: planner), optional:
     The workflow can be designed to create implementation tasks from the request tasks manually by a planner.
-    In case this phase is active, the automatic creation of implementation tasks is deactivated (<a href="/help/settings/workflowcustomizing">Customizing</a>).
-    Instead, the planner can create, edit or delete arbitrarily implementation tasks.
+    Which implementation tasks the action &quot;Create implementation tasks&quot; has already created is defined by the <a href="/help/settings/devicespecificsettings">device specific settings</a> (auto plan implementation); the planning phase plays no role for that.
+    The planner checks the existing implementation tasks and adds the ones planned manually. The planner can create, edit or delete arbitrarily implementation tasks; each change is saved at once. The ticket fields (title, priority, deadline, reason) are not changed, the ticket is promoted with &quot;Change state&quot;.
     When creating, the fields are largely prefilled by the corresponding fields in the request task, but can be changed according to the needs.
     For the handling of access requests further path analysis functions are offered (if activated in <a href="/help/settings/workflowcustomizing">Customizing</a>):
     To check, for which of the found devices of the path analysis there are already implementation tasks existing,
@@ -8900,24 +10258,24 @@ INSERT INTO txt VALUES ('H8314', 'English', 'Plannings (Role: planner), optional
     If the task had been assigned to oneself this way, an option for direct assigning back is shown.
 ');
 INSERT INTO txt VALUES ('H8315', 'German',  'Implementierungen (Rolle: implementer), voreingestellt:
-    Hier wird die technische Umsetzung der einzelnen Auftr&auml;ge unterst&uuml;tzt und dokumentiert. Die fachlichen Auftr&auml;ge sind im Ticket nicht sichtbar, lediglich die Implementierungs-Auftr&auml;ge.
+    Hier wird die technische Umsetzung der einzelnen Auftr&auml;ge unterst&uuml;tzt und dokumentiert. Die fachlichen Auftr&auml;ge sind im Ticket nicht sichtbar, lediglich die Implementierungs-Auftr&auml;ge. Die Ticketfelder bleiben unver&auml;ndert, das Ticket wird mit &quot;Status &auml;ndern&quot; weitergeschaltet.
     In der &Uuml;bersicht k&ouml;nnen f&uuml;r den Nutzer auch statt der Tickets direkt alle Implementierungs-Auftr&auml;ge oder nur die Implementierungs-Auftr&auml;ge f&uuml;r ein Ger&auml;t dargestellt werden.
     Die Implementierungs-Auftr&auml;ge k&ouml;nnen in dieser Phase auch anderen Nutzern oder Gruppen zugewiesen werden.
     Bei Bet&auml;tigen der entsprechenden Schaltfl&auml;che erscheint eine Auswahlliste aller Nutzer und internen Gruppen, welche den notwendigen Rollen f&uuml;r Implementierungsphase besitzen.
     Wurde einem selbst auf diese Weise der Auftrag zugewiesen, wird auch eine Option zum direkten Zur&uuml;ckzuweisen angeboten.
 ');
 INSERT INTO txt VALUES ('H8315', 'English', 'Implementations (Role: implementer), preselected:
-    Here the technical realization of the single tasks is supported and documented. Functional (request) tasks are not visible, only the implementation tasks.
+    Here the technical realization of the single tasks is supported and documented. Functional (request) tasks are not visible, only the implementation tasks. The ticket fields stay unchanged, the ticket is promoted with &quot;Change state&quot;.
     In the overview, instead of the tickets, also a list of all implementation task or the implementation tasks for a special device can be displayed.
     The implementation tasks can also be assigned to other users or groups in this phase.
     After pushing the respective button a selection list appears with all users and groups, which own the necessary roles for the implementation phase.
     If the task had been assigned to oneself this way, an option for direct assigning back is shown.
 ');
 INSERT INTO txt VALUES ('H8316', 'German',  'Reviews (Rolle: reviewer), optional:
-    Abschliessend kann der Workflow einen Review-Schritt vorsehen, um die Umsetzung des Antrags zu &uuml;berpr&uuml;fen. Dazu werden die Tickets mitsamt der Implementierungs-Auftr&auml;ge dargestellt.
+    Abschliessend kann der Workflow einen Review-Schritt vorsehen, um die Umsetzung des Antrags zu &uuml;berpr&uuml;fen. Dazu werden die Tickets mitsamt der Implementierungs-Auftr&auml;ge dargestellt. Die Ticketfelder bleiben unver&auml;ndert, das Ticket wird mit &quot;Status &auml;ndern&quot; weitergeschaltet.
 ');
 INSERT INTO txt VALUES ('H8316', 'English', 'Reviews (Role: reviewer), optional:
-    Finally the workflow can contain a review phase to check the implementation of the request. Therefore the tickets are displayed with their implementation tasks.
+    Finally the workflow can contain a review phase to check the implementation of the request. Therefore the tickets are displayed with their implementation tasks. The ticket fields stay unchanged, the ticket is promoted with &quot;Change state&quot;.
 ');
 INSERT INTO txt VALUES ('H8317', 'German',  'Weitere Phasen zum Verifizieren und Rezertifizieren sind vorbereitet, aber noch nicht implementiert.');
 INSERT INTO txt VALUES ('H8317', 'English', 'Further phases for verification and recertification are prepared but not implemented yet.');
@@ -8985,8 +10343,8 @@ INSERT INTO txt VALUES ('H8520', 'German',  'Verbindung darstellen: Darstellen e
 INSERT INTO txt VALUES ('H8520', 'English', 'Display Connection: Display a connection/interface of the Modelling module in workflow context (read only).');
 INSERT INTO txt VALUES ('H8521', 'German',  'Schnittstelle ablehnen: Ablehnen einer beantragten Schnittstelle im Modellierungsmodul.');
 INSERT INTO txt VALUES ('H8521', 'English', 'Reject Interface: Reject a requested interface of the Modelling module.');
-INSERT INTO txt VALUES ('H8522', 'German',  'Aufgaben b&uuml;ndeln: Diese Aktion gruppiert fachliche Auftr&auml;ge eines Tickets f&uuml;r eine sp&auml;tere gemeinsame Verarbeitung. Beim Typ "2 von 3" werden Zugriffs-Auftr&auml;ge geb&uuml;ndelt, wenn zwei der drei Bereiche Quellen, Ziele und Dienste identisch sind.');
-INSERT INTO txt VALUES ('H8522', 'English', 'Bundle tasks: This action groups request tasks of a ticket for later joint processing. With type "2 out of 3", access request tasks are bundled if two of the three areas sources, destinations, and services are identical.');
+INSERT INTO txt VALUES ('H8522', 'German',  'Aufgaben b&uuml;ndeln: Diese Aktion gruppiert fachliche Auftr&auml;ge eines Tickets f&uuml;r eine sp&auml;tere gemeinsame Verarbeitung. Beim Typ "2 von 3" werden Zugriffs-Auftr&auml;ge geb&uuml;ndelt, wenn zwei der drei Bereiche Quellen, Ziele und Dienste identisch sind. Als Schaltfl&auml;che wird sie nur auf Ticket-Ebene angeboten, nicht f&uuml;r einzelne Auftr&auml;ge.');
+INSERT INTO txt VALUES ('H8522', 'English', 'Bundle tasks: This action groups request tasks of a ticket for later joint processing. With type "2 out of 3", access request tasks are bundled if two of the three areas sources, destinations, and services are identical. As a button it is only offered on ticket level, not for single tasks.');
 INSERT INTO txt VALUES ('H8601', 'German',  'Zum Aufsetzen eines Workflows empfiehlt es sich, in folgenden Schritten vorzugehen:
     <ul>
         <li><a href="/help/settings/workflowcustomizing">Einstellungen</a>: Auswahl der zu verwendenden Tasktypen</li>
@@ -8996,7 +10354,9 @@ INSERT INTO txt VALUES ('H8601', 'German',  'Zum Aufsetzen eines Workflows empfi
         <li><a href="/help/settings/stateactions">Aktionen</a>: Definition der Aktionen falls n&ouml;tig</li>
         <li><a href="/help/settings/statedefinitions">Status-Definitionen</a>: Zuordnung Aktionen zu Status</li>
         <li><a href="/help/settings/workflowcustomizing">Einstellungen</a>: Festlegen der Priorit&auml;ten und Deadlines</li>
-        <li><a href="/help/settings/workflowcustomizing">Einstellungen</a>: Ausw&auml;hlen der Option zum "Autom. Erzeugen von Implementierungs-Auftr&auml;gen", falls Planungsphase deaktiviert</li>
+        <li><a href="/help/settings/workflowcustomizing">Einstellungen</a>: Festlegen der Ger&auml;te im Antrag und des Pfadanalyse-Algorithmus</li>
+        <li><a href="/help/settings/statedefinitions">Status-Definitionen</a>: Aktion &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; einh&auml;ngen, z.B. beim Status &quot;genehmigt&quot; (nur sie legt Implementierungs-Auftr&auml;ge automatisch an)</li>
+        <li><a href="/help/settings/devicespecificsettings">Ger&auml;tespezifische Einstellungen</a>: Festlegen, welche Implementierungs-Auftr&auml;ge die Aktion anlegt (Umsetzung automatisch planen); bei manueller Planung muss die Planungsphase aktiv sein</li>
         <li><a href="/help/settings/groups">Gruppen</a>: Nutzergruppen einrichten und Nutzer zuweisen</li>
         <li><a href="/help/settings/roles">Rollen</a>: Rollenzuweisungen zu den Nutzern/Gruppen</li>
     </ul>
@@ -9010,7 +10370,9 @@ INSERT INTO txt VALUES ('H8601', 'English', 'For the setup of a workflow it is s
         <li><a href="/help/settings/stateactions">Actions</a>: Definition of the actions if needed</li>
         <li><a href="/help/settings/statedefinitions">State Definitions</a>: Assignment of actions to states</li>
         <li><a href="/help/settings/workflowcustomizing">Customizing</a>: Define the priority levels and deadlines</li>
-        <li><a href="/help/settings/workflowcustomizing">Customizing</a>: Select option for "Auto-create implementation tasks", if planning phase deactivated</li>
+        <li><a href="/help/settings/workflowcustomizing">Customizing</a>: Define the devices in request and the path analysis algorithm</li>
+        <li><a href="/help/settings/statedefinitions">State Definitions</a>: Attach the action &quot;Create implementation tasks&quot;, e.g. to the state &quot;approved&quot; (only it creates implementation tasks automatically)</li>
+        <li><a href="/help/settings/devicespecificsettings">Device Specific Settings</a>: Define which implementation tasks the action creates (auto plan implementation); if planned manually, the planning phase must be active</li>
         <li><a href="/help/settings/groups">Groups</a>: Set up user groups and assign users</li>
         <li><a href="/help/settings/roles">Roles</a>: Assign roles to users/groups</li>
     </ul>
@@ -9316,7 +10678,7 @@ INSERT INTO txt VALUES ('H8716', 'English', '<H4>6) Action Add Approval as butto
 ');
 INSERT INTO txt VALUES ('H8717', 'German',  '<H4>7) Aktivieren Planungsphase</H4>
     F&uuml;r Zugriffsauftr&auml;ge soll die Planungsphase wie vorinstalliert aktiviert werden
-    (Implementierungsauftr&auml;ge werden dann nicht mehr automatisch erzeugt, sondern m&uuml;ssen vom Planer erstellt werden):
+    (welche Implementierungsauftr&auml;ge automatisch erzeugt werden, legen weiterhin die ger&auml;tespezifischen Einstellungen fest; die &uuml;brigen erstellt der Planer):
     <ul>
         <li>Einstellungen -&amp;gt; Statusmatrix -&amp;gt; Typ ausw&auml;hlen: Master
             <ul>
@@ -9340,7 +10702,7 @@ INSERT INTO txt VALUES ('H8717', 'German',  '<H4>7) Aktivieren Planungsphase</H4
 ');
 INSERT INTO txt VALUES ('H8717', 'English', '<H4>7) Activate Planning phase</H4>
     For access tasks the Planning phase will be activated as preinstalled
-    (Implementation tasks will not be created automatically but have to be defined by the planner):
+    (which implementation tasks are created automatically is still defined by the device specific settings; the planner defines the others):
     <ul>
         <li>Settings -&amp;gt; State Matrix -&amp;gt; Select Type: Master
             <ul>
@@ -9444,6 +10806,22 @@ INSERT INTO txt VALUES ('H9024', 'German',  'Common Services: K&ouml;nnen nur de
 INSERT INTO txt VALUES ('H9024', 'English', 'Common Services: Can only be defined, if the application is marked as permitted in the <a href="/help/settings/owners">Owner Settings</a> by the administrator.
     Formally they are structured as regular connections but are not allowed to use interfaces.
 ');
+INSERT INTO txt VALUES ('H9025', 'German',  'Labels: Ist die <a href="/help/settings/labels">Modellierung mit Labels</a> eingeschaltet, k&ouml;nnen Quelle und Ziel von Verbindungen, Schnittstellen und gemeinsamen Diensten zus&auml;tzlich oder anstelle von Objekten Labels enthalten (z.B. Stage: Prod).
+    Labels werden in Gruppen zusammengefasst: die Labels einer Gruppe m&uuml;ssen alle zutreffen (UND), von mehreren Gruppen und den Objekten einer Seite gen&uuml;gt eines (ODER), z.B. (Stage: Prod AND OS: Linux) OR (Stage: Test).
+    Ein Label aus der Auswahl &quot;und ...&quot; einer Gruppe kommt zu dieser Gruppe hinzu, ein Label aus der Auswahl &quot;oder ...&quot; darunter beginnt eine neue Gruppe. Eine geleerte Gruppe entf&auml;llt. Labels der Schl&uuml;ssel AppRole und AppZone stehen nicht zur Auswahl (sie bleiben Gruppen), App-Labels nur f&uuml;r eigene Applikationen (f&uuml;r Admins aller Applikationen), aber keine ohne Applikation, z.B. einer gel&ouml;schten.
+    Damit z.B. nicht &quot;OS: Windows&quot; zu &quot;OS: Windows&quot; f&uuml;r die Server aller Applikationen freigeschaltet werden kann, gilt je nach <a href="/help/settings/labels">Modus der Label-Modellierung</a>:
+    Standard: Jede Label-Gruppe der eigenen Seiten enth&auml;lt das App-Label der aktuellen Applikation (z.B. (App: APP-1001 AND Role: Web) OR (App: APP-1001 AND Stage: Prod)), Labels schr&auml;nken also nur die Server der eigenen Applikation ein. Eine neue Gruppe beginnt automatisch mit diesem App-Label, das sich nicht entfernen l&auml;sst, solange die Gruppe weitere Labels enth&auml;lt. Server anderer Applikationen werden weiterhin &uuml;ber Schnittstellen, App-Rollen, App-Server, Netzbereiche usw. erreicht; die Seite einer genutzten Schnittstelle geh&ouml;rt zu deren Applikation.
+    Eine Seite auf die App beschr&auml;nkt: Eine Seite enth&auml;lt nur App-Server, App-Rollen und Label-Gruppen mit dem App-Label einer Applikation (z.B. App: APP-1001 AND Role: Web), aber keine Netzbereiche und anderen Gruppen; die andere Seite ist frei.
+    Gemeinsame Dienste sind ausgenommen. Verbindungen, die nach einem Wechsel des Modus nicht mehr passen, werden in der Varianzanalyse markiert und lassen sich erst nach einer Anpassung speichern und ausrollen.
+    Ist die Modellierung mit Labels ausgeschaltet, werden bereits zugeordnete Labels nur angezeigt. Bei einer Verbindung, die eine Schnittstelle nutzt, kommen die Labels der Schnittstellenseite von der Schnittstelle.');
+INSERT INTO txt VALUES ('H9025', 'English', 'Labels: If <a href="/help/settings/labels">Label-based Modelling</a> is switched on, source and destination of connections, interfaces and common services may contain labels (e.g. Stage: Prod) besides or instead of objects.
+    Labels are combined in groups: all labels of a group have to match (AND), of several groups and the objects of a side one is sufficient (OR), e.g. (Stage: Prod AND OS: Linux) OR (Stage: Test).
+    A label picked in the &quot;and ...&quot; selection of a group is added to this group, a label picked in the &quot;or ...&quot; selection below starts a new group. An emptied group is dropped. Labels of the keys AppRole and AppZone are not offered (they stay groups), App labels only for own applications (for admins of all applications), but none without application, e.g. of a deleted one.
+    So that e.g. &quot;OS: Windows&quot; cannot be opened to &quot;OS: Windows&quot; for the servers of all applications, the <a href="/help/settings/labels">label modelling mode</a> applies:
+    Standard: each label group of the own sides contains the App label of the current application (e.g. (App: APP-1001 AND Role: Web) OR (App: APP-1001 AND Stage: Prod)), so labels only narrow down the servers of the own application. A new group starts with this App label automatically, which cannot be removed while the group holds other labels. Servers of other applications are still reached via interfaces, app roles, app servers, network areas etc.; the side of a used interface belongs to its application.
+    One side restricted to the app: one side contains only app servers, app roles and label groups with the App label of an application (e.g. App: APP-1001 AND Role: Web), but no network areas and other groups; the other side is free.
+    Common services are exempt. Connections that no longer fit after a change of the mode are flagged in the variance analysis and can only be saved and rolled out after they were adapted.
+    If label-based modelling is switched off, labels already assigned are only shown. For a connection using an interface, the labels of the interface side come from the interface.');
 INSERT INTO txt VALUES ('H9031', 'German',  'Netzwerkobjekte werden zur Definition von Quelle und Ziel der Verbindungen ben&ouml;tigt. Es wird zwischen verschiedenen Arten von Netzwerkobjekten unterschieden:');
 INSERT INTO txt VALUES ('H9031', 'English', 'Network objects are used to define source and destination of the connections. There are different types of network objects:');
 INSERT INTO txt VALUES ('H9032', 'German',  'App-Server: Die elementaren Bausteine (Host-Adressen, Netzwerke, IP-Bereiche), die der Applikation zugeordnet sind. Sie werden in der Regel mit den Applikationen importiert
@@ -9569,6 +10947,11 @@ INSERT INTO txt VALUES ('H9055', 'German',  'Importieren von App Servern via CSV
     </ul>
     <br>
     Die CSV darf eine &Uuml;berschrift enthalten und muss wie folgt formatiert/benannt sein: App-Server-Name;External-App-ID;App-Server-Typ;App-IP-Address-Range.
+    <br><br>
+    Optional k&ouml;nnen in der &Uuml;berschrift weitere Spalten mit dem Namen label:&lt;Schl&uuml;ssel&gt; folgen (z.B. label:Stage), deren Werte die Labels des App-Servers der Zeile sind.
+    Ohne solche Spalten bleiben die Labels der App-Server unver&auml;ndert; mit ihnen erh&auml;lt jeder App-Server die Labels seiner Zeile, eine leere Zelle bedeutet kein Label dieses Schl&uuml;ssels.
+    Es gelten dieselben Regeln wie beim App-Daten-Import (z.B. werden AppRole, AppZone und der Schl&uuml;ssel des App-Labels abgelehnt); abgelehnte Labels werden als Warnung angezeigt.
+    Jeder App-Server erh&auml;lt au&szlig;erdem das App-Label seines Eigent&uuml;mers.
 ');
 INSERT INTO txt VALUES ('H9055', 'English', 'Import from app servers via CSV file. The CSV must contain the following data:
     <ul>
@@ -9579,20 +10962,29 @@ INSERT INTO txt VALUES ('H9055', 'English', 'Import from app servers via CSV fil
     </ul>
     <br>
     The CSV may contain a header and must be formatted/named as follows: App-Server-Name;External-App-ID;App-Server-Typ;App-IP-Address-Range.
+    <br><br>
+    Optionally the header may be followed by further columns named label:&lt;key&gt; (e.g. label:Stage), whose values are the labels of the app server of the line.
+    Without such columns the labels of the app servers stay unchanged; with them every app server gets the labels of its line, an empty cell meaning no label of that key.
+    The same rules apply as for the app data import (e.g. AppRole, AppZone and the key of the App label are rejected); rejected labels are shown as warnings.
+    Every app server also gets the App label of its owner.
 ');
 INSERT INTO txt VALUES ('H9060', 'German',  'Hier werden alle Tickets dargestellt, die f&uuml;r den ausgew&auml;hlten Eigent&uuml;mer f&uuml;r Externe Auftr&auml;ge angelegt wurden.
     Wenn ein Ticket noch nicht abgeschlossen ist, aber keine offenen Externen Auftr&auml;ge daf&uuml;r existieren, wird dem Administrator die M&ouml;glichkeit zum Wiederaufsetzen angeboten.
-    Dabei wird dann die erste noch nicht abgeschlossene Aufgabe aus dem Ticket beantragt.
+    Dabei wird die Umsetzung des Tickets sofort fortgesetzt wie mit der Aktion &quot;Externe Anfragen erzeugen&quot;: die erste noch nicht abgeschlossene Aufgabe wird beantragt bzw. auf die Firewall geschrieben, auch wenn das Ticket noch nicht genehmigt ist.
 ');
 INSERT INTO txt VALUES ('H9060', 'English', 'All tickets are displayed, which have been created for the selected owner for external requests.
     If a ticket is not finished but no open external requests are existing, a button to reinit is offered to the administrator.
-    When selected, the first not finished request task of the ticket is requested.
+    When selected, the implementation of the ticket continues at once as with the action &quot;Create external requests&quot;: the first unfinished task is requested or written to the firewall, even if the ticket is not approved yet.
 ');
 INSERT INTO txt VALUES ('H9070', 'German',  'Hier werden alle in der Auftragstabelle eingetragenen Externen Auftr&auml;ge dargestellt,
     deren Status noch nicht einen der Endzust&auml;nde "ExtReqAcknowledged" oder "ExtReqAckRejected" erreicht hat.<br>
+    Neben den Auftr&auml;gen an Tufin SecureChange erscheinen hier auch die Auftr&auml;ge, die einen Implementierungs-Auftrag direkt auf die Firewall schreiben: Sie haben kein externes Ticketsystem und verweisen auf ihren Implementierungs-Auftrag; die Antwort der Firewall steht in der letzten Erzeugungsnachricht.<br>
+    Auftr&auml;ge, deren Variablen (&quot;Geb&uuml;ndelte Auftr&auml;ge&quot;) &quot;WaitForPerson&quot; enthalten, senden nichts: Mit ihnen wartet die Umsetzung des Tickets auf einen Auftrag, den eine Person umsetzt (z.B. Ziel mit Modus manuell) oder der noch geplant wird; ihr Auftragstyp ist der des erwarteten Auftrags, der Inhalt nennt den Auftrag und den Grund. Sie stehen auf "ExtReqInProgress", solange gewartet wird, und werden in jedem Zyklus gepr&uuml;ft.<br>
 ');
 INSERT INTO txt VALUES ('H9070', 'English', 'All external requests from the external request table are displayed,
     which have not reached one of the final states "ExtReqAcknowledged" or "ExtReqAckRejected".<br>
+    Besides the requests to Tufin SecureChange, the requests writing an implementation task directly to the firewall are shown here as well: they have no external ticket system and refer to their implementation task; the answer of the firewall is in the last creation response.<br>
+    Requests whose variables (&quot;Bundled tasks&quot;) contain &quot;WaitForPerson&quot; send nothing: with them the implementation of the ticket waits for a task a person implements (e.g. a target set to manual) or that is still being planned; their task type is the one of the awaited task, the content names the task and the reason. They are in state "ExtReqInProgress" while waiting and are checked in every cycle.<br>
 ');
 INSERT INTO txt VALUES ('H9071', 'German',  'F&uuml;r den Administrator wird die M&ouml;glichkeit angeboten, den Zustand zu &auml;ndern. Je nach Ausgangszustand gibt es dabei verschiedene erreichbare Endzust&auml;nde:
     <ul>
@@ -9604,11 +10996,16 @@ INSERT INTO txt VALUES ('H9071', 'German',  'F&uuml;r den Administrator wird die
     </ul>
     Zu beachten ist:
     <ul>
-        <li>Der Zustand "ExtReqDiscarded" kann nur durch den aktiven Eingriff des Administrators erreicht werden.
+        <li>Den Zustand "ExtReqDiscarded" setzt der Administrator; zus&auml;tzlich verwirft das System selbst, jeweils mit dem Grund im Auftrag:
+            Auftr&auml;ge eines nicht mehr unterst&uuml;tzten Ticketsystems (z.B. offene Auftr&auml;ge des fr&uuml;heren Check-Point-Wegs aus der Zeit vor dem Upgrade),
+            Auftr&auml;ge, deren Implementierungs-Auftrag gel&ouml;scht wurde, Auftr&auml;ge f&uuml;r eine gemeinsame Regel, deren schreibender Implementierungs-Auftrag noch nicht fertig ist,
+            sowie Wartezust&auml;nde ("WaitForPerson"), deren Auftrag gel&ouml;scht wurde oder die eine Person mit einem Button beendet hat, der Auftr&auml;ge mit Ziel manuell schreibt (am Implementierungs-Auftrag oder so eingestellt am Ticket bzw. Antrags-Auftrag).
             Der Externe Auftrag wird bei der weiteren Bearbeitung nicht mehr ber&uuml;cksichtigt.
             Somit steht z.B. die M&ouml;glichkeit offen, durch Neuanstossen des internen Tickets einen neuen Auftrag f&uuml;r denselben Requesttask zu erzeugen.</li>
         <li>Wird als Endzustand "ExtReqRejected" oder "ExtReqDone" gew&auml;hlt, wird auch automatisch die entsprechende Weiterverarbeitung angestossen.
-            D.h. das interne Ticket wird aktualisiert und ggf. Folgeauftr&auml;ge angestossen oder abgebrochen.</li>
+            D.h. das interne Ticket wird aktualisiert und ggf. Folgeauftr&auml;ge angestossen oder abgebrochen.
+            Bei einem Auftrag mit &quot;WaitForPerson&quot; lehnt "ExtReqRejected" den erwarteten Auftrag, falls er noch offen ist, und die folgenden ab; "ExtReqDone" beendet das Warten nur,
+            ist der erwartete Auftrag noch offen, wird sofort wieder auf ihn gewartet. Um weiterzumachen, wird der erwartete Auftrag selbst erledigt.</li>
         <li>Beim W&auml;hlen von "ExtReqAcknowledged" bzw. "ExtReqAckRejected" wird nur der Status im Externen Auftrag gesetzt.</li>
     </ul>
 ');
@@ -9622,11 +11019,16 @@ INSERT INTO txt VALUES ('H9071', 'English', 'For the administrator the possibili
     </ul>
     Please note:
     <ul>
-        <li>The state "ExtReqDiscarded" can only be reached by the intervention of the administrator.
+        <li>The state "ExtReqDiscarded" is set by the administrator; in addition the system discards by itself, each time with the reason in the request:
+            requests of a ticket system that is not supported anymore (e.g. open requests of the former Check Point path from before the upgrade),
+            requests whose implementation task was deleted, requests for a shared rule whose writing implementation task is not finished yet,
+            and waits ("WaitForPerson") whose task was deleted or which a person ended by a button writing tasks on targets set to manual (on an implementation task, or on a ticket or request task set to do so).
             The External Request will not be regarded any more in further processing.
             This opens the possibility to create a new external request for the same request task by reactivating the resp. internal ticket.</li>
         <li>If "ExtReqRejected" or "ExtReqDone" are chosen, the further processing is activated automatically.
-            The internal ticket is updated and further tasks may be initialized resp. rejected.</li>
+            The internal ticket is updated and further tasks may be initialized resp. rejected.
+            For a request with &quot;WaitForPerson&quot;, "ExtReqRejected" rejects the awaited task if it is still open and the following ones; "ExtReqDone" only ends the wait,
+            if the awaited task is still open, it is waited for again at once. To continue, finish the awaited task itself.</li>
         <li>Chosing "ExtReqAcknowledged" resp. "ExtReqAckRejected" sets only the state in the external request table.</li>
     </ul>
 ');
@@ -9646,7 +11048,8 @@ INSERT INTO txt VALUES ('H9080', 'German',  'F&uuml;r das Kommunikationsprofil k
     </ul>
     Bei Best&auml;tigung wird ein interner Auftrag angelegt und hieraus die einzelnen Aufgaben automatisch nacheinander beauftragt.
     Dabei k&ouml;nnen bei entsprechender Konfiguration mehrere Aufgaben (zur Zeit nur Access Requests) in einem externen Ticket geb&uuml;ndelt werden.
-    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
+    Der aktuelle Status der Verarbeitung kann &uuml;ber erneutes Darstellen der Auftragsliste abgefragt werden.
+    W&auml;hrend der Verarbeitung wird die Id des internen Tickets angezeigt; die Spalte &quot;Ticket-/Aufgaben-Ids&quot; zeigt die Id jeder Aufgabe im internen Ticket und, sobald vorhanden, die Nummer des externen Tickets. Im Fehlerfall erscheint eine entsprechende Nachricht in der Oberfl&auml;che.
     Je nach Konfiguration wird nach Beendigung des Auftrags eine Email an den Antragsteller verschickt.
     Solange die Verarbeitung nicht abgeschlossen ist, kann keine weitere Ausrollung f&uuml;r diese Applikation beantragt werden.
 ');
@@ -9666,7 +11069,8 @@ INSERT INTO txt VALUES ('H9080', 'English', 'For the Communication Profile the r
     </ul>
     If submitted, an internal ticket is created, from where the tasks are processed automatically step by step.
     Several tasks can be bundled in one single external ticket, if configured (currently only Access Requests).
-    The actual state of the processing can be determined by redisplaying the request list. In case of an error a respective message is displayed in the Ui.
+    The actual state of the processing can be determined by redisplaying the request list.
+    During the processing the id of the internal ticket is displayed; the column &quot;Ticket/task IDs&quot; shows the id of each task in the internal ticket and, once available, the number of the external ticket. In case of an error a respective message is displayed in the Ui.
     After finishing all tasks an email is sent to the requester, if configured.
     As long as the processing is not finished, no further rollout can be requested for this application.
 ');
@@ -9678,29 +11082,9 @@ INSERT INTO txt VALUES ('H9083', 'German',  'Berechtigte Applikationen: Bestimmt
 INSERT INTO txt VALUES ('H9083', 'English', 'Permitted Applications: Defines which other applications are permitted to use this interface.');
 INSERT INTO txt VALUES ('H9084', 'German',  'Logdaten: Sind Logdaten aktiviert, werden die importierten Logdaten des Eigent&uuml;mers unterhalb der Verbindung angezeigt, standardm&auml;&szlig;ig nach Anzahl sortiert und &uuml;ber jede Spalte sortierbar.');
 INSERT INTO txt VALUES ('H9084', 'English', 'Log data: If log data is enabled, the imported log data of the owner is displayed below the connection, sorted by log count by default and sortable by every column.');
-INSERT INTO txt VALUES ('H5901', 'German',  'Verantwortlichkeitsstufen f&uuml;r Eigent&uuml;mer verwalten. Sie k&ouml;nnen Stufen anlegen, bearbeiten, reaktivieren und l&ouml;schen. Beim L&ouml;schen pr&uuml;ft FWOrch, ob die Stufe noch verwendet wird.');
-INSERT INTO txt VALUES ('H5901', 'English', 'Manage responsible levels for owners. You can create, edit, reactivate and delete levels. On delete, FWOrch checks whether the level is still in use.');
-INSERT INTO txt VALUES ('H5902', 'German',  'Diese Einstellungen vergeben keine Rollen. Sie steuern nur die UI-Zugriffs- und Aktionsm&ouml;glichkeiten f&uuml;r verantwortliche Benutzer/Gruppen.');
-INSERT INTO txt VALUES ('H5902', 'English', 'These settings do not assign roles. They only control UI access and available actions for responsible users/groups.');
-INSERT INTO txt VALUES ('H5903', 'German',  'Modellierungs- und Rezertifizierungsaktionen sind nur aktiv, wenn der Benutzer die entsprechende Rolle besitzt und eine passende Verantwortlichkeitsstufe die Aktion erlaubt.');
-INSERT INTO txt VALUES ('H5903', 'English', 'Modelling and recertification actions are only enabled when the user has the corresponding role and a matching responsible type allows the action.');
-INSERT INTO txt VALUES ('H5908', 'German',  'Wenn eine Verantwortlichkeitsstufe noch zu Eigent&uuml;mern zugeordnet ist, wird sie beim L&ouml;schvorgang nicht entfernt, sondern automatisch deaktiviert.');
-INSERT INTO txt VALUES ('H5908', 'English', 'If a responsible type is still assigned to owners, delete will not remove it but automatically deactivate it.');
-INSERT INTO txt VALUES ('H5909', 'German',  'Inaktive Stufen k&ouml;nnen &uuml;ber den Reaktivieren-Button wieder aktiviert werden. Rollen werden hier nicht konfiguriert.');
-INSERT INTO txt VALUES ('H5909', 'English', 'Inactive levels can be enabled again via the reactivate button. Roles are not configured in this chapter.');
-INSERT INTO txt VALUES ('H5910', 'German',  'In diesem Kapitel wird die automatische Eigent&uuml;merzuordnung f&uuml;r Regeln konfiguriert und bei Bedarf angestossen.');
-INSERT INTO txt VALUES ('H5910', 'English', 'This chapter configures automatic owner mapping for rules and allows triggering a recalculation when needed.');
-INSERT INTO txt VALUES ('H5911', 'German',  'Quelle ausw&auml;hlen: Legt fest, aus welchem Regelmerkmal die Eigent&uuml;merzuordnung abgeleitet wird (z.B. IP-basiert, Namensfeld oder Custom Field).');
-INSERT INTO txt VALUES ('H5911', 'English', 'Select source: Defines which rule attribute is used to derive owner mapping (e.g. IP-based, name field, or custom field).');
-INSERT INTO txt VALUES ('H5912', 'German',  'Custom-Field-Schl&uuml;ssel: Nur erforderlich bei Quelle "Custom Field". Ohne Schl&uuml;ssel kann die Konfiguration nicht gespeichert werden.');
-INSERT INTO txt VALUES ('H5912', 'English', 'Custom field key: Required only when source is "Custom Field". Configuration cannot be saved without this key.');
-INSERT INTO txt VALUES ('H5913', 'German',  'Neu berechnen: Startet die Aktualisierung der Eigent&uuml;merzuordnung f&uuml;r bestehende Regeln auf Basis der aktuellen Konfiguration.');
-INSERT INTO txt VALUES ('H5913', 'English', 'Recalculate: Starts updating owner mappings for existing rules based on the current configuration.');
-INSERT INTO txt VALUES ('H5914', 'German', 'Standardm&auml;&szlig;ig zeigt der Compliance-Diff-Bericht alle Verst&ouml;&szlig;e, die im ausgew&auml;hlten Zeitraum gefunden wurden. Dies schlie&szlig;t Verst&ouml;&szlig;e f&uuml;r Regeln ein, die schon zu Beginn des Zeitraums nicht konform waren, sowie inzwischen behobene Verst&ouml;&szlig;e. Wenn aktiviert, zeigt der Bericht nur Regeln, die zu Beginn des ausgew&auml;hlten Zeitraums konform waren und danach nicht konform wurden. Behobene Verst&ouml;&szlig;e werden weiterhin angezeigt.');
-INSERT INTO txt VALUES ('H5914', 'English', 'By default, the compliance diff report shows all violations found in the selected interval, including violations for rules that were already non-compliant at the start of the interval and violations that have since been resolved. When enabled, it shows only rules that were compliant at the start of the interval and subsequently became non-compliant. Resolved violations continue to be shown.');
-INSERT INTO txt VALUES ('H5915', 'German',  'Deaktiviert: Es wird keine automatische Eigent&uuml;merzuordnung berechnet. Dies ist die Voreinstellung. Beim Speichern dieser Quelle und beim Neuberechnen werden bereits berechnete Zuordnungen entfernt.');
-INSERT INTO txt VALUES ('H5915', 'English', 'Disabled: No automatic owner mapping is calculated. This is the default. Saving this source and recalculating remove the mappings calculated so far.');
-INSERT INTO txt VALUES ('H5916', 'German', 'Legt fest, wie ausf&uuml;hrlich einzelne nicht zuordenbare Regeln und ung&uuml;ltige Eigent&uuml;mer-Netze im Middleware-Log protokolliert werden. Bei vielen Altregeln ohne Zuordnung erzeugt jeder Lauf sonst eine Meldung pro Regel. Die Zusammenfassung pro Lauf und fehlgeschlagene Importe werden immer protokolliert.');
-INSERT INTO txt VALUES ('H5916', 'English', 'Controls how much detail about single unmappable rules and invalid owner networks is written to the middleware log. With many legacy rules that can never be mapped, every run would otherwise produce one message per rule. The per-run summary and failed imports are always logged.');
-INSERT INTO txt VALUES ('H5917', 'German', '<b>Protokollierung Zuordnungsprobleme</b>: bestimmt, wie ausf&uuml;hrlich einzelne Regeln und Objekte im Middleware-Log auftauchen, die nicht zugeordnet werden konnten. Die Zusammenfassung jedes Laufs, fehlgeschlagene Importe und Alarme werden unabh&auml;ngig davon immer protokolliert. Die Einstellung gilt nur f&uuml;r die Eigent&uuml;merzuordnung und &auml;ndert die Protokollierung anderer Komponenten nicht. Die Stufen bauen aufeinander auf:<ul><li><i>Keine(r/s)</i>: keine Meldungen zu einzelnen Regeln oder Objekten.</li><li><i>Fehler</i>: die Konfiguration selbst ist unbrauchbar, z. B. ein Eigent&uuml;mer-Netz mit ung&uuml;ltigem IP-Bereich oder eine fehlende Markierung. Wenige Meldungen, immer zu pr&uuml;fen.</li><li><i>Warnung</i>: zus&auml;tzlich Regeln, die trotz Modellierung ohne Eigent&uuml;mer bleiben, z. B. wenn die Markierung auf eine Verbindung ohne aktiven Eigent&uuml;mer zeigt. Voreinstellung.</li><li><i>Info</i>: zus&auml;tzlich im Normalbetrieb erwartbare F&auml;lle, z. B. Regeln ganz ohne Netzwerkobjekt.</li><li><i>Debug</i>: zus&auml;tzlich alle nie modellierten Altregeln. Mit Abstand die gr&ouml;&szlig;te Menge.</li></ul>');
-INSERT INTO txt VALUES ('H5917', 'English', '<b>Logging of mapping issues</b>: sets how much detail about single rules and objects that could not be mapped appears in the middleware log. The summary of every run, failed imports and alerts are always logged regardless. The setting applies to the owner mapping only and does not change the logging of any other component. The levels build on each other:<ul><li><i>None</i>: no messages about single rules or objects.</li><li><i>Error</i>: the configuration itself is unusable, for instance an owner network with an invalid IP range or a missing marker. Few messages, always worth checking.</li><li><i>Warning</i>: additionally rules that stay without an owner although they were modelled, for instance when the marker points to a connection without an active owner. Default.</li><li><i>Info</i>: additionally cases that are plausible in normal operation, such as rules without any network object.</li><li><i>Debug</i>: additionally every rule that was never modelled. By far the largest volume.</li></ul>');
+INSERT INTO txt VALUES ('H9085', 'German',  'Kann ein Objekt keiner konfigurierten Netzwerkzone zugeordnet werden, wird dies in geplanten Compliance-Pr&uuml;fungen und Berichten als nicht bewertbar gemeldet. Dies gilt insbesondere f&uuml;r IPv6-Objekte, wenn keine passende IPv6-Zone konfiguriert ist. Als nicht bewertbar wird eine Regel nur dann ausgewiesen, wenn f&uuml;r sie kein einziger echter Versto&szlig; festgestellt wurde; andernfalls bleiben die festgestellten Verst&ouml;&szlig;e der Regel ma&szlig;geblich und im Bericht sichtbar, zusammen mit dem Hinweis auf das nicht bewertbare Objekt.');
+INSERT INTO txt VALUES ('H9085', 'English', 'When an object cannot be assigned to a configured network zone, scheduled compliance checks and reports mark that object as not assessable. This applies especially to IPv6 objects when no matching IPv6 zone is configured. A rule is labelled not assessable only when no real violation was found for it at all; otherwise its detected violations stay decisive and visible in the report, together with the note about the object that could not be assessed.');
+INSERT INTO txt VALUES ('H9086', 'German',  'Formatierung: Fachliche Begr&uuml;ndung und Schnittstellenbeschreibung d&uuml;rfen einfache Formatierungen enthalten: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; und &lt;font&gt;. Farben werden &uuml;ber style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; oder die Klassen text-* und bg-* (z.B. class=text-danger) gesetzt. Andere Tags werden als Text angezeigt, andere Attribute entfernt.');
+INSERT INTO txt VALUES ('H9086', 'English', 'Formatting: Functional reason and interface description may contain simple formatting: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; and &lt;font&gt;. Colors are set with style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; or the classes text-* and bg-* (e.g. class=text-danger). Other tags are shown as text, other attributes are removed.');
+INSERT INTO txt VALUES ('H9087', 'German',  'KI-Pr&uuml;fung der Begr&uuml;ndung: Ist sie vom Administrator aktiviert, l&auml;sst die Schaltfl&auml;che "Begr&uuml;ndung mit KI pr&uuml;fen" unter der fachlichen Begr&uuml;ndung bzw. Schnittstellenbeschreibung diese von einer KI bewerten. Die Antwort erscheint, w&auml;hrend sie entsteht, und kann abgebrochen werden. Die Bewertung lautet "Stichhaltig" (alle Kriterien einer stichhaltigen Begr&uuml;ndung sind erf&uuml;llt), "Unzureichend" (ein fachlicher Zweck ist erkennbar, aber nicht jedes Kriterium erf&uuml;llt) oder "Nicht stichhaltig" (kein fachlicher Zweck erkennbar) und erscheint als Markierung &uuml;ber der Antwort, sobald die KI sie genannt hat. Dazu nennt die KI die gepr&uuml;ften Kriterien, R&uuml;ckfragen an den Antragsteller und einen Vorschlag f&uuml;r eine verbesserte Begr&uuml;ndung. Die KI bewertet nur und &auml;ndert nichts, die Entscheidung bleibt bei der verantwortlichen Person. Die Begr&uuml;ndung, der Name, die App sowie Quellen, Ziele und Dienste der Verbindung werden an den konfigurierten KI-Anbieter gesendet.');
+INSERT INTO txt VALUES ('H9087', 'English', 'AI check of the reason: If activated by the administrator, the button "Check Reason with AI" below the functional reason or interface description has it assessed by an AI. The answer appears while it is being written and can be cancelled. The verdict is "Genuine" (all criteria of a genuine justification are met), "Insufficient" (a business purpose is recognisable, but not every criterion is met) or "Not Genuine" (no business purpose is recognisable) and appears as a badge above the answer as soon as the AI has given it. In addition the AI names the criteria checked, questions to the requester and a proposal for an improved justification. The AI only assesses and changes nothing, the decision stays with the responsible person. The reason, the name, the app and the sources, destinations and services of the connection are sent to the configured AI provider.');

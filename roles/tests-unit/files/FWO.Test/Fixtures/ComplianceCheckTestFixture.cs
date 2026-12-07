@@ -67,7 +67,7 @@ namespace FWO.Test.Fixtures
                     .Returns(Policy); // Policy with criteria
 
                 ApiConnection.AsSub()
-                    .SendQueryAsync<List<ComplianceNetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, Arg.Any<object>())
+                    .SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, Arg.Any<object>())
                         .Returns(ComplianceCheck.NetworkZones);
             }
 
@@ -95,8 +95,8 @@ namespace FWO.Test.Fixtures
 
         protected virtual List<Rule>[] BuildFixedRuleChunksParallel(int numberOfChunks, int numberOfRulesPerChunk, int startRuleId = 1, int? maxDegreeOfParallelism = null)
         {
-            if (numberOfChunks <= 0) throw new ArgumentOutOfRangeException(nameof(numberOfChunks));
-            if (numberOfRulesPerChunk < 0) throw new ArgumentOutOfRangeException(nameof(numberOfRulesPerChunk));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(numberOfChunks);
+            ArgumentOutOfRangeException.ThrowIfNegative(numberOfRulesPerChunk);
 
             var ruleChunks = new List<Rule>[numberOfChunks];
 
@@ -123,14 +123,14 @@ namespace FWO.Test.Fixtures
         {
             if (allCompliant)
             {
-                return new List<Rule>
-                {
+                return
+                [
                     CreateSimpleRule(1),
                     CreateSimpleRule(2),
                     CreateSimpleRule(3),
                     CreateSimpleRule(4),
                     CreateSimpleRule(5)
-                };
+                ];
             }
             else
             {
@@ -152,14 +152,14 @@ namespace FWO.Test.Fixtures
 
                 Rule ruleCompliant = CreateSimpleRule(5);
 
-                return new List<Rule>
-                {
+                return
+                [
                     ruleNotAssessable,
                     ruleMatrixViolation,
                     ruleMatrixViolationAutoCalcInternet,
                     ruleForbiddenService,
                     ruleCompliant
-                };
+                ];
             }
         }
 
@@ -271,10 +271,10 @@ namespace FWO.Test.Fixtures
             return policy;
         }
 
-        protected virtual List<ComplianceNetworkZone> CreateNetworkZones(bool createInternetZone, bool createUndefinedInternalZone, int criterionId = 1)
+        protected virtual List<NetworkZone> CreateNetworkZones(bool createInternetZone, bool createUndefinedInternalZone, int criterionId = 1)
         {
-            List<ComplianceNetworkZone> networkZones = new()
-            {
+            List<NetworkZone> networkZones =
+            [
                 new()
                 {
                     Id = 1,
@@ -303,7 +303,7 @@ namespace FWO.Test.Fixtures
                         )
                     ]
                 }
-            };
+            ];
 
             if (createInternetZone)
             {
@@ -359,7 +359,7 @@ namespace FWO.Test.Fixtures
                 );
             }
 
-            foreach (ComplianceNetworkZone zone in networkZones.Where(zone => !zone.IsAutoCalculatedUndefinedInternalZone).ToList())
+            foreach (NetworkZone zone in networkZones.Where(zone => !zone.IsAutoCalculatedUndefinedInternalZone).ToList())
             {
                 zone.AllowedCommunicationDestinations = [zone];
             }

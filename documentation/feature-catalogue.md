@@ -88,6 +88,18 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | External state handling | 8.3 (8.3.1) |
 | `automatic_only` workflow states | 9.0.18 |
 | Configurable execution order for actions assigned to states | 9.1.1 |
+| Workflow configuration transfer with selected-phase export, custom file names, merge support, and state-definition validation | 9.8.2 |
+| Implementation tasks created by the state action "Create implementation tasks", controlled per gateway and management by device specific settings | 9.8.3 |
+| Tufin SecureChange ticket templates as device specific settings (global, per device type and per management) | 9.8.5 |
+| Semantic rule positioning for Check Point access-rule implementation tasks | 9.8.7 |
+| Approval-phase task details view with resolved, technical and read-only displays, configurable field editing, and task-specific editors | 9.9.1 |
+| Implementation of tickets through external requests (state action "Create external requests"): Tufin SecureChange or direct firewall write, routed by the implementation modes in the device specific settings | 9.9.4 |
+| Direct firewall write of objects, groups and rules (rules on Check Point: position incl. sections, install-on, modify and delete in the imported layer) | 9.9.4 |
+| Provisioning starts only by the state action "Create external requests"; "Create implementation tasks" promotes request tasks of an external ticket system past the planning to a configurable state | 9.9.6 |
+| Export, import and snapshots of the device specific settings (natural keys, preview, merge or replace), also through the REST API | 9.9.6 |
+| Workflow configuration list, export and import through the REST API | 9.9.6 |
+| Implementation of a ticket waits for tasks implemented by a person (manual, not writable) and continues once they are finished | 9.9.8 |
+| State action event "While set" (periodic execution by the middleware) and conditional auto-forward with rollout check, error state with timeout and target "Remain in state" | 9.9.6 |
 
 ## Recertification
 
@@ -151,11 +163,12 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Email recipients setting | 8.3 (8.2.4) |
 | Email notification fall-back to main owner if group empty | 8.4.1 |
 | Notification service | 8.8 (8.8.9) |
+| New notification parameters | 8.9.6 |
 | Configurable rule-expiry notification | 9.0 (9.0.12) |
 | Owner decommission notification | 9.0 (9.0.14) |
 | Extended notification handling | 9.0 (9.0.20) |
 | BCC on notifications | 9.0.23 |
-| New notification parameters | 8.9.6 |
+| Email priority on notifications (Importance, Priority, X-Priority headers) | 9.9.5 |
 
 ## Owner / application-data import
 
@@ -178,6 +191,7 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Endpoint for getting rules | 8.8 |
 | `rule_owner` table for REST API | 9.0.1 |
 | JWT refresh token | 9.1.0 |
+| Paging of all REST list endpoints with configurable maximum page size (`maxRestResponseObjectLimit`) | 9.8.4 |
 
 ## User interface
 

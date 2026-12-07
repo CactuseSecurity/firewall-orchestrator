@@ -14,14 +14,18 @@ import fwo_log
 import import_main_loop
 import pytest
 from fwo_exceptions import FwLoginFailedError, FwoApiFailedLockImportError, FwoImporterError
-from import_main_loop import import_single_management, main, main_loop
+from import_main_loop import (
+    get_rule_hit_import_requests,
+    import_rule_hits_single_management,
+    import_single_management,
+    main,
+    main_loop,
+)
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 MGM_ID = 7
-SUPPORTED_DEVICE_TYPE_ID = 9
-UNSUPPORTED_DEVICE_TYPE_ID = 1
 SLEEP_TIMER = 5
 API_FETCH_LIMIT = 150
 FWO_MAJOR_VERSION = 9
@@ -63,14 +67,10 @@ def _run_main_loop(pwd_file: Path, sleep_timer: int = SLEEP_TIMER) -> None:
 
 @pytest.fixture
 def single_mgm_mocks(mocker: MockerFixture) -> dict[str, MagicMock]:
-    mocker.patch("import_main_loop.ImportStateController.initialize_import")
-    mocker.patch("import_main_loop.register_global_state")
     return {
+        "initialize_import": mocker.patch("import_main_loop.ImportStateController.initialize_import"),
+        "register_global_state": mocker.patch("import_main_loop.register_global_state"),
         "wait": mocker.patch("import_main_loop.wait_with_shutdown_check"),
-        "mgm_details": mocker.patch(
-            "import_main_loop.ManagementController.get_mgm_details",
-            return_value={"deviceType": {"id": SUPPORTED_DEVICE_TYPE_ID}},
-        ),
         "import_management": mocker.patch("import_main_loop.import_management"),
         "info": mocker.patch("import_main_loop.FWOLogger.info"),
         "error": mocker.patch("import_main_loop.FWOLogger.error"),
@@ -87,18 +87,12 @@ class TestImportSingleManagement:
             MGM_ID, api_call, API_FETCH_LIMIT, False, suppress_consistency_check=False
         )
 
-    def test_unsupported_device_type_is_skipped(self, single_mgm_mocks: dict[str, MagicMock]) -> None:
-        single_mgm_mocks["mgm_details"].return_value = {"deviceType": {"id": UNSUPPORTED_DEVICE_TYPE_ID}}
-
-        _run_single_management(MagicMock())
-
-        single_mgm_mocks["import_management"].assert_not_called()
-
     def test_management_details_error_waits_and_skips(self, single_mgm_mocks: dict[str, MagicMock]) -> None:
-        single_mgm_mocks["mgm_details"].side_effect = FwoImporterError("no details")
+        single_mgm_mocks["initialize_import"].side_effect = FwoImporterError("no details")
 
         _run_single_management(MagicMock())
 
+        single_mgm_mocks["register_global_state"].assert_not_called()
         single_mgm_mocks["import_management"].assert_not_called()
         single_mgm_mocks["wait"].assert_called_with(SLEEP_TIMER)
         assert "error while getting FW management details" in single_mgm_mocks["error"].call_args.args[0]
@@ -214,6 +208,60 @@ class TestMainLoop:
 
         main_loop_mocks["single"].assert_not_called()
         main_loop_mocks["wait"].assert_called_with(SLEEP_TIMER)
+
+
+class TestRuleHitImportInMainLoop:
+    def test_requested_managements_get_a_rule_hit_import_after_the_config_import(
+        self, pwd_file: Path, main_loop_mocks: dict[str, MagicMock], mocker: MockerFixture
+    ) -> None:
+        mocker.patch("import_main_loop.ServiceProvider")
+        main_loop_mocks["api_call"].get_rule_hit_import_requests.return_value = {2, 99}
+        mock_rule_hits = mocker.patch("import_main_loop.import_rule_hits_single_management")
+
+        _run_main_loop(pwd_file)
+
+        assert main_loop_mocks["single"].call_count == 2
+        mock_rule_hits.assert_called_once()
+        assert mock_rule_hits.call_args.args[0] == 2
+
+    def test_failing_request_query_handles_no_requests(self, mocker: MockerFixture) -> None:
+        api_call = MagicMock()
+        api_call.get_rule_hit_import_requests.side_effect = FwoImporterError("no requests")
+        mock_error = mocker.patch("import_main_loop.FWOLogger.error")
+
+        assert get_rule_hit_import_requests(api_call) == set()
+        mock_error.assert_called_once()
+
+    def test_rule_hit_import_runs_with_registered_state(self, mocker: MockerFixture) -> None:
+        mocker.patch("import_main_loop.wait_with_shutdown_check")
+        initialize = mocker.patch("import_main_loop.ImportStateController.initialize_import")
+        register = mocker.patch("import_main_loop.register_global_state")
+        mock_import_rule_hits = mocker.patch("import_main_loop.import_rule_hits")
+        api_call = MagicMock()
+
+        import_rule_hits_single_management(MGM_ID, api_call, False, True, FWO_MAJOR_VERSION)
+
+        assert initialize.call_args.kwargs["mgm_id"] == MGM_ID
+        register.assert_called_once_with(initialize.return_value)
+        mock_import_rule_hits.assert_called_once_with(api_call)
+
+    def test_rule_hit_import_errors_are_logged(self, mocker: MockerFixture) -> None:
+        mocker.patch("import_main_loop.wait_with_shutdown_check")
+        mocker.patch("import_main_loop.ImportStateController.initialize_import", side_effect=FwoImporterError("x"))
+        mock_error = mocker.patch("import_main_loop.FWOLogger.error")
+
+        import_rule_hits_single_management(MGM_ID, MagicMock(), False, True, FWO_MAJOR_VERSION)
+
+        assert "rule hit import" in mock_error.call_args.args[0]
+
+    def test_shutdown_during_rule_hit_import_exits(self, mocker: MockerFixture) -> None:
+        mocker.patch("import_main_loop.wait_with_shutdown_check")
+        mocker.patch("import_main_loop.ImportStateController.initialize_import")
+        mocker.patch("import_main_loop.register_global_state")
+        mocker.patch("import_main_loop.import_rule_hits", side_effect=KeyboardInterrupt())
+
+        with pytest.raises(SystemExit):
+            import_rule_hits_single_management(MGM_ID, MagicMock(), False, True, FWO_MAJOR_VERSION)
 
 
 @pytest.fixture

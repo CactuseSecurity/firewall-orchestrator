@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
@@ -18,6 +19,7 @@ namespace FWO.Services.Modelling
     public partial class ModellingVarianceAnalysis(ApiConnection apiConnection, ExtStateHandler extStateHandler,
             UserConfig userConfig, FwoOwner owner, Action<Exception?, string, string, bool> displayMessageInUi)
     {
+        private const int kTicketIdChunkSize = 500;
         private readonly ModellingNamingConvention namingConvention = ModellingNamingConvention.FromJson(userConfig.ModNamingConvention);
         private readonly RuleRecognitionOption ruleRecognitionOption = string.IsNullOrEmpty(userConfig.RuleRecognitionOption) ? new() :
             JsonSerializer.Deserialize<RuleRecognitionOption>(userConfig.RuleRecognitionOption) ?? new();
@@ -31,6 +33,8 @@ namespace FWO.Services.Modelling
         private List<WfReqTask> DeleteAccessTaskList = [];
         private List<WfReqTask> DeleteObjectTasksList = [];
         private int taskNumber = 0;
+        // id of the dummy app role, which is no app object in the check of the label modelling mode of requests
+        private long requestDummyAppRoleId = 0;
         private List<WfReqElement> ReqElements = [];
 
         private ModellingVarianceResult varianceResult = new();
@@ -39,7 +43,7 @@ namespace FWO.Services.Modelling
         private List<ModellingAppRole> allModelledAppRoles = [];
 
         private readonly Dictionary<int, List<ModellingAppRole>> allProdAppRoles = [];
-        private readonly Dictionary<int, Dictionary<ModellingAppServer, long>> allExistingAppServers = [];
+        private readonly Dictionary<int, Dictionary<ModellingAppServer, ModellingAppServer>> allExistingAppServers = [];
         private readonly Dictionary<int, List<ModellingAppServer>> alreadyCreatedAppServers = [];
         private List<ModellingConnection> DeletedConns = [];
         private List<ModellingNetworkArea> AllAreas = [];
@@ -75,41 +79,88 @@ namespace FWO.Services.Modelling
         public RuleOwnerWaitState WaitState { get; set; } = new();
 
         /// <summary>
-        /// Determines the modelling state of the given connections.
+        /// Determines the modelling state of the given connections. Which connections are analysed is
+        /// decided by <see cref="ModellingVarianceConnectionSelector"/>, as for the report and the request.
+        /// Excluded connections lose their variance flags, so no stale result is shown for them.
         /// </summary>
-        /// <param name="connections">Connections to analyse.</param>
+        /// <param name="connections">Connections to analyse, with used interfaces already extracted.</param>
+        /// <param name="dummyAppRoleId">Id of the dummy app role, which never counts as empty.</param>
         /// <param name="allowWait">
         /// True where somebody waits for the result, so a pending rule_owner mapping run may be waited
         /// out instead of falling back to the much slower marker query. The background job leaves it
         /// false.
         /// </param>
         /// <param name="cancellationToken">Stops the whole analysis, for instance on middleware shutdown.</param>
-        public async Task AnalyseConnsForStatus(List<ModellingConnection> connections, bool allowWait = false, CancellationToken cancellationToken = default)
+        public async Task AnalyseConnsForStatus(List<ModellingConnection> connections, long dummyAppRoleId, bool allowWait = false, CancellationToken cancellationToken = default)
         {
             connections = [.. connections.Where(x => !x.IsDocumentationOnly())];
-            varianceResult = await AnalyseRulesVsModelledConnections(connections, new() { AllowWaitForRuleOwnerMapping = allowWait }, false, cancellationToken: cancellationToken);
+            ModellingVarianceConnectionSelection selection = ModellingVarianceConnectionSelector.Select(connections, dummyAppRoleId, userConfig.ModRolloutRemovedAppServers);
+            varianceResult = await AnalyseRulesVsModelledConnections(selection.Analysed, new() { AllowWaitForRuleOwnerMapping = allowWait }, false, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);
             foreach (var conn in connections)
             {
-                conn.AddProperty(ConState.VarianceChecked.ToString());
                 conn.UpdateProperty(ConState.ForeignNonProdObjects.ToString(), HasForeignNonProdObjects(conn));
-                if (varianceResult.ConnsNotImplemented.FirstOrDefault(c => c.Id == conn.Id) != null)
+                conn.UpdateProperty(ConState.LabelsNotFittingMode.ToString(), !FitsLabelModellingMode(conn, dummyAppRoleId));
+                if (selection.IsExcluded(conn))
                 {
-                    conn.AddProperty(ConState.NotImplemented.ToString());
+                    conn.CleanUpVarianceResults();
                 }
                 else
                 {
-                    conn.RemoveProperty(ConState.NotImplemented.ToString());
-                }
-                if (varianceResult.RuleDifferences.FirstOrDefault(c => c.ModelledConnection.Id == conn.Id) != null)
-                {
-                    conn.AddProperty(ConState.VarianceFound.ToString());
-                }
-                else
-                {
-                    conn.RemoveProperty(ConState.VarianceFound.ToString());
+                    SetVarianceFlags(conn);
                 }
             }
+        }
+
+        /// <summary>
+        /// Writes the result of the last comparison into the state flags of an analysed connection.
+        /// </summary>
+        /// <param name="conn">Connection that was analysed.</param>
+        private void SetVarianceFlags(ModellingConnection conn)
+        {
+            conn.AddProperty(ConState.VarianceChecked.ToString());
+            conn.UpdateProperty(ConState.NotImplemented.ToString(), varianceResult.ConnsNotImplemented.Any(c => c.Id == conn.Id));
+            conn.UpdateProperty(ConState.VarianceFound.ToString(), varianceResult.RuleDifferences.Any(c => c.ModelledConnection.Id == conn.Id));
+        }
+
+        /// <summary>
+        /// True if the labels of the connection fit the configured label modelling mode, as checked on saving; false flags a
+        /// connection whose owner has to adapt it, e.g. after the mode was changed, as it can neither be saved nor rolled out
+        /// as it is. Not checked while label-based modelling is off.
+        /// </summary>
+        private bool FitsLabelModellingMode(ModellingConnection conn, long dummyAppRoleId)
+        {
+            AppLabelOfApp appLabel = new(userConfig.AppLabelKey, userConfig.AppLabelValueFormat, owner.ExtAppId);
+            return !userConfig.LabelBasedModelling || ModellingConnectionHandler.FitsLabelModellingMode(conn, appLabel, userConfig.LabelModellingMode, dummyAppRoleId);
+        }
+
+        /// <summary>
+        /// Loads the id of the dummy app role for the check of the label modelling mode in requests (see
+        /// <see cref="HasLabelsNotFittingModeForLabelWriter"/>); not needed while label-based modelling is off.
+        /// </summary>
+        private async Task LoadDummyAppRoleIdForRequest()
+        {
+            if (!userConfig.LabelBasedModelling)
+            {
+                return;
+            }
+            List<ModellingAppRole> dummyAppRoles = await apiConnection.SendQueryAsync<List<ModellingAppRole>>(ModellingQueries.getDummyAppRole);
+            requestDummyAppRoleId = dummyAppRoles.FirstOrDefault()?.Id ?? 0;
+        }
+
+        /// <summary>
+        /// True if the rules of a connection are not requested on a management that writes labels, because its labels do not
+        /// fit the label modelling mode: the firewall writer refuses such rules (see LabelRuleStepPlanner), so the request
+        /// would only fail. The connection is flagged (<see cref="ConState.LabelsNotFittingMode"/>) until its owner adapts it.
+        /// </summary>
+        private bool HasLabelsNotFittingModeForLabelWriter(Management mgt, ModellingConnection conn)
+        {
+            if (!WritesLabels(mgt) || FitsLabelModellingMode(conn, requestDummyAppRoleId))
+            {
+                return false;
+            }
+            Log.WriteInfo(kLogCategory, $"Rules of connection {conn.Id} are not requested on management {mgt.Name}: its labels do not fit the label modelling mode.");
+            return true;
         }
 
         private bool HasForeignNonProdObjects(ModellingConnection conn)
@@ -147,12 +198,19 @@ namespace FWO.Services.Modelling
             return false;
         }
 
-        public async Task<bool> AnalyseConnsForStatusAsync(List<ModellingConnection> connections, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Determines the modelling state of the given connections and writes it to the database.
+        /// </summary>
+        /// <param name="connections">Connections to analyse, with used interfaces already extracted.</param>
+        /// <param name="dummyAppRoleId">Id of the dummy app role, which never counts as empty.</param>
+        /// <param name="cancellationToken">Stops the whole analysis, for instance on middleware shutdown.</param>
+        /// <returns>False if the analysis failed.</returns>
+        public async Task<bool> AnalyseConnsForStatusAsync(List<ModellingConnection> connections, long dummyAppRoleId, CancellationToken cancellationToken = default)
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await AnalyseConnsForStatus(connections, cancellationToken: cancellationToken);
+                await AnalyseConnsForStatus(connections, dummyAppRoleId, cancellationToken: cancellationToken);
                 // a stopped analysis has incomplete results, which must not be written as connection status
                 cancellationToken.ThrowIfCancellationRequested();
                 foreach (var conn in connections)
@@ -173,22 +231,35 @@ namespace FWO.Services.Modelling
             return true;
         }
 
+        /// <summary>
+        /// Compares the given connections with the production rules. The comparison is the same for
+        /// every caller; documentation-only connections are not compared but regarded as deleted.
+        /// </summary>
+        /// <param name="connections">Connections to analyse, as selected by <see cref="ModellingVarianceConnectionSelector"/>.</param>
+        /// <param name="modellingFilter">Options for loading the rules and the additional report chapters.</param>
+        /// <param name="analyseAppRoles">
+        /// Also compares the app role members separately (only with separate group analysis), as the
+        /// report shows them in an own chapter.
+        /// </param>
+        /// <param name="cancellationToken">Stops the whole analysis.</param>
         public async Task<ModellingVarianceResult> AnalyseRulesVsModelledConnections(List<ModellingConnection> connections,
-            ModellingFilter modellingFilter, bool fullAnalysis = true, bool ignoreGroups = false, CancellationToken cancellationToken = default)
+            ModellingFilter modellingFilter, bool analyseAppRoles = true, CancellationToken cancellationToken = default)
         {
             await InitManagements();
             await LoadAreas();
             varianceResult = new() { Managements = RelevantManagements };
-            if (ruleRecognitionOption.NwSeparateGroupAnalysis && fullAnalysis && !ignoreGroups)
+            List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
+            if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
             {
+                await LoadManagementSettings();
                 await GetNwObjectsProductionState(cancellationToken);
-                PreAnalyseAllAppRoles(connections);
+                PreAnalyseAllAppRoles(connectionsToCompare);
             }
             if (await GetModelledRulesProductionState(modellingFilter, cancellationToken))
             {
-                foreach (var conn in connections.Where(c => !c.IsInterface).OrderBy(c => c.Id))
+                foreach (var conn in connectionsToCompare)
                 {
-                    AnalyseRules(conn, fullAnalysis);
+                    AnalyseRules(conn);
                 }
                 if (modellingFilter.RulesForDeletedConns)
                 {
@@ -211,10 +282,12 @@ namespace FWO.Services.Modelling
         {
             appServerComparer = new(namingConvention);
             await InitManagements();
+            await LoadManagementSettings();
             await LoadAreas();
             await GetModelledRulesProductionState(new() { AnalyseRemainingRules = false, AllowWaitForRuleOwnerMapping = allowWait }, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);
             await GetDeletedConnections();
+            await LoadDummyAppRoleIdForRequest();
 
             TaskList = [];
             AddAccessTaskList = [];
@@ -224,20 +297,31 @@ namespace FWO.Services.Modelling
             foreach (Management mgt in RelevantManagements)
             {
                 await AnalyseAppZoneForRequest(mgt);
+                await AnalyseAppLabelForRequest(mgt, connections);
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
                     ReqElements = [];
-                    AnalyseNetworkAreasForRequest(conn);
+                    if (WritesLabels(mgt))
+                    {
+                        AnalyseLabelWriterAreasForRequest(conn, mgt);
+                    }
+                    else
+                    {
+                        AnalyseNetworkAreasForRequest(conn);
+                    }
                     AnalyseAppRolesForRequest(conn, mgt);
                     AnalyseAppServersForRequest(conn);
+                    AnalyseConnectionLabelsForRequest(conn, mgt);
                     AnalyseServiceGroupsForRequest(conn, mgt);
                     AnalyseServicesForRequest(conn);
-                    if (!conn.IsInterface && ReqElements.Count > 0) // NOSONAR: populated via side effects in Analyse*ForRequest methods
+                    if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
                     {
                         AnalyseConnectionForRequest(mgt, conn);
                     }
                 }
                 AnalyseDeletedConnsForRequest(mgt, [.. connections.Where(c => c.IsDocumentationOnly())]);
+                AnalyseNetworkAreaLabelsForRequest(mgt, connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()));
+                await AnalyseObsoleteLabelsForRequest(mgt);
             }
             TaskList.AddRange(AddAccessTaskList);
             TaskList.AddRange(ChangeAccessTaskList);
@@ -253,6 +337,10 @@ namespace FWO.Services.Modelling
             return TaskList;
         }
 
+        /// <summary>
+        /// Describes the newest done request ticket of the owner. Reads ticket states in descending batches,
+        /// without task metadata, and stops as soon as a batch contains a done ticket.
+        /// </summary>
         public async Task<string> GetSuccessfulRequestState()
         {
             try
@@ -262,18 +350,20 @@ namespace FWO.Services.Modelling
                 {
                     return userConfig.GetText("never_requested");
                 }
-                else
+                List<long> distinctTicketIds = [.. ticketIds.Select(ticketId => ticketId.Id).Distinct()];
+                // getLatestTicketIds returns the newest ticket first.
+                foreach (IEnumerable<long> ticketIdChunk in distinctTicketIds.Chunk(kTicketIdChunkSize))
                 {
-                    foreach (var ticketId in ticketIds)
+                    List<WfTicket> tickets = await apiConnection.SendQueryAsync<List<WfTicket>>(
+                        RequestQueries.getTicketStatesByIds, new { ids = ticketIdChunk });
+                    WfTicket? newestDoneTicket = tickets.OrderByDescending(ticket => ticket.Id)
+                        .FirstOrDefault(ticket => extStateHandler.IsDone(ticket.StateId));
+                    if (newestDoneTicket != null)
                     {
-                        WfTicket? intTicket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { ticketId.Id });
-                        if (extStateHandler.IsDone(intTicket.StateId))
-                        {
-                            return $"{userConfig.GetText("last_successful")}: {intTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {intTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {intTicket.Requester?.Name}";
-                        }
+                        return $"{userConfig.GetText("last_successful")}: {newestDoneTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {newestDoneTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {newestDoneTicket.Requester?.Name}";
                     }
-                    return userConfig.GetText("never_succ_req");
                 }
+                return userConfig.GetText("never_succ_req");
             }
             catch (Exception exception)
             {
@@ -292,24 +382,40 @@ namespace FWO.Services.Modelling
                 foreach (var mgt in RelevantManagements)
                 {
                     await CollectGroupObjects(mgt.Id);
-                    ModellingAppRole? prodAppRole = ResolveProdAppRole(modelledAppZone, mgt);
-                    if (prodAppRole == null)
+                    ModellingAppZone? variance = AppZoneVariance(modelledAppZone, mgt, appZoneComparer);
+                    if (variance != null)
                     {
-                        MgtsWithVariance.Add(new() { ManagementName = mgt.Name });
-                    }
-                    else
-                    {
-                        ModellingAppZone prodAppZone = new(prodAppRole);
-                        if (!appZoneComparer.Equals(prodAppZone, modelledAppZone))
-                        {
-                            prodAppZone.ManagementName = mgt.Name;
-                            MgtsWithVariance.Add(prodAppZone);
-                        }
+                        MgtsWithVariance.Add(variance);
                     }
                 }
                 return (true, MgtsWithVariance);
             }
             return (false, []);
+        }
+
+        /// <summary>
+        /// Compares the modelled app zone with the one of a management: label managements compare by addresses, others
+        /// with the app zone comparer.
+        /// </summary>
+        /// <returns>The app zone of the management (empty if it is missing) if it differs, else null.</returns>
+        private ModellingAppZone? AppZoneVariance(ModellingAppZone modelledAppZone, Management mgt, AppZoneComparer appZoneComparer)
+        {
+            ModellingAppRole? prodAppRole = ResolveProdAppRole(modelledAppZone, mgt);
+            if (prodAppRole == null)
+            {
+                return new() { ManagementName = mgt.Name };
+            }
+            if (WritesLabels(mgt))
+            {
+                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
+            }
+            ModellingAppZone prodAppZone = new(prodAppRole);
+            if (appZoneComparer.Equals(prodAppZone, modelledAppZone))
+            {
+                return null;
+            }
+            prodAppZone.ManagementName = mgt.Name;
+            return prodAppZone;
         }
 
         private void PreAnalyseAllAppRoles(List<ModellingConnection> connections)
@@ -349,18 +455,25 @@ namespace FWO.Services.Modelling
 
         private void AnalyseAppRole(ModellingAppRole modelledAppRole, Management mgt)
         {
+            if (IsExcluded(mgt, ModellingTypes.ModObjectType.AppRole))
+            {
+                return;
+            }
             if (ResolveProdAppRole(modelledAppRole, mgt) == null)
             {
                 modelledAppRole.IsMissing = true;
                 varianceResult.MissingAppRoles[mgt.Id].Add(new(modelledAppRole) { ManagementName = mgt.Name });
             }
-            else if (AppRoleChanged(modelledAppRole))
+            else if (AppRoleChanged(modelledAppRole, mgt))
             {
                 modelledAppRole.HasDifference = true;
                 ModellingAppRole changedAppRole = new(modelledAppRole) { ManagementName = mgt.Name, SurplusAppServers = deletedAppServers };
+                bool writesLabels = WritesLabels(mgt);
                 foreach (var appServer in changedAppRole.AppServers.Select(a => a.Content))
                 {
-                    appServer.NotImplemented = newAppServers.FirstOrDefault(a => appServerComparer.Equals(a.Content, appServer)) != null;
+                    appServer.NotImplemented = newAppServers.FirstOrDefault(a => writesLabels
+                        ? HasSameIpRange(a.Content, appServer)
+                        : IsSameGroupMember(a.Content, appServer)) != null;
                 }
                 varianceResult.DifferingAppRoles[mgt.Id].Add(changedAppRole);
             }

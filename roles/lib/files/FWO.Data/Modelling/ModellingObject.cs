@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
 using FWO.Basics;
+using FWO.Encoders;
 
 namespace FWO.Data.Modelling
 {
@@ -40,7 +41,7 @@ namespace FWO.Data.Modelling
 
         public virtual string DisplayHtml()
         {
-            return $"<span class=\"\">{Display()}</span>";
+            return $"<span class=\"\">{HtmlOutputEncoder.EncodeText(Display())}</span>";
         }
 
         public virtual string DisplayProblematicWithIcon()

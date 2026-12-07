@@ -14,6 +14,50 @@ namespace FWO.Data.Workflow
 
         public bool Editable { get; set; } = true;
 
+        /// <summary>
+        /// Requester to display: the requestor delivered with the ticket creation call ("name (id)", or whichever of
+        /// both is given), else the internal requester of the ticket.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string RequesterDisplayName
+        {
+            get
+            {
+                string requestorName = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorName);
+                string requestorId = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorId);
+                if (!string.IsNullOrWhiteSpace(requestorName) && !string.IsNullOrWhiteSpace(requestorId))
+                {
+                    return $"{requestorName} ({requestorId})";
+                }
+                if (!string.IsNullOrWhiteSpace(requestorName))
+                {
+                    return requestorName;
+                }
+                if (!string.IsNullOrWhiteSpace(requestorId))
+                {
+                    return requestorId;
+                }
+                return Requester?.Name ?? "";
+            }
+        }
+
+        /// <summary>
+        /// Gets an additional-information value of the ticket, or else the first non-empty value of its request tasks.
+        /// </summary>
+        /// <param name="key">The additional-information key to read.</param>
+        /// <returns>The value found, or an empty string.</returns>
+        public string GetTicketOrTaskAdditionalInfoValue(string key)
+        {
+            string value = GetAdditionalInfoValue(key);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+            return Tasks
+                .Select(task => task.GetAddInfoValue(key))
+                .FirstOrDefault(taskValue => !string.IsNullOrWhiteSpace(taskValue)) ?? "";
+        }
+
 
         public WfTicket()
         { }
@@ -110,14 +154,32 @@ namespace FWO.Data.Workflow
             }
         }
 
-        public bool IsEditableForOwner(List<long> ticketIds, List<int> ownerIds, int requesterId)
+        /// <summary>
+        /// Checks whether the owners may change the ticket: as requester, as app the ticket was registered for or as owner of a
+        /// request task (the requested app of an interface request). The requesting app of an interface request may only change
+        /// it where requested, i.e. in the request phase.
+        /// </summary>
+        /// <param name="ticketIds">Ids of the tickets registered for the owners.</param>
+        /// <param name="ownerIds">Ids of the owners.</param>
+        /// <param name="requesterId">Id of the user, matched against the requester of the ticket.</param>
+        /// <param name="includeRequestingOwner">True if the requesting app of an interface request may change it.</param>
+        public bool IsEditableForOwner(List<long> ticketIds, List<int> ownerIds, int requesterId, bool includeRequestingOwner = false)
         {
-            return ticketIds.Contains(Id) || Tasks.Any(ta => ta.Owners.Any(ow => ownerIds.Contains(ow.Owner.Id))) || Requester?.DbId == requesterId;
+            return ticketIds.Contains(Id) || Tasks.Any(ta => ta.Owners.Any(ow => ownerIds.Contains(ow.Owner.Id))) || Requester?.DbId == requesterId
+                || (includeRequestingOwner && IsRequestedByOwner(ownerIds));
         }
 
+        /// <summary>
+        /// Checks whether the owners may see the ticket: if they may change it or requested it as requesting app of an interface request.
+        /// </summary>
         public bool IsVisibleForOwner(List<long> ticketIds, List<int> ownerIds, int requesterId)
         {
-            return IsEditableForOwner(ticketIds, ownerIds, requesterId) || Tasks.Any(ta => ownerIds.Contains(ta.GetAddInfoIntValueOrZero(AdditionalInfoKeys.ReqOwner)));
+            return IsEditableForOwner(ticketIds, ownerIds, requesterId, true);
+        }
+
+        private bool IsRequestedByOwner(List<int> ownerIds)
+        {
+            return Tasks.Any(ta => ownerIds.Contains(ta.GetAddInfoIntValueOrZero(AdditionalInfoKeys.ReqOwner)));
         }
     }
 }

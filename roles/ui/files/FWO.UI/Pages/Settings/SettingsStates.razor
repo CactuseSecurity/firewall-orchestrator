@@ -15,6 +15,13 @@
     </div>
     @(userConfig.GetText("U5313"))
     <hr />
+    List<WfState> statesWithExtRequestsBeforeImplTasks = GetStatesWithExtRequestsBeforeImplTasks();
+    @if (statesWithExtRequestsBeforeImplTasks.Count > 0)
+    {
+        <div class="alert alert-warning-override small">
+            <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5332")) @(string.Join(", ", statesWithExtRequestsBeforeImplTasks.Select(state => $"{state.Id} {state.Name}")))
+        </div>
+    }
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" @onclick="AddState">
             @(DisplayService.DisplayButton(userConfig, "add_state", Icons.Add))</button>
@@ -81,6 +88,10 @@
                 <button type="button" class="btn btn-sm btn-success" disabled="@(!HasSelectableActions())" @onclick="SelectAction">
                     @(DisplayService.DisplayButton(userConfig, "add_action", Icons.Add, "action"))</button>
                 <br><br>
+                @if (actState.CreatesExtRequestsBeforeImplTasks())
+                {
+                    <div class="alert alert-warning-override small"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5333"))</div>
+                }
                 <div class="m-2 vheight75">
                     <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfStateActionDataHelper" Items="actState.Actions" PageSize="0" ColumnReorder="true">
                         <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("actions"))" Field="(x => x.Action.Id)" Sortable="false" Filterable="false">
@@ -189,6 +200,13 @@ else
     private bool saveInProgress = false;
     private readonly HashSet<int> persistedNewStateActionIds = [];
 
+    /// <summary>Collects the states whose actions create the external requests before the implementation tasks, see <see cref="WfState.CreatesExtRequestsBeforeImplTasks"/>.</summary>
+    /// <returns>A new list of the matching states, built from their current actions.</returns>
+    private List<WfState> GetStatesWithExtRequestsBeforeImplTasks()
+    {
+        return [.. states.Where(state => state.CreatesExtRequestsBeforeImplTasks())];
+    }
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -257,14 +275,7 @@ else
                         }
                         if (conditionalParams != null)
                         {
-                            if (conditionalParams.IfCompliantState >= 0)
-                            {
-                                usedStateIds.Add(conditionalParams.IfCompliantState);
-                            }
-                            if (conditionalParams.IfNotCompliantState >= 0)
-                            {
-                                usedStateIds.Add(conditionalParams.IfNotCompliantState);
-                            }
+                            AddConditionalTargetStates(conditionalParams);
                         }
                     }
                 }
@@ -274,11 +285,22 @@ else
                     {
                         usedStateIds.Add((System.Text.Json.JsonSerializer.Deserialize<ApprovalParams>(action.ExternalParams) ?? throw new JsonException("Extparams could not be parsed.")).StateId);
                     }
-                    catch(Exception)
-                    {}
+                    catch(Exception exception)
+                    {
+                        Log.WriteWarning("Used states", $"External parameters of action {action.Name} could not be parsed: {exception.Message}");
+                    }
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Marks the target states of a conditional auto-forward as used; pseudo states (negative ids) are skipped.
+    /// </summary>
+    private void AddConditionalTargetStates(ConditionalAutoPromoteParams conditionalParams)
+    {
+        List<int?> targetStateIds = [conditionalParams.IfCompliantState, conditionalParams.IfNotCompliantState, conditionalParams.ErrorState];
+        usedStateIds.AddRange(targetStateIds.Where(stateId => stateId >= 0).Select(stateId => stateId!.Value));
     }
 
     private void AddState()

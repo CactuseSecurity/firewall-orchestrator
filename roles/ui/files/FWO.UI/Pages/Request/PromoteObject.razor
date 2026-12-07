@@ -96,16 +96,22 @@
             possibleStates = StateMatrix.getAllowedTransitions(StatefulObject.StateId);
             if(possibleStates.Count == 1 && !userConfig.CanUseAnyRole(Roles.Auditor))
             {
-                int oldState = StatefulObject.StateId;
                 StatefulObject.StateId = possibleStates[0];
-                if(WithComment && oldState >= StateMatrix.LowestStartedState)
+                if(WithComment)
                 {
                     Display = true;
                 }
                 else
                 {
-                    await Save(StatefulObject);
-                    await Close();
+                    workInProgress = true;
+                    try
+                    {
+                        await Save(StatefulObject);
+                    }
+                    finally
+                    {
+                        await Close();
+                    }
                 }
             }
             else

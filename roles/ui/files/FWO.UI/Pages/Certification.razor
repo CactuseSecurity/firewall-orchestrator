@@ -17,6 +17,7 @@
 @using System.Text.RegularExpressions
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Recertifier}, {Roles.Modeller}, {Roles.Auditor}")]
+@implements IDisposable
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
@@ -24,7 +25,7 @@
 @inject IRuleTreeBuilder ruleTreeBuilder
 
 @* ==== LEFT SIDEBAR ==== *@
-<Sidebar @ref="deviceSelectionSidebar" Collapsible="true" Resizeable="true" PositionLeft="true"
+<Sidebar Collapsible="true" Resizeable="true" PositionLeft="true"
          @bind-Width="sidebarLeftWidth">
     <br>
     <div class="btn-group sticky-marker p-3 w-100">
@@ -41,10 +42,10 @@
         <br>
     </div>
     <div class="p-3">
-        <h5 class="text-left">@(userConfig.GetText("due_within")):</h5>
+        <h5 class="text-start">@(userConfig.GetText("due_within")):</h5>
         <input type="text" class="form-control form-control-sm" @bind="recertLookAheadDays" />
         <br>
-        <h5 class="text-left">@(userConfig.GetText("owner")):</h5>
+        <h5 class="text-start">@(userConfig.GetText("owner")):</h5>
         <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Auditor}")">
             <Authorized>
                 <div class="p-3">
@@ -163,6 +164,7 @@
     private bool processing = false;
     private bool rulesFound = false;
     private CancellationTokenSource tokenSource = new();
+    private bool disposed = false;
 
     private List<ManagementReport> managementsReport = [];
 
@@ -175,13 +177,14 @@
 
     private ReportBase? currentReport;
 
-    private Sidebar? deviceSelectionSidebar;
     private bool AddCommentMode = false;
     private string actComment = "";
     private int recertLookAheadDays = 0;
 
     private List<Rule> Certifications = [];
+    // rule uids to delete per gateway id; a rule whose rulebase is linked to several gateways is listed for each of them
     private Dictionary<int, List<string>> deleteList = [];
+    private List<string> rulesToDeleteWithoutGateway = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -251,18 +254,21 @@
                 return;
             }
 
+            CancellationTokenSource previousTokenSource = tokenSource;
+            tokenSource = new CancellationTokenSource();
+            previousTokenSource.Dispose();
+            // captured, because the field is replaced by the next generation and disposed with the page
+            CancellationToken token = tokenSource.Token;
             currentReport = await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", prepareReportParams()), apiConnection,
-            userConfig, DisplayMessageInUi, null, ruleTreeBuilder);
-            if (currentReport != null)
+            userConfig, DisplayMessageInUi, token, ruleTreeBuilder);
+            if (disposed)
             {
-                managementsReport = currentReport?.ReportData.ManagementData ?? new();
+                return;
             }
 
-            postProcessReport();
-            processing = false;
-
+            bool showNoRulesFound = ApplyGeneratedReport(token);
             await InvokeAsync(StateHasChanged);
-            if (!rulesFound)
+            if (showNoRulesFound)
             {
                 DisplayMessageInUi(null, userConfig.GetText("generate_report"), userConfig.GetText("E4002"), true);
             }
@@ -272,6 +278,23 @@
             processing = false;
             DisplayMessageInUi(exception, userConfig.GetText("generate_report"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Shows the generated report, also the part fetched before the user stopped the generation.
+    /// </summary>
+    /// <param name="token">The token of the generation.</param>
+    /// <returns>True if the "no rules found" warning applies: the generation was not stopped and found no rules.</returns>
+    private bool ApplyGeneratedReport(CancellationToken token)
+    {
+        if (currentReport != null)
+        {
+            managementsReport = currentReport.ReportData.ManagementData;
+        }
+
+        postProcessReport();
+        processing = false;
+        return !rulesFound && !token.IsCancellationRequested;
     }
 
     private void CancelGeneration()
@@ -301,18 +324,7 @@
 
     private void postProcessReport()
     {
-        rulesFound = false;
-        foreach (var management in managementsReport)
-        {
-            foreach (var rb in management.Rulebases)
-            {
-                foreach (var rule in rb.Rules)
-                {
-                    rulesFound = true;
-                    return;
-                }
-            }
-        }
+        rulesFound = managementsReport.Any(management => management.Rulebases.Any(rulebase => rulebase.Rules.Length > 0));
     }
 
     private void RequestExecuteSelected()
@@ -359,10 +371,14 @@
             {
                 TicketCreator ticketCreator = new(apiConnection, userConfig, authenticationStateTask!.Result.User, middlewareClient, WorkflowPhases.request,
                     new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient), DisplayMessageInUi);
-                foreach (var device in deleteList)
+                foreach ((int gatewayId, List<string> ruleUids) in deleteList)
                 {
-                    await ticketCreator.CreateDecertRuleDeleteTicket(device.Key, device.Value, actComment,
+                    await ticketCreator.CreateDecertRuleDeleteTicket(gatewayId, ruleUids, actComment,
                     DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
+                }
+                if (rulesToDeleteWithoutGateway.Count > 0)
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("execute_selected"), userConfig.GetText("E4005") + string.Join(", ", rulesToDeleteWithoutGateway), true);
                 }
             }
 
@@ -400,6 +416,7 @@
         int recerts = 0;
         int decerts = 0;
         deleteList = [];
+        rulesToDeleteWithoutGateway = [];
 
         if (Certifications.Count > 0)
         {
@@ -438,13 +455,26 @@
         return true;
     }
 
+    /// <summary>
+    /// Adds the rule to the delete list of every gateway its rulebase is linked to. The delete ticket is created per
+    /// gateway, so that its request elements point to that gateway, not to the rulebase.
+    /// </summary>
     private void AddRuleToDeleteList(Rule rule)
     {
-        if (!deleteList.ContainsKey(rule.RulebaseId))
+        RuleGatewayGroups groups = RuleGatewayGrouping.GroupByGateway([rule], managementsReport);
+        foreach (int gatewayId in groups.RulesPerGateway.Keys)
         {
-            deleteList.Add(rule.RulebaseId, new List<string>());
+            if (!deleteList.TryGetValue(gatewayId, out List<string>? ruleUids))
+            {
+                ruleUids = [];
+                deleteList.Add(gatewayId, ruleUids);
+            }
+            ruleUids.Add(rule.Uid ?? "");
         }
-        deleteList[rule.RulebaseId].Add(rule.Uid ?? "");
+        if (groups.RulesWithoutGateway.Count > 0)
+        {
+            rulesToDeleteWithoutGateway.Add(rule.Uid ?? rule.Name ?? rule.Id.ToString());
+        }
     }
 
     private async Task<bool> checkAllDecertified(Rule rule)
@@ -474,5 +504,27 @@
             hasRecertifierRole,
             collectedOwnerships.Count,
             recertifiableOwnerIds.Count);
+    }
+
+    /// <summary>
+    /// Cancels a running report generation and releases the cancellation token source.
+    /// Safe to call more than once.
+    /// </summary>
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        try
+        {
+            tokenSource.Cancel();
+        }
+        catch (Exception exception)
+        {
+            Log.WriteError("Certification", "Cancelling the running report generation failed.", exception);
+        }
+        tokenSource.Dispose();
     }
 }

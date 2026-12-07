@@ -10,7 +10,7 @@
     {
         <Collapse Title="@management.Name" Style="@("primary")" StartToggled="false">
             <Table SelectedItems="SelectedRuleChanges"
-                RowClickAction="@(async rule =>{rule.RulebaseName = management.Name ?? ""; if (!SelectedRuleChanges.Remove(rule)) SelectedRuleChanges.Add(rule); await SelectedRuleChangesChanged.InvokeAsync(SelectedRuleChanges);})"
+                RowClickAction="@(async rule =>{rule.RulebaseName = management.Name ?? ""; if (!SelectedRuleChanges.Remove(rule)) { SelectedRuleChanges.Add(rule); } await SelectedRuleChangesChanged.InvokeAsync(SelectedRuleChanges);})"
                 Items="management.RuleChanges" TableItem="RuleChange"
                 style="font-size:small" PageSize="RulesPerPage" ShowSearchBar="false" ColumnReorder="true" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header">                                
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("change_time"))" Field="@(rChange => rChange.ChangeImport.Time)" Sortable="true" Filterable="true" Hideable="true" />
@@ -28,6 +28,16 @@
                                     </div>
                                 </Template>
                             </Column>
+                            @if (ruleChangeDisplayHtml.ShowRuleLevelLabels)
+                            {
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("rule_labels"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayLabelChange(context, RuleDisplayHtml.DisplayRuleLabels))
+                                        </div>
+                                    </Template>
+                                </Column>
+                            }
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("source_zone"))" Hideable="true">
                                 <Template>
                                     <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
@@ -42,6 +52,16 @@
                                     </div>
                                 </Template>
                             </Column>
+                            @if (ruleChangeDisplayHtml.ShowSourceLabelColumn)
+                            {
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("source_labels"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayLabelChange(context, RuleDisplayHtml.DisplaySourceLabels))
+                                        </div>
+                                    </Template>
+                                </Column>
+                            }
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("destination_zone"))" Hideable="true">
                                 <Template>
                                     <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
@@ -56,6 +76,16 @@
                                     </div>
                                 </Template>
                             </Column>
+                            @if (ruleChangeDisplayHtml.ShowDestinationLabelColumn)
+                            {
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("destination_labels"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayLabelChange(context, RuleDisplayHtml.DisplayDestinationLabels))
+                                        </div>
+                                    </Template>
+                                </Column>
+                            }
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("services"))" Hideable="true">
                                 <Template>
                                     <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
@@ -63,6 +93,30 @@
                                     </div>
                                 </Template>
                             </Column>
+                            @if (SelectedReportType == ReportType.NatChanges)
+                            {
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("trans_source"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayTranslatedSource(context, OutputLocation.report, SelectedReportType))
+                                        </div>
+                                    </Template>
+                                </Column>
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("trans_destination"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayTranslatedDestination(context, OutputLocation.report, SelectedReportType))
+                                        </div>
+                                    </Template>
+                                </Column>
+                                <Column TableItem="RuleChange" Title="@(userConfig.GetText("trans_services"))" Hideable="true">
+                                    <Template>
+                                        <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
+                                            @((MarkupString)ruleChangeDisplayHtml.DisplayTranslatedServices(context, OutputLocation.report, SelectedReportType))
+                                        </div>
+                                    </Template>
+                                </Column>
+                            }
                             <Column TableItem="RuleChange" Title="@(userConfig.GetText("action"))" Hideable="true">
                                 <Template>
                                     <div style="@ruleChangeDisplayHtml.DisplayStyle(context)">
@@ -300,5 +354,11 @@
     {
         
         ruleChangeDisplayHtml = new RuleChangeDisplayHtml(userConfig);
+    }
+
+    protected override void OnParametersSet()
+    {
+        // label columns are only shown if the reported rules carry labels
+        ruleChangeDisplayHtml?.SetLabelPresence(RuleDisplayBase.RuleChangesOf(Managements));
     }
 }

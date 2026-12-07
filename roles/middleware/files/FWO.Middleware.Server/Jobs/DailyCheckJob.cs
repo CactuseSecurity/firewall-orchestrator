@@ -100,20 +100,20 @@ namespace FWO.Middleware.Server.Jobs
         {
             if (string.IsNullOrWhiteSpace(globalConfig.DailyCheckModules))
             {
-                return [.. Enum.GetValues(typeof(DailyCheckModule)).Cast<DailyCheckModule>()];
+                return [.. Enum.GetValues<DailyCheckModule>()];
             }
 
             try
             {
                 List<DailyCheckModule>? modules = System.Text.Json.JsonSerializer.Deserialize<List<DailyCheckModule>>(globalConfig.DailyCheckModules);
                 return modules == null
-                    ? [.. Enum.GetValues(typeof(DailyCheckModule)).Cast<DailyCheckModule>()]
+                    ? [.. Enum.GetValues<DailyCheckModule>()]
                     : [.. modules];
             }
             catch (System.Text.Json.JsonException)
             {
                 Log.WriteError(LogMessageTitle, $"Could not parse daily check modules config \"{globalConfig.DailyCheckModules}\". Using all modules.");
-                return [.. Enum.GetValues(typeof(DailyCheckModule)).Cast<DailyCheckModule>()];
+                return [.. Enum.GetValues<DailyCheckModule>()];
             }
         }
 
@@ -176,7 +176,7 @@ namespace FWO.Middleware.Server.Jobs
             if (demoDataFlags.AnyFlagSet())
             {
                 string description = globalConfig.GetText("sample_data_found_in") + (demoDataFlags.SampleManagementExisting ? globalConfig.GetText("managements") + " " : "") +
-                                                        (demoDataFlags.SampleCredentialExisting ? globalConfig.GetText("import_credential") + " " : "") +
+                                                        (demoDataFlags.SampleCredentialExisting ? globalConfig.GetText("credentials") + " " : "") +
                                                         (demoDataFlags.SampleUserExisting ? globalConfig.GetText("users") + " " : "") +
                                                         (demoDataFlags.SampleTenantExisting ? globalConfig.GetText("tenants") + " " : "") +
                                                         (demoDataFlags.SampleGroupExisting ? globalConfig.GetText("groups") + " " : "") +
@@ -193,7 +193,7 @@ namespace FWO.Middleware.Server.Jobs
         private async Task<DemoDataFlags> CheckDemoDataExisting()
         {
             List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementsDetails);
-            List<ImportCredential> credentials = await apiConnection.SendQueryAsync<List<ImportCredential>>(DeviceQueries.getCredentialsWithoutSecrets);
+            List<Credential> credentials = await apiConnection.SendQueryAsync<List<Credential>>(DeviceQueries.getCredentialsWithoutSecrets);
             List<UiUser> users = await apiConnection.SendQueryAsync<List<UiUser>>(AuthQueries.getUsers);
             List<Tenant> tenants = await apiConnection.SendQueryAsync<List<Tenant>>(AuthQueries.getTenants);
             bool sampleGroupExisting = false;
@@ -447,7 +447,7 @@ namespace FWO.Middleware.Server.Jobs
                 NewInterfaceLinkUrl = interfaceUrl,
                 Reason = reqTask?.Reason ?? ticket.Reason ?? "",
                 UserName = ticket.Requester?.Name ?? "",
-                RequesterName = ticket.Requester?.Name ?? ticket.RequesterDn ?? "",
+                RequesterName = string.IsNullOrWhiteSpace(ticket.RequesterDisplayName) ? ticket.RequesterDn ?? "" : ticket.RequesterDisplayName,
                 RequestDate = ticket.CreationDate.ToString("dd.MM.yyyy")
             };
         }

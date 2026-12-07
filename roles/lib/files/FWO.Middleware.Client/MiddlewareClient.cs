@@ -1,12 +1,21 @@
 using FWO.Api.Client;
 using FWO.Data;
 using FWO.Data.Middleware;
+using FWO.Logging;
 using RestSharp;
 
 namespace FWO.Middleware.Client
 {
     public class MiddlewareClient : RestApiClient, IDisposable
     {
+        /// <summary>
+        /// Response header of the middleware list endpoints telling whether further items follow the returned page.
+        /// </summary>
+        public const string kHasMoreHeader = "X-Has-More";
+
+        // pages read at most for one list, so a server that keeps answering with further pages cannot hold the client
+        internal const int kMaxPagesPerList = 1000;
+
         private bool disposed = false;
 
         /// <summary>
@@ -24,7 +33,7 @@ namespace FWO.Middleware.Client
         public MiddlewareClient(string middlewareServerUri) : base(middlewareServerUri + "api/", checkCertificates: true)
         { }
 
-        public async Task<RestResponse<TokenPair>> AuthenticateUser(AuthenticationTokenGetParameters parameters)
+        public virtual async Task<RestResponse<TokenPair>> AuthenticateUser(AuthenticationTokenGetParameters parameters)
         {
             RestRequest request = new("AuthenticationToken/GetTokenPair", Method.Post);
             request.AddJsonBody(parameters);
@@ -80,7 +89,7 @@ namespace FWO.Middleware.Client
             return await restClient.ExecuteAsync<string>(request);
         }
 
-        public async Task<RestResponse<List<RoleGetReturnParameters>>> GetAllRoles()
+        public virtual async Task<RestResponse<List<RoleGetReturnParameters>>> GetAllRoles()
         {
             RestRequest request = new("Role", Method.Get);
             return await restClient.ExecuteAsync<List<RoleGetReturnParameters>>(request);
@@ -88,23 +97,17 @@ namespace FWO.Middleware.Client
 
         public async Task<RestResponse<List<string>>> GetGroups(GroupGetParameters parameters)
         {
-            RestRequest request = new("Group/Get", Method.Post);
-            request.AddJsonBody(parameters);
-            return await restClient.ExecuteAsync<List<string>>(request);
+            return await ExecutePagedPostAsync<string>("Group/Get", parameters);
         }
 
         public async Task<RestResponse<List<string>>> GetGroupMembers(GroupMemberGetParameters parameters)
         {
-            RestRequest request = new("Group/Members", Method.Post);
-            request.AddJsonBody(parameters);
-            return await restClient.ExecuteAsync<List<string>>(request);
+            return await ExecutePagedPostAsync<string>("Group/Members", parameters);
         }
 
         public async Task<RestResponse<List<string>>> ResolveGroupMembers(GroupResolveParameters parameters)
         {
-            RestRequest request = new("Group/Resolve", Method.Post);
-            request.AddJsonBody(parameters);
-            return await restClient.ExecuteAsync<List<string>>(request);
+            return await ExecutePagedPostAsync<string>("Group/Resolve", parameters);
         }
 
         /// <summary>
@@ -119,29 +122,28 @@ namespace FWO.Middleware.Client
 
         public async Task<RestResponse<List<string>>> GetGroupMemberships(GroupMembershipGetParameters parameters)
         {
-            RestRequest request = new("Group/Memberships", Method.Post);
-            request.AddJsonBody(parameters);
-            return await restClient.ExecuteAsync<List<string>>(request);
+            return await ExecutePagedPostAsync<string>("Group/Memberships", parameters);
         }
 
-        public async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
+        /// <summary>Returns the group dns the authenticated user is a member of, reading all pages.</summary>
+        public virtual async Task<RestResponse<List<string>>> GetOwnGroupMemberships()
         {
-            RestRequest request = new("Group", Method.Get);
-            return await restClient.ExecuteAsync<List<GroupGetReturnParameters>>(request);
+            return await ExecuteAllPagesAsync<string>(offset => BuildPagedGetRequest("Group/OwnMemberships", offset, addEmptyBody: false));
+        }
+
+        public virtual async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
+        {
+            return await ExecuteAllPagesAsync<GroupGetReturnParameters>(offset => BuildPagedGetRequest("Group", offset, addEmptyBody: false));
         }
 
         public async Task<RestResponse<List<UserGetReturnParameters>>> GetUsers()
         {
-            RestRequest request = new("User", Method.Get);
-            request.AddJsonBody(new object());
-            return await restClient.ExecuteAsync<List<UserGetReturnParameters>>(request);
+            return await ExecuteAllPagesAsync<UserGetReturnParameters>(offset => BuildPagedGetRequest("User", offset, addEmptyBody: true));
         }
 
         public async Task<RestResponse<List<LdapUserGetReturnParameters>>> GetLdapUsers(LdapUserGetParameters parameters)
         {
-            RestRequest request = new("User/Get", Method.Post);
-            request.AddJsonBody(parameters);
-            return await restClient.ExecuteAsync<List<LdapUserGetReturnParameters>>(request);
+            return await ExecutePagedPostAsync<LdapUserGetReturnParameters>("User/Get", parameters);
         }
 
         public async Task<RestResponse<int>> AddUser(UserAddParameters parameters)
@@ -230,9 +232,7 @@ namespace FWO.Middleware.Client
 
         public async Task<RestResponse<List<TenantGetReturnParameters>>> GetTenants()
         {
-            RestRequest request = new("Tenant", Method.Get);
-            request.AddJsonBody(new object());
-            return await restClient.ExecuteAsync<List<TenantGetReturnParameters>>(request);
+            return await ExecuteAllPagesAsync<TenantGetReturnParameters>(offset => BuildPagedGetRequest("Tenant", offset, addEmptyBody: true));
         }
 
         public async Task<RestResponse<int>> AddTenant(TenantAddParameters parameters)
@@ -275,6 +275,61 @@ namespace FWO.Middleware.Client
             RestRequest request = new("Workflow/Actions", Method.Post);
             request.AddJsonBody(parameters);
             return await restClient.ExecuteAsync<WorkflowActionResult>(request);
+        }
+
+        /// <summary>
+        /// Checks the access tasks of a stored workflow ticket against the policies of the conditional auto-promote actions
+        /// with the rights of the middleware server, reading every page of the result.
+        /// </summary>
+        /// <param name="ticketId">Database id of the ticket.</param>
+        /// <param name="recheckAll">Checks all access tasks, ignoring stored positive results.</param>
+        /// <returns>The compliance results of the ticket's access tasks; empty if no policy check is configured.</returns>
+        public virtual async Task<RestResponse<List<RequestTaskComplianceResponse>>> CheckRequestTaskCompliance(long ticketId, bool recheckAll)
+        {
+            return await ExecuteAllPagesAsync<RequestTaskComplianceResponse>(offset =>
+            {
+                RequestTaskComplianceParameters parameters = new()
+                {
+                    TicketId = ticketId,
+                    Options = new() { RecheckAll = recheckAll, Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Workflow/RequestTaskCompliance", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
+        /// Resolves the zones of the designated zone matrix that address blocks lie in, with the rights of the middleware
+        /// server, reading every page of the result.
+        /// </summary>
+        /// <param name="addresses">Address blocks, at most <see cref="ResolveAddressZonesParameters.kMaxAddresses"/>.</param>
+        /// <returns>One entry per address block and zone; the address index refers to the position in <paramref name="addresses"/>.</returns>
+        public virtual async Task<RestResponse<List<AddressZoneResponse>>> ResolveAddressZones(List<ResolveAddressZonesAddress> addresses)
+        {
+            return await ExecuteAllPagesAsync<AddressZoneResponse>(offset =>
+            {
+                ResolveAddressZonesParameters parameters = new()
+                {
+                    Addresses = addresses,
+                    Options = new() { Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Compliance/designatedZoneMatrix/resolveAddressZones", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
+        /// Resolves the target managements of an object task with the rights of the middleware server.
+        /// </summary>
+        /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>
+        /// <returns>The REST response containing the target managements.</returns>
+        public virtual async Task<RestResponse<ImplTaskTargetResult>> GetImplTaskTargets(ImplTaskTargetParameters parameters)
+        {
+            RestRequest request = new("workflow/getImplTaskTargets", Method.Post);
+            request.AddJsonBody(parameters);
+            return await restClient.ExecuteAsync<ImplTaskTargetResult>(request);
         }
 
         /// <summary>
@@ -348,13 +403,13 @@ namespace FWO.Middleware.Client
             return await restClient.ExecuteAsync<bool>(request);
         }
 
-        public async Task<RestResponse<ComplianceCheckStartResult>> StartComplianceCheck()
+        public virtual async Task<RestResponse<ComplianceCheckStartResult>> StartComplianceCheck()
         {
             RestRequest request = new("Compliance/ComplianceCheck/Start", Method.Post);
             return await restClient.ExecuteAsync<ComplianceCheckStartResult>(request);
         }
 
-        public async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
+        public virtual async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
         {
             RestRequest request = new($"Compliance/ComplianceCheck/Status/{jobId}", Method.Get);
             return await restClient.ExecuteAsync<ComplianceCheckJobStatus>(request);
@@ -382,6 +437,133 @@ namespace FWO.Middleware.Client
             RestRequest request = new("AuthenticationToken/Revoke", Method.Post);
             request.AddJsonBody(parameters);
             return await restClient.ExecuteAsync(request);
+        }
+
+        /// <summary>
+        /// Checks whether the session of the authenticated caller is still live, i.e. whether its refresh token has
+        /// neither expired nor been revoked.
+        /// </summary>
+        /// <param name="parameters">Refresh token of the session.</param>
+        /// <returns>True if the session is live, false if it has ended.</returns>
+        public virtual async Task<RestResponse<bool>> CheckSession(SessionCheckParameters parameters)
+        {
+            RestRequest request = new("AuthenticationToken/CheckSession", Method.Post);
+            request.AddJsonBody(parameters);
+            return await restClient.ExecuteAsync<bool>(request);
+        }
+
+        /// <summary>
+        /// Posts a paged list request. Without a limit and offset of the caller every page is read, so the caller
+        /// receives the complete list as before the middleware paged its lists; otherwise only the requested page.
+        /// </summary>
+        /// <param name="resource">Resource of the list endpoint.</param>
+        /// <param name="parameters">Request body carrying the paging keys.</param>
+        /// <returns>The response holding the items of every read page.</returns>
+        private async Task<RestResponse<List<T>>> ExecutePagedPostAsync<T>(string resource, PagingParameters parameters)
+        {
+            if (parameters.Limit != null || parameters.Offset != null)
+            {
+                RestRequest request = new(resource, Method.Post);
+                request.AddJsonBody(parameters);
+                return await restClient.ExecuteAsync<List<T>>(request);
+            }
+
+            try
+            {
+                return await ExecuteAllPagesAsync<T>(offset =>
+                {
+                    parameters.Offset = offset == 0 ? null : offset;
+                    RestRequest request = new(resource, Method.Post);
+                    request.AddJsonBody(parameters);
+                    return request;
+                });
+            }
+            finally
+            {
+                parameters.Offset = null;
+            }
+        }
+
+        /// <summary>
+        /// Builds the request of one page of a paged list read by GET.
+        /// </summary>
+        /// <param name="resource">Resource of the list endpoint.</param>
+        /// <param name="offset">Number of items to skip.</param>
+        /// <param name="addEmptyBody">True to send an empty JSON body as the endpoint expects.</param>
+        private static RestRequest BuildPagedGetRequest(string resource, int offset, bool addEmptyBody)
+        {
+            RestRequest request = new(resource, Method.Get);
+            if (offset > 0)
+            {
+                request.AddQueryParameter("offset", offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (addEmptyBody)
+            {
+                request.AddJsonBody(new object());
+            }
+            return request;
+        }
+
+        /// <summary>
+        /// Reads the pages of a list one after the other while the <see cref="kHasMoreHeader"/> response header
+        /// announces further items, at most <see cref="kMaxPagesPerList"/> pages.
+        /// </summary>
+        /// <param name="buildPageRequest">Builds the request of the page starting at the given offset.</param>
+        /// <returns>The response of the last read page holding the items of every read page, the first
+        /// unsuccessful response, or an error response without items if further pages follow the last readable one.</returns>
+        private async Task<RestResponse<List<T>>> ExecuteAllPagesAsync<T>(Func<int, RestRequest> buildPageRequest)
+        {
+            List<T> allItems = [];
+            int offset = 0;
+            RestResponse<List<T>> response;
+            int pageCount = 0;
+            do
+            {
+                response = await restClient.ExecuteAsync<List<T>>(buildPageRequest(offset));
+                if (!response.IsSuccessful || response.Data == null)
+                {
+                    return response;
+                }
+                allItems.AddRange(response.Data);
+                offset += response.Data.Count;
+                pageCount++;
+            }
+            while (HasMorePages(response) && response.Data.Count > 0 && pageCount < kMaxPagesPerList);
+
+            if (pageCount >= kMaxPagesPerList && HasMorePages(response) && response.Data.Count > 0)
+            {
+                return MarkAsIncomplete(response, offset);
+            }
+            response.Data = allItems;
+            return response;
+        }
+
+        /// <summary>
+        /// Turns the response of the last readable page into an error, so a caller cannot take the read items for
+        /// the complete list.
+        /// </summary>
+        /// <param name="response">Response of the last read page, announcing further items.</param>
+        /// <param name="readItemCount">Number of items read before the page limit was reached.</param>
+        /// <returns>The response without items, marked as failed.</returns>
+        private static RestResponse<List<T>> MarkAsIncomplete<T>(RestResponse<List<T>> response, int readItemCount)
+        {
+            string resource = response.Request?.Resource ?? "";
+            string message = $"List {resource} has more than {readItemCount} items in {kMaxPagesPerList} pages; it is not returned incomplete.";
+            Log.WriteWarning("Middleware Client", message);
+            response.Data = null;
+            response.ResponseStatus = ResponseStatus.Error;
+            response.ErrorMessage = message;
+            return response;
+        }
+
+        /// <summary>
+        /// Tells whether the response announces further items through the <see cref="kHasMoreHeader"/> header.
+        /// </summary>
+        internal static bool HasMorePages(RestResponse response)
+        {
+            HeaderParameter? hasMoreHeader = response.Headers?.FirstOrDefault(header =>
+                string.Equals(header.Name, kHasMoreHeader, StringComparison.OrdinalIgnoreCase));
+            return string.Equals(hasMoreHeader?.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
         }
 
         protected virtual void Dispose(bool disposing)

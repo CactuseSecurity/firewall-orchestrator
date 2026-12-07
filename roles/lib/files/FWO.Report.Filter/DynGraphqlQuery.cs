@@ -11,7 +11,7 @@ using FWO.Basics;
 
 namespace FWO.Report.Filter
 {
-    public class DynGraphqlQuery(string rawInput)
+    public partial class DynGraphqlQuery(string rawInput)
     {
         public string RawFilter { get; private set; } = rawInput;
         public int parameterCounter { get; set; } = 0;
@@ -214,116 +214,6 @@ namespace FWO.Report.Filter
                 }}";
         }
 
-
-        private static string changelogObjectsBlock = @"
-            changelog_objects: changelog_objects(
-                where: {
-                  change_type_id: { _eq: 3 }
-                  security_relevant: { _eq: true }
-                  control_id: { _eq: $import_id_new }
-                },
-                order_by: { control_id: asc }
-              )
-            @include(if: $include_objects_in_changes_report) {
-                import: import_control { time: stop_time }
-                change_action
-                old: objectByOldObjId {
-                    ...networkObjectDetailsChangesOld
-                }
-                new: object {
-                    ...networkObjectDetailsChangesNew
-                }
-            }
-            changelog_services: changelog_services(
-                where: {
-                  change_type_id: { _eq: 3 }
-                  security_relevant: { _eq: true }
-                  control_id: { _eq: $import_id_new }
-                },
-                order_by: { control_id: asc }
-              )
-            @include(if: $include_objects_in_changes_report) {
-                import: import_control { time: stop_time }
-                change_action
-                old: serviceByOldSvcId {
-                    ...networkServiceDetailsChangesOld
-                }
-                new: service {
-                    ...networkServiceDetailsChangesNew
-                }
-            }
-            changelog_users: changelog_users(
-                where: {
-                  change_type_id: { _eq: 3 }
-                  security_relevant: { _eq: true }
-                  control_id: { _eq: $import_id_new }
-                },
-                order_by: { control_id: asc }
-              )
-            @include(if: $include_objects_in_changes_report) {
-                import: import_control { time: stop_time }
-                change_action
-                old: usrByOldUserId {
-                    ...userDetailsChangesOld
-                }
-                new: usr {
-                    ...userDetailsChangesNew
-                }
-            }
-            ";
-
-        private static string ConstructChangesQuery(DynGraphqlQuery query, string paramString, ReportTemplate filter)
-        {
-            return $@"
-                    {(filter.Detailed ? RuleQueries.ruleDetailsForChangeReportFragments : RuleQueries.ruleOverviewForChangeReportFragments)}
-                query changeReport({paramString}){{
-                    management(where: {{
-                            hide_in_gui: {{_eq: false }}
-                            stm_dev_typ: {{dev_typ_is_multi_mgmt: {{_eq: false}}, is_pure_routing_device: {{_eq: false}} }}
-                            mgm_id: {{_in: $mgmId }}
-                        }} order_by: {{mgm_name: asc}})
-                    {{
-                        id: mgm_id
-                        name: mgm_name
-        		        import_controls {{
-                            control_id
-                            start_time
-                            stop_time
-                            successful_import
-                            import_errors
-                        }}
-                        devices {{
-                            id: dev_id
-                            name: dev_name
-                        }}
-                        changelog_rules: {query.OpenChangeLogRulesTable}
-                                    {limitOffsetString}
-                                    where: {{
-                                        _or:[
-                                                {{_and: [{{change_action:{{_eq:""I""}}}}, {{rule: {{access_rule:{{_eq:true}}}}}}]}},
-                                                {{_and: [{{change_action:{{_eq:""D""}}}}, {{ruleByOldRuleId: {{access_rule:{{_eq:true}}}}}}]}},
-                                                {{_and: [{{change_action:{{_eq:""C""}}}}, {{rule: {{access_rule:{{_eq:true}}}}}}, {{ruleByOldRuleId: {{access_rule:{{_eq:true}}}}}}]}}
-                                            ]
-                                            {query.RuleWhereStatement}
-                                    }}
-                                    order_by: {{ control_id: asc }}
-                                )
-                            {{
-                            import: import_control {{ time: stop_time }}
-                            change_action
-                            old: ruleByOldRuleId {{
-                                    ...{(filter.Detailed ? "ruleDetailsChangesOld" : "ruleOverviewChangesOld")}
-
-                            }}
-                            new: rule {{
-                                    ...{(filter.Detailed ? "ruleDetailsChangesNew" : "ruleOverviewChangesNew")}
-                            }}
-                        }}
-                        {changelogObjectsBlock}
-                    }}
-                }}";
-        }
-
         private static string ConstructNatRulesQuery(DynGraphqlQuery query, string paramString, ReportTemplate filter)
         {
             return $@"
@@ -453,7 +343,8 @@ namespace FWO.Report.Filter
                 case ReportType.Changes:
                 case ReportType.ResolvedChanges:
                 case ReportType.ResolvedChangesTech:
-                    query.FullQuery = Queries.Compact(ConstructChangesQuery(query, paramString, filter));
+                case ReportType.NatChanges:
+                    query.FullQuery = Queries.Compact(ChangesReportQueryBuilder.ConstructChangesQuery(query, paramString, filter));
                     break;
 
                 case ReportType.TicketReport:
@@ -794,6 +685,7 @@ namespace FWO.Report.Filter
                     case ReportType.Changes:
                     case ReportType.ResolvedChanges:
                     case ReportType.ResolvedChangesTech:
+                    case ReportType.NatChanges:
                         query.QueryParameters.Add("$import_id_old: bigint ");
                         query.QueryParameters.Add("$import_id_new: bigint ");
                         query.QueryParameters.Add("$include_objects_in_changes_report: Boolean! ");
@@ -826,86 +718,91 @@ namespace FWO.Report.Filter
             }
         }
 
+        /// <summary>
+        /// Resolves the report time filter to a start and stop string relative to the current local time.
+        /// </summary>
+        /// <param name="timeFilter">The time filter holding range type, shortcut, interval or fixed dates.</param>
+        /// <returns>Start and stop of the time range, formatted for use as GraphQL query variables.</returns>
         public static (string, string) ResolveTimeRange(TimeFilter timeFilter)
         {
-            string start;
-            string stop;
-            DateTime startOfCurrentYear = new(DateTime.Now.Year, 1, 1);
-            DateTime startOfCurrentMonth = new(DateTime.Now.Year, DateTime.Now.Month, 1);
-            DateTime startOfCurrentWeek = DateTime.Now.AddDays(-(int)DateTime.Now.DayOfWeek);
+            return ResolveTimeRange(timeFilter, DateTime.Now);
+        }
 
-            switch (timeFilter.TimeRangeType)
+        /// <summary>
+        /// Resolves the report time filter to a start and stop string. Shortcuts ("this month", "last week", ...)
+        /// and intervals refer to <paramref name="referenceTime"/>.
+        /// </summary>
+        /// <param name="timeFilter">The time filter holding range type, shortcut, interval or fixed dates.</param>
+        /// <param name="referenceTime">The point in time that shortcuts and intervals are resolved against.</param>
+        /// <returns>Start and stop of the time range, formatted for use as GraphQL query variables.</returns>
+        public static (string, string) ResolveTimeRange(TimeFilter timeFilter, DateTime referenceTime)
+        {
+            return timeFilter.TimeRangeType switch
             {
-                case TimeRangeType.Shortcut:
-                    switch (timeFilter.TimeRangeShortcut)
-                    {
-                        case "this year":
-                            start = startOfCurrentYear.ToString(dateFormat);
-                            stop = startOfCurrentYear.AddYears(1).ToString(dateFormat);
-                            break;
-                        case "last year":
-                            start = startOfCurrentYear.AddYears(-1).ToString(dateFormat);
-                            stop = startOfCurrentYear.ToString(dateFormat);
-                            break;
-                        case "this month":
-                            start = startOfCurrentMonth.ToString(dateFormat);
-                            stop = startOfCurrentMonth.AddMonths(1).ToString(dateFormat);
-                            break;
-                        case "last month":
-                            start = startOfCurrentMonth.AddMonths(-1).ToString(dateFormat);
-                            stop = startOfCurrentMonth.ToString(dateFormat);
-                            break;
-                        case "this week":
-                            start = startOfCurrentWeek.ToString(dateFormat);
-                            stop = DateTime.Now.AddDays(1).ToString(dateFormat);
-                            break;
-                        case "last week":
-                            start = startOfCurrentWeek.AddDays(-GlobalConst.kDaysPerWeek).ToString(dateFormat);
-                            stop = startOfCurrentWeek.ToString(dateFormat);
-                            break;
-                        case "today":
-                            start = DateTime.Now.ToString(dateFormat);
-                            stop = DateTime.Now.AddDays(1).ToString(dateFormat);
-                            break;
-                        case "yesterday":
-                            start = DateTime.Now.AddDays(-1).ToString(dateFormat);
-                            stop = DateTime.Now.ToString(dateFormat);
-                            break;
-                        default:
-                            throw new NotSupportedException($"Error: wrong time range format:" + timeFilter.TimeRangeShortcut);
-                    }
-                    break;
+                TimeRangeType.Shortcut => ResolveShortcutRange(timeFilter.TimeRangeShortcut, referenceTime),
+                TimeRangeType.Interval => ResolveIntervalRange(timeFilter, referenceTime),
+                TimeRangeType.Fixeddates => ResolveFixedDatesRange(timeFilter),
+                _ => throw new NotSupportedException($"Found unexpected TimeRangeType")
+            };
+        }
 
-                case TimeRangeType.Interval:
-                    // Relative time window: compute start by subtracting the configured offset from "now".
-                    start = timeFilter.Interval switch
-                    {
-                        // Offset is the number of units (days/weeks/months/years) to subtract from "now".
-                        SchedulerInterval.Days => DateTime.Now.AddDays(-timeFilter.Offset).ToString(fullTimeFormat),
-                        SchedulerInterval.Weeks => DateTime.Now.AddDays(-GlobalConst.kDaysPerWeek * timeFilter.Offset).ToString(fullTimeFormat),
-                        SchedulerInterval.Months => DateTime.Now.AddMonths(-timeFilter.Offset).ToString(fullTimeFormat),
-                        SchedulerInterval.Years => DateTime.Now.AddYears(-timeFilter.Offset).ToString(fullTimeFormat),
-                        _ => throw new NotSupportedException($"Error: wrong time interval format:" + timeFilter.Interval.ToString()),
-                    };
-                    // End of the interval is "now".
-                    stop = DateTime.Now.ToString(fullTimeFormat);
-                    break;
+        /// <summary>
+        /// Resolves a named time range shortcut to whole days relative to the reference time.
+        /// </summary>
+        /// <param name="shortcut">One of <see cref="TimeRangeShortcuts.Ranges"/>.</param>
+        /// <param name="referenceTime">The point in time the shortcut is resolved against.</param>
+        /// <returns>Start (inclusive) and stop (exclusive) date.</returns>
+        private static (string, string) ResolveShortcutRange(string shortcut, DateTime referenceTime)
+        {
+            DateTime startOfCurrentYear = new(referenceTime.Year, 1, 1, 0, 0, 0, referenceTime.Kind);
+            DateTime startOfCurrentMonth = new(referenceTime.Year, referenceTime.Month, 1, 0, 0, 0, referenceTime.Kind);
+            DateTime startOfCurrentWeek = referenceTime.AddDays(-(int)referenceTime.DayOfWeek);
+            DateTime tomorrow = referenceTime.AddDays(1);
 
-                case TimeRangeType.Fixeddates:
-                    if (timeFilter.OpenStart)
-                        start = DateTime.MinValue.ToString(fullTimeFormat);
-                    else
-                        start = timeFilter.StartTime.ToString(fullTimeFormat);
-                    if (timeFilter.OpenEnd)
-                        stop = DateTime.MaxValue.ToString(fullTimeFormat);
-                    else
-                        stop = timeFilter.EndTime.ToString(fullTimeFormat);
-                    break;
+            return shortcut switch
+            {
+                "this year" => (startOfCurrentYear.ToString(dateFormat), startOfCurrentYear.AddYears(1).ToString(dateFormat)),
+                "last year" => (startOfCurrentYear.AddYears(-1).ToString(dateFormat), startOfCurrentYear.ToString(dateFormat)),
+                "this month" => (startOfCurrentMonth.ToString(dateFormat), startOfCurrentMonth.AddMonths(1).ToString(dateFormat)),
+                "last month" => (startOfCurrentMonth.AddMonths(-1).ToString(dateFormat), startOfCurrentMonth.ToString(dateFormat)),
+                "this week" => (startOfCurrentWeek.ToString(dateFormat), tomorrow.ToString(dateFormat)),
+                "last week" => (startOfCurrentWeek.AddDays(-GlobalConst.kDaysPerWeek).ToString(dateFormat), startOfCurrentWeek.ToString(dateFormat)),
+                "today" => (referenceTime.ToString(dateFormat), tomorrow.ToString(dateFormat)),
+                "yesterday" => (referenceTime.AddDays(-1).ToString(dateFormat), referenceTime.ToString(dateFormat)),
+                _ => throw new NotSupportedException($"Error: wrong time range format:" + shortcut)
+            };
+        }
 
-                default:
-                    throw new NotSupportedException($"Found unexpected TimeRangeType");
-            }
-            return (start, stop);
+        /// <summary>
+        /// Resolves a relative time window that ends at the reference time and starts the configured
+        /// number of interval units (days/weeks/months/years) before it.
+        /// </summary>
+        /// <param name="timeFilter">The time filter holding interval and offset.</param>
+        /// <param name="referenceTime">The end of the time window.</param>
+        /// <returns>Start and stop timestamp.</returns>
+        private static (string, string) ResolveIntervalRange(TimeFilter timeFilter, DateTime referenceTime)
+        {
+            DateTime start = timeFilter.Interval switch
+            {
+                SchedulerInterval.Days => referenceTime.AddDays(-timeFilter.Offset),
+                SchedulerInterval.Weeks => referenceTime.AddDays(-GlobalConst.kDaysPerWeek * timeFilter.Offset),
+                SchedulerInterval.Months => referenceTime.AddMonths(-timeFilter.Offset),
+                SchedulerInterval.Years => referenceTime.AddYears(-timeFilter.Offset),
+                _ => throw new NotSupportedException($"Error: wrong time interval format:" + timeFilter.Interval.ToString()),
+            };
+            return (start.ToString(fullTimeFormat), referenceTime.ToString(fullTimeFormat));
+        }
+
+        /// <summary>
+        /// Resolves fixed start and end dates; an open start or end is mapped to the minimum or maximum date.
+        /// </summary>
+        /// <param name="timeFilter">The time filter holding the fixed dates.</param>
+        /// <returns>Start and stop timestamp.</returns>
+        private static (string, string) ResolveFixedDatesRange(TimeFilter timeFilter)
+        {
+            DateTime start = timeFilter.OpenStart ? DateTime.MinValue : timeFilter.StartTime;
+            DateTime stop = timeFilter.OpenEnd ? DateTime.MaxValue : timeFilter.EndTime;
+            return (start.ToString(fullTimeFormat), stop.ToString(fullTimeFormat));
         }
 
         private static void SetRecertFilter(ref DynGraphqlQuery query, RecertFilter? recertFilter)
@@ -1030,13 +927,31 @@ namespace FWO.Report.Filter
             if (filter.ReportParams.TenantFilter.IsActive)
             {
                 int tenant_id = filter.ReportParams.TenantFilter.TenantId;
-                query.FullQuery = Regex.Replace(query.FullQuery, @"\srules\s*\(", $" rules: get_rules_for_tenant(args: {{tenant: {tenant_id}}}, ");
-                query.FullQuery = Regex.Replace(query.FullQuery, @"changelog_rules\s*\(", $" changelog_rules: get_changelog_rules_for_tenant(args: {{tenant: {tenant_id}}}, ");
-                query.FullQuery = Regex.Replace(query.FullQuery, @"rule_froms\s*\(", $"rule_froms: get_rule_froms_for_tenant(args: {{tenant: {tenant_id}}}");
-                query.FullQuery = Regex.Replace(query.FullQuery, @"rule_froms\s*{", $"rule_froms: get_rule_froms_for_tenant(args: {{tenant: {tenant_id}}}) {{");
-                query.FullQuery = Regex.Replace(query.FullQuery, @"rule_tos\s*\(", $"rule_tos: get_rule_tos_for_tenant(args: {{tenant: {tenant_id}}}");
-                query.FullQuery = Regex.Replace(query.FullQuery, @"rule_tos\s*{", $"rule_tos: get_rule_tos_for_tenant(args: {{tenant: {tenant_id}}}) {{");
+                query.FullQuery = RulesArgsRegex().Replace(query.FullQuery, $" rules: get_rules_for_tenant(args: {{tenant: {tenant_id}}}, ");
+                query.FullQuery = ChangelogRulesArgsRegex().Replace(query.FullQuery, $" changelog_rules: get_changelog_rules_for_tenant(args: {{tenant: {tenant_id}}}, ");
+                query.FullQuery = RuleFromsArgsRegex().Replace(query.FullQuery, $"rule_froms: get_rule_froms_for_tenant(args: {{tenant: {tenant_id}}}");
+                query.FullQuery = RuleFromsSelectionRegex().Replace(query.FullQuery, $"rule_froms: get_rule_froms_for_tenant(args: {{tenant: {tenant_id}}}) {{");
+                query.FullQuery = RuleTosArgsRegex().Replace(query.FullQuery, $"rule_tos: get_rule_tos_for_tenant(args: {{tenant: {tenant_id}}}");
+                query.FullQuery = RuleTosSelectionRegex().Replace(query.FullQuery, $"rule_tos: get_rule_tos_for_tenant(args: {{tenant: {tenant_id}}}) {{");
             }
         }
+
+        [GeneratedRegex(@"\srules\s*\(")]
+        private static partial Regex RulesArgsRegex();
+
+        [GeneratedRegex(@"changelog_rules\s*\(")]
+        private static partial Regex ChangelogRulesArgsRegex();
+
+        [GeneratedRegex(@"rule_froms\s*\(")]
+        private static partial Regex RuleFromsArgsRegex();
+
+        [GeneratedRegex(@"rule_froms\s*{")]
+        private static partial Regex RuleFromsSelectionRegex();
+
+        [GeneratedRegex(@"rule_tos\s*\(")]
+        private static partial Regex RuleTosArgsRegex();
+
+        [GeneratedRegex(@"rule_tos\s*{")]
+        private static partial Regex RuleTosSelectionRegex();
     }
 }

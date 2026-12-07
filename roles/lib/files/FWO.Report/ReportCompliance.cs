@@ -5,11 +5,13 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report.Data.ViewData;
 using FWO.Report.Filter;
 using FWO.Ui.Display;
 using System.Collections.Generic;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -18,6 +20,7 @@ namespace FWO.Report
 {
     public class ReportCompliance : ReportBase
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
 
         #region Properties
 
@@ -48,7 +51,16 @@ namespace FWO.Report
         private char _separator;
         private int _maxCellSize;
         private readonly int _maxPrintedViolations;
-        private readonly List<int> _relevanteManagementIDs = new();
+        private readonly List<int> _relevanteManagementIDs = [];
+
+        /// <summary>
+        /// Columns that hold rendered html, whose encoded text is decoded for the csv export.
+        /// All other columns hold plain values and are exported as they are.
+        /// </summary>
+        private static readonly HashSet<string> CsvHtmlColumns = new(StringComparer.Ordinal)
+        {
+            "Source", "SourceShort", "Destination", "DestinationShort", "Services", "ServicesShort", "ViolationDetails"
+        };
 
         #endregion
 
@@ -143,7 +155,7 @@ namespace FWO.Report
 
         public override string ExportToJson()
         {
-            return JsonSerializer.Serialize(ReportData.RuleViewData, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(ReportData.RuleViewData, kIndentedJsonSerializerOptions);
         }
 
         public override string ExportToCsv()
@@ -207,7 +219,7 @@ namespace FWO.Report
 
         #region Methods - Public
 
-        public async Task<List<T>[]?> GetDataParallelized<T>(int rulesCount, int elementsPerFetch, ApiConnection apiConnection, CancellationToken ct, string query)
+        public async Task<List<T>[]?> GetDataParallelized<T>(int rulesCount, int elementsPerFetch, ApiConnection apiConnection, string query, CancellationToken ct)
         {
             return await GetDataParallelized<T>(
                 rulesCount,
@@ -246,7 +258,7 @@ namespace FWO.Report
 
         public async Task<List<Rule>> ProcessChunksParallelized(List<Rule>[] chunks, CancellationToken ct)
         {
-            List<Task<(List<Rule> processed, List<RuleViewData> viewData)>> tasks = new();
+            List<Task<(List<Rule> processed, List<RuleViewData> viewData)>> tasks = [];
 
             foreach (List<Rule> chunk in chunks)
             {
@@ -302,7 +314,7 @@ namespace FWO.Report
 
             List<Management>? managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
 
-            Log.TryWriteLog(LogType.Debug, "Compliance Report", $"Fetched info for {managements?.Count() ?? 0} managements.", DebugConfig.ExtendedLogReportGeneration);
+            Log.TryWriteLog(LogType.Debug, "Compliance Report", $"Fetched info for {managements?.Count ?? 0} managements.", DebugConfig.ExtendedLogReportGeneration);
 
             if (managements != null)
             {
@@ -312,7 +324,7 @@ namespace FWO.Report
                     .Where(m => ManagementScope.Count == 0 || ManagementScope.Contains(m.Id))
                     .ToList();
 
-                _devices = new();
+                _devices = [];
 
                 foreach (var management in Managements)
                 {
@@ -369,8 +381,8 @@ namespace FWO.Report
                 rulesCount,
                 elementsPerFetch,
                 apiConnection,
-                ct,
-                RuleQueries.getRulesWithCurrentViolationsByChunk);
+                RuleQueries.getRulesWithCurrentViolationsByChunk,
+                ct);
         }
 
         /// <summary>
@@ -433,7 +445,7 @@ namespace FWO.Report
             ]);
         }
 
-        private Task GatherEmptyGroups(NetworkLocation[] networkLocations, List<NetworkLocation> resolvedNetworkLocations)
+        private static Task GatherEmptyGroups(NetworkLocation[] networkLocations, List<NetworkLocation> resolvedNetworkLocations)
         {
             foreach (NetworkLocation networkLocation in networkLocations)
             {
@@ -469,7 +481,7 @@ namespace FWO.Report
 
         protected virtual Dictionary<string, object> CreateQueryVariables(int offset, int limit, string query)
         {
-            Dictionary<string, object> queryVariables = new();
+            Dictionary<string, object> queryVariables = [];
 
             if (query.Contains(QueryVar.ImportIdStart))
             {
@@ -542,7 +554,7 @@ namespace FWO.Report
                         violationDetails = formatter(violation);
                     }
 
-                    rule.ViolationDetails += violationDetails;
+                    rule.ViolationDetails += HtmlOutputEncoder.EncodeText(violationDetails);
                     addedViolationDetails++;
                 }
             }
@@ -642,7 +654,9 @@ namespace FWO.Report
                 return "";
             });
 
-            return string.Join(_separator, values.Select(value => $"\"{value}\""));
+            // Quotes inside a value are doubled, so that a value cannot end its cell and start a new one, and
+            // values that a spreadsheet would read as a formula are neutralised.
+            return string.Join(_separator, values.Select(CsvOutputEncoder.EncodeCell));
         }
 
         private string TransformHtmlToCsv(string propertyName, string htmlInput)
@@ -663,6 +677,11 @@ namespace FWO.Report
                     .Replace("\r\n", " | ")
                     .Replace("\n", " | ")
                     .Replace("<br>", " | ");
+
+            if (CsvHtmlColumns.Contains(propertyName))
+            {
+                htmlInput = WebUtility.HtmlDecode(htmlInput);
+            }
 
             if (htmlInput.Length > _maxCellSize)
             {

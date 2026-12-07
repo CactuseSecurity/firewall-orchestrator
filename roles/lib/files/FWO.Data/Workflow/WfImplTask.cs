@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FWO.Data.RulePositioning;
 using Newtonsoft.Json;
 
 namespace FWO.Data.Workflow
@@ -14,6 +15,13 @@ namespace FWO.Data.Workflow
         [JsonProperty("device_id"), JsonPropertyName("device_id")]
         public int? DeviceId { get; set; }
 
+        /// <summary>
+        /// Management the task is implemented on. For non-gateway tasks, null means the management of the request
+        /// task. For gateway-bound tasks, the management is derived from the gateway and a stored value must match it.
+        /// </summary>
+        [JsonProperty("mgm_id"), JsonPropertyName("mgm_id")]
+        public int? ManagementId { get; set; }
+
         [JsonProperty("implementation_action"), JsonPropertyName("implementation_action")]
         public string ImplAction { get; set; } = RequestAction.create.ToString();
 
@@ -23,9 +31,18 @@ namespace FWO.Data.Workflow
         [JsonProperty("comments"), JsonPropertyName("comments")]
         public List<WfCommentDataHelper> Comments { get; set; } = [];
 
+        [JsonProperty("rule_position"), JsonPropertyName("rule_position")]
+        public RulePosition? RulePosition { get; set; }
+
 
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
+
+        /// <summary>
+        /// Uids of the firewall rules found in the imported data as implementation of this task, shown in the review phase.
+        /// Not filled yet: the identification of the implemented rules is still to be defined.
+        /// </summary>
+        public List<string> ImplementedRuleUids { get; set; } = [];
 
 
         public WfImplTask()
@@ -37,10 +54,13 @@ namespace FWO.Data.Workflow
             ReqTaskId = implTask.ReqTaskId;
             ImplAction = implTask.ImplAction;
             DeviceId = implTask.DeviceId;
+            ManagementId = implTask.ManagementId;
             ImplElements = implTask.ImplElements;
             Comments = implTask.Comments;
+            RulePosition = implTask.RulePosition?.DeepCopy();
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
+            ImplementedRuleUids = implTask.ImplementedRuleUids;
         }
 
 
@@ -50,7 +70,7 @@ namespace FWO.Data.Workflow
             Title = reqtask.Title;
             ReqTaskId = reqtask.Id;
             TaskNumber = 0;
-            StateId = 0;
+            StateId = reqtask.StateId;
             TaskType = reqtask.TaskType;
             ImplAction = reqtask.RequestAction;
             RuleAction = reqtask.RuleAction;
@@ -70,11 +90,11 @@ namespace FWO.Data.Workflow
             TicketId = reqtask.TicketId;
             if (reqtask.Elements != null && reqtask.Elements.Count > 0)
             {
-                if (reqtask.TaskType == WfTaskType.rule_delete.ToString())
+                if (reqtask.TaskType == WfTaskType.rule_delete.ToString() || reqtask.TaskType == WfTaskType.rule_modify.ToString())
                 {
-                    DeviceId = reqtask.Elements[0].DeviceId;
+                    DeviceId = reqtask.Elements.FirstOrDefault(element => element.Field == ElemFieldType.rule.ToString())?.DeviceId;
                 }
-                ImplElements = new List<WfImplElement>();
+                ImplElements = [];
                 foreach (WfReqElement element in reqtask.Elements)
                 {
                     ImplElements.Add(new WfImplElement(element));
@@ -145,6 +165,10 @@ namespace FWO.Data.Workflow
             }
             return elements;
         }
+
+        /// <summary>The distinct, non-empty uids of the existing rules the task names, in the order of its elements.</summary>
+        public List<string> GetRuleUids() =>
+            [.. GetRuleElements().Select(rule => rule.RuleUid).Where(uid => !string.IsNullOrWhiteSpace(uid)).Distinct()];
 
         public List<NwRuleElement> GetRuleElements()
         {

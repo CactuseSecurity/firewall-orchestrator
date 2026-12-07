@@ -47,7 +47,7 @@ namespace FWO.Data.Modelling
                 valueToInsert = FillFixedIfNecessary(valueToInsert, "?");
                 if (IdString.Length >= NamingConvention.FixedPartLength)
                 {
-                    IdString = valueToInsert + IdString.Substring(NamingConvention.FixedPartLength);
+                    IdString = string.Concat(valueToInsert, IdString.AsSpan(NamingConvention.FixedPartLength));
                 }
                 else
                 {
@@ -60,14 +60,18 @@ namespace FWO.Data.Modelling
         {
             get
             {
-                return NamingConvention.UseAppPart ? (AppPartExisting() ? IdString.Substring(NamingConvention.FixedPartLength, AppPartEnd() - NamingConvention.FixedPartLength + 1) : "") : "";
+                if (!NamingConvention.UseAppPart || !AppPartExisting())
+                {
+                    return "";
+                }
+                return IdString.Substring(NamingConvention.FixedPartLength, AppPartEnd() - NamingConvention.FixedPartLength + 1);
             }
             set
             {
                 if (NamingConvention.UseAppPart)
                 {
                     IdString = FillFixedIfNecessary(IdString);
-                    IdString = IdString.Substring(0, NamingConvention.FixedPartLength) + value + FreePart;
+                    IdString = string.Concat(IdString.AsSpan(0, NamingConvention.FixedPartLength), value, FreePart);
                 }
             }
         }
@@ -135,7 +139,7 @@ namespace FWO.Data.Modelling
                 int insertIndex = AppPartExisting() ? AppPartEnd() + 1 : NamingConvention.FixedPartLength;
                 if (insertIndex >= 0 && insertIndex <= IdString.Length)
                 {
-                    IdString = IdString.Substring(0, insertIndex) + value;
+                    IdString = string.Concat(IdString.AsSpan(0, insertIndex), value);
                 }
                 else
                 {
@@ -146,17 +150,33 @@ namespace FWO.Data.Modelling
 
         public void SetAppPartFromExtId(string extAppId)
         {
-            string zoneType = extAppId.StartsWith("APP") ? "0" : (extAppId.StartsWith("COM") ? "1" : "?");
+            string zoneType = GetZoneType(extAppId);
             int idx = extAppId.IndexOf(separator);
-            string appNumber = idx > 0 ? extAppId.Substring(idx + 1, extAppId.Length - idx - 1) : "";
+            string appNumber = idx > 0 ? extAppId.Substring(idx + 1) : "";
             AppPart = zoneType + appNumber + separator;
+        }
+
+        /// <summary>
+        /// Derives the zone type digit from the prefix of an external app id: "0" for APP, "1" for COM, "?" otherwise.
+        /// </summary>
+        private static string GetZoneType(string extAppId)
+        {
+            if (extAppId.StartsWith("APP"))
+            {
+                return "0";
+            }
+            if (extAppId.StartsWith("COM"))
+            {
+                return "1";
+            }
+            return "?";
         }
 
         public void SetAppPartFromExtIdAZ(string extAppId)
         {
-            string zoneType = extAppId.StartsWith("APP") ? "0" : (extAppId.StartsWith("COM") ? "1" : "?");
-            int idx = extAppId.IndexOf("-");
-            string appNumber = idx > 0 ? extAppId.Substring(idx + 1, extAppId.Length - idx - 1) : "";
+            string zoneType = GetZoneType(extAppId);
+            int idx = extAppId.IndexOf('-');
+            string appNumber = idx > 0 ? extAppId.Substring(idx + 1) : "";
             AppPart = zoneType + appNumber;
             IdString = $"{NamingConvention.AppZone}{zoneType}{appNumber}";
         }

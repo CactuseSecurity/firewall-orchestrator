@@ -16,14 +16,6 @@
   command: podman rm fworch-api
   ignore_errors: true
 
-- name: stop legacy Docker container
-  command: docker stop fworch-api
-  ignore_errors: true
-
-- name: remove legacy Docker container
-  command: docker rm fworch-api
-  ignore_errors: true
-
 - name: include uninstall tasks for current OS family
   include_tasks: "os/uninstall.{{ ansible_facts['os_family'] }}.yml"
 
@@ -103,19 +95,25 @@
     enabled: no
   ignore_errors: true
 
+- name: stop and disable {{ ai_mcp_service_name }}
+  service:
+    name: "{{ ai_mcp_service_name }}"
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
+- name: stop and disable {{ ai_harness_service_name }}
+  service:
+    name: "{{ ai_harness_service_name }}"
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
 - name: stop and disable current Hasura API service
   service:
     name: "{{ api_service_name }}"
     state: stopped
     enabled: no
-  ignore_errors: true
-
-- name: stop and disable legacy Hasura API services
-  service:
-    name: "{{ item }}"
-    state: stopped
-    enabled: no
-  loop: "{{ api_legacy_service_names | default([]) }}"
   ignore_errors: true
 
 - name: Remove internal CA from Debian trust store
@@ -131,6 +129,13 @@
     path: "/usr/local/share/ca-certificates/{{ internalca_peer_ca_trust_anchor }}"
     state: absent
   register: internalca_debian_peer_ca_anchor_removed
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Remove the second internal CA of a rotation from Debian trust store
+  file:
+    path: "/usr/local/share/ca-certificates/{{ internalca_ca_rotation_trust_anchor }}"
+    state: absent
   become: true
   when: ansible_facts['os_family'] == 'Debian'
 
@@ -159,6 +164,13 @@
     path: "/etc/pki/ca-trust/source/anchors/{{ internalca_peer_ca_trust_anchor }}"
     state: absent
   register: internalca_redhat_peer_ca_anchor_removed
+  become: true
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Remove the second internal CA of a rotation from RedHat trust store
+  file:
+    path: "/etc/pki/ca-trust/source/anchors/{{ internalca_ca_rotation_trust_anchor }}"
+    state: absent
   become: true
   when: ansible_facts['os_family'] == 'RedHat'
 

@@ -46,7 +46,7 @@ internal class AggregatedValidationErrorsAttributeTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(response.Errors.Select(error => error.Path), Is.EquivalentTo(new List<string> { "options", "ticketId" }));
+            Assert.That(response.Errors.Select(error => error.Path), Is.EquivalentTo(["options", "ticketId"]));
             Assert.That(response.Errors, Has.All.Property(nameof(RequestValidationError.Message)).Not.Empty);
         });
     }
@@ -74,7 +74,11 @@ internal class AggregatedValidationErrorsAttributeTest
         // is not reachable from a test without booting the host, so the source is asserted instead.
         string program = File.ReadAllText(LocateProgramFile());
 
-        Assert.That(program, Does.Contain($"AddSchemaTransformer<{nameof(OpenApiRequiredSchemaTransformer)}>"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(program, Does.Contain($"AddSchemaTransformer<{nameof(OpenApiRequiredSchemaTransformer)}>"));
+            Assert.That(program, Does.Contain($"AddSchemaTransformer<{nameof(OpenApiAddressInputSchemaTransformer)}>"));
+        });
     }
 
     private static string LocateProgramFile()

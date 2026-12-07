@@ -1,4 +1,3 @@
-using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Basics;
@@ -25,25 +24,11 @@ namespace FWO.Test
     [TestFixture]
     internal class UiSettingsDefaultsTest
     {
-        private const string kNoneName = "None";
-        private const string kNetworkZoneTreeName = "Network Zone Tree";
         private const string kCertificatePem = """
             -----BEGIN CERTIFICATE-----
             test-certificate
             -----END CERTIFICATE-----
             """;
-
-        /// <summary>
-        /// Builds the lookup rows as the API would return them, ordered by name like the real query.
-        /// </summary>
-        private static List<PathAnalysisAlgorithm> BuildPathAnalysisAlgorithms()
-        {
-            return
-            [
-                new PathAnalysisAlgorithm { Id = GlobalConst.kPathAnalysisAlgorithmNone, Name = kNoneName },
-                new PathAnalysisAlgorithm { Id = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree, Name = kNetworkZoneTreeName }
-            ];
-        }
 
         [Test]
         public async Task SettingsDefaults_RendersGlobalIconifyToggle()
@@ -54,7 +39,14 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.Find("#cbx_default_iconify"), Is.Not.Null);
+                Assert.That(wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>(), Has.Count.EqualTo(2));
             });
+            foreach (IRenderedComponent<Dropdown<TokenLifetimeUnit>> dropdown in wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>())
+            {
+                dropdown.Find("input").Focus();
+            }
+            Assert.That(wrapper.FindAll("button.dropdown-item").Select(item => item.TextContent.Trim()),
+                Does.Contain("Minuten"));
         }
 
         [Test]
@@ -126,6 +118,32 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(250, 250)]
+        [TestCase(10, GlobalConst.kMinRestResponseObjectLimit)]
+        [TestCase(0, GlobalConst.kDefaultMaxRestResponseObjectLimit)]
+        [TestCase(GlobalConst.kMaxRestResponseObjectLimitCeiling + 1, GlobalConst.kMaxRestResponseObjectLimitCeiling)]
+        public async Task SettingsDefaults_SaveStoresTheUsableRestResponseObjectLimit(int enteredLimit, int storedLimit)
+        {
+            await using BunitContext context = CreateSavingContext(out RecordingSettingsApiConn apiConnection);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#maxRestResponseObjectLimit"), Is.Not.Null));
+
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
+            configData.MaxRestResponseObjectLimit = enteredLimit;
+
+            await InvokePrivateAsync(component, "Save");
+
+            // only changed values are written, the default is not
+            ConfigItem? storedItem = apiConnection.LastUpsertConfigItems.SingleOrDefault(item => item.Key == "maxRestResponseObjectLimit");
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.MaxRestResponseObjectLimit, Is.EqualTo(storedLimit));
+                Assert.That(storedItem?.Value ?? GlobalConst.kDefaultMaxRestResponseObjectLimit.ToString(), Is.EqualTo(storedLimit.ToString()));
+            });
+        }
+
         [Test]
         public async Task SettingsDefaults_SaveRejectsInvalidTokenLifetimes()
         {
@@ -152,96 +170,57 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task SettingsDefaults_RendersPathAnalysisAlgorithmOptions()
+        [TestCase(TokenLifetimeUnit.Minutes, 5)]
+        [TestCase(TokenLifetimeUnit.Hours, 1)]
+        public void SettingsDefaults_AccessTokenLifetimeUnitUpdatesMinimum(TokenLifetimeUnit unit, int expectedMinimum)
         {
-            await using BunitContext context =
-                CreateSavingContext(out RecordingSettingsApiConn apiConnection);
+            SettingsDefaults component = new();
+            SetPrivateField(component, "accessTokenLifetimeValue", 1);
+            SetPrivateField(component, "accessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicAccessTokenLifetimeMinValue", 1);
 
-            apiConnection.PathAnalysisAlgorithms = BuildPathAnalysisAlgorithms();
-
-            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
-
-            wrapper.WaitForAssertion(() =>
-            {
-                IReadOnlyList<IElement> options =
-                    wrapper.FindAll("#pathAnalysisAlgorithm option");
-
-
-                Assert.Multiple(() =>
-                {
-                    Assert.That(options, Has.Count.EqualTo(2));
-                    Assert.That(options[0].GetAttribute("value"), Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNone.ToString()));
-                    Assert.That(options[0].TextContent, Is.EqualTo(kNoneName));
-                    Assert.That(options[1].GetAttribute("value"), Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString()));
-                    Assert.That(options[1].TextContent, Is.EqualTo(kNetworkZoneTreeName));
-                });
-            });
-        }
-
-        [Test]
-        public async Task SettingsDefaults_PreselectsStoredPathAnalysisAlgorithm()
-        {
-            await using BunitContext context = CreateSavingContext(
-                out RecordingSettingsApiConn apiConnection,
-                out SimulatedGlobalConfig globalConfig);
-
-            apiConnection.PathAnalysisAlgorithms = BuildPathAnalysisAlgorithms();
-            globalConfig.PathAnalysisAlgorithm = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree;
-
-            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
-
-            wrapper.WaitForAssertion(() =>
-            {
-                IElement select = wrapper.Find("#pathAnalysisAlgorithm");
-                string? boundValue = select.GetAttribute("value");
-
-                Assert.Multiple(() =>
-                {
-                    Assert.That(boundValue, Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString()));
-                    Assert.That(
-                        wrapper.FindAll("#pathAnalysisAlgorithm option")
-                            .Any(option => option.GetAttribute("value") == boundValue),
-                        Is.True,
-                        "the value bound to the select must match one of its options");
-                });
-            });
-        }
-
-        [Test]
-        public async Task SettingsDefaults_SavePersistsSelectedPathAnalysisAlgorithm()
-        {
-            await using BunitContext context = CreateSavingContext(
-                out RecordingSettingsApiConn apiConnection,
-                out SimulatedGlobalConfig globalConfig);
-
-            apiConnection.PathAnalysisAlgorithms = BuildPathAnalysisAlgorithms();
-            globalConfig.PathAnalysisAlgorithm = GlobalConst.kPathAnalysisAlgorithmNone;
-
-            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
-            wrapper.WaitForAssertion(() =>
-                Assert.That(wrapper.Find("#pathAnalysisAlgorithm"), Is.Not.Null));
-
-            wrapper.Find("#pathAnalysisAlgorithm").Change(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString());
-
-            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
-            ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
-
-            Assert.That(
-                configData.PathAnalysisAlgorithm,
-                Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree),
-                "the option value has to be parsable into the bound property");
-
-            await InvokePrivateAsync(component, "Save");
+            InvokePrivate(component, "SetAccessTokenLifetimeUnit", unit);
 
             Assert.Multiple(() =>
             {
-                Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(1));
-                Assert.That(
-                    apiConnection.LastUpsertConfigItems.Any(item =>
-                        item.Key == "pathAnalysisAlgorithm"
-                        && item.Value == GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree.ToString()),
-                    Is.True);
+                Assert.That(GetPrivateField<TokenLifetimeUnit>(component, "accessTokenLifetimeUnit"), Is.EqualTo(unit));
+                Assert.That(GetPrivateField<int>(component, "DynamicAccessTokenLifetimeMinValue"), Is.EqualTo(expectedMinimum));
+                Assert.That(GetPrivateField<int>(component, "accessTokenLifetimeValue"), Is.EqualTo(expectedMinimum));
+            });
+        }
+
+        [Test]
+        public void SettingsDefaults_RefreshTokenLifetimeUnitUpdatesUnitAndPreservesValidValue()
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "refreshTokenLifetimeValue", 2);
+            SetPrivateField(component, "refreshTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicRefreshTokenLifetimeMinValue", 1);
+
+            InvokePrivate(component, "SetRefreshTokenLifetimeUnit", TokenLifetimeUnit.Minutes);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<TokenLifetimeUnit>(component, "refreshTokenLifetimeUnit"), Is.EqualTo(TokenLifetimeUnit.Minutes));
+                Assert.That(GetPrivateField<int>(component, "DynamicRefreshTokenLifetimeMinValue"), Is.EqualTo(5));
+                Assert.That(GetPrivateField<int>(component, "refreshTokenLifetimeValue"), Is.EqualTo(5));
+            });
+        }
+
+        [Test]
+        public void SettingsDefaults_TokenLifetimeUnitDoesNothingWhenUnitIsUnchanged()
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "accessTokenLifetimeValue", 7);
+            SetPrivateField(component, "accessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+            SetPrivateField(component, "DynamicAccessTokenLifetimeMinValue", 3);
+
+            InvokePrivate(component, "SetAccessTokenLifetimeUnit", TokenLifetimeUnit.Hours);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<int>(component, "accessTokenLifetimeValue"), Is.EqualTo(7));
+                Assert.That(GetPrivateField<int>(component, "DynamicAccessTokenLifetimeMinValue"), Is.EqualTo(3));
             });
         }
 
@@ -339,6 +318,13 @@ namespace FWO.Test
             FieldInfo field = component.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingFieldException(component.GetType().FullName, fieldName);
             return (T)field.GetValue(component)!;
+        }
+
+        private static void InvokePrivate(object component, string methodName, params object?[] parameters)
+        {
+            MethodInfo method = component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(component.GetType().FullName, methodName);
+            method.Invoke(component, parameters);
         }
 
         private sealed class RecordingMessageSink

@@ -1,4 +1,5 @@
 @using FWO.Ui.Services
+@using FWO.Services.PathAnalysis
 
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")]
@@ -17,9 +18,10 @@
             {
                 <button type="button" class="btn btn-success" @onclick:preventDefault @onclick="CheckImplTasks">
                     @(DisplayService.DisplayButton(userConfig, "check_impltasks", Icons.Check))</button>
-                <button type="button" class="btn btn-warning" @onclick:preventDefault @onclick="AutocreateImplTasks">
+                @* creating or cleaning up writes directly, so read-only users only see these buttons *@
+                <button type="button" class="btn btn-warning" disabled="@WfHandler.ReadOnlyMode" @onclick:preventDefault @onclick="AutocreateImplTasks">
                     @(DisplayService.DisplayButton(userConfig, "auto_create_impltasks", Icons.Create))</button>
-                @if(WfHandler.ActReqTask.ImplementationTasks.Count > 0)
+                @if(WfHandler.ActReqTask.ImplementationTasks.Count > 0 && !WfHandler.ReadOnlyMode)
                 {
                     <button type="button" class="btn btn-danger" @onclick:preventDefault @onclick="CleanupImplTasks">
                         @(DisplayService.DisplayButton(userConfig, "cleanup_impltasks", Icons.Cleanup))</button>
@@ -41,10 +43,7 @@
                         @{
                             var implTaskMatrix = WfHandler.StateMatrix(implTask.TaskType);
                             bool canActOnTask = CanActOnImplTaskInPhase(implTask);
-                            bool showReadOnlyActions = WfHandler.MasterStateMatrix.VisibilityMode == PhaseVisibilityMode.AnyTask;
                         }
-                        @if (canActOnTask || showReadOnlyActions)
-                        {
                         <div class="btn-group">
                             <button type="button" class="btn btn-sm btn-primary" @onclick:preventDefault @onclick="() => ShowImplTask(implTask)">
                                 @(DisplayService.DisplayButton(userConfig, "details", Icons.Display))</button>
@@ -57,6 +56,25 @@
                                 <button type="button" class="btn btn-sm btn-primary" @onclick:preventDefault @onclick="() => ShowApprovals(implTask)">
                                     @(DisplayService.DisplayButton(userConfig, "approvals", Icons.Approval))</button>
                             }
+                            @if (canActOnTask && WfHandler.ReadOnlyMode && WfHandler.PlanReqTaskMode && implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestEndState)
+                            {
+                                @* the edit dialog only saves for planners, deleting would act at once *@
+                                <button type="button" class="btn btn-sm btn-warning" @onclick:preventDefault @onclick="() => EditImplTask(implTask)">
+                                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))</button>
+                                <button type="button" class="btn btn-sm btn-danger" disabled>
+                                    @(DisplayService.DisplayButton(userConfig, "delete", Icons.Delete))</button>
+                            }
+                            else if (canActOnTask && WfHandler.ReadOnlyMode && IsInImplementationOrReview(implTask) && implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestEndState)
+                            {
+                                @* read-only users follow the phase, starting or continuing would write the task state *@
+                                <button type="button" class="btn btn-sm btn-warning" @onclick:preventDefault @onclick="() => ViewInPhase(implTask)">
+                                    @(DisplayService.DisplayButton(userConfig, "open_in_phase_view", Icons.Display))</button>
+                                @if (implTask.StateId >= WfHandler.StateMatrix(implTask.TaskType).LowestStartedState)
+                                {
+                                    <button type="button" class="btn btn-sm btn-warning" disabled>
+                                        @(DisplayService.DisplayButton(userConfig, "assign1", Icons.Assign))</button>
+                                }
+                            }
                             @if (canActOnTask && !WfHandler.ReadOnlyMode && IsEditable(implTask))
                             {
                                 @if (WfHandler.PlanReqTaskMode && implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestEndState)
@@ -66,9 +84,9 @@
                                     <button type="button" class="btn btn-sm btn-danger" @onclick:preventDefault @onclick="() => DeleteImplTask(implTask)">
                                         @(DisplayService.DisplayButton(userConfig, "delete", Icons.Delete))</button>
                                 }
-                                else if (Phase >= WorkflowPhases.implementation && implTask.StateId >= WfHandler.StateMatrix(implTask.TaskType).LowestInputState && WfHandler.TicketList.FirstOrDefault(x => x.Id == implTask.TicketId)?.StateId >= WfHandler.MasterStateMatrix.LowestInputState)
+                                else if (IsInImplementationOrReview(implTask))
                                 {
-                                    @if (implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestStartedState)
+                                    @if (WfHandler.CanPromoteTaskInCurrentPhase() && implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestStartedState)
                                     {
                                         <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Implementer}, {Roles.Reviewer}")">
                                             <Authorized Context="ctx">
@@ -83,15 +101,17 @@
                                     }
                                     else if (implTask.StateId < WfHandler.StateMatrix(implTask.TaskType).LowestEndState)
                                     {
-                                        <button type="button" class="btn btn-sm btn-warning" @onclick:preventDefault @onclick="async () => await ContinueImplPhase(implTask)">
-                                            @(DisplayService.DisplayButton(userConfig, "continue_" + Phase.ToString(), Icons.Edit))</button>
+                                        @if (WfHandler.CanPromoteTaskInCurrentPhase())
+                                        {
+                                            <button type="button" class="btn btn-sm btn-warning" @onclick:preventDefault @onclick="async () => await ContinueImplPhase(implTask)">
+                                                @(DisplayService.DisplayButton(userConfig, "continue_" + Phase.ToString(), Icons.Edit))</button>
+                                        }
                                         <button type="button" class="btn btn-sm btn-warning" @onclick:preventDefault @onclick="() => AssignImplTask(implTask)">
                                             @(DisplayService.DisplayButton(userConfig, "assign1", Icons.Assign))</button>
                                     }
                                 }
                             }
                         </div>
-                        }
                     </Template>
                 </Column>
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
@@ -119,6 +139,11 @@
                     </Column>
                 }
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("number"))" Field="@(x => x.TaskNumber)" Sortable="true" Filterable="true" />
+                <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("management"))" Field="@(x => x.ManagementId)" Sortable="false">
+                    <Template>
+                        @(GetManagementName(implTask))
+                    </Template>
+                </Column>
                 @if(userConfig.ReqOwnerBased)
                 {
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("owner"))" Field="@(x => x.ReqTaskId)" Sortable="true">
@@ -132,6 +157,14 @@
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("gateway"))" Field="@(x => x.DeviceId)" Sortable="true">
                         <Template>
                             @(GetDeviceName(implTask))
+                        </Template>
+                    </Column>
+                }
+                @if (Phase == WorkflowPhases.review)
+                {
+                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Template>
+                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
                         </Template>
                     </Column>
                 }
@@ -208,6 +241,13 @@
     [Parameter]
     public WfHandler WfHandler { get; set; } = new ();
 
+    /// <summary>
+    /// Merged request task used as the source when manually creating an implementation task
+    /// for a bundled request-task display.
+    /// </summary>
+    [Parameter]
+    public WfReqTask? RequestTaskForCreation { get; set; }
+
     [Parameter]
     public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
 
@@ -219,6 +259,13 @@
 
     [Parameter]
     public Func<WfImplTask, Task> StartImplPhase { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>
+    /// Continues the work on a task in the view of the page instead of the classic implementation task dialog, e.g. the
+    /// configured implementation or review view; null for the classic dialog.
+    /// </summary>
+    [Parameter]
+    public Func<WfImplTask, Task>? ContinueImplPhaseInView { get; set; }
 
     static List<string> validRoles = new (){ Roles.Implementer };
     private bool DisplayInfo = false;
@@ -254,6 +301,11 @@
 
     private bool IsEditable(WfImplTask implTask)
     {
+        if (WfHandler.IsBlockedByFourEyes(implTask))
+        {
+            // the planner of the ticket may not review it
+            return false;
+        }
         if(userConfig.ReqOwnerBased)
         {
             WfTicket? ticket = ResolveTicket(implTask);
@@ -274,6 +326,13 @@
             return reqTask.Owners.FirstOrDefault()?.Owner.Name ?? "";
         }
         return "";
+    }
+
+    private string GetManagementName(WfImplTask implTask)
+    {
+        int? reqTaskManagementId = implTask.ReqTaskId != 0 && reqTasksById.TryGetValue(implTask.ReqTaskId, out WfReqTask? reqTask)
+            ? reqTask.ManagementId : null;
+        return WfHandler.GetImplTaskManagementName(implTask, reqTaskManagementId);
     }
 
     private string GetDeviceName(WfImplTask implTask)
@@ -303,10 +362,12 @@
 
     private void AddImplTask()
     {
-        WfImplTask newTask = new (WfHandler.ActReqTask, false)
+        WfReqTask requestTask = RequestTaskForCreation ?? WfHandler.ActReqTask;
+        WfImplTask newTask = new (requestTask, false)
         {
             TaskNumber = WfHandler.ActReqTask.HighestImplTaskNumber() + 1,
-            DeviceId = (WfHandler.Devices.Count > 0 ? WfHandler.Devices[0].Id : 0)
+            DeviceId = (WfHandler.Devices.Count > 0 ? WfHandler.Devices[0].Id : 0),
+            ManagementId = requestTask.ManagementId
         };
         if(WfHandler.Devices.Count > 0)
         {
@@ -317,6 +378,10 @@
 
     private async Task AutocreateImplTasks()
     {
+        if (WfHandler.ReadOnlyMode)
+        {
+            return;
+        }
         await WfHandler.CreateAccessImplTasksFromPathAnalysis(WfHandler.ActReqTask);
     }
 
@@ -336,10 +401,10 @@
     {
         if(AllImplTasks != null)
         {
-            int? idx = AllImplTasks?.FindIndex(x => x.Id == WfHandler.ActImplTask.Id);
-            if(idx != null && idx >= 0)
+            int idx = AllImplTasks.FindIndex(x => x.Id == WfHandler.ActImplTask.Id);
+            if (idx >= 0)
             {
-                AllImplTasks![(int)idx] = WfHandler.ActImplTask;
+                AllImplTasks[idx] = WfHandler.ActImplTask;
             }
         }
     }
@@ -357,6 +422,10 @@
 
     private void CleanupImplTasks()
     {
+        if (WfHandler.ReadOnlyMode)
+        {
+            return;
+        }
         WfHandler.SetImplTaskPopUpOpt(ObjAction.displayCleanup);
     }
 
@@ -382,6 +451,27 @@
 
     private async Task ContinueImplPhase(WfImplTask implTask)
     {
+        if (ContinueImplPhaseInView != null)
+        {
+            await ContinueImplPhaseInView(implTask);
+            return;
+        }
         await WfHandler.ContinueImplPhase(implTask);
+    }
+
+    private void ViewInPhase(WfImplTask implTask)
+    {
+        WfHandler.ViewImplTaskInPhase(implTask);
+    }
+
+    /// <summary>
+    /// Checks whether the task and its ticket have reached the implementation or review phase shown by this table.
+    /// </summary>
+    private bool IsInImplementationOrReview(WfImplTask implTask)
+    {
+        int? ticketStateId = WfHandler.TicketList.FirstOrDefault(ticket => ticket.Id == implTask.TicketId)?.StateId;
+        return Phase >= WorkflowPhases.implementation
+            && implTask.StateId >= WfHandler.StateMatrix(implTask.TaskType).LowestInputState
+            && ticketStateId >= WfHandler.MasterStateMatrix.LowestInputState;
     }
 }

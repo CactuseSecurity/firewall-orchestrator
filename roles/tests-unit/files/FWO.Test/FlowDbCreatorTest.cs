@@ -13,6 +13,11 @@ namespace FWO.Test
     [TestFixture]
     internal class FlowDbCreatorTest
     {
+        private static readonly DateTime kObjectTimeStart = new(2026, 11, 1, 8, 0, 0, DateTimeKind.Local);
+        private static readonly DateTime kObjectTimeEnd = new(2026, 11, 30, 18, 0, 0, DateTimeKind.Local);
+        private static readonly string[] kExpectedServiceObjectNames = ["HTTPS", "8443-8444/tcp"];
+        private static readonly int[] kExpectedQueriedManagementIds = [2, 3];
+
         private sealed class FlowDbCreatorTestApiConn : SimulatedApiConnection
         {
             private long nextNetworkObjectId = 100;
@@ -38,6 +43,7 @@ namespace FWO.Test
             public List<int> QueriedManagementIds { get; } = [];
             public List<long> UpdatedRequestTaskIds { get; } = [];
             public List<RequestElementFlowUpdate> UpdatedRequestElements { get; } = [];
+            public Dictionary<long, long?> UpdatedRequestElementTimeObjectIds { get; } = [];
             public FlowAccessInsert? InsertedAccess { get; private set; }
             public List<FlowAccessInsert> InsertedAccesses { get; } = [];
             public int InsertedAccessCount { get; private set; }
@@ -227,6 +233,12 @@ namespace FWO.Test
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = GetValue<long>(variables, "id") });
                 }
 
+                if (query == RequestQueries.updateRequestElementFlowTimeObjId)
+                {
+                    UpdatedRequestElementTimeObjectIds[GetValue<long>(variables, "id")] = GetValue<long?>(variables, "flowTimeObjId");
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = GetValue<long>(variables, "id") });
+                }
+
                 throw new AssertionException($"Unexpected query: {query}");
             }
 
@@ -327,6 +339,61 @@ namespace FWO.Test
             Assert.That(payloads[0].TimeStart, Is.EqualTo(targetBegin));
             Assert.That(payloads[0].TimeEnd, Is.EqualTo(targetEnd));
             Assert.That(payloads[0].TimeName, Is.EqualTo("2026-06-08 00:00:00 - 2026-07-09 23:59:00"));
+        }
+
+        [Test]
+        public void BuildFlowCreationPayloads_UsesRequestTaskTimeObjectNameWhenAvailable()
+        {
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetBeginDate = new DateTime(2026, 6, 8, 0, 0, 0, DateTimeKind.Utc);
+            task.TargetEndDate = new DateTime(2026, 7, 9, 23, 59, 0, DateTimeKind.Utc);
+            task.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                Name = "maintenance-window"
+            });
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null).Single();
+
+            Assert.That(payload.TimeName, Is.EqualTo("maintenance-window"));
+        }
+
+        [Test]
+        public void BuildFlowCreationPayloads_UsesCurrentReferencedTicketTimeObjectData()
+        {
+            DateTime currentBegin = new(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
+            DateTime currentEnd = new(2026, 8, 1, 17, 0, 0, DateTimeKind.Utc);
+            WfReqTask accessTask = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            accessTask.TargetBeginDate = currentBegin.AddDays(-1);
+            accessTask.TargetEndDate = currentEnd.AddDays(-1);
+            accessTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                ObjectTaskId = 12,
+                Name = "old-name",
+                StartTime = accessTask.TargetBeginDate,
+                EndTime = accessTask.TargetEndDate
+            });
+            WfReqTask objectTask = CreateObjectTask(12, WfTaskType.object_create,
+                new WfReqElement
+                {
+                    Id = 120,
+                    Field = ElemFieldType.time.ToString(),
+                    Name = "current-name",
+                    StartTime = currentBegin,
+                    EndTime = currentEnd
+                });
+            WfTicket ticket = new() { Id = 7, Tasks = [accessTask, objectTask] };
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(
+                ticket, WfObjectScopes.Ticket, null, ticket.Id).Single(item => item.TaskType == WfTaskType.access.ToString());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(payload.TimeStart, Is.EqualTo(currentBegin));
+                Assert.That(payload.TimeEnd, Is.EqualTo(currentEnd));
+                Assert.That(payload.TimeName, Is.EqualTo("current-name"));
+            });
         }
 
         [Test]
@@ -1160,7 +1227,7 @@ namespace FWO.Test
             bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
 
             Assert.That(result, Is.True);
-            Assert.That(apiConn.QueriedManagementIds.Distinct(), Is.EquivalentTo(new[] { 2, 3 }));
+            Assert.That(apiConn.QueriedManagementIds.Distinct(), Is.EquivalentTo(kExpectedQueriedManagementIds));
             Assert.That(apiConn.InsertedAccesses, Has.Count.EqualTo(2));
             Assert.That(((NwRef)apiConn.InsertedAccesses[0].AccessSources!.Data.Single()).NwObjId, Is.EqualTo(10));
             Assert.That(((NwRef)apiConn.InsertedAccesses[1].AccessSources!.Data.Single()).NwObjId, Is.EqualTo(30));
@@ -1189,7 +1256,7 @@ namespace FWO.Test
             Assert.That(result, Is.True);
             Assert.That(apiConn.InsertedNetworkObjects.First().Name, Is.EqualTo("Src Host"));
             Assert.That(apiConn.InsertedNetworkObjects.Last().Name, Is.EqualTo("10.0.1.1"));
-            Assert.That(apiConn.InsertedServiceObjects.Select(serviceObject => serviceObject.Name), Is.EquivalentTo(new[] { "HTTPS", "8443-8444/tcp" }));
+            Assert.That(apiConn.InsertedServiceObjects.Select(serviceObject => serviceObject.Name), Is.EquivalentTo(kExpectedServiceObjectNames));
         }
 
         [Test]
@@ -1204,7 +1271,7 @@ namespace FWO.Test
             List<FlowCreationPayload> endPayloads = FlowDbCreator.BuildFlowCreationPayloads(endOnlyTask, WfObjectScopes.RequestTask, null, null);
 
             Assert.That(beginPayloads[0].TimeName, Is.EqualTo(">= 2026-06-08 00:00:00"));
-            Assert.That(endPayloads[0].TimeName, Is.EqualTo("<= 2026-07-09 23:59:00"));
+            Assert.That(endPayloads[0].TimeName, Is.EqualTo("< 2026-07-09 23:59:00"));
         }
 
         [Test]
@@ -1296,7 +1363,7 @@ namespace FWO.Test
                 Name = "AR-Destination",
                 Hash = "dst-group",
                 ShowInRequestModule = true,
-                NwGroupMembers = new List<FlowNwGroupMember>()
+                NwGroupMembers = []
             };
             destinationGroup.NwGroupMembers.Add(new FlowNwGroupMember { NwGroupId = 102, NwObjectId = 11 });
             apiConn.ExistingNetworkGroups.Add(destinationGroup);
@@ -1858,6 +1925,104 @@ namespace FWO.Test
                 Assert.That(apiConn.InsertedServiceObjects, Is.Empty);
                 Assert.That(apiConn.UpdatedRequestElements, Is.Empty);
             });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_PersistsObjectCreateTimeObjectAsRequested()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask objectTask = CreateObjectTask(37, WfTaskType.object_create, CreateTimeElement(371, 37, "maintenance"));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, objectTask, WfObjectScopes.RequestTask, null, objectTask.TicketId);
+
+            FlowTimeObject inserted = apiConn.InsertedTimeObjects.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(inserted.Name, Is.EqualTo("maintenance"));
+                Assert.That(inserted.State, Is.EqualTo(FlowState.Requested));
+                Assert.That(inserted.StartTime, Is.EqualTo(kObjectTimeStart.ToUniversalTime()));
+                Assert.That(inserted.EndTime, Is.EqualTo(kObjectTimeEnd.ToUniversalTime()));
+                Assert.That(inserted.Hash, Is.EqualTo(FlowHashGenerator.GenerateTimeObjectHash(kObjectTimeStart.ToUniversalTime(), kObjectTimeEnd.ToUniversalTime())));
+                Assert.That(apiConn.UpdatedRequestElementTimeObjectIds[371], Is.EqualTo(inserted.Id));
+                Assert.That(apiConn.UpdatedRequestElements, Is.Empty);
+                Assert.That(apiConn.InsertedAccess, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_BindsObjectCreateTimeObjectToExistingFlowTimeObjectOfTheSameBounds()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            apiConn.ExistingTimeObjects.Add(new FlowTimeObject
+            {
+                Id = 20,
+                Hash = FlowHashGenerator.GenerateTimeObjectHash(kObjectTimeStart.ToUniversalTime(), kObjectTimeEnd.ToUniversalTime()),
+                State = FlowState.Implemented,
+                ShowInRequestModule = true
+            });
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask objectTask = CreateObjectTask(38, WfTaskType.object_create, CreateTimeElement(381, 38, "other_name"));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, objectTask, WfObjectScopes.RequestTask, null, objectTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConn.InsertedTimeObjects, Is.Empty);
+                Assert.That(apiConn.UpdatedRequestElementTimeObjectIds[381], Is.EqualTo(20));
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_RejectsObjectCreateWithTimeObjectAndNetworkObject()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask objectTask = CreateObjectTask(39, WfTaskType.object_create,
+                CreateTimeElement(391, 39, "maintenance"), CreateNetworkElement(392, 39, ElemFieldType.source, "10.0.0.1"));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, objectTask, WfObjectScopes.RequestTask, null, objectTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedTimeObjects, Is.Empty);
+                Assert.That(apiConn.UpdatedRequestElementTimeObjectIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void BuildFlowCreationPayloads_TakesTheTimeElementOfAnObjectTask()
+        {
+            WfReqTask objectTask = CreateObjectTask(40, WfTaskType.object_create, CreateTimeElement(401, 40, "maintenance"));
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(objectTask, WfObjectScopes.RequestTask, null, objectTask.TicketId).Single();
+            FlowCreationPayload copy = new(payload);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(payload.TimeObjects.Single().WorkflowElementId, Is.EqualTo(401));
+                Assert.That(payload.TimeObjects.Single().Name, Is.EqualTo("maintenance"));
+                Assert.That(payload.TimeObjects.Single().StartTime, Is.EqualTo(kObjectTimeStart));
+                Assert.That(payload.Sources, Is.Empty);
+                Assert.That(copy.TimeObjects, Has.Count.EqualTo(1));
+            });
+        }
+
+        private static WfReqElement CreateTimeElement(long elementId, long taskId, string name)
+        {
+            return new()
+            {
+                Id = elementId,
+                TaskId = taskId,
+                Field = ElemFieldType.time.ToString(),
+                RequestAction = RequestAction.create.ToString(),
+                Name = name,
+                StartTime = kObjectTimeStart,
+                EndTime = kObjectTimeEnd
+            };
         }
 
         private static WfReqTask CreateObjectTask(long taskId, WfTaskType taskType, params WfReqElement[] elements)

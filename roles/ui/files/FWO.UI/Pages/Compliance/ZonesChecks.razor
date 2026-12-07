@@ -45,7 +45,7 @@
 						<div class="card-body p-0">
 							<table class="table mb-0">
 								<tbody>
-									@foreach ((ComplianceNetworkZone, ComplianceNetworkZone) forbiddenCommunication in forbiddenCommunicationsOutput)
+									@foreach ((NetworkZone, NetworkZone) forbiddenCommunication in forbiddenCommunicationsOutput)
 									{
 										<tr>
 											<td class="py-1 w-25">@(forbiddenCommunication.Item1.Name)</td>
@@ -69,7 +69,7 @@
 	IPAddressRange? destinationIpRange;
 	bool displayOutput = false;
 	bool compliant = false;
-	List<(ComplianceNetworkZone, ComplianceNetworkZone)> forbiddenCommunicationsOutput = [];
+	List<(NetworkZone, NetworkZone)> forbiddenCommunicationsOutput = [];
 
 	private void CheckIpRangeInputCompliance()
 	{
@@ -86,38 +86,19 @@
 		}
 	}
 
-	private bool CheckRuleCompliance(Rule rule, out List<(ComplianceNetworkZone, ComplianceNetworkZone)> forbiddenCommunication)
-	{
-		List<IPAddressRange> froms = [];
-		List<IPAddressRange> tos = [];
-
-		foreach (NetworkLocation networkLocation in rule.Froms)
-		{
-			// Determine all source ip ranges
-			froms.AddRange(ParseIpRange(networkLocation.Object));
-		}
-		foreach (NetworkLocation networkLocation in rule.Tos)
-		{
-			// Determine all destination ip ranges
-			tos.AddRange(ParseIpRange(networkLocation.Object));
-		}
-
-		return CheckCompliance(froms, tos, out forbiddenCommunication);
-	}
-
-	private bool CheckCompliance(List<IPAddressRange> source, List<IPAddressRange> destination, out List<(ComplianceNetworkZone, ComplianceNetworkZone)> forbiddenCommunication)
+	private bool CheckCompliance(List<IPAddressRange> source, List<IPAddressRange> destination, out List<(NetworkZone, NetworkZone)> forbiddenCommunication)
 	{
 		// Determine all matching source zones
-		List<ComplianceNetworkZone> sourceZones = DetermineZones(source);
+		List<NetworkZone> sourceZones = DetermineZones(source);
 
 		// Determine all macthing destination zones
-		List<ComplianceNetworkZone> destinationZones = DetermineZones(destination);
+		List<NetworkZone> destinationZones = DetermineZones(destination);
 
 		forbiddenCommunication = [];
 
-		foreach (ComplianceNetworkZone sourceZone in sourceZones)
+		foreach (NetworkZone sourceZone in sourceZones)
 		{
-			foreach (ComplianceNetworkZone destinationZone in destinationZones)
+			foreach (NetworkZone destinationZone in destinationZones)
 			{
 				if (!sourceZone.CommunicationAllowedTo(destinationZone))
 				{
@@ -130,9 +111,9 @@
 	}
 
 
-	private List<ComplianceNetworkZone> DetermineZones(List<IPAddressRange> ranges)
+	private List<NetworkZone> DetermineZones(List<IPAddressRange> ranges)
 	{
-		List<ComplianceNetworkZone> result = [];
+		List<NetworkZone> result = [];
 		List<List<IPAddressRange>> unseenIpAddressRanges = new List<List<IPAddressRange>>();
 
 		for (int i = 0; i < ranges.Count; i++)
@@ -143,7 +124,7 @@
 			});
 		}
 
-		foreach (ComplianceNetworkZone zone in networkZoneService.NetworkZones)
+		foreach (NetworkZone zone in networkZoneService.NetworkZones)
 		{
 			if (zone.OverlapExists(ranges, unseenIpAddressRanges))
 			{
@@ -153,11 +134,11 @@
 
 		// Get ip ranges that are not in any zone
 		List<IPAddressRange> undefinedIpRanges = unseenIpAddressRanges.SelectMany(x => x).ToList();
-		if (undefinedIpRanges.Count() > 0)
+		if (undefinedIpRanges.Count > 0)
 		{
 			result.Add
 			(
-				new ComplianceNetworkZone()
+				new NetworkZone()
 				{
 					Name = userConfig.GetText("internet_local_zone"),
 				}
@@ -167,30 +148,4 @@
 		return result;
 	}
 
-	private List<IPAddressRange> ParseIpRange(NetworkObject networkObject)
-	{
-		List<IPAddressRange> ranges = [];
-
-		if (networkObject.Type == new NetworkObjectType() { Name = ObjectType.IPRange })
-		{
-			ranges.Add(IPAddressRange.Parse($"{networkObject.IP}-{networkObject.IpEnd}"));
-		}
-		else if (networkObject.Type != new NetworkObjectType() { Name = ObjectType.Group })
-		{
-			for (int j = 0; j < networkObject.ObjectGroupFlats.Length; j++)
-			{
-				if (networkObject.ObjectGroupFlats[j].Object != null)
-				{
-					ranges.AddRange(ParseIpRange(networkObject.ObjectGroupFlats[j].Object!));
-				}
-			}
-		}
-		else
-		{
-			// CIDR notation or single (host) IP can be parsed directly
-			ranges.Add(IPAddressRange.Parse(networkObject.IP));
-		}
-
-		return ranges;
-	}
 }

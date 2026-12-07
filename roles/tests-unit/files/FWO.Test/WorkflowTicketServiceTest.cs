@@ -10,6 +10,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Services.Workflow;
 using GraphQL;
 using GraphQL.Client.Http;
 using GraphQL.Client.Serializer.SystemTextJson;
@@ -26,6 +27,9 @@ namespace FWO.Test;
 internal class WorkflowTicketServiceTest
 {
     private const int kTrustedCallerId = 77;
+    private static readonly List<string> kUnknownLoggingErrorPaths = ["rules[0].logging"];
+    private static readonly List<string> kAllRuleErrorPaths =
+        ["rules[0].sourceObjects[0]", "rules[0].action", "rules[0].logging", "rules[0].ownerId", "rules[0].timeObjectId"];
 
     [Test]
     public async Task GetTicketStatusAsync_ReturnsStateNameAndLatestComment()
@@ -237,14 +241,14 @@ internal class WorkflowTicketServiceTest
             RuleContactId = "bob",
             PreWorkflowTicketReference = "Ticket-12345",
             Title = "Allow HTTPS to app server",
+            Notes = "Ticket-level notes",
             AddressObjects =
             [
                 new CreateTicketRequest.CreateAddressObjectRequest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -274,6 +278,8 @@ internal class WorkflowTicketServiceTest
                 {
                     Action = "accept",
                     Name = "Allow app traffic",
+                    Description = "Task description",
+                    Reason = "Task reason",
                     SourceObjects = [-1],
                     DestinationObjects = [-1],
                     ServiceObjects = [-2],
@@ -283,33 +289,172 @@ internal class WorkflowTicketServiceTest
             ]
         }, 77);
 
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        List<WfReqTaskWriter> objectTasks = [.. apiConnection.LastTicketWriter.Tasks.Where(task => task.TaskType == WfTaskType.object_create.ToString())];
+        List<string> expectedObjectFields = [ElemFieldType.source.ToString(), ElemFieldType.service.ToString(), ElemFieldType.time.ToString()];
         Assert.Multiple(() =>
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(response.TicketId, Is.EqualTo(100));
+            Assert.That(response.ActionsStatus, Is.EqualTo(WfTicketCreationResult.kActionsCompleted));
             Assert.That(apiConnection.SentQueries, Does.Contain(RequestQueries.getStates));
             Assert.That(apiConnection.SentQueries, Does.Contain(StmQueries.getRuleActions));
             Assert.That(apiConnection.SentQueries, Does.Contain(StmQueries.getIpProtocols));
             Assert.That(apiConnection.SentQueries, Contains.Item(RequestQueries.newTicket));
             Assert.That(apiConnection.SentQueries, Contains.Item(RequestQueries.getTicketById));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(1));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(4));
+            Assert.That(objectTasks, Has.Count.EqualTo(3));
             Assert.That(GetVariable(apiConnection.NewTicketVariables, "preWorkflowTicketReference"), Is.EqualTo("Ticket-12345"));
             Assert.That(apiConnection.CreatedTicket!.PreWorkflowTicketReference, Is.EqualTo("Ticket-12345"));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].RuleAction, Is.EqualTo(1));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].Elements.WfElementList, Has.Count.EqualTo(3));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].Elements.WfElementList.All(element => element.NetworkId == null && element.ServiceId == null), Is.True);
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].Elements.WfElementList.Single(element => element.Field == ElemFieldType.service.ToString()).ProtoId, Is.EqualTo(expectedProtocolId));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].NetworkGroupId, Is.Null);
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].ServiceGroupId, Is.Null);
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetBeginDate, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetEndDate, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetBeginDate!.Value.Kind, Is.EqualTo(expectedDateTimeKind));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetEndDate!.Value.Kind, Is.EqualTo(expectedDateTimeKind));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.TimeObjectId), Is.EqualTo("-3"));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue("timeStart"), Is.EqualTo(""));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue("timeEnd"), Is.EqualTo(""));
+            Assert.That(accessTask.RuleAction, Is.EqualTo(1));
+            Assert.That(accessTask.Elements.WfElementList, Has.Count.EqualTo(4));
+            Assert.That(accessTask.Elements.WfElementList.All(element => element.NetworkId == null && element.ServiceId == null), Is.True);
+            Assert.That(accessTask.Elements.WfElementList.Single(element => element.Field == ElemFieldType.service.ToString()).ProtoId, Is.EqualTo(expectedProtocolId));
+            Assert.That(accessTask.NetworkGroupId, Is.Null);
+            Assert.That(accessTask.ServiceGroupId, Is.Null);
+            Assert.That(accessTask.TargetBeginDate, Is.Not.Null);
+            Assert.That(accessTask.TargetEndDate, Is.Not.Null);
+            Assert.That(accessTask.TargetBeginDate!.Value.Kind, Is.EqualTo(expectedDateTimeKind));
+            Assert.That(accessTask.TargetEndDate!.Value.Kind, Is.EqualTo(expectedDateTimeKind));
+            Assert.That(apiConnection.CreatedTicket!.Reason, Is.EqualTo("Ticket-level notes"));
+            Assert.That(accessTask.FreeText, Is.EqualTo("Task description"));
+            Assert.That(accessTask.Reason, Is.EqualTo("Business approved.\nTask reason"));
+            Assert.That(accessTask.Elements.WfElementList.Single(element => element.Field == ElemFieldType.time.ToString()).TimeObjId, Is.Null);
+            Assert.That(accessTask.GetAddInfoValue("timeStart"), Is.EqualTo(""));
+            Assert.That(accessTask.GetAddInfoValue("timeEnd"), Is.EqualTo(""));
+            Assert.That(objectTasks.Select(task => task.Elements.WfElementList.Single().Field),
+                Is.EquivalentTo(expectedObjectFields));
+            Assert.That(objectTasks.Single(task => task.Elements.WfElementList.Single().Field == ElemFieldType.source.ToString())
+                .Elements.WfElementList.Single().IpString, Is.EqualTo("192.0.2.10/32"));
+            Assert.That(objectTasks.Single(task => task.Elements.WfElementList.Single().Field == ElemFieldType.service.ToString())
+                .Elements.WfElementList.Single().ProtoId, Is.EqualTo(expectedProtocolId));
+            Assert.That(objectTasks.Single(task => task.Elements.WfElementList.Single().Field == ElemFieldType.time.ToString())
+                .Elements.WfElementList.Single().StartTime, Is.Not.Null);
+        });
+    }
+
+    /// <summary>
+    /// SEC-26: a ticket whose initial workflow actions fail is still saved, but the response must say so explicitly
+    /// instead of looking like a plain success, and the failure must be alerted.
+    /// </summary>
+    [Test]
+    public async Task CreateTicket_ReportsFailedInitialActions()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            // created directly in state 17: a ticket created in state 0 has no state change and runs no initial actions
+            States = [new WfState { Id = 17, Name = "requested", Actions = [BrokenOnSetTicketAction()] }, new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+
+        CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "Allow HTTPS to app server",
+            AddressObjects =
+            [
+                new CreateTicketRequest.CreateAddressObjectRequest { Id = -1, Name = "app-server-1", IpHost = "192.0.2.10" }
+            ],
+            ServiceObjects =
+            [
+                new CreateTicketRequest.CreateServiceObjectRequest { Id = -2, Name = "https", Protocol = "tcp", PortStart = 443, PortEnd = 443 }
+            ],
+            Rules =
+            [
+                new CreateTicketRequest.CreateTicketRuleRequest
+                {
+                    Action = "accept",
+                    SourceObjects = [-1],
+                    DestinationObjects = [-1],
+                    ServiceObjects = [-2]
+                }
+            ]
+        }, kTrustedCallerId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.TicketId, Is.EqualTo(100));
+            Assert.That(response.ActionsStatus, Is.EqualTo(WfTicketCreationResult.kActionsFailed));
+            Assert.That(apiConnection.AlertVariables, Has.Count.EqualTo(1));
+        });
+    }
+
+    private static WfStateActionDataHelper BrokenOnSetTicketAction()
+    {
+        return new WfStateActionDataHelper
+        {
+            SortOrder = 1,
+            Action = new WfStateAction
+            {
+                Name = "broken add approval",
+                ActionType = StateActionTypes.AddApproval.ToString(),
+                Scope = WfObjectScopes.Ticket.ToString(),
+                Event = StateActionEvents.OnSet.ToString(),
+                ExternalParams = "{invalid"
+            }
+        };
+    }
+
+    [Test]
+    public async Task CreateTicket_DateOnlyTimeObjectUsesStartOfDayAndEndOfDay()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+
+        await service.CreateTicketAsync(new CreateTicketRequest
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "Date-only validity",
+            AddressObjects =
+            [
+                new CreateTicketRequest.CreateAddressObjectRequest
+                {
+                    Id = -1,
+                    Name = "server",
+                    IpHost = "192.0.2.10"
+                }
+            ],
+            TimeObjects =
+            [
+                new CreateTicketRequest.CreateTimeObjectRequest
+                {
+                    Id = -2,
+                    Name = "Until date",
+                    EndTime = "2026-12-31"
+                }
+            ],
+            Rules =
+            [
+                new CreateTicketRequest.CreateTicketRuleRequest
+                {
+                    Action = "accept",
+                    SourceObjects = [-1],
+                    DestinationObjects = [-1],
+                    TimeObjectId = -2
+                }
+            ]
+        }, 77);
+
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
+            Assert.That(accessTask.TargetBeginDate, Is.Null);
+            Assert.That(accessTask.TargetEndDate,
+                Is.EqualTo(new DateTime(2026, 12, 31, 23, 59, 59, 999, DateTimeKind.Unspecified).AddTicks(9999)));
         });
     }
 
@@ -359,7 +504,8 @@ internal class WorkflowTicketServiceTest
             Assert.That(elements.Count(element => element.Field == ElemFieldType.service.ToString()), Is.EqualTo(2));
             Assert.That(elements.Single(element => element.FlowServiceObjectId == 303).FlowServiceObjectId, Is.EqualTo(303));
             Assert.That(elements.Single(element => element.FlowServiceGroupId == 303).FlowServiceGroupId, Is.EqualTo(303));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.TimeObjectId), Is.EqualTo("404"));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[0].Elements.WfElementList
+                .Single(element => element.Field == ElemFieldType.time.ToString()).FlowTimeObjectId, Is.EqualTo(404));
             Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetBeginDate, Is.EqualTo(startTime));
             Assert.That(apiConnection.LastTicketWriter.Tasks[0].TargetEndDate, Is.EqualTo(endTime));
         });
@@ -388,8 +534,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             Rules =
@@ -428,8 +573,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -459,7 +603,7 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            WfReqElementWriter serviceElement = apiConnection.LastTicketWriter!.Tasks[0].Elements.WfElementList
+            WfReqElementWriter serviceElement = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Elements.WfElementList
                 .Single(element => element.Field == ElemFieldType.service.ToString());
             Assert.That(serviceElement.ProtoId, Is.EqualTo(-1));
             Assert.That(serviceElement.Port, Is.Null);
@@ -490,8 +634,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -547,8 +690,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -578,7 +720,7 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            WfReqElementWriter serviceElement = apiConnection.LastTicketWriter!.Tasks[0].Elements.WfElementList
+            WfReqElementWriter serviceElement = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Elements.WfElementList
                 .Single(element => element.Field == ElemFieldType.service.ToString());
             Assert.That(serviceElement.Port, Is.EqualTo(443));
             Assert.That(serviceElement.PortEnd, Is.Null);
@@ -608,8 +750,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             AddressGroups =
@@ -669,17 +810,17 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
-            States = new List<WfState>
-            {
+            States =
+            [
                 new() { Id = 17, Name = "requested" },
                 new() { Id = 0, Name = "draft" }
-            },
-            Protocols = new List<IpProtocol> { new() { Id = 6, Name = "tcp" } },
-            WorkflowConfigurations = new List<WorkflowConfiguration>
-            {
+            ],
+            Protocols = [new() { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations =
+            [
                 CreateWorkflowConfiguration("request-active",
                     CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))
-            }
+            ]
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
@@ -696,8 +837,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -767,8 +907,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -911,8 +1050,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1052,8 +1190,7 @@ internal class WorkflowTicketServiceTest
                     {
                         Id = -1,
                         Name = "app-server-1",
-                        IpStart = "192.0.2.10",
-                        IpEnd = "192.0.2.10"
+                        IpHost = "192.0.2.10"
                     }
                 ],
                 ServiceObjects =
@@ -1137,8 +1274,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1168,8 +1304,8 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(1));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].RuleAction, Is.EqualTo(2));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
+            Assert.That(apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).RuleAction, Is.EqualTo(2));
         });
     }
 
@@ -1197,8 +1333,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1246,12 +1381,13 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("app-servers"));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[1].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[1].GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("web-services"));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(5));
+            Assert.That(apiConnection.LastTicketWriter.Tasks.Count(task => task.TaskType == WfTaskType.object_create.ToString()), Is.EqualTo(2));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[2].GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("app-servers"));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[3].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[3].GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("web-services"));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[4].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
         });
     }
 
@@ -1284,8 +1420,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1334,10 +1469,12 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[1].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(5));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.object_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[1].TaskType, Is.EqualTo(WfTaskType.object_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[3].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[4].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
         });
     }
 
@@ -1368,8 +1505,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1418,15 +1554,17 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[1].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(5));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[0].TaskType, Is.EqualTo(WfTaskType.object_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[1].TaskType, Is.EqualTo(WfTaskType.object_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[2].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[3].TaskType, Is.EqualTo(WfTaskType.group_create.ToString()));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[4].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
         });
     }
 
     [Test]
-    public async Task CreateTicket_ReturnsOkResponseAndUsesPayloadRequester()
+    public async Task CreateTicket_UsesAuthenticatedRequesterAndStoresPayloadRequesterMetadata()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -1462,8 +1600,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1515,12 +1652,18 @@ internal class WorkflowTicketServiceTest
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(response.TicketId, Is.EqualTo(100));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(5));
             Assert.That(apiConnection.CreatedTicket!.Requester?.DbId, Is.EqualTo(77));
-            Assert.That(apiConnection.CreatedTicket.Tasks[2].Owners, Has.Count.EqualTo(1));
-            Assert.That(apiConnection.CreatedTicket.Tasks[2].Owners[0].Owner.Id, Is.EqualTo(42));
-            Assert.That(apiConnection.LastTicketWriter!.Tasks[2].Owners.WfOwnerList, Has.Count.EqualTo(1));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[2].Owners.WfOwnerList[0].OwnerId, Is.EqualTo(42));
+            Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestorName\":\"Payload Requester\""));
+            Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestorId\":\"payload-requester\""));
+            Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestContactName\":\"Bob Approver\""));
+            Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestContactId\":\"bob\""));
+            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.RequestorName), Is.Empty);
+            Assert.That(apiConnection.LastTicketWriter.Tasks[2].GetAddInfoValue(AdditionalInfoKeys.RequestContactName), Is.Empty);
+            Assert.That(apiConnection.CreatedTicket.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners, Has.Count.EqualTo(1));
+            Assert.That(apiConnection.CreatedTicket.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners[0].Owner.Id, Is.EqualTo(42));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners.WfOwnerList, Has.Count.EqualTo(1));
+            Assert.That(apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners.WfOwnerList[0].OwnerId, Is.EqualTo(42));
         });
     }
 
@@ -1577,8 +1720,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1649,8 +1791,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1767,8 +1908,8 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
-            States = new List<WfState> { new() { Id = 0, Name = "draft" } },
-            Protocols = new List<IpProtocol> { new() { Id = 6, Name = "tcp" } }
+            States = [new() { Id = 0, Name = "draft" }],
+            Protocols = [new() { Id = 6, Name = "tcp" }]
         };
         WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
@@ -1789,8 +1930,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1837,8 +1977,8 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = 17,
                     Name = "requested",
-                    Actions = new List<WfStateActionDataHelper>
-                    {
+                    Actions =
+                    [
                         new()
                         {
                             SortOrder = 1,
@@ -1851,7 +1991,7 @@ internal class WorkflowTicketServiceTest
                                 ExternalParams = "{invalid"
                             }
                         }
-                    }
+                    ]
                 },
                 new WfState { Id = 0, Name = "draft" }
             ],
@@ -1890,8 +2030,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1933,12 +2072,12 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
-            States = new List<WfState> { new() { Id = 0, Name = "draft" } },
-            Protocols = new List<IpProtocol>
-            {
+            States = [new() { Id = 0, Name = "draft" }],
+            Protocols =
+            [
                 new() { Id = 6, Name = "tcp" },
                 new() { Id = 17, Name = "udp" }
-            }
+            ]
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
@@ -1955,8 +2094,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -1986,8 +2124,9 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
-            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(1));
-            Assert.That(apiConnection.LastTicketWriter.Tasks[0].Elements.WfElementList[2].ProtoId, Is.EqualTo(17));
+            Assert.That(apiConnection.LastTicketWriter!.Tasks, Has.Count.EqualTo(3));
+            Assert.That(apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString())
+                .Elements.WfElementList[2].ProtoId, Is.EqualTo(17));
         });
     }
 
@@ -1996,8 +2135,8 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
         {
-            States = new List<WfState> { new() { Id = 0, Name = "draft" } },
-            Protocols = new List<IpProtocol> { new() { Id = 6, Name = "tcp" } }
+            States = [new() { Id = 0, Name = "draft" }],
+            Protocols = [new() { Id = 6, Name = "tcp" }]
         }, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
@@ -2017,8 +2156,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = 0,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2056,8 +2194,8 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
         {
-            States = new List<WfState> { new() { Id = 0, Name = "draft" } },
-            Protocols = new List<IpProtocol> { new() { Id = 6, Name = "tcp" } }
+            States = [new() { Id = 0, Name = "draft" }],
+            Protocols = [new() { Id = 6, Name = "tcp" }]
         }, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
@@ -2077,8 +2215,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2116,8 +2253,8 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
-            States = new List<WfState> { new() { Id = 0, Name = "draft" } },
-            Protocols = new List<IpProtocol> { new() { Id = 6, Name = "tcp" } },
+            States = [new() { Id = 0, Name = "draft" }],
+            Protocols = [new() { Id = 6, Name = "tcp" }],
             ExtStateErrors = new List<string> { "external state query failed" }.ToArray()
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
@@ -2135,8 +2272,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2168,6 +2304,54 @@ internal class WorkflowTicketServiceTest
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
             Assert.That(apiConnection.SentQueries, Does.Contain(RequestQueries.getExtStates));
         });
+    }
+
+    /// <summary>
+    /// F22: failed status enrichment after persistence must return the saved identity and action outcome.
+    /// </summary>
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task CreateTicket_PreservesSavedResultWhenStatusEnrichmentThrows(bool initialActionsFail, bool stateNamesFail)
+    {
+        List<WfStateActionDataHelper> actions = initialActionsFail ? [BrokenOnSetTicketAction()] : [];
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 17, Name = "requested", Actions = actions }, new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))],
+            ThrowOnStateLookupAfterCreation = stateNamesFail,
+            ThrowOnExternalStateLookup = !stateNamesFail
+        };
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+
+        CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Status enrichment failure"), kTrustedCallerId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.TicketId, Is.EqualTo(apiConnection.CreatedTicket?.Id).And.GreaterThan(0));
+            Assert.That(response.Status, Is.EqualTo("17"));
+            Assert.That(response.ActionsStatus, Is.EqualTo(initialActionsFail
+                ? WfTicketCreationResult.kActionsFailed : WfTicketCreationResult.kActionsCompleted));
+            Assert.That(apiConnection.SentQueries.Count(query => query == RequestQueries.newTicket), Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    /// Status reads must still report unavailable state data instead of treating the read as successful creation.
+    /// </summary>
+    [Test]
+    public void GetTicketStatusAsync_ThrowsWhenStateNamesCannotBeLoaded()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            Ticket = new WfTicket { Id = 42, StateId = 17 },
+            ThrowOnStateLookup = true
+        };
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42));
     }
 
     [TestCase("999")]
@@ -2208,8 +2392,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2333,8 +2516,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2353,6 +2535,7 @@ internal class WorkflowTicketServiceTest
                 new CreateTicketRequest.CreateTicketRuleRequest
                 {
                     Action = "not-a-rule-action",
+                    Logging = "not-a-logging",
                     SourceObjects = [-2],
                     TimeObjectId = -2,
                     OwnerId = 999
@@ -2361,8 +2544,72 @@ internal class WorkflowTicketServiceTest
         });
 
         RequestValidationErrorResponse errors = GetValidationResponse(result);
-        Assert.That(errors.Errors.Select(error => error.Path), Is.EquivalentTo(
-            ["rules[0].sourceObjects[0]", "rules[0].action", "rules[0].ownerId", "rules[0].timeObjectId"]));
+        Assert.That(errors.Errors.Select(error => error.Path), Is.EquivalentTo(kAllRuleErrorPaths));
+    }
+
+    [Test]
+    public async Task CreateTicket_DefaultsRuleLoggingToLog()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+
+        await service.CreateTicketAsync(CreateBaseRequest("Default logging"), 77);
+
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.SentQueries, Does.Contain(StmQueries.getTracking));
+            Assert.That(accessTask.Tracking, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task CreateTicket_ResolvesRequestedRuleLoggingCaseInsensitive()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        CreateTicketRequest request = CreateBaseRequest("Explicit logging");
+        request.Rules[0].Logging = " None ";
+
+        await service.CreateTicketAsync(request, 77);
+
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.That(accessTask.Tracking, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task CreateTicket_ReturnsBadRequestForUnknownRuleLogging()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
+        };
+        CreateTicketRequest request = CreateBaseRequest("Unknown logging");
+        request.Rules[0].Logging = "verbose";
+
+        ActionResult<CreateTicketResponse> result = await controller.CreateTicket(request);
+
+        RequestValidationErrorResponse errors = GetValidationResponse(result);
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors.Errors.Select(error => error.Path), Is.EquivalentTo(kUnknownLoggingErrorPaths));
+            Assert.That(errors.Errors.Single().Message, Does.Contain("Unknown rule logging 'verbose'"));
+            Assert.That(apiConnection.LastTicketWriter, Is.Null);
+        });
     }
 
     [Test]
@@ -2402,8 +2649,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2474,8 +2720,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2546,8 +2791,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2618,8 +2862,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2689,8 +2932,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2806,8 +3048,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = -1,
                     Name = "app-server-1",
-                    IpStart = "192.0.2.10",
-                    IpEnd = "192.0.2.10"
+                    IpHost = "192.0.2.10"
                 }
             ],
             ServiceObjects =
@@ -2847,13 +3088,12 @@ internal class WorkflowTicketServiceTest
     private static ClaimsPrincipal CreateTrustedRequesterPrincipal()
     {
         return new ClaimsPrincipal(new ClaimsIdentity(
-            new List<Claim>
-            {
+            [
                 new("x-hasura-user-id", $"{kTrustedCallerId}"),
                 new("unique_name", "trusted-caller"),
                 new(ClaimTypes.Name, "Trusted Requester"),
                 new("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
-            },
+            ],
             "test"));
     }
 
@@ -2884,8 +3124,7 @@ internal class WorkflowTicketServiceTest
         {
             Id = -1,
             Name = "app-server-1",
-            IpStart = "192.0.2.10",
-            IpEnd = "192.0.2.10"
+            IpHost = "192.0.2.10"
         };
     }
 
@@ -2962,6 +3201,7 @@ internal class WorkflowTicketServiceTest
         public List<IpProtocol> Protocols { get; set; } = [];
         public List<FwoOwner> Owners { get; set; } = [];
         public List<RuleAction> RuleActions { get; set; } = [new RuleAction { Id = 1, Name = "accept", Allowed = true }];
+        public List<Tracking> Trackings { get; set; } = [new Tracking { Id = 1, Name = "log" }, new Tracking { Id = 2, Name = "none" }];
         public List<FlowNwObject> FlowNetworkObjects { get; set; } = [];
         public List<FlowNwGroup> FlowNetworkGroups { get; set; } = [];
         public List<FlowSvcObject> FlowServiceObjects { get; set; } = [];
@@ -2995,8 +3235,12 @@ internal class WorkflowTicketServiceTest
             }
         ];
         public string[]? ExtStateErrors { get; set; }
+        public bool ThrowOnStateLookup { get; set; }
+        public bool ThrowOnStateLookupAfterCreation { get; set; }
+        public bool ThrowOnExternalStateLookup { get; set; }
         public WfTicketWriter? LastTicketWriter { get; private set; }
         public int AddHistoryEntryCallCount { get; private set; }
+        public List<object?> AlertVariables { get; } = [];
         public object? LastHistoryVariables { get; private set; }
         public string? LastHistoryQuery { get; private set; }
         public object? NewTicketVariables { get; private set; }
@@ -3028,6 +3272,17 @@ internal class WorkflowTicketServiceTest
                 return Task.FromResult((QueryResponseType)(object)new List<UiText>());
             }
 
+            if (query == MonitorQueries.getOpenAlerts)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<Alert>());
+            }
+
+            if (query == MonitorQueries.addAlert)
+            {
+                AlertVariables.Add(variables);
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1 }] });
+            }
+
             if (query == ModellingQueries.addHistoryEntry || query == ModellingQueries.addHistoryEntryAsService)
             {
                 AddHistoryEntryCallCount++;
@@ -3046,6 +3301,10 @@ internal class WorkflowTicketServiceTest
 
             if (responseType == typeof(List<WfState>))
             {
+                if (ThrowOnStateLookup || (ThrowOnStateLookupAfterCreation && CreatedTicket != null))
+                {
+                    throw new InvalidOperationException("Simulated state name query failure");
+                }
                 return Task.FromResult((QueryResponseType)(object)States);
             }
 
@@ -3062,6 +3321,11 @@ internal class WorkflowTicketServiceTest
             if (responseType == typeof(List<RuleAction>))
             {
                 return Task.FromResult((QueryResponseType)(object)RuleActions);
+            }
+
+            if (responseType == typeof(List<Tracking>))
+            {
+                return Task.FromResult((QueryResponseType)(object)Trackings);
             }
 
             if (responseType == typeof(List<FlowNwObject>))
@@ -3098,7 +3362,9 @@ internal class WorkflowTicketServiceTest
             {
                 return Task.FromResult((QueryResponseType)(object)new ReturnId
                 {
-                    UpdatedIdLong = Convert.ToInt64(GetVariable(variables, "id") ?? 0)
+                    UpdatedIdLong = Convert.ToInt64(GetVariable(variables, "id") ?? 0),
+                    // the guarded ticket state write reports its success in affected_rows
+                    AffectedRows = query == RequestQueries.updateTicketStateIfUnchanged ? 1 : 0
                 });
             }
 
@@ -3123,6 +3389,10 @@ internal class WorkflowTicketServiceTest
 
             if (typeof(QueryResponseType) == typeof(List<WfExtState>))
             {
+                if (ThrowOnExternalStateLookup)
+                {
+                    throw new InvalidOperationException("Simulated external state query failure");
+                }
                 if (ExtStateErrors != null)
                 {
                     return Task.FromResult((ApiResponse<QueryResponseType>)(object)new ApiResponse<List<WfExtState>>(ExtStateErrors));
@@ -3233,6 +3503,7 @@ internal class WorkflowTicketServiceTest
             {
                 Id = ticketId,
                 Title = Convert.ToString(GetVariable(variables, "title")) ?? "",
+                AdditionalInfo = Convert.ToString(GetVariable(variables, "additionalInfo")),
                 StateId = Convert.ToInt32(GetVariable(variables, "state") ?? 0),
                 Reason = Convert.ToString(GetVariable(variables, "reason")) ?? "",
                 PreWorkflowTicketReference = Convert.ToString(GetVariable(variables, "preWorkflowTicketReference")),

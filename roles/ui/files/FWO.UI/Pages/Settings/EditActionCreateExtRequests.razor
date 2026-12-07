@@ -1,0 +1,39 @@
+@inject UserConfig userConfig
+
+@if (IsApplicable)
+{
+    <div class="col-sm-6">
+        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5504"))">
+            <label class="col-sm-10 col-form-label col-form-label-sm" for="writeManualTargets">@(userConfig.GetText("write_manual_targets")):</label>
+            <div class="col-sm-2">
+                <input id="writeManualTargets" class="form-check-input mt-2" type="checkbox" checked="@writeManualTargets" @onchange="OnWriteManualTargetsChanged" />
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>The edited action "Create external requests", whose external parameters hold the setting.</summary>
+    [Parameter]
+    public WfStateAction ActAction { get; set; } = new();
+
+    private bool writeManualTargets;
+
+    /// <summary>
+    /// Whether the setting applies: only a button on a ticket or request task decides about manual targets; a state
+    /// never writes them, and the button of an implementation task always writes its task.
+    /// </summary>
+    private bool IsApplicable => ActAction.Event == nameof(StateActionEvents.OfferButton)
+        && (ActAction.Scope == nameof(WfObjectScopes.Ticket) || ActAction.Scope == nameof(WfObjectScopes.RequestTask));
+
+    protected override void OnParametersSet()
+    {
+        writeManualTargets = CreateExtRequestsActionParams.FromExternalParams(ActAction.ExternalParams).WriteManualTargets;
+    }
+
+    private void OnWriteManualTargetsChanged(ChangeEventArgs changeEventArgs)
+    {
+        writeManualTargets = bool.TryParse(changeEventArgs.Value?.ToString(), out bool checkedValue) && checkedValue;
+        ActAction.ExternalParams = new CreateExtRequestsActionParams { WriteManualTargets = writeManualTargets }.ToExternalParams();
+    }
+}

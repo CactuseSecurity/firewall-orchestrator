@@ -441,7 +441,7 @@ def test_source_boms_writes_all_source_layers(tmp_path: Path) -> None:
     (repo_root / "roles/lib/files/FWO.Test").mkdir(parents=True)
     (repo_root / "roles/importer/files/importer").mkdir(parents=True)
     (repo_root / "scripts").mkdir(parents=True)
-    (repo_root / "collections").mkdir(parents=True)
+    (repo_root / "installer/collections").mkdir(parents=True)
     (repo_root / "roles/lib/files/FWO.Test/FWO.Test.csproj").write_text(
         '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>',
         encoding="utf-8",
@@ -451,7 +451,7 @@ def test_source_boms_writes_all_source_layers(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (repo_root / "scripts/requirements.txt").write_text("PyYAML==6.0.2\n", encoding="utf-8")
-    (repo_root / "collections/requirements.yml").write_text(
+    (repo_root / "installer/collections/requirements.yml").write_text(
         "- name: community.postgresql\n  version: 3.10.0\n",
         encoding="utf-8",
     )
@@ -479,7 +479,7 @@ def test_source_boms_writes_all_source_layers(tmp_path: Path) -> None:
         "roles/lib/files/FWO.Test/FWO.Test.csproj",
         "roles/importer/files/importer/requirements.txt",
         "scripts/requirements.txt",
-        "collections/requirements.yml",
+        "installer/collections/requirements.yml",
     }
 
 

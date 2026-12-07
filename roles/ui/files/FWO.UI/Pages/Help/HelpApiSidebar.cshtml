@@ -47,6 +47,9 @@
                 <a class="nav-link" href="/help/API/rulesbyfilter/?lang=@($"{userConfig.User.Language}")">
                     <span class="@Icons.RestDoku"></span> @userConfig.GetText("rule_filters")
                 </a>
+                <a class="nav-link" href="/help/API/rulelasthits/?lang=@($"{userConfig.User.Language}")">
+                    <span class="@Icons.RestDoku"></span> @userConfig.GetText("rule_last_hits")
+                </a>
                 <a class="nav-link" href="/help/API/mutation/?lang=@($"{userConfig.User.Language}")">
                     <span class="@Icons.Mutation"></span> @userConfig.GetText("sample_mutation")
                 </a>
@@ -73,6 +76,12 @@
                 <h5>@userConfig.GetText("workflow_api")</h5>
                 <a class="nav-link" href="/help/API/workflow/?lang=@($"{userConfig.User.Language}")">
                     <span class="@Icons.Workflow"></span> @userConfig.GetText("workflow_api")
+                </a>
+                <p></p>
+
+                <h5>@userConfig.GetText("path_analysis_api")</h5>
+                <a class="nav-link" href="/help/API/pathanalysis/?lang=@($"{userConfig.User.Language}")">
+                    <span class="@Icons.Matrix"></span> @userConfig.GetText("path_analysis_api")
                 </a>
                 <p></p>
 

@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report.Filter;
 using System.Text;
@@ -11,13 +12,14 @@ namespace FWO.Report
 {
     public class ReportStatistics : ReportDevicesBase
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
         // TODO: Currently generated in Report.razor as well as here, because of export. Remove dupliacte.
         private readonly ManagementReport globalStatisticsManagement = new();
 
         public ReportStatistics(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType) : base(query, userConfig, reportType) { }
 
 
-        public override async Task Generate(int _, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
+        public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
             List<ManagementReport> managementsWithRelevantImportId = await GetRelevantImportIds(apiConnection);
 
@@ -58,9 +60,8 @@ namespace FWO.Report
         public override string ExportToJson()
         {
             globalStatisticsManagement.Name = "global statistics";
-            List<ManagementReport> combinedManagements = new() { globalStatisticsManagement };
-            combinedManagements.AddRange(ReportData.ManagementData.Where(mgt => !mgt.Ignore));
-            return JsonSerializer.Serialize(combinedManagements, new JsonSerializerOptions { WriteIndented = true });
+            List<ManagementReport> combinedManagements = [globalStatisticsManagement, .. ReportData.ManagementData.Where(mgt => !mgt.Ignore)];
+            return JsonSerializer.Serialize(combinedManagements, kIndentedJsonSerializerOptions);
         }
 
         public override string ExportToCsv()
@@ -119,7 +120,7 @@ namespace FWO.Report
                     if (device.RuleStatistics != null)
                     {
                         report.AppendLine("<tr>");
-                        report.AppendLine($"<td>{device.Name}</td>");
+                        report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(device.Name)}</td>");
                         report.AppendLine($"<td>{device.RuleStatistics.ObjectAggregate.ObjectCount}</td>");
                         report.AppendLine("</tr>");
                     }

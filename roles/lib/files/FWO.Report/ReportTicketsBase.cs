@@ -5,6 +5,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report.Filter;
 using FWO.Services.Workflow;
@@ -19,6 +20,7 @@ namespace FWO.Report
     public abstract class ReportTicketsBase(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType, WorkflowFilter workflowFilter)
         : ReportBase(query, userConfig, reportType)
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
         /// <inheritdoc />
         public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
@@ -94,8 +96,8 @@ namespace FWO.Report
             {
                 report.Append(OutputCsv(ticket.Id.ToString()));
                 report.Append(OutputCsv(ticket.Title));
-                report.Append(OutputCsv(ticket.Tasks.Count.ToString()));
-                report.Append(OutputCsv(ticket.Requester?.Name));
+                report.Append(OutputCsv(BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig).ToString()));
+                report.Append(OutputCsv(ticket.RequesterDisplayName));
                 report.Append(OutputCsv(ResolveStateName(ticket.StateId)));
                 report.Append(OutputCsv(ticket.CreationDate.ToString()));
                 report.Append(OutputCsv(ticket.CompletionDate.ToString()));
@@ -117,7 +119,7 @@ namespace FWO.Report
         /// <inheritdoc />
         public override string ExportToJson()
         {
-            return JsonSerializer.Serialize(ReportData.Tickets, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(ReportData.Tickets, kIndentedJsonSerializerOptions);
         }
 
         /// <inheritdoc />
@@ -216,7 +218,7 @@ namespace FWO.Report
             }
             if (HasAddInfoColumn())
             {
-                report.AppendLine($"<th>{workflowFilter.AddInfoFilter.Name}</th>");
+                report.AppendLine($"<th>{HtmlOutputEncoder.EncodeText(workflowFilter.AddInfoFilter.Name)}</th>");
             }
             report.AppendLine("</tr>");
         }
@@ -225,19 +227,19 @@ namespace FWO.Report
         {
             report.AppendLine("<tr>");
             report.AppendLine($"<td>{ticket.Id}</td>");
-            report.AppendLine($"<td>{ticket.Title}</td>");
-            report.AppendLine($"<td>{ticket.Tasks.Count}</td>");
-            report.AppendLine($"<td>{ticket.Requester?.Name}</td>");
-            report.AppendLine($"<td>{ResolveStateName(ticket.StateId)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Title)}</td>");
+            report.AppendLine($"<td>{BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.RequesterDisplayName)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(ticket.StateId))}</td>");
             report.AppendLine($"<td>{ticket.CreationDate}</td>");
             report.AppendLine($"<td>{ticket.CompletionDate}</td>");
             if (HasReferenceDateColumn())
             {
-                report.AppendLine($"<td>{GetTicketReferenceDateValue(ticket)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(GetTicketReferenceDateValue(ticket))}</td>");
             }
             if (HasAddInfoColumn())
             {
-                report.AppendLine($"<td>{GetAddInfoValue(ticket)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(GetAddInfoValue(ticket))}</td>");
             }
             report.AppendLine("</tr>");
         }
@@ -283,8 +285,8 @@ namespace FWO.Report
             report.AppendLine("<tr>");
             report.AppendLine($"<td>{task.Id}</td>");
             report.AppendLine($"<td>{task.TaskNumber}</td>");
-            report.AppendLine($"<td>{task.Title}</td>");
-            report.AppendLine($"<td>{ResolveStateName(task.StateId)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(task.Title)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(task.StateId))}</td>");
             report.AppendLine($"<td>{task.Start}</td>");
             report.AppendLine($"<td>{task.Stop}</td>");
             report.AppendLine("</tr>");
@@ -319,8 +321,8 @@ namespace FWO.Report
                 report.AppendLine("<tr>");
                 report.AppendLine($"<td>{implTask.Id}</td>");
                 report.AppendLine($"<td>{implTask.TaskNumber}</td>");
-                report.AppendLine($"<td>{implTask.Title}</td>");
-                report.AppendLine($"<td>{ResolveStateName(implTask.StateId)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(implTask.Title)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(implTask.StateId))}</td>");
                 report.AppendLine($"<td>{implTask.Start}</td>");
                 report.AppendLine($"<td>{implTask.Stop}</td>");
                 report.AppendLine("</tr>");
@@ -356,8 +358,8 @@ namespace FWO.Report
             {
                 report.AppendLine("<tr>");
                 report.AppendLine($"<td>{approval.Id}</td>");
-                report.AppendLine($"<td>{approval.ApproverGroup}</td>");
-                report.AppendLine($"<td>{ResolveStateName(approval.StateId)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(approval.ApproverGroup)}</td>");
+                report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(approval.StateId))}</td>");
                 report.AppendLine($"<td>{approval.DateOpened}</td>");
                 report.AppendLine($"<td>{approval.ApprovalDate}</td>");
                 report.AppendLine("</tr>");
@@ -449,7 +451,7 @@ namespace FWO.Report
         private string BuildWorkflowFilterSummary()
         {
             List<string> filterParts = [];
-            int allRealTaskTypesCount = Enum.GetValues(typeof(WfTaskType)).Cast<WfTaskType>().Count(taskType => taskType != WfTaskType.master);
+            int allRealTaskTypesCount = Enum.GetValues<WfTaskType>().Count(taskType => taskType != WfTaskType.master);
 
             if (ReportType == ReportType.TicketChangeReport && ReportData.WorkflowFilter.ReferenceDate != WorkflowReferenceDate.AnyActivity)
             {

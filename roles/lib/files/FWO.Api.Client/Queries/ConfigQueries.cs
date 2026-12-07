@@ -19,10 +19,12 @@ namespace FWO.Api.Client.Queries
         public static readonly string getConfigItemByKey;
         public static readonly string subscribeAutodiscoveryConfigChanges;
         public static readonly string subscribeExternalRequestConfigChanges;
+        public static readonly string subscribeWhileSetActionConfigChanges;
         public static readonly string subscribeDailyCheckConfigChanges;
         public static readonly string subscribeFlowRequestConfigChanges;
         public static readonly string subscribeImportAppDataConfigChanges;
         public static readonly string subscribeImportLogDataConfigChanges;
+        public static readonly string subscribeImportRuleHitsConfigChanges;
         public static readonly string subscribeImportIpDataConfigChanges;
         public static readonly string subscribeImportNotifyConfigChanges;
         public static readonly string subscribeVarianceAnalysisConfigChanges;
@@ -30,6 +32,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string subscribeUpdateRuleOwnerMappingConfigChanges;
         public static readonly string subscribeFlowSyncConfigChanges;
         public static readonly string subscribeFlowCatalogConfigChanges;
+        public static readonly string subscribeRestApiConfigChanges;
 
 
         static ConfigQueries()
@@ -51,10 +54,12 @@ namespace FWO.Api.Client.Queries
                 upsertConfigItems = GetQueryText("config/upsertConfigItems.graphql");
                 subscribeAutodiscoveryConfigChanges = GetQueryText("config/subscribeAutodiscoveryConfigChanges.graphql");
                 subscribeExternalRequestConfigChanges = GetQueryText("config/subscribeExternalRequestConfigChanges.graphql");
+                subscribeWhileSetActionConfigChanges = GetQueryText("config/subscribeWhileSetActionConfigChanges.graphql");
                 subscribeDailyCheckConfigChanges = GetQueryText("config/subscribeDailyCheckConfigChanges.graphql");
                 subscribeFlowRequestConfigChanges = GetQueryText("config/subscribeFlowRequestConfigChanges.graphql");
                 subscribeImportAppDataConfigChanges = GetQueryText("config/subscribeImportAppDataConfigChanges.graphql");
                 subscribeImportLogDataConfigChanges = GetQueryText("config/subscribeImportLogDataConfigChanges.graphql");
+                subscribeImportRuleHitsConfigChanges = GetQueryText("config/subscribeImportRuleHitsConfigChanges.graphql");
                 subscribeImportIpDataConfigChanges = GetQueryText("config/subscribeImportSubnetDataConfigChanges.graphql");
                 subscribeImportNotifyConfigChanges = GetQueryText("config/subscribeImportNotifyConfigChanges.graphql");
                 subscribeVarianceAnalysisConfigChanges = GetQueryText("config/subscribeVarianceAnalysisConfigChanges.graphql");
@@ -62,6 +67,7 @@ namespace FWO.Api.Client.Queries
                 subscribeUpdateRuleOwnerMappingConfigChanges = GetQueryText("config/subscribeUpdateRuleOwnerMappingConfigChanges.graphql");
                 subscribeFlowSyncConfigChanges = GetQueryText("config/subscribeFlowSyncConfigChanges.graphql");
                 subscribeFlowCatalogConfigChanges = GetQueryText("config/subscribeFlowCatalogConfigChanges.graphql");
+                subscribeRestApiConfigChanges = GetQueryText("config/subscribeRestApiConfigChanges.graphql");
             }
             catch (Exception exception)
             {

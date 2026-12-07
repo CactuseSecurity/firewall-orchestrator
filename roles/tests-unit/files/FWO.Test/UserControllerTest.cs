@@ -8,6 +8,7 @@ using FWO.Middleware.Server.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Novell.Directory.Ldap;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -17,6 +18,15 @@ namespace FWO.Test
     [TestFixture]
     internal class UserControllerTest
     {
+        private static readonly List<int> kFirstTwoUserIds = [3, 5];
+        private static readonly List<int> kLastUserId = [9];
+        private const int kUserLdapId = 2;
+        private const int kOtherLdapId = 3;
+        private const string kUserSearchPath = "ou=users,dc=fworch,dc=internal";
+        private const string kOtherUserSearchPath = "ou=users,dc=example,dc=com";
+        private const string kBoundObjectUuid = "6f1b6c2e-0c5b-4a55-9e5a-5d3e2c1b0a99";
+        private const string kReplacementObjectUuid = "0d4c2b1a-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+
         private sealed class UserApiConnection : SimulatedApiConnection
         {
             public UiUser[] Users { get; set; } = [];
@@ -85,7 +95,8 @@ namespace FWO.Test
         private static UserController CreateController(UiUser user, ClaimsPrincipal principal)
         {
             UserApiConnection apiConnection = new() { Users = [user] };
-            UserController controller = new([], apiConnection)
+            List<Ldap> readOnlyLdapOfUser = [new Ldap { Id = kUserLdapId }];
+            UserController controller = new(readOnlyLdapOfUser, apiConnection, new SimulatedGlobalConfig())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -97,7 +108,7 @@ namespace FWO.Test
 
         private static UiUser CreateUser(int id)
         {
-            return new UiUser { DbId = id, Dn = $"uid=user{id},ou=user,dc=fworch,dc=internal" };
+            return new UiUser { DbId = id, Dn = $"uid=user{id},ou=user,dc=fworch,dc=internal", LdapConnection = new() { Id = kUserLdapId } };
         }
 
         private static ClaimsPrincipal CreatePrincipal(int userId, params string[] roles)
@@ -116,7 +127,7 @@ namespace FWO.Test
             {
                 UserId = userId,
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             };
         }
         [Test]
@@ -132,7 +143,7 @@ namespace FWO.Test
             };
             UserController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
 
-            List<UserGetReturnParameters> result = await controller.Get();
+            List<UserGetReturnParameters> result = (await controller.Get(new PagingParameters())).Value!;
 
             Assert.That(result, Has.Count.EqualTo(1));
             Assert.That(result[0].UserId, Is.EqualTo(7));
@@ -140,15 +151,60 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GetPagesTheUsersOrderedByIdAndSetsTheHasMoreHeader()
+        {
+            UserControllerTestApiConnection apiConnection = new()
+            {
+                Users =
+                [
+                    new() { DbId = 9, Name = "third" },
+                    new() { DbId = 3, Name = "first" },
+                    new() { DbId = 5, Name = "second" }
+                ]
+            };
+            UserController firstPageController = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
+            UserController lastPageController = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            List<UserGetReturnParameters> firstPage = (await firstPageController.Get(new PagingParameters { Limit = 2 })).Value!;
+            List<UserGetReturnParameters> lastPage = (await lastPageController.Get(new PagingParameters { Limit = 2, Offset = 2 })).Value!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstPage.Select(user => user.UserId), Is.EqualTo(kFirstTwoUserIds));
+                Assert.That(firstPageController.HttpContext.Response.Headers["X-Has-More"].ToString(), Is.EqualTo("true"));
+                Assert.That(lastPage.Select(user => user.UserId), Is.EqualTo(kLastUserId));
+                Assert.That(lastPageController.HttpContext.Response.Headers["X-Has-More"].ToString(), Is.EqualTo("false"));
+            });
+        }
+
+        [TestCase(0, null)]
+        [TestCase(GlobalConst.kDefaultMaxRestResponseObjectLimit + 1, null)]
+        [TestCase(null, -1)]
+        public async Task GetRejectsPagingOutOfRange(int? limit, int? offset)
+        {
+            UserController controller = CreateController(new UserControllerTestApiConnection(), PrincipalWithRoles(Roles.Admin));
+
+            ActionResult<List<UserGetReturnParameters>> users = await controller.Get(new PagingParameters { Limit = limit, Offset = offset });
+            ActionResult<List<LdapUserGetReturnParameters>> ldapUsers = await controller.Get(new LdapUserGetParameters { LdapId = 99, Limit = limit, Offset = offset });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(users.Result, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(((BadRequestObjectResult)users.Result!).Value, Is.TypeOf<ValidationProblemDetails>());
+                Assert.That(ldapUsers.Result, Is.TypeOf<BadRequestObjectResult>());
+            });
+        }
+
+        [Test]
         public async Task GetLdapUsersReturnsEmptyListForUnknownLdap()
         {
             UserController controller = CreateController(new UserControllerTestApiConnection(), PrincipalWithRoles(Roles.Admin));
 
-            List<LdapUserGetReturnParameters> result = await controller.Get(new LdapUserGetParameters
+            List<LdapUserGetReturnParameters> result = (await controller.Get(new LdapUserGetParameters
             {
                 LdapId = 99,
                 SearchPattern = "user"
-            });
+            })).Value!;
 
             Assert.That(result, Is.Empty);
         }
@@ -166,7 +222,7 @@ namespace FWO.Test
             {
                 LdapId = 2,
                 UserDn = "uid=newuser,dc=fworch,dc=internal",
-                Password = "password",
+                Password = "long-enough-password",
                 TenantId = 1
             });
 
@@ -189,7 +245,7 @@ namespace FWO.Test
             {
                 LdapId = 2,
                 UserDn = "uid=newuser,dc=fworch,dc=internal",
-                Password = "password",
+                Password = "long-enough-password",
                 TenantId = 1
             });
 
@@ -268,7 +324,7 @@ namespace FWO.Test
         {
             UserControllerTestApiConnection apiConnection = new()
             {
-                Users = [new() { DbId = 42, Dn = "uid=user,dc=fworch,dc=internal" }]
+                Users = [CreateUser(42)]
             };
             UserController controller = CreateController(
                 [new Ldap { Id = 2 }],
@@ -351,6 +407,36 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DeleteAllGroupsAndRolesEndsTheSessionsOfTheUser()
+        {
+            UserControllerTestApiConnection apiConnection = new()
+            {
+                Users = [new() { DbId = 42, Dn = "uid=user,ou=users,dc=fworch,dc=internal" }]
+            };
+            TestableLdap roleLdap = new(new RecordingLdapClient())
+            {
+                Id = kUserLdapId,
+                Addresses = ["ldap.example.test"],
+                Port = 389,
+                SearchUser = "cn=search,dc=fworch,dc=internal",
+                SearchUserPwd = LdapTestSupport.CreateEncryptedSecret("searchpwd"),
+                WriteUser = "cn=write,dc=fworch,dc=internal",
+                WriteUserPwd = "writepwd",
+                UserSearchPath = kUserSearchPath,
+                RoleSearchPath = "ou=roles,dc=fworch,dc=internal"
+            };
+            UserController controller = CreateController([roleLdap], apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.DeleteAllGroupsAndRoles(new UserDeleteAllEntriesParameters
+            {
+                UserId = 42
+            });
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.revokeRefreshTokensOfUsers));
+        }
+
+        [Test]
         public async Task ChangePasswordRejectsAuditorModeBeforeUserLookup()
         {
             UserControllerTestApiConnection apiConnection = new();
@@ -411,7 +497,7 @@ namespace FWO.Test
                 await controller.ResetPassword(new UserResetPasswordParameters
                 {
                     UserId = 42,
-                    NewPassword = "new-password"
+                    NewPassword = "new-long-enough-password"
                 });
             });
 
@@ -420,21 +506,22 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ResetPasswordReturnsOkWithoutMatchingWritableLdap()
+        public async Task ResetPasswordReturnsOkWithoutWritableLdapOfTheUser()
         {
             UserControllerTestApiConnection apiConnection = new()
             {
-                Users = [new() { DbId = 42, Dn = "uid=user,dc=fworch,dc=internal" }]
+                Users = [CreateUser(42)]
             };
+            List<Ldap> ldaps = [new Ldap { Id = kUserLdapId }];
             UserController controller = CreateController(
-                [new Ldap { Id = 3 }],
+                ldaps,
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
             ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());
@@ -454,7 +541,7 @@ namespace FWO.Test
                 }
             };
             UserController controller = CreateController(
-                new List<Ldap> { CreateWritableLdap(2, ldapClient) },
+                [CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -462,7 +549,7 @@ namespace FWO.Test
             {
                 LdapId = 2,
                 UserDn = "uid=newuser,ou=users,dc=fworch,dc=internal",
-                Password = "password",
+                Password = "long-enough-password",
                 Email = "new@test",
                 TenantId = 1
             });
@@ -490,7 +577,7 @@ namespace FWO.Test
                 }
             };
             UserController controller = CreateController(
-                new List<Ldap> { new() { Id = 1 }, CreateWritableLdap(2, ldapClient) },
+                [new() { Id = 1 }, CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -498,7 +585,7 @@ namespace FWO.Test
             {
                 LdapId = 0,
                 UserDn = "uid=newuser,ou=users,dc=fworch,dc=internal",
-                Password = "password",
+                Password = "long-enough-password",
                 TenantId = 1
             });
 
@@ -515,7 +602,7 @@ namespace FWO.Test
                 Users = new UiUser[] { CreateUser(42) }
             };
             UserController controller = CreateController(
-                new List<Ldap> { CreateWritableLdap(2, ldapClient) },
+                [CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -541,7 +628,7 @@ namespace FWO.Test
                 Users = new UiUser[] { CreateUser(42) }
             };
             UserController controller = CreateController(
-                new List<Ldap> { CreateWritableLdap(2, ldapClient) },
+                [CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -550,13 +637,170 @@ namespace FWO.Test
                 UserId = 42,
                 LdapId = 2,
                 OldPassword = "old-password",
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Value, Is.Empty);
             Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(1));
             Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.updateUserPasswordChange));
             Assert.That(ldapClient.ModifyCalls, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ChangePasswordRejectsTheLdapOfAnotherDirectory()
+        {
+            RecordingLdapClient ownClient = new();
+            RecordingLdapClient otherClient = new();
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ownClient), CreateWritableLdap(kOtherLdapId, otherClient, kOtherUserSearchPath)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                CreatePrincipal(42));
+
+            ActionResult<string> result = await controller.ChangePassword(new UserChangePasswordParameters
+            {
+                UserId = 42,
+                LdapId = kOtherLdapId,
+                OldPassword = "old-password",
+                NewPassword = "new-long-enough-password"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(ownClient.ModifyCalls, Is.Empty);
+                Assert.That(otherClient.ModifyCalls, Is.Empty);
+                Assert.That(otherClient.BindCalls, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ResetPasswordWithoutLdapIdChangesOnlyTheDirectoryOfTheUser()
+        {
+            RecordingLdapClient ownClient = new();
+            RecordingLdapClient otherClient = new();
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            List<Ldap> ldaps = [CreateWritableLdap(kOtherLdapId, otherClient, kOtherUserSearchPath), CreateWritableLdap(kUserLdapId, ownClient)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            {
+                UserId = 42,
+                NewPassword = "new-long-enough-password"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<OkResult>());
+                Assert.That(ownClient.ModifyCalls, Has.Count.EqualTo(1));
+                Assert.That(otherClient.ModifyCalls, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ResetPasswordRejectsTheLdapOfAnotherDirectory()
+        {
+            RecordingLdapClient otherClient = new();
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, new RecordingLdapClient()), CreateWritableLdap(kOtherLdapId, otherClient, kOtherUserSearchPath)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            {
+                UserId = 42,
+                LdapId = kOtherLdapId,
+                NewPassword = "new-long-enough-password"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(otherClient.ModifyCalls, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.updateUserPasswordChange));
+            });
+        }
+
+        [Test]
+        public async Task DeleteWithoutLdapIdDeletesOnlyInTheDirectoryOfTheUser()
+        {
+            RecordingLdapClient ownClient = new();
+            RecordingLdapClient otherClient = new();
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            List<Ldap> ldaps = [CreateWritableLdap(kOtherLdapId, otherClient, kOtherUserSearchPath), CreateWritableLdap(kUserLdapId, ownClient)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(ownClient.DeletedDns, Has.Count.EqualTo(1));
+                Assert.That(otherClient.DeletedDns, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AddWithoutLdapIdRejectsSeveralWritableLdaps()
+        {
+            RecordingLdapClient firstClient = new();
+            RecordingLdapClient secondClient = new();
+            UserControllerTestApiConnection apiConnection = new();
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, firstClient), CreateWritableLdap(kOtherLdapId, secondClient, kOtherUserSearchPath)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            int result = await controller.Add(new UserAddParameters
+            {
+                UserDn = "uid=newuser,ou=users,dc=fworch,dc=internal",
+                Password = "long-enough-password",
+                TenantId = 1
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Zero);
+                Assert.That(firstClient.AddedEntries, Is.Empty);
+                Assert.That(secondClient.AddedEntries, Is.Empty);
+                Assert.That(apiConnection.ReturnIdWrapperQueryCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task AddRejectsADnOutsideThePathsOfTheLdap()
+        {
+            RecordingLdapClient ldapClient = new();
+            UserControllerTestApiConnection apiConnection = new();
+            List<Ldap> ldaps = [CreateWritableLdap(kOtherLdapId, ldapClient, kOtherUserSearchPath)];
+            UserController controller = CreateController(
+                ldaps,
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            int result = await controller.Add(new UserAddParameters
+            {
+                LdapId = kOtherLdapId,
+                UserDn = "uid=newuser,ou=users,dc=fworch,dc=internal",
+                Password = "long-enough-password",
+                TenantId = 1
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Zero);
+                Assert.That(ldapClient.AddedEntries, Is.Empty);
+            });
         }
 
         [Test]
@@ -568,7 +812,7 @@ namespace FWO.Test
                 Users = new UiUser[] { CreateUser(42) }
             };
             UserController controller = CreateController(
-                new List<Ldap> { CreateWritableLdap(2, ldapClient) },
+                [CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -576,13 +820,59 @@ namespace FWO.Test
             {
                 UserId = 42,
                 LdapId = 2,
-                NewPassword = "new-password"
+                NewPassword = "new-long-enough-password"
             });
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());
             Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(1));
             Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.updateUserPasswordChange));
             Assert.That(ldapClient.ModifyCalls, Has.Count.EqualTo(1));
+        }
+
+        /// <summary>
+        /// The password policy is enforced by the middleware, not only by the UI (fwo-ui-actionfilter-002).
+        /// </summary>
+        [Test]
+        public async Task PasswordEndpointsRejectPasswordsViolatingThePolicy()
+        {
+            RecordingLdapClient ldapClient = new();
+            UiUser[] users = [CreateUser(42)];
+            UserControllerTestApiConnection apiConnection = new() { Users = users };
+            UserController controller = CreateController(
+                [CreateWritableLdap(2, ldapClient)],
+                apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            int addResult = await controller.Add(new UserAddParameters
+            {
+                LdapId = 2,
+                UserDn = "uid=newuser,ou=users,dc=fworch,dc=internal",
+                Password = "short",
+                TenantId = 1
+            });
+            ActionResult<string> changeResult = await controller.ChangePassword(new UserChangePasswordParameters
+            {
+                UserId = 42,
+                LdapId = 2,
+                OldPassword = "old-password",
+                NewPassword = "short"
+            });
+            ActionResult<string> resetResult = await controller.ResetPassword(new UserResetPasswordParameters
+            {
+                UserId = 42,
+                LdapId = 2,
+                NewPassword = "short"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(addResult, Is.Zero);
+                Assert.That(changeResult.Value, Is.Not.Empty);
+                Assert.That(resetResult.Result, Is.TypeOf<ObjectResult>());
+                Assert.That(ldapClient.AddedEntries, Is.Empty);
+                Assert.That(ldapClient.ModifyCalls, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.updateUserPasswordChange));
+            });
         }
 
         [Test]
@@ -594,7 +884,7 @@ namespace FWO.Test
                 Users = new UiUser[] { CreateUser(42) }
             };
             UserController controller = CreateController(
-                new List<Ldap> { CreateWritableLdap(2, ldapClient) },
+                [CreateWritableLdap(2, ldapClient)],
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
@@ -610,6 +900,128 @@ namespace FWO.Test
             Assert.That(ldapClient.DeletedDns, Has.Count.EqualTo(1));
         }
 
+        [Test]
+        public async Task DeleteKeepsTheEntryOfAnotherAccountThatTookTheDn()
+        {
+            UiUser boundUser = CreateBoundUser(42);
+            RecordingLdapClient ldapClient = new() { ReadResult = CreateDirectoryEntry(boundUser.Dn, kReplacementObjectUuid) };
+            UserControllerTestApiConnection apiConnection = new() { Users = [boundUser] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ldapClient)];
+            UserController controller = CreateController(ldaps, apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { LdapId = kUserLdapId, UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(ldapClient.ReadCalls, Has.Count.EqualTo(1).And.Contains(boundUser.Dn));
+                Assert.That(ldapClient.DeletedDns, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.getUserByDbId));
+                Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.deleteUser));
+            });
+        }
+
+        [Test]
+        public async Task DeleteRemovesOnlyTheLocalUserWhenTheBoundEntryIsGone()
+        {
+            UiUser boundUser = CreateBoundUser(42);
+            RecordingLdapClient ldapClient = new() { ReadException = new LdapException("no such object", LdapException.NoSuchObject, null) };
+            UserControllerTestApiConnection apiConnection = new() { Users = [boundUser] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ldapClient)];
+            UserController controller = CreateController(ldaps, apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { LdapId = kUserLdapId, UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(ldapClient.DeletedDns, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.deleteUser));
+            });
+        }
+
+        [Test]
+        public async Task DeleteRemovesTheEntryThatStillIsTheBoundObject()
+        {
+            UiUser boundUser = CreateBoundUser(42);
+            RecordingLdapClient ldapClient = new() { ReadResult = CreateDirectoryEntry(boundUser.Dn, kBoundObjectUuid.ToUpperInvariant()) };
+            UserControllerTestApiConnection apiConnection = new() { Users = [boundUser] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ldapClient)];
+            UserController controller = CreateController(ldaps, apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { LdapId = kUserLdapId, UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(ldapClient.DeletedDns, Has.Count.EqualTo(1).And.Contains(boundUser.Dn));
+                Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.deleteUser));
+            });
+        }
+
+        [Test]
+        public async Task DeleteKeepsTheLocalUserWhenTheDirectoryCannotBeRead()
+        {
+            UiUser boundUser = CreateBoundUser(42);
+            RecordingLdapClient ldapClient = new() { ReadException = new LdapException("busy", LdapException.Busy, null) };
+            UserControllerTestApiConnection apiConnection = new() { Users = [boundUser] };
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ldapClient)];
+            UserController controller = CreateController(ldaps, apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { LdapId = kUserLdapId, UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(ldapClient.DeletedDns, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.deleteUser));
+            });
+        }
+
+        [Test]
+        public async Task DeleteKeepsTheLocalUserWhenItsBindingCannotBeRead()
+        {
+            RecordingLdapClient ldapClient = new();
+            List<Ldap> ldaps = [CreateWritableLdap(kUserLdapId, ldapClient)];
+            BindingQueryFailingApiConnection apiConnection = new() { Users = [CreateBoundUser(42)] };
+            UserController controller = CreateController(ldaps, apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            bool result = await controller.Delete(new UserDeleteParameters { LdapId = kUserLdapId, UserId = 42 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(ldapClient.ReadCalls, Is.Empty);
+                Assert.That(ldapClient.DeletedDns, Is.Empty);
+            });
+        }
+
+        private static UiUser CreateBoundUser(int id)
+        {
+            UiUser user = CreateUser(id);
+            user.DirectoryObjectId = $"{LdapDirectoryObjectId.kEntryUuid}:{kBoundObjectUuid}";
+            return user;
+        }
+
+        private static LdapEntry CreateDirectoryEntry(string dn, string entryUuid)
+        {
+            return LdapTestSupport.CreateEntry(dn, new LdapAttribute(LdapDirectoryObjectId.kEntryUuid, entryUuid));
+        }
+
+        private sealed class BindingQueryFailingApiConnection : SimulatedApiConnection
+        {
+            public UiUser[] Users { get; set; } = [];
+
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == AuthQueries.getUsers)
+                {
+                    return Task.FromResult((T)(object)Users);
+                }
+                throw new InvalidOperationException("query failed");
+            }
+        }
+
         private static UserController CreateController(ApiConnection apiConnection, ClaimsPrincipal user)
         {
             return CreateController([], apiConnection, user);
@@ -617,7 +1029,7 @@ namespace FWO.Test
 
         private static UserController CreateController(List<Ldap> ldaps, ApiConnection apiConnection, ClaimsPrincipal user)
         {
-            return new UserController(ldaps, apiConnection)
+            return new UserController(ldaps, apiConnection, new SimulatedGlobalConfig())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -643,13 +1055,14 @@ namespace FWO.Test
                 ClaimTypes.Role));
         }
 
-        private static TestableLdap CreateWritableLdap(int id, RecordingLdapClient client)
+        private static TestableLdap CreateWritableLdap(int id, RecordingLdapClient client, string userSearchPath = kUserSearchPath)
         {
             return new TestableLdap(client)
             {
                 Id = id,
-                Address = "ldap.example.test",
+                Addresses = ["ldap.example.test"],
                 Port = 389,
+                UserSearchPath = userSearchPath,
                 WriteUser = "cn=write,dc=fworch,dc=internal",
                 WriteUserPwd = "writepwd"
             };
@@ -661,7 +1074,7 @@ namespace FWO.Test
         public int UserQueryCount { get; private set; }
         public int ReturnIdQueryCount { get; private set; }
         public int ReturnIdWrapperQueryCount { get; private set; }
-        public List<string> Queries { get; } = new();
+        public List<string> Queries { get; } = [];
         public string LastVariablesText { get; private set; } = "";
         public UiUser[] Users { get; set; } = [];
         public ReturnIdWrapper AddUserResult { get; set; } = new();

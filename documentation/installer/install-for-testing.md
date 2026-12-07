@@ -64,6 +64,14 @@ To only run integration tests (for an existing installation only to be used in c
 ./scripts/run-playbook-with-sudo.sh site.yml --skip-tags unittests,integrationtests
 ```
 
+## Deploying the unit test project without running it
+
+`--skip-tags unittests_run` still copies the C# test project to `/usr/local/fworch/test/csharp`, but does not run the C# and importer unit tests. The CI test install uses this, because it runs the unit tests in separate jobs and runs single tests (e.g. the JWT integration test) from the deployed project.
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml --skip-tags unittests_run
+```
+
 ## Parameter "api_no_metadata" to prevent meta data import
 
 e.g. if your hasura metadata file needs to be re-created from scratch, then use the following switch::
@@ -87,6 +95,18 @@ Demo data is only created during a new installation; an upgrade neither adds nor
 
 note: demo/sample data can be removed via settings menues.
 
+When the sample-auth-data role runs again on an existing LDAP tree, existing sample entries and
+role/group memberships are kept, and missing ones are added even if earlier ones already exist.
+Any other LDAP error stops the installation and names the sample tree, record number and DN of each
+failing entry.
+
+To run the sample LDAP seeding regression tests without installing FWO or running an
+LDAP server, use the installer Ansible environment and run:
+
+```console
+bash scripts/tests/test-sample-auth-data.sh
+```
+
 ### Parameter "second_ldap_db" to install second ldap database
 
 if you want to install a second ldap database "dc=example,dc=com" (requires demo data, see "add_demo_data")
@@ -109,3 +129,11 @@ if you want to have an extra read-only audit-user called e.g. auditor1, use the 
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "audit_user=auditor1 auditor_initial_pwd=<pwd>"
 ```
+
+## Parameter "db_upgrade_run_missed_scripts"
+
+With testkeys=yes an upgrade also runs the database upgrade scripts that are older than the installed version but were
+never applied, e.g. scripts `develop` added below the version of a feature branch that was installed earlier. The same
+holds for such scripts whose file changed since they were applied (found by their sha256), e.g. a script `develop` fixed
+after the installation. Without testkeys they are only listed in a warning. Override the default with -e "db_upgrade_run_missed_scripts=true" (or false),
+see documentation/installer/server-upgrade.md.

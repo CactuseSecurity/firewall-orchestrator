@@ -1,4 +1,5 @@
 ﻿@using System.Text.Json
+@using FWO.Data.Workflow
 @using FWO.Services.Workflow
 
 
@@ -19,94 +20,184 @@
 @if (InitComplete && configData != null)
 {
     <form onsubmit="return false">
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5562"))">
-            <label class="col-form-label col-sm-3">@(userConfig.GetText("reqAvailableTaskTypes")):</label>
-            @* nested row: further task types wrap below the first one instead of below the label *@
-            <div class="col-sm-9">
-                <div class="row">
-                    @foreach (WfTaskType type in Enum.GetValues(typeof(WfTaskType)))
+        <SettingsRow LabelKey="reqAvailableTaskTypes" TooltipKey="H5562" AlignTop="true">
+            <div class="settings-check-grid">
+                @foreach (WfTaskType type in Enum.GetValues(typeof(WfTaskType)))
+                {
+                    @if(type != WfTaskType.master)
                     {
-                        @if(type != WfTaskType.master)
-                        {
-                            <div class="form-group col-6 col-md-4 col-xl-2">
-                                <input id="cbx_@type.ToString()" type="checkbox" @bind="taskTypesActiveDict[type]" />
-                                <label for="cbx_@type.ToString()" class="col-form-label">@(userConfig.GetText(type.ToString()))</label>
-                            </div>
-                        }
+                        <div class="form-check">
+                            <input id="cbx_@type.ToString()" type="checkbox" class="form-check-input" @bind="taskTypesActiveDict[type]" />
+                            <label for="cbx_@type.ToString()" class="form-check-label">@(userConfig.GetText(type.ToString()))</label>
+                        </div>
                     }
-                </div>
+                }
             </div>
-        </div>
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5563"))">
-            <label class="col-form-label col-sm-3">@(userConfig.GetText("reqPriorities")):</label>
-            <div class="col-sm-9">
-                <div class="m-2 vheight75">
-                    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfPriority" Items="prioList" PageSize="0" ColumnReorder="true">
-                        <Column TableItem="WfPriority" Title="@(userConfig.GetText("numeric_prio"))" Field="@(x => x.NumPrio)" Sortable="true" Filterable="true" />
-                        <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("name"))" Field="@(x => x.Name)" Sortable="true" Filterable="true" >
-                            <Template>
-                                <input type="string" @bind="prio.Name">
-                            </Template>
-                        </Column>
-                        <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("ticket_deadline"))" Field="@(x => x.TicketDeadline)" Sortable="true" Filterable="true" >
-                            <Template>
-                                <input type="number" min="0" @bind="prio.TicketDeadline">
-                            </Template>
-                        </Column>
-                        <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("approval_deadline_days"))" Field="@(x => x.ApprovalDeadline)" Sortable="true" Filterable="true" >
-                            <Template>
-                                <input type="number" min="0" @bind="prio.ApprovalDeadline">
-                            </Template>
-                        </Column>
-                    </Table>
-                </div>
-            </div>
-        </div>
+        </SettingsRow>
         <hr />
-        <div class="form-group row">
-            <div class="form-group row col-sm-4 align-items-center"data-toggle="tooltip" title="@(userConfig.PureLine("H5568"))">
-                <label for="cbx_owner_based" class="col-form-label col-sm-8">@(userConfig.GetText("reqOwnerBased")):</label>
-                <div class="col-sm-2">
-                    <input id="cbx_owner_based" type="checkbox" @bind="configData!.ReqOwnerBased">
+        <SettingsRow LabelKey="reqTicketFieldVisibility" TooltipKey="H5579a" AlignTop="true">
+            <div class="settings-check-grid">
+                <div class="form-check">
+                    <input id="cbx_show_ticket_requester" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ShowRequester" />
+                    <label for="cbx_show_ticket_requester" class="form-check-label">@(userConfig.GetText("requester"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_ticket_priority" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ShowPriority" />
+                    <label for="cbx_show_ticket_priority" class="form-check-label">@(userConfig.GetText("priority"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_ticket_deadline" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ShowDeadline" />
+                    <label for="cbx_show_ticket_deadline" class="form-check-label">@(userConfig.GetText("deadline"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_ticket_reason" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ShowReason" />
+                    <label for="cbx_show_ticket_reason" class="form-check-label">@(userConfig.GetText("reason"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_ticket_comments" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ShowComments" />
+                    <label for="cbx_show_ticket_comments" class="form-check-label">@(userConfig.GetText("comments"))</label>
                 </div>
             </div>
-            <div class="form-group row col-sm-4 align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5579"))">
-                <label for="cbx_visibility_based" class="col-form-label col-sm-8">@(userConfig.GetText("reqVisibilityBased")):</label>
-                <div class="col-sm-2">
-                    <input id="cbx_visibility_based" type="checkbox" @bind="configData!.ReqVisibilityBased">
+        </SettingsRow>
+        <SettingsRow LabelKey="displayed_handlers_in_ticket_list" TooltipKey="H5556" LabelFor="dropdown-input-sel_ticket_handler_display_mode">
+            <div class="settings-input-md">
+                <Dropdown Id="sel_ticket_handler_display_mode" ElementType="TicketHandlerDisplayMode"
+                          @bind-SelectedElement="ticketFieldVisibilityConfig.HandlerDisplayMode"
+                          ElementToString="TicketHandlerDisplayModeText"
+                          Elements="Enum.GetValues<TicketHandlerDisplayMode>()">
+                    <ElementTemplate Context="mode">
+                        @(TicketHandlerDisplayModeText(mode))
+                    </ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqAccessTaskFieldVisibility" TooltipKey="H5579b" AlignTop="true">
+            <div class="settings-check-grid">
+                <div class="form-check">
+                    <input id="cbx_show_access_task_management" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowManagement" />
+                    <label for="cbx_show_access_task_management" class="form-check-label">@(userConfig.GetText("management"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_owner" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowOwner" />
+                    <label for="cbx_show_access_task_owner" class="form-check-label">@(userConfig.GetText("owner"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_rule_action" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowRuleAction" />
+                    <label for="cbx_show_access_task_rule_action" class="form-check-label">@(userConfig.GetText("rule_action"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_tracking" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowTracking" />
+                    <label for="cbx_show_access_task_tracking" class="form-check-label">@(userConfig.GetText("track"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_valid_from" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowValidFrom" />
+                    <label for="cbx_show_access_task_valid_from" class="form-check-label">@(userConfig.GetText("valid_from"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_valid_to" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowValidTo" />
+                    <label for="cbx_show_access_task_valid_to" class="form-check-label">@(userConfig.GetText("valid_to"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_reason" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowReason" />
+                    <label for="cbx_show_access_task_reason" class="form-check-label">@(userConfig.GetText("reason"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_free_text" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowFreeText" />
+                    <label for="cbx_show_access_task_free_text" class="form-check-label">@(userConfig.GetText("free_text"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_comments" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowComments" />
+                    <label for="cbx_show_access_task_comments" class="form-check-label">@(userConfig.GetText("comments"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_title" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowTitle" />
+                    <label for="cbx_show_access_task_title" class="form-check-label">@(userConfig.GetText("title"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_handler" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowHandler" />
+                    <label for="cbx_show_access_task_handler" class="form-check-label">@(userConfig.GetText("handler"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_access_task_assigned" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.AccessTask.ShowAssigned" />
+                    <label for="cbx_show_access_task_assigned" class="form-check-label">@(userConfig.GetText("assigned"))</label>
                 </div>
             </div>
-        </div>
-        <div class="form-group row">
-            <div class="form-group row col-sm-4 align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5570"))">
-                <label for="cbx_reduced_view" class="col-form-label col-sm-8">@(userConfig.GetText("reqReducedView")):</label>
-                <div class="col-sm-2">
-                    <input id="cbx_reduced_view" type="checkbox" @bind="configData!.ReqReducedView">
+        </SettingsRow>
+        <SettingsRow LabelKey="reqObjectTaskFieldVisibility" TooltipKey="H5579e" AlignTop="true">
+            <div class="settings-check-grid">
+                <div class="form-check">
+                    <input id="cbx_show_object_task_handler" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ObjectTask.ShowHandler" />
+                    <label for="cbx_show_object_task_handler" class="form-check-label">@(userConfig.GetText("handler"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_object_task_assigned" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ObjectTask.ShowAssigned" />
+                    <label for="cbx_show_object_task_assigned" class="form-check-label">@(userConfig.GetText("assigned"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_object_task_management" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ObjectTask.ShowManagement" />
+                    <label for="cbx_show_object_task_management" class="form-check-label">@(userConfig.GetText("management"))</label>
+                </div>
+                <div class="form-check">
+                    <input id="cbx_show_object_task_reason" type="checkbox" class="form-check-input" @bind="ticketFieldVisibilityConfig.ObjectTask.ShowReason" />
+                    <label for="cbx_show_object_task_reason" class="form-check-label">@(userConfig.GetText("reason"))</label>
                 </div>
             </div>
-            <div class="form-group row col-sm-4 align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5569"))">
-                <label for="cbx_show_compliance" class="col-form-label col-sm-8">@(userConfig.GetText("reqShowCompliance")):</label>
-                <div class="col-sm-2">
-                    <input id="cbx_show_compliance" type="checkbox" @bind="configData!.ReqShowCompliance">
-                </div>
-            </div>
-        </div>
+        </SettingsRow>
         <hr />
-
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5564"))">
-            <label for="cbx_use_flow_db" class="col-form-label col-sm-3">@(userConfig.GetText("reqUseFlowDb")):</label>
-            <div class="col-sm-1">
-                <input id="cbx_use_flow_db" type="checkbox" @bind="configData!.ReqUseFlowDb">
+        <SettingsRow LabelKey="reqPriorities" TooltipKey="H5563" AlignTop="true">
+            <div class="w-100 vheight75">
+                <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfPriority" Items="prioList" PageSize="0" ColumnReorder="true">
+                    <Column TableItem="WfPriority" Title="@(userConfig.GetText("numeric_prio"))" Field="@(x => x.NumPrio)" Sortable="true" Filterable="true" />
+                    <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("name"))" Field="@(x => x.Name)" Sortable="true" Filterable="true" >
+                        <Template>
+                            <input type="text" class="form-control form-control-sm" @bind="prio.Name">
+                        </Template>
+                    </Column>
+                    <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("ticket_deadline"))" Field="@(x => x.TicketDeadline)" Sortable="true" Filterable="true" >
+                        <Template>
+                            <input type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="prio.TicketDeadline">
+                        </Template>
+                    </Column>
+                    <Column Context="prio" TableItem="WfPriority" Title="@(userConfig.GetText("approval_deadline_days"))" Field="@(x => x.ApprovalDeadline)" Sortable="true" Filterable="true" >
+                        <Template>
+                            <input type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="prio.ApprovalDeadline">
+                        </Template>
+                    </Column>
+                </Table>
             </div>
-            <div class="col-sm-2">
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => editFlowIntegrationMode = true">
-                    @(DisplayService.DisplayButton(userConfig, "flow_integration", Icons.Edit))
-                </button>
+        </SettingsRow>
+        <hr />
+        <SettingsRow LabelKey="reqOwnerBased" TooltipKey="H5568" LabelFor="cbx_owner_based">
+            <div class="form-check form-switch">
+                <input id="cbx_owner_based" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqOwnerBased">
             </div>
-        </div>
-        <div class="form-group row">
-            <label class="col-form-label col-sm-3" data-toggle="tooltip" title="@(userConfig.PureLine("H5546"))">@(userConfig.GetText("api_ticket_initial_state")):</label>
-            <div class="col-sm-3">
+        </SettingsRow>
+        <SettingsRow LabelKey="reqVisibilityBased" TooltipKey="H5579" LabelFor="cbx_visibility_based">
+            <div class="form-check form-switch">
+                <input id="cbx_visibility_based" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqVisibilityBased">
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqReducedView" TooltipKey="H5570" LabelFor="cbx_reduced_view">
+            <div class="form-check form-switch">
+                <input id="cbx_reduced_view" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqReducedView">
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqShowCompliance" TooltipKey="H5569" LabelFor="cbx_show_compliance">
+            <div class="form-check form-switch">
+                <input id="cbx_show_compliance" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqShowCompliance">
+            </div>
+        </SettingsRow>
+        <hr />
+        <SettingsRow LabelKey="reqUseFlowDb" TooltipKey="H5564" LabelFor="cbx_use_flow_db">
+            <div class="form-check form-switch">
+                <input id="cbx_use_flow_db" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqUseFlowDb">
+            </div>
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => editFlowIntegrationMode = true">
+                @(DisplayService.DisplayButton(userConfig, "flow_integration", Icons.Edit))
+            </button>
+        </SettingsRow>
+        <SettingsRow LabelKey="api_ticket_initial_state" TooltipKey="H5546">
+            <div class="settings-input-md">
                 <Dropdown ElementType="int?" @bind-SelectedElement="selectedApiTicketInitialStateId" ElementToString="StateDisplayName"
                           Elements="stateIds.Select(stateId => (int?)stateId)" Nullable="true" NoneSelectedText="@(userConfig.GetText("use_default"))">
                     <ElementTemplate Context="stateId">
@@ -114,46 +205,178 @@
                     </ElementTemplate>
                 </Dropdown>
             </div>
-            <div class="col-sm-2">
-                <label class="col-form-label" data-toggle="tooltip" title="@(userConfig.PureLine("C9034"))">@(userConfig.GetText("reqCreateRequestTaskSortConfig")):</label>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqCreateRequestTaskSortConfig" TooltipKey="C9034">
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => editCreateRequestTaskSortConfigMode = true">
+                @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+            </button>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqPreWorkflowTicketReferenceLabel" TooltipKey="H5546a" LabelFor="txt_pre_workflow_ticket_reference_label">
+            <input id="txt_pre_workflow_ticket_reference_label" type="text" class="form-control form-control-sm settings-input-md" @bind="configData!.ReqPreWorkflowTicketReferenceLabel" />
+        </SettingsRow>
+        <SettingsRow LabelKey="reqActivatePathAnalysis" TooltipKey="H5567" LabelFor="cbx_activate_path_analysis">
+            <div class="form-check form-switch">
+                <input id="cbx_activate_path_analysis" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqActivatePathAnalysis">
             </div>
-            <div class="col-sm-2">
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => editCreateRequestTaskSortConfigMode = true">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+        </SettingsRow>
+        <hr />
+        <SettingsRow LabelKey="reqAllowedChangesByApprover" TooltipKey="H5576">
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => editAllowedChangesByApproverMode = true">
+                @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+            </button>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqAllowOwnerChangesByPlanner" LabelFor="cbx_allow_owner_changes_by_planner">
+            <div class="form-check form-switch">
+                <input id="cbx_allow_owner_changes_by_planner" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqAllowOwnerChangesByPlanner">
             </div>
-        </div>
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5567"))">
-            <label for="cbx_activate_path_analysis" class="col-form-label col-sm-3">@(userConfig.GetText("reqActivatePathAnalysis")):</label>
-            <div class="col-sm-2">
-                <input id="cbx_activate_path_analysis" type="checkbox" @bind="configData!.ReqActivatePathAnalysis">
+        </SettingsRow>
+        <SettingsRow LabelKey="reqImplicitApprovalComment" TooltipKey="H5582a" LabelFor="txt_implicit_approval_comment" AlignTop="true">
+            <textarea id="txt_implicit_approval_comment" class="form-control form-control-sm settings-input-lg" rows="2" @bind="configData!.ReqImplicitApprovalComment"></textarea>
+        </SettingsRow>
+        <SettingsRow LabelKey="approval_edit_mode" TooltipKey="H5576a" LabelFor="dropdown-input-sel_approval_edit_mode">
+            <div class="settings-input-md">
+                <Dropdown Id="sel_approval_edit_mode" ElementType="ApprovalEditMode"
+                          @bind-SelectedElement="configData!.ReqApprovalEditMode"
+                          ElementToString="ApprovalEditModeText"
+                          Elements="Enum.GetValues<ApprovalEditMode>()">
+                    <ElementTemplate Context="mode">
+                        @(ApprovalEditModeText(mode))
+                    </ElementTemplate>
+                </Dropdown>
             </div>
-        </div>
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5576"))">
-            <label class="col-form-label col-sm-3">@(userConfig.GetText("reqAllowedChangesByApprover")):</label>
-            <div class="col-sm-4">
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => editAllowedChangesByApproverMode = true">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+        </SettingsRow>
+        <SettingsRow LabelKey="planning_edit_mode" TooltipKey="H5576c" LabelFor="dropdown-input-sel_planning_edit_mode">
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_planning_edit_mode" ElementType="PlannerEditMode"
+                              @bind-SelectedElement="configData!.ReqPlannerEditMode"
+                              ElementToString="PlannerEditModeText"
+                              Elements="Enum.GetValues<PlannerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(PlannerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqPlannerEditMode == PlannerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_planning_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqPlannerListWithRequestTasks" />
+                        <label for="cbx_planning_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
             </div>
-        </div>
-        <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5566") + "\r\n" + userConfig.PureLine("H5571") + "\r\n" +
-                userConfig.PureLine("H5572") + "\r\n" + userConfig.PureLine("H5573") + "\r\n" + userConfig.PureLine("H5574") + "\r\n" +
-                userConfig.PureLine("H5577") + "\r\n" + userConfig.PureLine("H5575"))">
-            <label class="col-form-label col-sm-3">@(userConfig.GetText("reqAutoCreateImplTasks")):</label>
-            <div class="col-sm-3">
-                <Dropdown ElementType="AutoCreateImplTaskOptions" @bind-SelectedElement="configData!.ReqAutoCreateImplTasks" ElementToString="@(o => userConfig.GetText(o.ToString()))" Elements="Enum.GetValues(typeof(AutoCreateImplTaskOptions)).Cast<AutoCreateImplTaskOptions>()" >
+        </SettingsRow>
+        <SettingsRow LabelKey="implementation_edit_mode" TooltipKey="H5576g" LabelFor="dropdown-input-sel_implementation_edit_mode">
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_implementation_edit_mode" ElementType="ImplementerEditMode"
+                              @bind-SelectedElement="configData!.ReqImplementerEditMode"
+                              ElementToString="ImplementerEditModeText"
+                              Elements="Enum.GetValues<ImplementerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(ImplementerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqImplementerEditMode == ImplementerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_implementation_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqImplementerListWithRequestTasks" />
+                        <label for="cbx_implementation_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="review_edit_mode" TooltipKey="H5576e" LabelFor="dropdown-input-sel_review_edit_mode">
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_review_edit_mode" ElementType="ReviewerEditMode"
+                              @bind-SelectedElement="configData!.ReqReviewerEditMode"
+                              ElementToString="ReviewerEditModeText"
+                              Elements="Enum.GetValues<ReviewerEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(ReviewerEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqReviewerEditMode == ReviewerEditMode.ListView)
+                {
+                    @* only the list view switches between all tasks and the implementation tasks *@
+                    <div class="form-check">
+                        <input id="cbx_review_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqReviewerListWithRequestTasks" />
+                        <label for="cbx_review_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
+                    </div>
+                }
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqReviewFourEyes" TooltipKey="H5576f" LabelFor="cbx_review_four_eyes">
+            <div class="form-check form-switch">
+                <input id="cbx_review_four_eyes" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqReviewFourEyes">
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="time_object_origin_suffixes" TooltipKey="H5576b">
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => editTimeObjectOriginSuffixesMode = true">
+                @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+            </button>
+        </SettingsRow>
+        <hr />
+        <SettingsRow LabelKey="reqDeviceInput" Tooltip="@(userConfig.PureLine("H5566a") + "\r\n" + userConfig.PureLine("H5571") + "\r\n" + userConfig.PureLine("H5574") + "\r\n" + userConfig.PureLine("H5577"))">
+            <div class="settings-input-md">
+                <Dropdown ElementType="ReqDeviceInputOptions" @bind-SelectedElement="configData!.ReqDeviceInput" ElementToString="@(o => userConfig.GetText(o.ToString()))" Elements="Enum.GetValues<ReqDeviceInputOptions>()" >
                     <ElementTemplate Context="opt">
                         @(userConfig.GetText(opt.ToString()))
                     </ElementTemplate>
                 </Dropdown>
             </div>
-            <label for="cbx_consider_bundling" class="col-form-label col-sm-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5578"))">@(userConfig.GetText("reqConsiderBundling")):</label>
-            <div class="col-sm-1" data-toggle="tooltip" title="@(userConfig.PureLine("H5578"))">
-                <input id="cbx_consider_bundling" type="checkbox" @bind="configData!.ReqConsiderBundling">
+        </SettingsRow>
+        <SettingsRow LabelKey="path_analysis_algorithm" LabelFor="dropdown-input-pathAnalysisAlgorithm"
+                     Tooltip="@(userConfig.PureLine("H5580") + "\r\n" + userConfig.PureLine("H5575") + "\r\n" + userConfig.PureLine("H5573") + "\r\n" + userConfig.PureLine("H5572"))">
+            <div class="settings-input-md">
+                <Dropdown Id="pathAnalysisAlgorithm" ElementType="long" @bind-SelectedElement="configData!.PathAnalysisAlgorithm"
+                          Elements="pathAnalysisAlgorithms.Select(algorithm => algorithm.Id)"
+                          ElementToString="@(id => AlgorithmDisplayName(pathAnalysisAlgorithms.FirstOrDefault(algorithm => algorithm.Id == id)))">
+                    <ElementTemplate Context="id">
+                        @AlgorithmDisplayName(pathAnalysisAlgorithms.FirstOrDefault(algorithm => algorithm.Id == id))
+                    </ElementTemplate>
+                </Dropdown>
             </div>
-        </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqBundlingOptions" TooltipKey="H5566">
+            <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("H5578"))">
+                <input id="cbx_consider_bundling" type="checkbox" class="form-check-input" @bind="configData!.ReqConsiderBundling">
+                <label for="cbx_consider_bundling" class="form-check-label">@(userConfig.GetText("reqConsiderBundling"))</label>
+            </div>
+            <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("H5579c"))">
+                <input id="cbx_display_bundled_tasks_as_one" type="checkbox" class="form-check-input" @bind="configData!.ReqDisplayBundledTasksAsOne">
+                <label for="cbx_display_bundled_tasks_as_one" class="form-check-label">@(userConfig.GetText("reqDisplayBundledTasksAsOne"))</label>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="reqCreateObjectsSeparately" TooltipKey="H5578a" LabelFor="cbx_create_objects_separately">
+            <div class="form-check form-switch">
+                <input id="cbx_create_objects_separately" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqCreateObjectsSeparately">
+            </div>
+        </SettingsRow>
+        <hr />
+        <h5>@(userConfig.GetText("external_requests"))</h5>
+        <SettingsRow LabelKey="externalRequestSleepTime" TooltipKey="H5426a" LabelFor="num_external_request_sleep_time">
+            <input id="num_external_request_sleep_time" type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="configData!.ExternalRequestSleepTime" />
+        </SettingsRow>
+        <SettingsRow LabelKey="externalRequestStartAt" TooltipKey="H5427a" LabelFor="time_external_request_start_at">
+            <input id="time_external_request_start_at" type="time" step="60" class="form-control form-control-sm w-auto" @bind="extReqStartTime" />
+            <input type="date" class="form-control form-control-sm w-auto" @bind="extReqStartDate" />
+        </SettingsRow>
+        <SettingsRow LabelKey="externalRequestWaitCycles" TooltipKey="H5426b" LabelFor="num_external_request_wait_cycles">
+            <input id="num_external_request_wait_cycles" type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="configData!.ExternalRequestWaitCycles" />
+        </SettingsRow>
+        <SettingsRow LabelKey="check_certificates" TooltipKey="H5593d" LabelFor="cbx_ext_ticket_check_certificates">
+            <div class="form-check form-switch">
+                <input id="cbx_ext_ticket_check_certificates" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ExtTicketSystemsCheckCertificates" />
+            </div>
+        </SettingsRow>
     </form>
+
 
     <hr />
     <ExecutionModeAuthorizeView Roles="@Roles.Admin">
@@ -175,6 +398,7 @@ else
 {
     <AllowedChangesByApprover @bind-Display="editAllowedChangesByApproverMode" ConfigValue="@configData.ReqAllowedChangesByApprover" ConfigValueChanged="HandleAllowedChangesByApproverChanged" />
     <FlowIntegration @bind-Display="editFlowIntegrationMode" ConfigValue="@configData.ReqFlowIntegration" ConfigValueChanged="HandleFlowIntegrationChanged" />
+    <TimeObjectOriginSuffixes @bind-Display="editTimeObjectOriginSuffixesMode" ConfigValue="@configData.ReqTimeObjectOriginSuffixes" ConfigValueChanged="HandleTimeObjectOriginSuffixesChanged" />
     <CreateRequestTaskSortConfigPopup @bind-Display="editCreateRequestTaskSortConfigMode" ConfigValue="@configData.ReqCreateRequestTaskSortConfig" ConfigValueChanged="HandleCreateRequestTaskSortConfigChanged" DisplayMessageInUi="DisplayMessageInUi" />
 }
 
@@ -189,6 +413,7 @@ else
     private bool InitComplete = false;
     private bool editAllowedChangesByApproverMode = false;
     private bool editFlowIntegrationMode = false;
+    private bool editTimeObjectOriginSuffixesMode = false;
     private bool editCreateRequestTaskSortConfigMode = false;
 
     private List<WfState> states = [];
@@ -197,9 +422,14 @@ else
     private StateMatrixConfigurationSnapshot? masterStateMatrix;
     private List<WfTaskType> availableTaskTypes { get; set; } = [];
     private Dictionary<WfTaskType, bool> taskTypesActiveDict = [];
+    private TicketFieldVisibilityConfig ticketFieldVisibilityConfig = new();
 
     private List<WfPriority> prioList = [];
     private int? selectedApiTicketInitialStateId;
+    private List<PathAnalysisAlgorithm> pathAnalysisAlgorithms = [];
+    private const string kAlgorithmTextPrefix = "path_algo_";
+    private DateTime extReqStartDate = DateTime.Today;
+    private DateTime extReqStartTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
 
     protected override async Task OnInitializedAsync()
     {
@@ -216,12 +446,17 @@ else
             }
             selectedApiTicketInitialStateId = configData.ReqApiTicketInitialStateId >= 0 ? configData.ReqApiTicketInitialStateId : null;
             availableTaskTypes = System.Text.Json.JsonSerializer.Deserialize<List<WfTaskType>>(configData.ReqAvailableTaskTypes) ?? throw new JsonException("Config data could not be parsed.");
+            ticketFieldVisibilityConfig = TicketFieldVisibilityConfig.Parse(configData.ReqTicketFieldVisibility);
             taskTypesActiveDict = [];
             foreach(WfTaskType type in Enum.GetValues<WfTaskType>())
             {
                 taskTypesActiveDict.Add(type, availableTaskTypes.Contains(type));
             }
             prioList = System.Text.Json.JsonSerializer.Deserialize<List<WfPriority>>(configData.ReqPriorities) ?? throw new JsonException("Config data could not be parsed.");
+            List<PathAnalysisAlgorithm> algorithms = await apiConnection.SendQueryAsync<List<PathAnalysisAlgorithm>>(PathAnalysisQueries.getPathAnalysisAlgorithms) ?? [];
+            // by id: none first, then the path analyses and the device selections in the order they were added
+            pathAnalysisAlgorithms = [.. algorithms.OrderBy(algorithm => algorithm.Id)];
+            extReqStartDate = extReqStartTime = configData.ExternalRequestStartAt;
             InitComplete = true;
         }
         catch (Exception exception)
@@ -246,6 +481,65 @@ else
         return $"{state.Name} ({state.Id})";
     }
 
+    private string TicketHandlerDisplayModeText(TicketHandlerDisplayMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            TicketHandlerDisplayMode.None => "ticket_handler_display_mode_none",
+            TicketHandlerDisplayMode.CurrentPhase => "ticket_handler_display_mode_current_phase",
+            TicketHandlerDisplayMode.AllActiveTasks => "ticket_handler_display_mode_all_active_tasks",
+            _ => "undefined"
+        });
+    }
+
+    private string ApprovalEditModeText(ApprovalEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            ApprovalEditMode.Classic => "approval_edit_mode_classic",
+            ApprovalEditMode.AccessTaskView => "approval_edit_mode_access_task_view",
+            ApprovalEditMode.ListView => "approval_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
+    private string PlannerEditModeText(PlannerEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            PlannerEditMode.Classic => "planning_edit_mode_classic",
+            PlannerEditMode.PlanningView => "planning_edit_mode_planning_view",
+            PlannerEditMode.ListView => "planning_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
+    /// <summary>Returns the displayed name of an implementation display mode.</summary>
+    /// <param name="mode">The implementation display mode.</param>
+    private string ImplementerEditModeText(ImplementerEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            ImplementerEditMode.Classic => "implementation_edit_mode_classic",
+            ImplementerEditMode.CardView => "implementation_edit_mode_card_view",
+            ImplementerEditMode.ListView => "implementation_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
+    /// <summary>Returns the displayed name of a review display mode.</summary>
+    /// <param name="mode">The review display mode.</param>
+    private string ReviewerEditModeText(ReviewerEditMode mode)
+    {
+        return userConfig.GetText(mode switch
+        {
+            ReviewerEditMode.Classic => "review_edit_mode_classic",
+            ReviewerEditMode.CardView => "review_edit_mode_card_view",
+            ReviewerEditMode.ListView => "review_edit_mode_list_view",
+            _ => "undefined"
+        });
+    }
+
     private async Task Save()
     {
         try
@@ -264,6 +558,9 @@ else
                 }
                 configData.ReqAvailableTaskTypes = JsonSerializer.Serialize(availableTaskTypes);
                 configData.ReqPriorities = JsonSerializer.Serialize(prioList);
+                configData.ReqTicketFieldVisibility = ticketFieldVisibilityConfig.ToConfigValue();
+                configData.ReqPreWorkflowTicketReferenceLabel = configData.ReqPreWorkflowTicketReferenceLabel.Trim();
+                configData.ExternalRequestStartAt = extReqStartDate.Date.Add(extReqStartTime.TimeOfDay);
                 await globalConfig.WriteToDatabase(configData, apiConnection);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
@@ -276,6 +573,21 @@ else
         {
             DisplayMessageInUi(exception, userConfig.GetText("change_default"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Returns the localized name of a path analysis algorithm, derived from its API name. An algorithm without API
+    /// name, e.g. added to the database manually, keeps its stored name.
+    /// </summary>
+    private string AlgorithmDisplayName(PathAnalysisAlgorithm? algorithm)
+    {
+        if (algorithm == null)
+        {
+            return "";
+        }
+
+        string? apiName = PathAnalysisAlgorithmNames.GetName(algorithm.Id);
+        return apiName == null ? algorithm.Name : userConfig.GetText(kAlgorithmTextPrefix + apiName);
     }
 
     private void ValidateApiTicketInitialStateSelection()
@@ -330,6 +642,27 @@ else
             singleValueConfig.ReqFlowIntegration = configValue;
             await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
             configData.ReqFlowIntegration = configValue;
+            DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("change_default"), "", true);
+        }
+    }
+
+    private async Task HandleTimeObjectOriginSuffixesChanged(string configValue)
+    {
+        try
+        {
+            if (configData == null)
+            {
+                throw new ArgumentException("Time-object origin suffix settings were updated before the settings page was initialized.");
+            }
+
+            ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
+            singleValueConfig.ReqTimeObjectOriginSuffixes = configValue;
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            configData.ReqTimeObjectOriginSuffixes = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)

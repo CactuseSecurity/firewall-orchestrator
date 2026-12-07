@@ -221,6 +221,9 @@
                     <a href="/help/settings/email/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("email_settings")</a>
                 </li>
                 <li class="nav-item px-2">
+                    <a href="/help/settings/ai/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ai_settings")</a>
+                </li>
+                <li class="nav-item px-2">
                     <a href="/help/settings/importer/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("importer_settings")</a>
                 </li>
                 <li class="nav-item px-2">
@@ -237,6 +240,9 @@
                 </li>
                 <li class="nav-item px-2">
                     <a href="/help/settings/modelling/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("modelling_general_settings")</a>
+                </li>
+                <li class="nav-item px-2">
+                    <a href="/help/settings/labels/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("labels")</a>
                 </li>
                 <li class="nav-item px-2">
                     <a href="/help/settings/modellingnotifications/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("notifications")</a>
@@ -292,13 +298,7 @@
                     <b>@userConfig.GetText("fwconfigchange")</b>
                     <ul class="navbar-nav me-auto">
                         <li class="nav-item px-2">
-                            <a href="/help/settings/fwconfigchangegeneral/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("fwconfigchangegeneral")</a>
-                        </li>
-                        <li class="nav-item px-2">
-                            <a href="/help/settings/fwconfigprovisioning/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("prov_settings")</a>
-                        </li>
-                        <li class="nav-item px-2">
-                            <a href="/help/settings/exttickettemplates/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ext_ticket_templates")</a>
+                            <a href="/help/settings/devicespecificsettings/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("dss_settings")</a>
                         </li>
                     </ul>
                 </li>
@@ -309,6 +309,21 @@
                     <a href="/help/settings/personal/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("personal_settings")</a>
                 </li>
             </ul>
+        </li>
+        <li class="nav-item px-2">
+            <a href="/help/ai/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ai")</a>
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item px-2">
+                    <a href="/help/ai/chat/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ai_chat")</a>
+                </li>
+                <li class="nav-item px-2">
+                    <a href="/help/modelling/connections/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ai_reason_check")</a>
+                </li>
+                <li class="nav-item px-2">
+                    <a href="/help/settings/ai/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("ai_settings")</a>
+                </li>
+            </ul>
+        </li>
          <li class="nav-item px-2">
             <a href="/help/API/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("api")</a>
             <ul class="navbar-nav me-auto">
@@ -337,6 +352,9 @@
                 </li>
                 <li class="nav-item px-2">
                     <a href="/help/API/rulesbyfilter/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("rule_filters")</a>
+                </li>
+                <li class="nav-item px-2">
+                    <a href="/help/API/rulelasthits/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("rule_last_hits")</a>
                 </li>
                 <li class="nav-item px-2">
                     <a href="/help/API/mutation/?lang=@($"{userConfig.GetUserLanguage()}")">@userConfig.GetText("sample_mutation")</a>

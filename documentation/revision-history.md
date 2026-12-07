@@ -1,6 +1,787 @@
 # Firewall Orchestrator Revision History
 
+## 10.1.0 - 04.12.2026
+- new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
+- new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation
+- both AI servers are installed by default on the middleware host; skip them with `install_ai_server=no`
+- the AI servers log to `/var/log/fworch/ai-mcp.log` and `/var/log/fworch/ai-harness.log`, rotated like the audit and alert logs
+- modelling: new button to let an AI assess the functional reason of a connection, an interface description or the reason of an interface usage (genuine, insufficient, not genuine), with questions to the requester and a proposal; activate it in the AI settings (`aiReasonCheck`)
+- new settings page `Settings > AI settings` (admin, auditor read-only) for AI provider, model, endpoint, API key and agent loop limits; replaces the environment variables `Harness__Provider__*` and `Harness__Agent__*`
+- the API key is stored as a credential; a credential the AI settings use cannot be deleted
+- the AI harness reads its settings with the new technical LDAP user and role `ai-harness`, which may only read these settings and the credential they reference
+- changes of the AI settings apply at once without a restart: after an admin saved them, or the credential they reference, the UI asks the AI harness to read them (new admin-only endpoint `POST /agui/settings/refresh`) and shows how the harness applied them; the harness still reads them every `ai_harness_settings_refresh_seconds` (default 30), e.g. for changes made in other ways or when the UI could not reach it
+- the AI harness can log in at an OpenAI compatible server with OAuth 2.0 (client credentials) instead of an API key: new AI settings `aiAuthMethod` and `aiTokenUrl`, client id and secret are stored as credential; the access token is kept until shortly before it expires and renewed once if the server refuses it
+- the Azure logins of the autodiscovery and of the firewall write library use the same new OAuth 2.0 client of FWO.Basics. The Entra ID login of the Azure firewall write client always checks the certificate of the token endpoint, also with `fwWriteCheckCertificates` switched off, so that the client secret is only sent to Entra ID; behind a TLS-inspecting proxy its CA must be in the trust store of the host, otherwise the login fails after the upgrade
+- middleware: refuses to start if `middleware_native_uri` binds plain http to anything but `localhost` or a loopback address, as every caller sends its JWT to this listener; it logs the reason and exits with code 78; the installer binds it to loopback, so only installations that set `middleware_native_listener_address` or `middleware_native_uri` to another address or host name are affected
+- the AI settings switch the AI functions chat (`aiChat`) and reason check (`aiReasonCheck`, moved from the modelling settings) on and off, both off by default; the AI harness refuses runs of a function that is switched off, also from clients other than the UI
+- the AI settings can add HTTP headers to every request to the AI provider (`aiCustomHeaders`, JSON array of name and value, e.g. the profile name an API gateway in front of the model expects); not sent to the token URL, stored in plain text, so headers carrying credentials (`Authorization`, `x-api-key`, ...) or framing the message (`Host`, `Content-Type`, ...) are refused
+- the AI settings limit each AI function to roles selected in a dropdown (`aiChatRoles`, `aiReasonCheckRoles`, every user if none is selected); the UI hides the function from other users and the AI harness refuses their runs, checking the roles of the user's JWT
+- new AI chat in the UI: a navigation bar button opens a resizable panel docked on the right over every page, minimizes it and shows a badge for a running answer, a new answer or pending approvals; answers stream as plain text, tool calls (at most 2 in parallel) that change data need the approval of the user, the conversation lasts until reload, logout or "New Chat"; the footer messages are shown left of the open panel; online help page `/help/ai`
+- "Cancel" in the AI chat discards the step the AI is working on: the AI harness gets a stop request (`POST /agui/stop`, own runs of the user only), cancels the model request at once and ends the run with what it finished, so the question and the tool calls that ran stay in the conversation, with a note for the model that the user stopped the answer; a running tool call gets `Harness__ToolStopGraceSeconds` (default 5) to finish, then it is cancelled through MCP
+- AI chat: a run has no fixed time limit; the UI ends it only once the AI harness sent nothing for 60 seconds. While its agent sends nothing for 15 seconds (e.g. while a tool runs or the model reads a long conversation), the harness sends a keep-alive event (AG-UI `CUSTOM` event `keepalive`), so a slow model does not end the run; how long a request to the model may take is bounded by the request timeout of the AI settings (`aiRequestTimeoutSeconds`, default 600)
+- AI harness: a streamed answer of the AI provider that holds an error (e.g. an API gateway refusing the request in an event of the stream) or ends without content and without finish reason (e.g. a page or JSON document an API gateway sent with HTTP 200 instead of an event stream) fails the run instead of ending it silently without answer; the AI chat and the reason check show that the AI provider sent no usable answer (E9045), and the harness log names the error text of the provider or, for an OpenAI compatible server, the status, content type and start of the answer
+- new AI setting reasoning effort (`aiReasoningEffort`: provider default, none, low, medium, high, extra high) for every request to the AI provider (chat, reason check, summary of a long conversation); the provider default sends nothing. Set it to none for models behind an OpenAI compatible endpoint that refuse the tools of the chat together with reasoning on `/v1/chat/completions`, or use the Responses API. Not every model supports every value (many OpenAI models refuse none or extra high); an unsupported value makes every request fail, and the harness log names the reason of the provider
+- new AI provider `OpenAiResponses` ("OpenAI (Responses)"): OpenAI or an OpenAI compatible server with the Responses API (`/v1/responses`) instead of the Chat Completions API of the provider `OpenAi` (now shown as "OpenAI (Chat Completions)"); the answers are not stored at the provider (`store: false`), every request carries the whole history, and the encrypted reasoning of a reasoning model is requested and sent back between the tool calls of a turn. OAuth 2.0, additional headers and the error log work as for `OpenAi`; errors the Responses API reports in the stream (`error`, `response.failed`) and an incomplete answer (`response.incomplete`, e.g. at `max_output_tokens` or a content filter) fail the run with E9045 and their text, or the reason why the model stopped, in the harness log. Timestamps with fractional seconds (`created_at`, `completed_at`), as some OpenAI compatible gateways send them, are rounded down to whole seconds, since the OpenAI SDK otherwise fails on the first event
+- AI reason check: the verdict is shown as badge in the language of the user, as soon as the AI has written it; the English verdict line the AI writes for the UI to read is not shown
+- API contract change (bug fix): `requesterName` of `POST /api/workflow/getTicket` now returns the requestor delivered with createTicket ("name (id)", or whichever of both was given), as the ticket dialog shows it, and the user name of the requester only for tickets without such a requestor. Example: a ticket created by the technical user `svc_api` with requestorName "Jane" and requestorId "J42" now returns "Jane (J42)" instead of "svc_api". Integrations that map the requester to FWO users use `requesterDn`, which still holds the stored requester.
+## 10.0.1 - 04.12.2026
+
+- workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905); requesters do not see these zones
+  - elements without an address of their own now show the zones of the addresses they stand for: references to object and group tasks of the ticket, groups requested in the ticket by name, and existing groups such as app roles or network areas that are not changed in the ticket; the latter are resolved through the Flow catalog (only groups visible in the request module)
+  - API: new middleware endpoint `POST /api/Compliance/designatedZoneMatrix/resolveAddressZones` (roles admin, auditor, approver, planner, implementer and reviewer, not requester, as the answers narrow down the zone boundaries; expensive rate limit; at most 500 address blocks; paged with `options.limit`/`options.offset` and `X-Has-More`); it returns the id and name of the zones each address block lies in, not their ranges
+  - clean-zone task bundling uses the designated zone matrix as well, the same zones the task lists show, including those of such group elements, instead of the first matrix of a policy selected in the bundle action; the policy selection is removed, a stored `policy_id` is ignored and dropped when the action is saved again
+  - clean zones can only be switched on while a designated zone matrix is set, otherwise the bundle action shows a warning; with clean zones on and no designated zone matrix no tasks are bundled and a workflow alert is raised (once while it is open)
+- workflow fix: the conditional auto-forward with policy check no longer decides for the whole ticket at the scopes request task, approval and implementation task (#5869)
+  - the related request task decides together with the request tasks bundled with it, so a compliant access task is no longer forwarded to the "not compliant" state because another task of the ticket violates a policy; at scope ticket, all access tasks still have to be compliant
+  - the check result label is stored per request task with its own result
+  - request tasks that request no rule (groups, objects, deletions, new interfaces) count as compliant; deciding tasks that are only deletions now pass the check (before: not compliant); generic tasks and requested rules without source, destination or service cannot be checked and count as not compliant
+- installer: the database records which upgrade scripts were applied (table `db_upgrade_history`) and each installer run (table `installation_history`), both internal and not exposed through the API (#5838)
+  - an upgrade also finds the upgrade scripts that are older than the installed version but were never applied, e.g. a script `develop` added below the version of a feature branch; test installations (`testkeys`) run them in version order, other installations list them in a warning until they are run or recorded as `skipped`, see `db_upgrade_run_missed_scripts` in documentation/installer/server-upgrade.md
+  - each row stores the sha256 of its script file; an upgrade also finds older scripts whose file changed since they were applied and treats them like missed ones (run again on test installations, warning otherwise)
+  - upgrade note: the first upgrade with tracking records every upgrade script older than the installed version as applied, as the installer assumed before; a script an installation already missed (e.g. `9.9.5.sql` on a feature branch installation of 10.0.0) still has to be run once by hand
+
+## 10.0.0 - 30.10.2026
+- database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
+  basis of the Guardicore integration (issue #4949): label keys and values, a label change history
+  (label_change_event, referencing import, ticket and connection) and label assignments to rules (source,
+  destination, whole rule), connections (source, destination, whole connection), owner networks and access flows
+- database: assignments keep their history - an assignment is closed by a removal event instead of being deleted,
+  and only one active assignment per object and label is allowed
+- database: add columns rule_src_labels and rule_dst_labels (jsonb) to firewall.rule for the labels of an imported rule
+- api: track the labelling tables in Hasura with read access for auditor, importer and middleware-server and write
+  access (no delete) for importer (labels, change events, rule assignments) and middleware-server
+- importer: new module for Akamai Guardicore Segmentation (device types Guardicore Management / Guardicore Gateway,
+  REST, issue #4945). Labels become network object groups of their IP addresses (IP criteria plus the IPs of the
+  assets carrying the label), ANDed labels of a rule side become groups of the intersection of their IP addresses.
+  Rules are split into chained rulebases named "<section number> <section> <ruleset>" so that their alphabetical
+  order matches the Guardicore section order (override allow, override alert, override block, allow, alert, block).
+  Services are built from protocols, ports, port ranges, excluded ports and ICMP matches; a protocol unknown to the
+  importer becomes a service of that name without protocol number, so that the rule is kept. Rule side fields that
+  cannot be expressed as addresses (e.g. processes, domains, user groups) become empty placeholder groups
+  "Unsupported: <field>" instead of turning the side into "any". Paging follows the total the API reports, so a page
+  size capped by the API does not truncate the lists, and the host CA bundle is used for the certificate check
+- importer: the main loop imports every management with an importer module or a config URI instead of a fixed list of
+  device types; Generic Firewall managements only with a config file or URI, and Check Point MDS managements are left
+  to the import of their domains
+- importer: create a dummy FWO gateway when importing a Guardicore management without a registered gateway.
+  Guardicore enforces policies on hosts; this record only groups policy links and rule assignments in FWO.
+  Existing gateways are reused. Deploy both the importer changes and Hasura metadata to enable registration
+- importer: the normalized config takes an optional list of labels (key, value) that is upserted into
+  labelling.label_key / labelling.label_value on every import
+- importer, middleware: rules carry the labels of their source and destination in rule_src_labels / rule_dst_labels as
+  list of ORed AND-groups [{"label-key": "label-value", ...}, ...], several values of one key in a group as array of
+  values, null without labels (issue #5531); the groups are written sorted, and the normalized config of the
+  middleware returns them, so that unchanged labels are not reported as rule changes
+- database: the source and destination label assignments of rules and connections get the AND-group number and_group
+  (part of the primary key and of the active unique index), so that the tables keep the ORed AND-groups (issue #5549)
+- importer: the label assignment tables are the authoritative source of rule labels (rule_src_labels / rule_dst_labels
+  are a copy). Every inserted rule version gets its assignments in labelling.rule_source_label /
+  rule_destination_label, the assignments of removed rule versions are closed; one label change event per import
+  (with import control id, origin import) covers all of them. Label values used by rules only are upserted as well
+- app data import: app servers may carry labels ("labels": [{"label_key": "stage", "label_value": "prod"}]), written
+  into labelling.owner_network_label. Missing labels leave the labels of the app server untouched, an empty list
+  removes them; deleted app servers lose their labels, reactivated ones get the imported labels again. Unknown keys
+  and values are created as imported; the keys AppRole and AppZone, several values of a single value key, more than
+  50 labels per app server and keys/values longer than 100/250 characters are rejected with a log entry. All label
+  changes of an import run share one label change event of the import control of the run, and a label change counts
+  as change of the owner (changelog_owner)
+- scripts: the app data csv helpers read app server labels from csv columns named "label:<key>"
+- reporting: rule-based reports (rules, resolved / technical rules, unused rules, NAT rules, recertification, app rules
+  and all change reports) show the labels of the rules in html, pdf, csv, json and the UI (issue #5550). Global
+  settings under Settings - Labels: display of source / destination labels (own columns as default, instead of
+  the label objects - the groups an importer built from the labels of the side - in their cell, together with the
+  objects in one cell, or objects only) and showing the rule-level labels (labelling.rule_label, e.g. App).
+  Labels of a group are joined with AND, groups with OR, json keeps the group structure. Rule-level
+  labels are those active at the report time (via the import ids of their change events), in change reports those
+  before / after the change. Label columns and fields only appear if a rule of the report has such labels, so reports
+  without labels stay unchanged
+- labelling: App label (issue #5551). The CMDB is the master: every rule and every app server gets the App label of
+  its owner, the value being the external app id (app_id_external); Guardicore has to use the same key and values.
+  The key name is a global setting (appLabelKey, default App, under Settings - Labels; empty switches App
+  labels off). The key is kept imported, global and multi-valued, also if it was created before by an importer
+  - rules: the rule owner mapping keeps labelling.rule_label in line with the active rule_owner rows of the
+    configured mapping source, in full and incremental runs. The changes are stamped with the current relevant import
+    of the management of the rule (its last successful import with changes, or that of its super-manager if newer),
+    one label change event per import, so that rule reports show them right away; rules of managements without such
+    an import get the import control id of the run. The first run of the middleware process, the one after a failed
+    sync and the first one after the App key changed compare all rules, which also fills the App labels of the existing
+    mappings after the upgrade. Every row of labelling.rule_label names its writer (label_source, app_sync for these
+    App labels, import for the importer, which the API holds to its own rows); the sync closes only its own rows, so
+    labels of a former App key are closed, without App key all of them, while labels of other writers are kept. Owners without app id are skipped. A changed app id saved in the owner
+    settings is recorded as owner change (owner import with changelog entry), so the next incremental mapping run
+    gives the rules of the owner the new App label
+  - app servers: the app data import gives all active app servers of an imported owner the App label of the owner
+    and closes other App labels; at the end of every run it does the same for the active owners that were not part of
+    the import files (e.g. created in the UI), which also fills their App labels after the upgrade. App servers saved
+    in the UI (by admins) and the app servers of an owner saved in the owner settings get it as well. Saving a changed
+    App key closes the App labels of the app servers under the former key and assigns those of the new key
+  - csv upload of app servers (Settings - App Data Import): optional header columns label:<key> import labels of the
+    app servers with the rules of the app data import (rejections are shown as warnings), and the App label of the
+    owners is assigned once per owner after the upload; the whole upload shares one label change event The App key is rejected in
+    the labels of imported app servers, and imported labels never close the App label
+- modelling: labels as source and destination of connections, interfaces and common services (issue #5552), while
+  label-based modelling is switched on. A side may hold objects, labels or both; labels form AND-groups, the
+  groups and the objects of a side are ORed. Labels of AppRole and AppZone are not offered, App labels only of
+  own apps (also enforced by Hasura via the owner of the App label value, label_value.owner_id, and the relationship
+  label_key.app_label_key_configs, which restrict only labels of the key stored in config entry appLabelKey; its
+  default App is now stored on install and upgrade); App labels without owner (e.g. of a deleted app) are not offered,
+  not even to admins. Changes are stored in
+  labelling.connection_source_label / connection_destination_label with the AND-group number and recorded as
+  label_change_event (origin UI, actor, actor_id of the uiuser, connection) and in the connection history. Connections using an interface
+  show the labels of the interface side; while label-based modelling is off, assigned labels are shown read-only.
+  The connection overview lists the labels of each side
+- api: modeller may read, add and close the labels of connections of own apps and write UI label change events;
+  recertifier may read connection labels. Hasura presets actor_id of a modeller's change event from the session, and a
+  modeller adds and closes label assignments only with an own change event from the UI, closes only active ones, adds
+  no AppRole / AppZone labels and adds labels only while label-based modelling is switched on
+- modelling: configurable label modelling mode (labelModellingMode, issue #5857, Settings - Labels). Standard (default):
+  each label group of the own sides of a connection or interface contains the App label of the current app (recognized
+  by its external app id in the configured value format), so labels only narrow down the hosts of the own app; a new
+  group starts with that App label, which cannot be removed while the group holds other labels, and the side of a used
+  interface belongs to the app of the interface. AppBoundSide: one side restricted to an app (the behaviour before).
+  Common services are exempt. Saving (E9033 / E9032) and the Guardicore rule write check the same rule
+  (ConnectionLabelRules, AppBoundLabels.IsGroupOfApp); connections that no longer fit after a switch are flagged by the
+  variance status analysis (ConState LabelsNotFittingMode, shown in the connection table)
+- guardicore: FWO maintains the App labels in Guardicore (issue #5877). The importer imports every asset as group
+  "asset:<id>" with its addresses (before only assets named by rules). While label-based modelling is on, the variance
+  analysis requests the App label of the owner (configured key and value format) on every Guardicore management before
+  the rules: created if missing (also without assets, so that rules naming it can be written), changed if the addresses
+  of the assets carrying it differ from those of the assets of the app servers, renamed from a former name or format
+  (GrpType AppLabel, GrpName the external app id). The firewall write checks that the app is an owner of the request
+  task and the label is its App label, reads the app servers of the owner from the database and the assets from the
+  Guardicore asset list, and assigns the label statically to exactly the assets with an address among the app servers
+  (static criteria id EQUALS asset id), without IP criteria; criteria FWO does not manage are written back. A plain group
+  task can no longer write a label of the App key. For a deactivated app without remaining connections and interfaces
+  the variance analysis requests deleting its App label after the rule deletions, if the firewall write may delete
+  objects; the firewall write deletes the App label of deactivated apps only
+- settings: new page Settings - Modelling - Labels with all label settings: label-based modelling and the format of the
+  group label values (before under Settings - Modelling), key and value format of the App label (before under
+  Settings - App Data Import) and the display of labels in rule-based reports (before under Settings - Reporting)
+- modelling: global setting labelBasedModelling ("Label-based Modelling" under Settings - Labels, default off,
+  issue #5553). It switches the selection of labels as source and destination in modelling (#5552) on; when off,
+  labels already assigned to connections stay stored and are shown read-only, and reports keep showing imported
+  labels. Which firewalls get label-based configurations is set by the device specific setting labelCreation
+- modelling, firewall write: a connection or interface with labels needs one side restricted to an app, so that an app
+  owner cannot open flows between the hosts of all apps (e.g. "OS: Windows" to "OS: Windows"): the side holds only app
+  servers, app roles and label groups containing an App label (key appLabelKey), and no network areas or other groups.
+  Saving checks it (E9032); the Guardicore writer checks it again for each rule (each label group of one side contains
+  an App, AppRole or AppZone label, addresses count as restricted) and fails the task otherwise. Common services are
+  exempt
+- api: modeller, recertifier, reporter and reporter-viewall may read labelling.rule_label, label_value, label_key
+  (reporter and recertifier only for the rules they see) and id / import id / time of label_change_event
+- provisioning: Guardicore as firewall write target (issue #4946). Groups are written as dynamic IP labels:
+  app roles, app zones and network areas as labels AppRole, AppZone and NetworkArea with their id string as value and
+  one IP criterion per member (SUBNET with a CIDR block, RANGE with start-end); a group named "key: value" writes that
+  label. New firewall write operations LabelWrite and LabelDelete (endpoint and template per device type like the
+  other operations), all through REST API v4.0 except the login (v3.0 only). Every label is looked up by key and
+  value first: a missing label is created; an existing one that differs from the target gets its criteria replaced by
+  the bulk update (override=true, append=false), keeping its IP criteria inside the target and all criteria FWO does
+  not manage, so repeated tasks write nothing twice. Static asset assignments of AppRole, AppZone and NetworkArea
+  labels are removed when FWO writes the label (the assets inside the target keep it through the IP criteria), those
+  of other labels are kept. Addresses to remove that no IP criterion holds (e.g. a further address of an asset that
+  matches the label through another one) fail the task and are named, instead of being requested again after every
+  import;
+  label values are only deleted while fwWriteDeleteObjects is on, label keys never. Network objects exist only as
+  criteria of the labels (object tasks write nothing), rules see below (#5785). The device specific
+  setting labelCreation now decides where network objects and groups of Guardicore managements are implemented
+- variance analysis: on Guardicore managements app roles, app zones and network areas are compared with their labels
+  (imported as groups "key: value" with one member per CIDR block) by their addresses; missing labels are created,
+  changed ones get their members added and removed, app role, app zone and network area labels requested for the owner
+  whose modelled object does not exist any more (deleted or renamed) are deleted while fwWriteDeleteObjects is on. Network area labels are requested while the device specific setting
+  modellingImplementNetworkAreaObjects is on; the device specific setting modellingCreateAppZones now switches the
+  app zone requests per management. Host based firewall managements (Guardicore) are always analysed and requested,
+  other managements still only while they have external management data
+- settings: new device specific setting provisioningExcludedObjectTypes (Global to manager): modelling group types
+  (AppRole, AppZone, NetworkArea, ServiceGroup) left out of the variance analysis and of provisioning; when writing,
+  groups have the type of their label key or the type their request task names (additional info GrpType, set by the
+  variance analysis and the modelling notifications), and the task of an excluded group is left out with its member
+  objects. The type is not guessed from a prefix of the naming convention, which may be empty or start other names;
+  a Guardicore group of unknown type is only written if it is named "key: value"
+- settings: the global modelling setting modRolloutResolveServiceGroups becomes the device specific setting
+  resolveServiceGroups (Global to manager, default on, issue #5787), so service groups can be resolved per device type
+  and management. The upgrade keeps a switched off value as global value and removes the config entry. Managements
+  that write labels (Guardicore) know no service groups: there the variance analysis always requests the services of
+  service groups, the setting is not offered, and service group tasks that reach them in another way (e.g. createTicket
+  API) are left out with a note instead of failing. All ports of a Guardicore rule apply to all its protocols, so a
+  connection with services of different protocols is implemented as one rule per protocol; the variance analysis
+  compares the connection with all its rules on such a management together
+- variance analysis: on managements that write labels (Guardicore) the sources and destinations of rules are compared
+  by label and by address: app roles, app zones, other groups and network areas implemented as labels
+  (modellingImplementNetworkAreaObjects) by the name of their label ("AppRole: AR504711-001"), whose members the label
+  variance analysis compares; app servers and network areas without label as one address set, so a range and its CIDR
+  blocks are equal. Labels and addresses the connection does not have are surplus
+- firewall write: Guardicore rules (#5785). Access, rule_modify and rule_delete tasks of modelled connections are
+  written to the Allow section, one rule per protocol, as all ports of a Guardicore rule apply to all its protocols:
+  ruleset = external app id of the owner of the connection, comment = connection marker (request task additional info
+  ConnMarker, set by the variance analysis). As several roles can change the request task data, the write checks that
+  the marker is exactly the configured marker (modModelledMarker, which may contain digits) followed by the ConnId of
+  the request task and that the connection belongs to an owner of the request task, else the task fails; a marker is
+  only found as a whole word, so a shortened marker matches no rule, and the variance analysis reads the markers of
+  such managements the same way (a comment like "XFWOC12" names no connection). The client lists the Allow rules carrying the marker, replaces the rule of
+  each protocol (PUT on the rule path) unless it already is as requested, creates missing ones, deletes the other rules
+  of the connection (all of them for rule_delete; POST on .../rules/delete/<rule id>, as the API offers no DELETE for
+  rules) and publishes a policy revision only after a change. Labels in the
+  sides are named "key: value" and replaced by their ids; a missing label fails the task and is named. Addresses are
+  written as CIDR subnets. New placeholders @@RULE_PORTS@@, @@RULE_PORT_RANGES@@ and the runtime placeholder
+  @@RULE_ID@@; new shipped Guardicore operations RuleCreate, RuleDelete and Publish. Guardicore rules need no rule
+  position (new vendor property NewRulesNeedPosition). If a task fails, the client undoes its rule changes before
+  anything is published (created rules are deleted, replaced ones restored, deleted ones undeleted with their ids)
+- labelling: configurable label values (issue #5821). New global settings appLabelValueFormat and
+  groupLabelValueFormat (Settings - Labels) with the placeholders {name} and {id}, e.g. "{name} ({id})"
+  for "App: Billing (APP-4711)" or "AppRole: FWO-Produktion (AR5003080-005)"; the default {id} keeps the bare id.
+  {id} has to occur once, {name} at most once, and {id} must be delimited: not directly next to {name}, a letter, a
+  digit, "-", "_" or "." (E5603), so that the id can be read back; a value longer than 250 characters gets a shortened
+  name.
+  - App labels: the values record their owner in the new column labelling.label_value.owner_id (only the middleware
+    and admins write it; the upgrade fills it for existing App labels whose value is the app id of an owner). Hasura
+    lets modellers assign only App labels of their editable owners by this column instead of the former relationship
+    label_value.owners_by_app_id, which is removed. A changed format moves the App labels of the app servers on saving
+    and those of the rules with the next run of the rule owner mapping (full sync); if the format contains the name, a
+    renamed owner is recorded as owner change in the owner settings and in the app data import
+  - app roles, app zones and network areas: their labels get the value in the configured format. An existing label is
+    recognised by the id in its value (a value of the configured format by the id according to the format only, any
+    other value as the whole value or by its last parentheses), so a label of a renamed group, of a former format or
+    written by others stands for the group, but a name ending with the id of another group does not; the variance analysis then requests a
+    rename (group task with additional info LabelName and FormerLabelName), and the Guardicore writer renames the label
+    in place (PUT /api/v4.0/labels/<id> with key and value, criteria kept), so the rules keep it. Rule sides and
+    obsolete labels are compared by this id as well. An access task names an app role whose label the analysis does
+    not rename (one of another owner while only own objects are requested, or while app roles are excluded from
+    provisioning) by its existing label, which keeps its former name until a request of its owner renames it. As the
+    request task data can be changed by several roles, the writer only writes and renames labels whose LabelName and
+    FormerLabelName stand for the group of the task (GrpName) by the configured format
+- Guardicore rule positioning by app ruleset (issue #5829): new device specific positioning algorithm
+  gcEndOfAppRulesetCommonSvc. The rulesets are named by the new device specific settings rulesetNameFormat (default
+  "{id}", the bare app id; e.g. "Exchange (COM-1611)" for "{name} ({id})") and, for the rules of common services with this
+  algorithm, commonServiceRulesetNameFormat (default "ComSvc {id}", e.g. "ComSvc COM-1611"), set per device type or
+  management with the placeholders {name} and {id} of the app; Guardicore creates a missing ruleset with its first rule
+  and appends new rules at its end. The firewall writer and the variance analysis read the formats with every task and
+  analysis, so a change applies without restart. The variance analysis requests a connection again if one of its rules
+  lies in another ruleset (e.g. after switching the algorithm or a format, renaming the app or turning the connection
+  into a common service; compared ignoring case, as the writer does), and the writer moves the rules there by replacing
+  them. The roles running the variance analysis may now read positioningAlgorithm and both formats, so that the analysis
+  of a modeller uses the algorithm of the management. The importer orders the rulebases of a section with the rulesets of
+  the common service format first, then alphabetically
+- Guardicore importer and firewall write: the label and rule lists are paged with start_at/max_results as the Centra API
+  v4.0 documents them, together with offset/limit for older releases; the importer fails instead of importing objects
+  twice if a page repeats objects read before, i.e. the management ignores the paging parameters. A label of a rule
+  side that is missing from the label list is named by the key and value the rule gives it instead of by its id
+- variance analysis: on managements that write labels the connection marker is read from the rule comment (their rule
+  name is the ruleset) and the rule owner prefilter, which needs the marker in the rule name, is not used; app roles and
+  network areas implemented as labels are requested by their label name, other network areas by their networks;
+  a connection is requested for such a management whenever it has no rule there, even if a gateway already implements
+  it; changed and deleted connections get one task per connection, which writes all their rules. Rules of other sections
+  than Allow (by the rulebase name the import gives them, "04 Allow <ruleset>") are not modelled even if they carry a
+  marker, as FWO never writes them; the report of rules of deleted connections also finds the marker in the comment
+- variance analysis: label-based connections (#5555). While label-based modelling is on, the AND-groups of the labels of a
+  connection side are compared with the label groups of the rules of managements that write labels, by name as the
+  Guardicore import names them (labels sorted and joined by " & ", e.g. "OS: Linux & Stage: Prod"; one label is named
+  like the label), as sets of groups in any order and without resolving them into addresses; app roles, app zones and
+  network areas stay in the objects part. Access tasks for such managements request the label groups with one element
+  per label (label as name, group as group name), so a label value containing " & " stays one label; the Guardicore
+  writer writes them as AND-groups of label ids. Managements that write no labels get the objects of a mixed side
+  only, and a connection with a side of labels only is not requested for them
+- api: modeller, recertifier, reporter and reporter-viewall may read the device specific settings nodes and the
+  values of modellingCreateAppZones, modellingImplementNetworkAreaObjects, provisioningExcludedObjectTypes,
+  resolveServiceGroups and fwWriteDeleteObjects, which the variance analysis needs; modeller, recertifier and reporter only the global and device type nodes and the
+  management and gateway nodes they may see
+- workflow: the action "Create implementation tasks" creates exactly one implementation task for an access task of a
+  management that writes labels (Guardicore), on the gateway of its management and without path analysis, which cannot
+  find a host based firewall; without gateway the fallback task without gateway applies. Entered devices still take
+  precedence, access tasks of other vendors keep all gateways of the path analysis
+- device specific settings: new setting implementationModeForNewRules (Automatic or Manual, all levels) for access
+  tasks (new rules); undefined (default) follows implementationModeForRules, so existing installations are unchanged,
+  and while the rules are handed to an external ticket system it takes over new rules as well. "Create implementation
+  tasks" and the provisioning apply it to access tasks, rule_modify and rule_delete keep implementationModeForRules,
+  e.g. Check Point writes rule changes and deletions automatically while new rules are implemented manually
+- device specific settings: new setting autoCompletePlanning (boolean, default false, all levels). The action "Create
+  implementation tasks" promotes an approved request task in an active planning phase to the end state of the planning
+  (with a comment) once it has implementation tasks whose targets (gateway of rule tasks, management of object and
+  group tasks) all have the setting; e.g. true for Guardicore plans and writes access tasks fully automatically, while
+  the planning stays a manual step for other device types
+- workflow settings: the state definitions page warns about states whose action "Create external requests" runs before
+  "Create implementation tasks" (OnSet, same scope, in execution order), at the top of the page with the affected
+  states and in the edit dialog: the external requests then find no implementation tasks, write nothing and the
+  ticket stays in the state
+- modelling: the "request firewall changes" dialog shows the ticket id of the request in progress and the id of each
+  of its request tasks, to find them in the workflow
+- maintenance: fworch-cleanup.sql keeps the import controls referenced by rule owner mappings and label change
+  events, which would otherwise be deleted with them (on delete cascade) or reopen the assignments they closed
+- upgrade: db upgrade file adds the labelling schema, the rule label columns and the Guardicore
+  device types to existing installations, and grants the read-only database user fwo_ro read access to the labelling
+  schema
+  
+## 9.9.8 - 01.12.2026
+
+- workflow fix: the compliance status of access tasks is shown to approvers and the other workflow roles again (#5873)
+  - the UI lets the middleware check the stored ticket with the rights of the middleware server, as the workflow roles may not read the compliance policies
+  - API: new middleware endpoint `POST /api/Workflow/RequestTaskCompliance` (roles admin, auditor and the workflow roles; expensive rate limit; paged with `options.limit`/`options.offset` and `X-Has-More`); callers other than admin and auditor need the same access to the ticket as for its workflow actions
+  - a check that cannot be performed is shown as "check failed" instead of hiding the status
+- workflow: the action "Create external requests" waits for tasks a person implements instead of skipping them, so that no later task overtakes them (#5773)
+  - waited for: implementation tasks on targets set to manual, those that cannot be written (e.g. NAT, no rule position, no rule write for the vendor), those without gateway or target, and request tasks without implementation tasks; the other implementation tasks of the same request task are written first; generic and new interface tasks are not considered
+  - the wait is an external request marked with `WaitForPerson` in its query variables (its task type is the one of the awaited task), shown in the monitoring of the external requests; the sender builds the work list anew in every cycle: once the task is done, or written by FWO after a changed setting, the implementation continues; if it is rejected, the following tasks are rejected as well; it also replaces the former stop at a request task still being planned
+  - buttons: offered on a ticket or request task, "Create external requests" writes implementation tasks on targets set to manual only if its new action setting "Also write implementation tasks on targets set to manual" is set (default: no, the button starts the implementation like the state does); the button on a single implementation task always writes its task. While the ticket waits, such a button ends the wait, and the implementation continues afterwards; if such a write is rejected, the following tasks are rejected as in the order. The button on an implementation task only releases this task (before: its whole request task)
+  - "Create implementation tasks" raises a workflow alert for each target set to manual of a request task whose other targets get implementation tasks, as nobody would notice it otherwise
+  - API: new query `getSharedRuleWritesOfTicket`; `getUnfinishedRequestsOfTicket` also returns the query variables and lock
+- workflow: a firewall write no longer waits the external request wait cycles after a group change; requests to Tufin SecureChange keep them (#5722)
+- workflow fix: new rules shared by implementation tasks in the same layer (#5721)
+  - if the task writing the shared rule was finished by hand, the open tasks share a rule of their own instead of each writing one
+  - a covered task finished by hand no longer gets the rule installed on its gateway
+- workflow fix: when the implementation of a ticket ends with a rejection (firewall write, Tufin SecureChange or a task a person rejected), the open implementation tasks of the following request tasks are rejected as well; with an active planning phase they stayed open before, so a reinit of the ticket or the button of such an implementation task could still write it
+- UI fix: workflow ticket monitoring filtering and sorting work again (#5571)
+  - tickets are shown in a paged tree table with their request tasks, implementation tasks and approvals; column filters (state, id, name, requester, start/end time) and sorting run in the database across all tickets instead of only the loaded page
+  - the id filter only offers "equals" and "does not equal", since ids are only ever compared for equality; the name filter (ticket/task title, approval's approver group) offers "starts with" (preselected), "equals" and "does not equal"; the start and end time filters compare the day of the ticket's, task's or approval's date, only "is empty" and "is not empty" check the ticket's own date (e.g. "end time is empty" finds the open tickets)
+  - the pager shows the total number of matching tickets; the count is cached and only queried again when the task type/state dropdowns or a column filter changes
+  - the state column shows an icon for each default workflow state
+- dependencies: update NuGet packages (Microsoft.IdentityModel.Tokens and System.IdentityModel.Tokens.Jwt to 8.25.0, Microsoft.Playwright to 1.65.2, PuppeteerSharp to 25.19.0, Quartz to 4.9.1, Scalar.AspNetCore to 3.4.1, SonarAnalyzer.CSharp to 10.37.0.15768)
+
+## 9.9.7 - 30.11.2026
+
+- build: Debug builds run Sonar's C# rules (`SonarAnalyzer.CSharp`) at the levels of `roles/SonarAnalyzer.globalconfig`; rules the code base is free of fail the build on a new finding, the others are suggestions until their findings are fixed, see documentation/developer-docs/github/sonarcloud-workflow.md
+- workflow: the provisioning no longer writes the same implementation task again after a finished firewall write whose task is still not finished, e.g. because the external state ExtReqDone is mapped to an internal state below the end state of the implementation phase; it stops with a workflow alert naming the external state mapping
+- workflow: a static external state (ExtReqDone, ExtReqRejected, ...) can be assigned to at most one internal state; the external states editor rejects a second one, manual external states can still be assigned to several internal states
+  - database: new unique index `uidx_ext_state_static_name` on `request.ext_state`; the upgrade keeps the mapping of each static external state that was in effect (the one with the lowest id) and removes the others
+  - upgrade note: each removed mapping to an internal state is logged as a warning `upgrade 9.9.7: ...` in the PostgreSQL log. Through the REST API, a ticket in an internal state that only a removed mapping named now reports the name of its internal state instead of the static external state. To report a fixed external name for it again, assign the internal state to a manual external state (Settings - State Definitions - External states); a static external state can name only one internal state
+- database: the table `time_object` moves from the `public` to the `firewall` schema, like the other firewall configuration tables in 9.2.1 (#5493)
+  - the GraphQL names (`time_object`, `time_objects`) stay unchanged, API clients are not affected
+  - direct SQL access needs `firewall.time_object` instead of `public.time_object`; unqualified references still work through the search path of the database
+- workflow fix: the approval task details no longer fail for workflow roles when loading the flow group lookup (since 9.9.1, #5864)
+  - API: the workflow roles (requester, approver, planner, implementer, reviewer) can read `flow.nwgroup`, `flow.svcgroup` and their member tables, limited to offered, not retired, live entries like the flow objects; a member is visible only when its group and its object are
+  - a failing catalog lookup in the elements editor is now reported, and the editor stays usable with the data loaded so far
+- UI fix: popups no longer show a horizontal scrollbar when their content contains a Bootstrap row, and the "In Progress" popup no longer scrolls vertically (regression of 9.9.5)
+  - the side padding of a popup belongs to its scrolling body again, where the negative margins of a row fit in; the body scrollbar is at the right edge of the popup again
+  - extra small popups keep their minimum height again
+
+## 9.9.6 - 30.11.2026
+
+- CI: the install jobs replace the Ubuntu mirror of AWS-hosted runners, which is often very slow, by `archive.ubuntu.com` (#5776), see documentation/developer-docs/github/test-install-workflow.md
+- dependencies: update NuGet packages (AngleSharp to 1.10.5, Microsoft.OpenApi to 2.13.1, Microsoft.Playwright to 1.65.1, Novell.Directory.Ldap.NETStandard to 4.1.0, PuppeteerSharp to 25.18.1, Quartz to 4.8.1, Scalar.AspNetCore to 3.2.0, SoPro.FancyTable to 1.7.1)
+- dependencies: update NuGet packages (AngleSharp to 1.11.0)
+- notifications: new placeholder `@@STATECHANGE_COMMENT@@` for workflow emails (subject and body) with the comment or reason entered together with the triggering state change
+  - filled with the reason for rejecting an interface (reject popup in modelling, rejecting removed or orphaned requested interfaces), the comment of an approval and the comment of a ticket promotion
+  - also available for actions executed in the middleware and for automatic promotions triggered by the state change
+  - also available in bundled request task emails (requested connections with bundling of the same task type): a captured email keeps its placeholder values until the bundle is sent, except free text content of the caller, so the email still lists the requested connections; emails with different values are sent separately instead of being merged
+  - `@@REASON@@` remains the reason of the request; `@@CONTENT@@` is unchanged
+  - an interface rejection reason is no longer appended to the end of the email body when the body already shows it via `@@STATECHANGE_COMMENT@@`
+- REST API: `owners/get` accepts the optional `exactMatch` flag (#5833); when `true`, plain text in the `name` and `appIdExternal` filters must match the whole value (case-insensitive) instead of being matched as contains; a blank text filter combined with `exactMatch` is rejected with 400
+- UI fix: object links in change reports work (#2506); they pointed to management id 0 because the change report rule queries did not select `mgm_id`
+  - change reports get a "Report" tab in the right sidebar listing the object versions of the reported changes (old and new rule versions, NAT translations, changed objects) and the members of their groups, fetched by id (new queries `getNetworkObjectDetailsByIds`, `getNetworkServiceDetailsByIds`, `getUserDetailsByIds`), including objects of a super manager; the links target this tab
+  - the Report and Rule tabs of rule and change reports show the objects and group members as of the generated report, independent of the current time filter; before, the imports of the All tab were used, so users without this tab (e.g. reporters, or after selecting a tenant) got no rule details in the Rule tab
+  - right sidebar tab order is All - Report - Rule; Report and Rule tab are only shown once a rule or change report has been generated
+  - clicking a change report row shows the rule versions in the Rule tab (added: new version, deleted: old version, modified: before and after); this also works for NAT rules, whose detail query `getNatRuleDetails` was rejected by the API
+  - the Rule tab shows the group members of rule objects; the fetched details replace the overview objects of the report instead of being added as duplicates
+  - "Clear all" in the Rule tab (and other re-renders) no longer discards the objects already loaded into the Report tab; a failed fetch can be repeated by expanding the category again
+  - links jump to the object on the first click: the scroll is repeated once lazily fetched objects are rendered; it is instant while objects are being fetched and smooth otherwise
+- request workflow: start of the provisioning, so Tufin SecureChange no longer overtakes earlier tasks written to the firewall (#5750)
+  - behaviour change: the provisioning only starts by the state action "Create external requests", the rollout of the modelling no longer starts it directly; after the upgrade an administrator has to attach the action, recommended at the end state of the last active phase before the implementation ("Approved" by default, "Planned" with planning phase; "To Implement" only works once transitions to it are added to the state matrices), otherwise nothing is handed to Tufin SecureChange or written to firewalls
+  - the state action "Create implementation tasks" also promotes approved request tasks handed to an external ticket system to a configurable state (default: the lowest input state of the implementation, recommended: the state "Create external requests" is attached to; parameter `external_ticket_system_target_state_id`), as that system plans them itself, so they no longer hold the ticket in the planning; the editor refuses a state below the lowest input state of the implementation or the end state of an active planning or verification phase, and points out a missing state whose default would stay inside such a phase
+  - responses of Tufin SecureChange only move the state of a request task forward, except for a rejection
+  - the state "in progress" reported by Tufin SecureChange is taken over into the request tasks again (mapping of the external state `ExtReqInProgress`, optional); only a change of the state updates the ticket, a request staying in progress does not
+  - middleware REST API: `POST ExternalRequest` (reinit of the external requests of a ticket) is restricted to admins; modellers no longer start the provisioning directly
+  - with "Consider visibility" switched on, the state actions of a ticket (e.g. "Create implementation tasks", "Create external requests") act on the whole ticket, including request tasks hidden from the user who triggers them; before, such tasks (e.g. object tasks hidden from a member of an exclusive visibility group) got no implementation tasks and were not provisioned, and the actions were refused when the ticket state itself was hidden from the user. The user still has to see at least one task of the ticket or be assigned to one of its tasks or approvals, also through a group
+- workflow UI: access task view, list view and planning view offer the configured task actions per task (card header, actions column; in the planning view also for implementation tasks), applied to all tasks of a bundle displayed as one; the action "Bundle tasks" is only offered on ticket level
+- workflow UI: new planning edit mode "List view" showing request and implementation tasks as table rows in the tables of the approval list view (without compliance); a header button switches between all tasks and only implementation tasks, adapting the columns; bundles displayed as one form one row (list view) or card (planning view) together with the implementation tasks of all their tasks
+- UI fix: the All tab of the right sidebar no longer lists several versions of the same object, service or user in rule reports (#4730)
+  - the version removed by the latest import was returned in addition to the new one; change reports still list all versions of their time range
+  - switching from a change report back to a rule report with report time "now" no longer keeps the time range of the change report
+- UI fix: the right sidebar of the variance and connection reports shows the IP of network objects without a name instead of an empty row (#4972)
+  - the header above the modelled objects of the variance report shows the owner name instead of being empty
+- device specific settings: export, import and snapshots (#5797)
+  - admins export the stored settings as JSON file (format `fwo-device-specific-settings`, version 1) with one entry per level, addressed by natural keys (device type name and version, management name, management and gateway name) instead of database ids; `scCredential` is exported as credential name, secrets are never exported; levels of deleted objects are left out and reported
+  - the import validates the whole file before anything is written (known keys, allowed levels, values like the settings page, unknown levels and credentials reported, never created), shows the added, changed and removed overrides per level and writes them in one transaction; mode merge (only the values of the file) or replace (the file is the complete state of the levels it names); at most 1 MiB and 10000 levels
+  - snapshots: named versions of the settings in the new table `device_specific_config_snapshot`, stored from the current settings and applied through the import preview, downloadable as file
+  - exports and snapshots are held to the import limits (1 MiB as file, 10000 levels), so every export and snapshot can be imported again; larger settings answer 409
+  - middleware REST API (admin): `GET /api/DeviceSpecificSettings` (export), `POST /api/DeviceSpecificSettings/Import` (`options.mode`, `options.dryRun`), `POST /api/DeviceSpecificSettings/Snapshots/List`, `GET /api/DeviceSpecificSettings/Snapshots/{id}`, `POST /api/DeviceSpecificSettings/Snapshots`; all with the expensive rate-limit policy
+- workflow configurations: middleware REST API for the export and import of the workflow settings page, same package format (`fwo-workflow-configuration`, version 2)
+  - admin and auditor: `POST /api/WorkflowConfiguration/List` (paged, filter on id, name, description, active flag), `POST /api/WorkflowConfiguration/Export` (`configurationId`, `options.includeVisibilityGroups`, `options.phases`)
+  - admin: `POST /api/WorkflowConfiguration/Import` creates a new inactive configuration (`options.name`, default: name in the package) or merges into an existing one (`options.targetConfigurationId`); it writes with the caller's own admin rights, which are rebuilt from the directories, so the `middleware-server` role gets no write permissions on the workflow tables
+  - all with the expensive rate-limit policy; packages with more than 10000 entries are not exported
+- workflow: new state action event "While set" and rollout check of implemented tickets (#5717)
+  - state actions with event "While set" are performed by a middleware job in a configurable interval (new setting on the state actions page, default 10 minutes, 0 disables) for every ticket in the state; only the auto-forward with scope ticket can use this event, other action types would send emails or write data on every run
+  - the conditional auto-forward offers the new check "Rollout check": it passes when every management involved in the ticket has been imported successfully by a rule import started after the implementation was completed (latest stop date of the implementation tasks); sub-managements are covered by the import of their super management; the result is recorded as a ticket comment when the ticket is moved
+  - the conditional auto-forward gets an optional error state with error conditions, which apply only when the check has not passed (a passed check always leads to the passed target); first condition is a timeout, measured from the recorded state change into the current state; the ticket comment records the timeout together with the check result, e.g. the managements still missing
+  - new conditional target "Remain in state", e.g. to repeat a check with the event "While set" until it passes
+
+
+## 9.9.5 - 23.11.2026
+- security fix: a report schedule repeated with an offset below 1 (e.g. "every 0 days") made the scheduled report job loop endlessly, so no scheduled report ran any more (GHSA-6mh5-c5hj-qjwp)
+  - the report job skips such a schedule and logs an error; the other schedules of the run are processed
+  - the report job skips whole elapsed intervals of daily and weekly schedules instead of stepping through them one by one, so a start time far in the past no longer costs noticeable time on every check
+  - the schedule page refuses to save a repeated schedule with an offset below 1
+  - database: new constraint `report_schedule_repeat_positive` on `report_schedule`, default offset 1; the upgrade sets the offset of existing repeated schedules below 1 to 1 and deactivates them, so their owners review them before they run again
+- importer: the total time limit of a config file download (30 minutes) is also enforced while a read is blocked (#5415)
+  - covers the proxy and TLS handshakes, the response headers and the body, including compressed data that never decodes to any content
+  - a download cut off at the limit is reported as a failed import, never processed truncated
+  - a redirect is rejected without reading its body (GHSA-8xmf-c89r-584p)
+- notifications: new setting email priority (Low, Normal, High) per notification (`notification.email_priority`, default Normal); Low and High set the email headers Importance, Priority and X-Priority, Normal sets none; applies to all notifications edited in the notification editor, including workflow action emails; report schedule emails stay at Normal
+- UI: consistent settings layout, movable and resizable popups, login position
+  - settings pages share a two-column row layout (new `SettingsRow` component): all inputs of a page are aligned, small Bootstrap controls with width presets, switches for yes/no settings, check box groups in a wrapping grid; migrated: defaults, personal, user, password, password policy, email, importer, logging, notifications, report, recertification, compliance, modelling notifications, modelling, workflow customizing, change trigger, app data import, internet, network matrix and the external request settings in workflow customizing; the edit dialogs behind list pages keep their layout for now
+  - popups can be moved by their top strip and resized by a handle in the lower right corner (not for full screen popups, extra small popups only movable); a moved or resized popup is kept inside the window when the window shrinks; title and round close button stay visible while the popup body scrolls
+  - the login form is placed in the upper third of the page; switches, check boxes and radio buttons show the pointer cursor
+  - compliance settings: the labels "Elements per fetch" and "Available processors" are localized (new text keys)
+
+
+## 9.9.4 - 17.11.2026
+- middleware REST API: `Rule/GetRulesByFilter` accepts `RuleUid` as an exact third selector alongside `OwnerId` and `IpAddress`; all current non-removed matches are ordered by rule ID and use the existing paging and SIEM logging behavior
+- middleware REST API: `Rule/GetRulesByFilter` gets the rule type filter `options.filter.ruleTypes` (`access` and/or `nat`) for all selectors (`OwnerId`, `IpAddress`, `RuleUid`), applied before paging
+  - contract change: without the filter only access rules are returned. Before, `IpAddress` and `RuleUid` also returned NAT rules, including the separate translated row of a NAT rule. `OwnerId` is mostly unaffected: the full owner mapping rebuild only maps access rules, but the incremental custom field mapping does not filter by rule type, so a NAT rule mapped that way was returned before and now needs `nat`
+  - every rule carries `ruleType`; NAT rules carry their translated source, destination and service in `translation`. The IP filter of a NAT rule checks its original source and destination
+  - an empty list, more than two values or any other value is rejected with 400; selector, paging and filter errors are returned together, and the SIEM entry logs the requested rule types
+- request workflow: new state action "Create external requests" (`CreateExtRequests`) implements a ticket step by step through external requests, ordered by request task and implementation task, at most one active request per ticket
+  - a request task of a management with the implementation mode external ticket system is handed to Tufin SecureChange as a whole; implementation tasks with mode automatic are written directly to the firewall with the firewall write library (`ext_request.impltask_id`)
+  - offered as a button, implementation tasks on targets set to manual are written as well within the scope of the action (ticket or request task); on an implementation task it writes only this one task
+  - tasks nobody implements (e.g. external ticket system without selected system, rule without position) raise a workflow alert
+- request workflow: the routing of firewall config changes moves from the setting "Firewall config changes - General" to the device specific settings: implementation mode for objects and for rules, external ticket system, Tufin SecureChange connection, response timeout and retries; the upgrade migrates the previous settings, the ticket system list page is removed
+- firewall write: rules are written to Check Point
+  - new rules at the position calculated by the rule positioning and with install-on along the setting "Install on" (ANY = Policy Targets, gateways in path = the gateways of the tasks)
+  - new rules of one request task going to the same layer are written once, installed on the gateways of all of these tasks; the other tasks take over the result
+  - rules to modify or delete are addressed in their layer according to the import (sections traced up to their layer); their implementation mode is the strictest one of all gateways they take effect on, a manual gateway is reported with an alert; a rule already deleted counts as done once its layer is verified
+  - objects already present as requested count as created
+  - new rules targeting a section are written at the top or bottom of that section
+  - provisioning uses the shared target management of implementation tasks (the management of the gateway); a task whose stored management contradicts its gateway is reported with an alert instead of being written, and choosing a gateway in the implementation task view takes over its management
+- flow compliance API (`getFlowComplianceState`): a service with protocol `any` or `-1` is checked as the canonical ANY service (ports ignored) and now violates every port/protocol entry of a ForbiddenService criterion, like imported ANY services do; previously it was reported as compliant
+- logging: UI and middleware log the real client address of logins instead of `127.0.0.1` or the address of the UI server (#5659)
+  - the UI evaluates the `X-Forwarded-For` and `X-Forwarded-Proto` headers of its local Apache reverse proxy, like the middleware already does; only the entry appended by that proxy is used. The UI vhosts now set `X-Forwarded-Proto`
+  - the UI keeps the address of the browser per session and logs it with successful and failed logins, logouts and sessions ended after a revocation
+  - the middleware logs issued tokens, failed logins (including the delegated logins `GetTokenPairForUser` and `GetForUser`) and logins refused by the login limits with the client address
+  - middleware REST API: `GetTokenPair` (and the deprecated `Get`) accept `options.clientAddress`, the client a trusted frontend logs in for. It is only accepted from this host and the hosts in `login_trusted_client_hosts`; from any other caller it is ignored. A value that is not a single canonical IP address is answered with `400`
+  - behaviour change: logins through the UI are limited per browser address (`login_client_attempts_per_minute`, default 30) instead of being exempt via the address of the UI server. Users behind one shared address (NAT, terminal server, a reverse proxy in front of the UI) share that limit: raise it, or add the proxy to `login_trusted_client_hosts`. The per-user failure limit is unchanged and stays counted per calling host
+- settings: values of a single user are only stored for personal settings (#5734)
+  - the new table `config_user_key` lists the keys of the personal settings (the settings of the personal settings page and `maxMessages`). The API accepts values of a user only for these keys and only in the user's own rows (insert and update permissions of all roles except admin and middleware-server); all other settings are only stored globally
+  - upgrade: rows of a user in table `config` for keys that are not personal settings are removed, so the global value of these settings applies to every user
+  - `unusedTolerance`, `creationTolerance`, `recertificationDisplayPeriod`, `overviewDisplayLines` and `resolveNetworkAreas` are now personal settings, as is `reportingPersonalPreferredCollapseState`, which has no global value: a value the user saved on the personal settings page is kept when an admin changes the global settings. So far a change of the global settings replaced it with the global value for the rest of the UI session
+  - reports the middleware generates for a user (scheduled reports, `POST /api/Report/Get`, `POST /api/Compliance/Report`) now also use the user's values of these settings, as they already did for the other personal settings; so far the global values replaced them. Of these settings, only `resolveNetworkAreas` is read while generating a report (network objects of connection and variance analysis reports), so compliance reports are unchanged
+  - the personal settings page saves only the settings changed on the page; a global value that changed while the page was open is no longer saved as the user's value
+  - readers of global settings only read the global rows, as the API calls already do: the settings of a UI session and of the reports the middleware generates for a user apply rows of the user only for personal settings, and the rule ownership mode of the rule owner views (`v_rule_ownership_mode`, also replaced by the upgrade) and the encryption of the stored email password read only the global row
+- workflow UI: the pre-workflow ticket reference is shown in ticket dialog, ticket list and task view headlines if a label (e.g. "ChangeId") is set in the new setting `reqPreWorkflowTicketReferenceLabel` (default empty = hidden)
+- workflow UI: access task view opens full screen with access tasks first (other tasks start collapsed only next to access tasks); owner and management (access tasks) and reason (object and group tasks) use the space of fields hidden by the visibility settings, labels of all task types take less space
+- workflow UI: new Workflow Customizing setting "Object and Group Task Field Visibility" (handler, assigned, management, reason) for object and group tasks in the approval views; so far they followed the access task field visibility (management, reason) or were always shown (handler, assigned)
+
+
+## 9.9.3 - 14.11.2026
+- workflow UI: the approval edit mode setting offers a new list view that shows the approval-task details with one request task (or one bundle displayed as one) per row of horizontally scrollable tables: access tasks (id, compliance status, task type, state, title, source/destination zone, source/destination with name and IP, service, time restriction, ..., handler, assigned), address tasks and service tasks (object, content or members, zone for addresses; object changes shown as "old → new", members of modified groups marked as added, removed or unchanged; no rule action or logging), and other tasks, with objects before groups; the compliance status (green "Ok" or red "not allowed" with the reasons as tooltip and popup; also shown at the end of the access task header in access-task view mode and in the actions column in classic mode) comes from the policy check of the conditional auto-promote action, which now also returns the violation reasons per request task; the result is stored per access task (additional info `compliance_ok`, written by the conditional auto-promote action and after relevant task changes), so only tasks that are not allowed or not checked yet are checked when displayed, a "recheck compliance" button checks all access tasks again, and an "only not allowed" button filters the access tasks to the not allowed ones; clicking a field that is editable according to the approver-allowed changes opens the respective editor; the actions column for task promotion is only shown if the promotion mode allows task-by-task promotion
+- request workflow: the policy check of requested rules takes the selected rule action into account: actions that do not allow traffic are checked as drop rules instead of allow rules; an unknown rule action makes the task not assessable
+- workflow UI: the access task field visibility settings can also hide the title, handler and assigned group of access tasks in the approval views (list and access-task view); in the list view the access task table shows title, task type and state just before the handler
+- workflow UI: the approval-task details view shows the zone of access elements in all three displays; unresolved groups show the zones of their members
+- request workflow: rule-positioning and firewall-write operations resolve gateway-bound implementation tasks against the gateway's management and reject inconsistent task data
+- middleware REST API: `getAddressGroups` and `getServiceGroups` accept `filter.includeTechnicalDetails=true` to include each member's standalone address or service object fields; omitted, null or false keep the existing compact id/name response, and address details can be combined with separated zone groups
+- CI: the version gate no longer loses its result when a pull request is pushed while the version gate refresh runs (#5674)
+  - version-gate.yml has no concurrency group anymore, so a refresh re-run of an older head cannot cancel the gate of the current head
+  - the refresh skips a pull request whose head moved since it read the pull request list
+- CI: shorter pull request checks and less queueing on the shared runners (#5674), see documentation/developer-docs/github/test-install-workflow.md
+  - a pull request installs on Ubuntu 24.04 only; Ubuntu 22.04 (ansible-core 2.18) is added when it changes Ansible files; every merge into develop or main installs on Ubuntu 22.04, 24.04 and 26.04
+  - each install uses the system's own Python and the installer environment script like an installation, instead of a 15 job OS x Python matrix
+  - Python unit tests run on Python 3.11 on a pull request, and on 3.10 - 3.14 after a merge and on Dependabot pip updates; pyright checks against Python 3.10 and 3.14 on every pull request
+  - the installs no longer run the unit tests (new tag `unittests_run`); the C# unit tests run in the Sonar workflows only
+  - each install of a pull request checks the version first and stops within seconds when it needs a bump; `test-install.yml` gets a read-only token by default
+  - every merge into develop gets its own run, and a failure is commented on the merged pull request
+  - removed the PDF test step of the install job, which only rebuilt the test project to skip the test on GitHub Actions
+  - importer unit tests: the autouse service provider fixture builds its test doubles on first use only (about 7 times faster)
+  - Dependabot groups minor and patch updates per directory into one pull request
+- customizing script tests and scripts/performance/create_large_ruleset.py run on Python 3.10 again (no `typing.Self` and `datetime.UTC` imports)
+- UI fix: links from rule report objects to the right sidebar work again on the first click and no longer jump to another page on a following click (#4919). The per-page API role is now determined from the current page with every request instead of a navigation handler, which had broken the browser's in-page navigation
+- importer: last hits are read by a separate rule hit import instead of the regular import (#3297)
+  - the regular import no longer reads or writes last hits (Check Point no longer requests hits), so unchanged Check Point configurations no longer leave last hits outdated
+  - the new middleware scheduler "ImportRuleHitsJob" requests a rule hit import for every imported top-level management (table `rule_hit_import_request`); the responsible importer runs it right after the configuration import of the management and removes the request
+  - schedule: new importer settings `importRuleHitsSleepTime`, `importRuleHitsSleepTimeUnit` (minutes, hours, days) and `importRuleHitsStartAt`; default once a day at 00:00, 0 switches it off
+  - the run holds the import lock of the management as `import_control` row of the new import type 5 "rule hit", which never counts as configuration change; a management locked by a running import is skipped until the next request; failures raise an import error alert
+  - last hits are stored per gateway in the new table `firewall.rule_hit`; `rule_metadata.rule_last_hit` keeps the latest hit across all gateways and never moves backwards, so reports and filters are unchanged
+  - Check Point: hits are fetched per gateway (`hits-settings.target`); global layers of a multi-domain server are not covered. FortiManager: the last hit of the policy package is stored for every gateway using the package
+  - manual run: `import_mgm.py -m <mgm_id> --rule_hits`
+  - "last import" queries (rollback, import status, daily check, last complete/successful import) only consider configuration imports
+- middleware REST API: new endpoint `POST /api/Rule/GetRuleLastHits` returns the last hits of the rules of a management, aggregated and per gateway (#5670)
+  - roles: admin, auditor, reporter, reporter-viewall, recertifier. Callers other than admin, auditor and reporter-viewall only get managements and gateways visible to their tenant (a management that is not visible answers with an empty list); callers of a tenant other than tenant0 get no rule names
+  - filters in `options.filter`: `mgmId`, `ruleUid`, `ruleName`, `lastHitAfter`, `lastHitBefore`, `neverHit`, `devId`, `gatewayName`; paging with `options.limit` / `options.offset` and the `X-Has-More` header, at most 1000 gateways per rule (`gatewaysTruncated`)
+  - expensive rate-limit policy and request body size limit; validation returns all key-level errors together
+- reports: rule reports show the last hit per gateway (#5669)
+  - rules listed below a gateway (Rules, Resolved, Technical, NAT, Unused; UI and HTML/PDF export) show the last hit on that gateway instead of the latest hit across all gateways: "no hits" for a rule never hit on a gateway that reports hits, "unsupported" for a gateway whose management does not report hits. Where the hit on the gateway is not known, the latest hit across all gateways is shown as before: for a gateway without any imported hit (e.g. before the first rule hit import) and for a rule of another management (global rules) without a hit on the gateway. The management rulebases view, the recertification report, the `lasthit` filter and the unused-rules cut-off keep using the latest hit across all gateways
+  - the rule details list the last hit of every gateway
+  - new column `stm_dev_typ.dev_typ_supports_rule_hits`, set for Check Point R8x, Check Point MDS R8x, FortiADOM and FortiManager
+  - Hasura: `firewall.rule_hit` is readable for auditor and reporter-viewall, and for reporter, recertifier and modeller restricted to their visible gateways (tenant0 sees all)
+- installer: pin the .NET SDK to `dotnet_version` (10.0) with a `global.json` below `/usr/local/fworch`, so a newer major SDK installed alongside (e.g. .NET 11 on GitHub runners) no longer builds the middleware, UI and unit tests; the repository and the CI workflows use the same pin, and the test-install workflow checks that all pins match (#5700)
+- importer (Cisco ASA): access-list entries with a source port no longer always fail the import (so far listed as "still not supported" since 9.7.1, GHSA-p8qh-59qx-rjj4)
+  - permit entries are imported for all source ports, and a warning quoting the entry and its source port is logged. The imported rule is therefore more permissive than the real one
+  - deny entries with a source port still fail the import, because a deny widened to all source ports would hide traffic the firewall permits
+- installer: supported two-pass rotation of the internal CA without loss of connectivity between FWO components (#5130)
+  - pass 1 (`-e "installation_mode=upgrade internalca_ca_rotation=prepare"`) stages the next CA on the CA host and makes every host trust both CAs - Apache client CA file, trust bundle and operating-system store - restarting the services that cache their anchors; nothing is re-signed, and the pass can be repeated until every host is reached
+  - pass 2 (`internalca_ca_rotation=activate`) runs against the complete inventory only and refuses to start until every host has confirmed pass 1; it switches to the next CA, re-signs every FWO-managed identity, restarts its consumers and only then withdraws trust in the previous CA
+  - interrupting either pass leaves a working installation and rerunning it resumes; pass 1 is accepted inside the critical CA expiry window, since it is the remedy for it
+- installer: fixed reading the retired internal CA names once more than one is recorded - a second certificate reset, or a reset after a CA rotation, took every FWO-issued Apache and OpenLDAP identity for a customer certificate and stopped the upgrade
+- installer: Apache proxies the UI and the API with `ProxyPass ... upgrade=websocket` instead of rewrite rules. `mod_proxy_http` tunnels the websocket connections itself (Apache 2.4.47 or later), so new installations no longer enable `proxy_wstunnel`; upgraded installations keep the module enabled, unused
+  - API port: websocket connections are only proxied below `/api/`; so far a websocket upgrade request on any path reached `/v1/graphql`
+  - API port: `/api` without a trailing slash is redirected to `/api/`, and requests below `/api/` reach Hasura without a doubled leading slash
+- dependencies: update NuGet packages (AngleSharp 1.10.4, coverlet.collector 10.1.1, MailKit 5.0.0, MimeKit 5.0.0, Microsoft.NET.Test.Sdk 18.12.0, PuppeteerSharp 25.17.1, Scalar.AspNetCore 3.0.0, SoPro.FancyTable 1.7.0)
+
+
+## 9.9.2 - 10.11.2026
+- dependencies: update NuGet packages (AngleSharp 1.10.1, bunit 2.15.2, IPNetwork2 5.0.1, Microsoft.AspNetCore.Http 2.3.14, Microsoft.NET.Test.Sdk 18.11.1, Quartz 4.7.3, Scalar.AspNetCore 2.20.0, SoPro.FancyTable 1.5.0)
+- dependencies: update ASP.NET Core packages to 10.0.15 (Microsoft.AspNetCore.Authentication.JwtBearer, Microsoft.AspNetCore.Components, Microsoft.AspNetCore.Mvc.Testing, Microsoft.AspNetCore.OpenApi), .NET 10.0.15 security release
+- dependencies: update the graphql-core Python package of the importer and customizing scripts to 3.3.1 (security fix, FWO not exploitable).
+- dependencies: update the graphql-core Python package of the importer and customizing scripts to 3.3.2 (denial-of-service fixes in validator and parser).
+- workflow UI: planning-phase tickets can use a dedicated planning view that groups request tasks with their implementation tasks, keeps request-task details read-only, and allows planners to create, edit and delete implementation tasks; the view also supports configurable offered actions and optional owner changes
+
+
+## 9.9.1 - 05.11.2026
+- request workflow: access-task elements reference their ticket-local object-create task, so updates to the defining task remain consistent
+- workflow UI: the promotion-mode setting now also supports action-buttons-only in addition to ticket, task and combined promotion
+- workflow UI: approval-phase tickets provide a consolidated task-details view with read-only, technical and resolved task displays, configurable field editing, and task-specific editors for access, object, group and time-object tasks
+- workflow UI: classic approval editing now respects the configured approver-allowed ticket and task fields
+- workflow: object and service task references are preserved when approval-task elements are edited, and affected access-task snapshots are refreshed after changes to their defining tasks
+
+## 9.9.0 - 04.11.2026
+- Azure Firewall importer re-activated: fetches the network rules of firewall policies and the IP groups directly from the Azure Resource Manager API instead of only accepting normalized configs
+  - login with a service principal (client credentials flow); client id and secret are taken from the additional credential, otherwise from the import credential; tenant and subscription from the management's cloud settings, the resource group from the config path
+  - the firewall policy of a device is its local rulebase name, otherwise the device name; each policy becomes a rulebase, each device a gateway
+  - uses api version 2026-01-01 and falls back to 2024-05-01 for clouds that do not support it yet; the version used is stored in the native config
+  - imports network rules of filter rule collections incl. inline addresses, ranges, service tags, FQDNs, IP groups and Kubernetes selector groups; NAT and application rules are not imported yet
+  - imports parent policies (policy hierarchy, also from other resource groups or subscriptions) as own rulebases; the gateway starts with the topmost parent's rulebase, followed by the child policies as sections, as Azure processes inherited rules first
+  - IP groups are listed for the management's subscription; referenced IP groups of other subscriptions (e.g. of parent policies) are fetched individually by their resource id, so read access on these groups suffices
+  - rules are ordered by rule collection group and rule collection priority
+- Azure gateway autodiscovery: Azure managements can now be autodiscovered (scheduled and manually); the Azure Firewalls of the subscription whose firewall policy lies in the configured resource group are proposed as gateways with the policy name as local rulebase; firewalls with classic rules are skipped
+- new importer setting "Skip unsupported rules" (`importSkipUnsupportedRules`, default active): rules with features that cannot be represented, currently Azure rules with geo-location filters, are skipped with a warning; if deactivated, the import fails on such a rule
+- middleware REST API: `createTicket` rules accept an optional `logging` key naming the rule tracking (e.g. `log`, `none`, matched case-insensitively against the tracking types); omitted or `null` means `log`, unknown values are rejected at `rules[i].logging` (#5664)
+- performance: database indices for the foreign key columns of the request and modelling schemas that the workflow and modelling relationships filter on (e.g. ticket tasks, request and implementation elements, comments, connection objects and services, interface usage), speeding up ticket and requested interfaces pages (#5644)
+  - requested interfaces page: loads a slim interface list incl. the using connections and all ticket states with one chunked query instead of one query per interface and per ticket; interface details are loaded when an interface is opened
+  - owner report implementation state: reads ticket states in batches without task metadata and stops after finding the newest completed ticket
+- fix: scheduled middleware jobs no longer shift by one hour after a switch between summer and winter time (#5653)
+  - intervals of whole days (e.g. app data import every 24 h, daily check, compliance check every 1440 min) run at the configured wall-clock time
+  - whole-hour intervals that divide a day (2, 3, 4, 6, 8, 12 h) run at fixed wall-clock hours of each day; all other intervals keep a fixed interval in absolute time
+  - existing daily schedules in the hour skipped in spring run at the first valid time after the gap (03:00), even when rescheduled shortly after the previous run; a future first run of a day schedule inside the gap is skipped to retain the configured time on later days; a start time in the hour repeated in autumn runs once
+  - scheduled reports: a report due in the skipped hour is generated after the gap instead of being skipped, a report due in the repeated hour is generated only once
+  - the "Trigger scheduled" log message shows the next run with its UTC offset
+- request workflow: the Check Point LayerGuard section name is configurable at every device-specific-settings level with optional, repeatable source- and destination-zone placeholders; fixed names avoid zone-matrix resolution (#5626)
+- request workflow: change history entries always name their authenticated author (GHSA-6g84, usergroupresolver-001). Readers no longer show the free-text changer of a row written by a user but the login name of its user id (preset from the session; the UI passes it for admin sessions), or the id when the reader may not see that user. The audit-proof REST endpoint (`workflow/getAuditProofCriticalChanges`) only reports flagged changes written by a known user other than the ticket's requester, and the modelling history shows the resolved name as well
+
+## 9.8.7 - 04.11.2026
+- request workflow: rule positioning can calculate and persist semantic positions for Check Point access-rule implementation tasks; the selectable layer-guard algorithm places new rules at the end of the uniquely matched zone-pair section
+- compliance: auto-calculated undefined-internal zones now cover complete IPv6 networks instead of only the first address of each remaining network
+- modelling and workflow: shared IP range parsing accepts dotted IPv4 netmasks such as `10.0.2.0/255.255.255.0` in addition to prefix lengths
+- middleware REST API: resolvePathDevices takes sources and destinations in the shared address format `ipHost`, `ipNetwork` or the two-entry `ipRange`, up to 500 entries each (#5587)
+  - breaking: `ipStart` and `ipEnd` are no longer accepted
+- middleware REST API: getFlowComplianceState and getPolicyIds report all validation errors at once with the request path of each, in the format `{"errors": [{"path": ..., "message": ...}]}` (#5587)
+  - breaking: the 400 body was plain text naming only the first error; an explicit `null` for `source`, `destination`, `service` or `policies` is now rejected
+- path analysis: the routing based query passed source and destination to the swapped arguments of devices_in_path; the result is unchanged, as the function is symmetric (#5587)
+- help: new page on the path analysis REST API (#5587)
+- middleware REST API: new modelling endpoints (#5268)
+  - `modelling/getAvailableInterfacesForApp`: published interfaces an application may use (public ones, restricted ones the
+    application is permitted for, and its own), with app servers, app roles, network areas, other network groups, services
+    and service groups resolved
+  - `modelling/getAppRolesPerApp`: app roles of an application (without AppZones) with their app servers
+  - `modelling/getNetworkAreas`: network areas with their subnets, filterable by id string with `*` and `?` wildcards
+  - admins and auditors see every application, modellers only their own (other applications: 404); modellers get network
+    areas only if one of their applications may use common services (otherwise 403). Addresses use compact notation (host
+    IP, CIDR network, `ip1-ip2` range), services `port/protocol` or `portStart-portEnd/protocol`
+  - API permissions: the middleware may read the permitted owners of restricted interfaces
+- fix: owner active rule notification (daily check and app import) and rule expiry notification ignore disabled rules
+
+## 9.8.6 - 02.11.2026
+- dependencies: update NuGet packages (AngleSharp to 1.9.1, Quartz to 4.7.0, Scalar.AspNetCore to 2.18.7, SoPro.FancyTable to 1.1.0)
+- UI (FancyTable): the new sort, hide, clear search and column filter labels of SoPro.FancyTable 1.1.0 are localized (German and English) instead of always showing English
+- compliance: the check of a rule fails closed (GHSA-f36h-2vqp-p8fm). A criterion that throws, a criterion with invalid or empty content (MinimumCIDRLength, ForbidZonesAsSource/-Destination) and network objects whose IP address cannot be parsed now make the rule not compliant with a "not assessable" violation naming the criterion or object, instead of compliant; the remaining criteria are still checked. Stored violations of a criterion that could not be evaluated are kept instead of being marked removed. This also applies to the conditional auto-promote policy check of the workflow
+- API: Hasura no longer infers function permissions (`api_HASURA_GRAPHQL_INFER_FUNCTION_PERMISSIONS` default `false`); every tracked SQL function lists the roles that may call it. Reporter and recertifier lose the select permission on `device_type`, so they can no longer list the devices and managements of other tenants via `get_visible_devices_per_tenant`/`get_visible_managements_per_tenant` (GHSA-8gr4-j8hq-4m35)
+- importer (Cisco ASA): breaking: the SHA-1 SSH key exchange `diffie-hellman-group14-sha1` is only offered when the new device specific setting "Allow SHA-1 SSH key exchange" (`sshLegacyKeyExchange`, Global, device type, management, default off) is switched on. A device that offers nothing else fails to import with an error naming the setting; the upgrade lists the ASA managements
+- installer: the loopback logins of the database roles `fwo_ro`, `fworch`, `dbbackupusers` and `confexporter` need a password (`md5` instead of `trust` in pg_hba.conf). These roles have no password by default, so local tools that connected over 127.0.0.1 without one (e.g. a `pg_dump -h localhost` backup as `dbbackup`) have to set a password or use the Unix socket
+- installer: the read-only LDAP account can no longer read password hashes (`userPassword`); the upgrade changes the access rule offline with `slapmodify`
+- installer: Chrome for the PDF generation moves from `/usr/local/fworch/bin` (writable for the fworch user) to the root owned `/usr/local/lib/fworch`; an existing installation is moved there by the upgrade. The installer no longer runs it as root, and `/etc/profile.d/custom_path.sh`, which put `/usr/local/fworch/bin` first in the path of every login shell, is removed
+- installer: `scripts/run-playbook-with-sudo.sh` validates the temporary sudoers entry with visudo before installing it and always removes it again; secrets (importer password, main key, LDAP service passwords) no longer appear in installer output
+- middleware: the password policy is enforced when users are added and passwords are changed or reset through the REST API, not only in the UI
+- API permissions: reports, report schedules, report templates and report notifications created by non-admin roles always belong to the creating user, and updates can no longer hand them to another user
+- modelling: imported distinguished names (app data import) are only assigned roles if they exist in the directory that owns them; the workflow action "Update modelling" only marks connections, app roles and service groups of the owners of the request tasks
+- exports: all CSV exports double quotes and neutralise cells that start like a spreadsheet formula (=, +, -, @, tab, CR); the JSON rule export escapes section headers; customised start page texts are sanitised; tooltips encode their text
+- importer: FortiOS API tokens are sent in the Authorization header instead of the URL; credential fields of FortiOS users, the ASA enable password hash and FortiManager session ids no longer reach the native config, error texts or logs; a failed FortiManager logout no longer discards a fetched configuration; Check Point MDS imports with global assignments keep the global policy structure; failed writes of group memberships and changelog entries fail the import
+- robustness: an unparseable mail recipient no longer stops the mail to the others; invalid custom fields of a rule no longer abort the variance analysis; a failed full rule-owner reinitialisation restores the previous mappings; the FortiManager autodiscovery uses one API session
+- login page: infrastructure errors are no longer shown before authentication; JWT key import errors no longer log the key; the CI version gate and the log data import escape line breaks of file names
+
+## 9.8.5 - 29.10.2026
+- installer: after an operating system upgrade to a new PostgreSQL major version (e.g. Debian 12 -> 13: 15 -> 17) the upgrade stops before changing PostgreSQL and names the steps to migrate the database (`pg_upgradecluster` on Debian/Ubuntu, `postgresql-setup --upgrade` on Red Hat/Rocky) instead of failing on a missing postgresql.conf; documentation/installer/server-upgrade.md describes the migration (#5598)
+- installer: the importer and customizing script python venvs are rebuilt when they were created for another python version (e.g. 3.11 -> 3.13 after an operating system upgrade), instead of failing with `No module named 'pip'` or leaving the importer without its packages (#5599)
+- installer: remove the unused Docker role, the move of the API from Docker to Podman and the Docker handling of upgrade and uninstall; the ignored parameter `docker_network` is gone (#5519)
+  - breaking: upgrades have to start from 9.0.16 or newer (was 8.0). An installation from 8.0 to 9.0.15 upgrades with v9.8.4 first, which still moves the API to Podman; the installer stops such an upgrade before changing anything and names the way
+  - an upgrade also stops while the API still runs in Docker (a running or enabled Docker API service, or a Docker container `fworch-api` next to an installed Docker engine - the `docker` command of `podman-docker` does not count, and an installed Docker engine that cannot be asked for the container stops it as well), which v9.8.4 leaves behind when it deferred the move to Podman; a stopped Docker API unit left by a completed move is removed
+- installer tests: the check that the upgrade floor is not below the oldest database migration never failed, because the regex backreference it used arrived as a control character in the assertion
+- installer tests: every task around an intended failure of a negative integration test starts with "expected to fail: ", directly before and after the red output, so the run log tells intended failures from real ones (#5545)
+- importer (Check Point): transport errors of API calls name the reason (e.g. TLS handshake failure, certificate error, refused connection, unparsable proxy url) and whether certificate checking is on; user info in urls (`user:password@`, e.g. proxy credentials) is redacted from the error text, which ends up in alerts and logs
+- request workflow: the Tufin SecureChange ticket templates move from the ticket system (Settings - External ticket templates) to the device specific settings
+  - new settings `scTemplate<TaskType><Part>` per SecureChange task type (AccessRequest, NetworkObjectModify) and template part (ticket, tasks, object, object short, IP, network group, service, ICMP, IP protocol), on the levels Global, device type and management, in the new section "SecureChange ticket templates"
+  - an empty template part uses the shipped template (only the AccessRequest ticket and task text are shipped, as before in the default ticket system), so a later correction of it applies
+  - a SecureChange ticket uses the templates of the management of its request tasks; request tasks of managements with different templates are no longer bundled into one ticket. The templates are resolved when the external request is created and stored with it, as before
+  - the ticket system dialog no longer shows or stores templates for SecureChange systems (URL, credentials, timeouts and requester lookup stay there); other ticket system types keep their templates
+  - the upgrade moves the templates of the SecureChange systems: those of the system most managements route their changes to (Settings - Firewall config changes) become the global values, managements routing a change category to another SecureChange system get its differing templates on their own level. Parts equal to the shipped template are not stored. The ticket systems are backed up once in `device_specific_config_backup` (version `9.8.5 extTicketSystems`, without authorization values)
+  - breaking: an AccessRequest template that was missing on a SecureChange system (ticket creation failed before) is now replaced by the shipped one
+  - a task type whose ticket or task template is empty (no setting and no shipped template, e.g. NetworkObjectModify) is refused with a configuration error before a request is created, as when its template was missing before
+  - service group tasks routed to SecureChange are refused with a configuration error; SecureChange only modifies groups of network objects. Before, they created a ticket without tasks. Their templates (NetworkServiceCreate, NetworkServiceUpdate) were never used and are not migrated; they remain in the backup
+## 9.8.4 - 29.10.2026
+- installer: no longer opens the unauthenticated rsyslog TCP receiver on port 514 and removes it from existing installations; no component used it. The rsyslog rules only route messages of local inputs into the fworch log files, so remote senders cannot forge audit or alert entries (GHSA-rfvm-mccf-7q26). Remote senders that pointed at port 514 have to be configured on a separate log server
+- importer: sub-managements set to "do not import" are skipped by the import of their super manager instead of having all their rules and objects marked removed (FortiManager ADOMs, Check Point domains; GHSA-hj46-639g-mxq2). A forced import still imports them
+- importer: remove the retention cleanup of old imports. It never worked since 9.0 and rolled back every import of a management that had not been imported within the data retention time; deleting old import_control rows would also cascade into rules and objects that are still in use. The data retention time remains unenforced, as the settings help already states
+- report filter: nesting of brackets and not is limited to 100 levels and filters to 10000 characters, long and/or chains no longer use the stack; the REST call Report/Get validates its IP, service and text values and returns 400 for invalid values or filters (GHSA-cx2c-86rr-65r7)
+- external ticket systems (Tufin SecureChange, Check Point): all values inserted into the JSON templates (reason, comments, subject, requester, group, object and service names, ...) are JSON-escaped, so quotes, backslashes or placeholder names in requester text can neither break the request nor add fields to it (GHSA-79jw-fv66-39cw)
+- certificate checking: while the certificate check of firewall connections, external ticket systems or the email server is switched off (kept on upgrades from versions before 9.7.1), admins see a warning at the top of every page and the database upgrade prints a SECURITY WARNING listing the unchecked switches; "suppress certificate warnings" is off for new installations; documentation/certificates.md describes how to add the CA of an external system to the host trust stores (GHSA-xg2m-2m7v-v6hm)
+- workflow and notification emails: placeholder values (app and interface names, requester, reason, user name, ...) and the user-provided content are HTML-encoded in HTML bodies, and line breaks never reach the subject header; the workflow action endpoint takes the user name from the caller's token, drops caller-provided reason and requester, accepts link targets only below the configured UI host name and caps the length of the caller-provided values; recertification check emails with HTML body encode owner and rule names as well (GHSA-3w6m-jf7x-mw7m)
+- reporting: the HTML export (download, PDF, HTML report emails) of owner recertification, ticket and statistics reports HTML-encodes owner ids and names, ticket, task and implementation task titles, requester, state names, add-info values and header, approver groups and device names (GHSA-74j3-qvhf-5p4m)
+- importer: firewall API session tokens and credentials no longer reach error texts, alerts, data issues or the importer log: Check Point errors omit the request headers (X-chkp-sid), FortiManager errors and debug output redact the session and password, FortiOS transport errors no longer echo the URL with the access token, and session ids are only logged as a short fingerprint; all Check Point API sessions of an import (objects, rules, MDS and global domain) are logged out also after an error, and the normalization no longer opens an unused API session (GHSA-vmp8-pwg3-h2qv)
+- importer (Cisco ASA): the SSH host key of the device is checked against /usr/local/fworch/etc/ssh_known_hosts on the importer host (created empty by the installer, never overwritten) unless "check certificates of firewall connections" is switched off; an unknown or changed key, or a missing known hosts file, fails the import at once, before any credential is sent, and without retries. **Breaking for installations with that check switched on: add the verified host keys of all ASA devices before upgrading** (see documentation/certificates.md) (GHSA-m77f-vf77-96ww)
+  - breaking: this breaks ASA imports on installations that have "check certificates of firewall connections" switched on. Fresh installs have it on by default. Those imports fail after the upgrade until the verified host keys are added. The upgrade lists the affected ASA managements, and until their next successful import admins see them in a warning at the top of every page together with the instructions.
+- middleware REST API: every list endpoint is paged with one central page size (#5561)
+  - new setting "Max objects per REST API response page" (`maxRestResponseObjectLimit`, Settings - Defaults,
+    default 10000, at least 100, at most 100000) is the maximum and default `limit` of all list endpoints. It replaces the fixed
+    limits (`getIpDataForOwners` 10000, Flow catalog object lists 1000, group lists 250, `getImplTaskTargets` 1000)
+    and is read at request time
+  - new paging (`limit`, `offset`, deterministic order, response header `X-Has-More`, 400 for a limit outside 1 to
+    the maximum or a negative offset) for `Rule/GetRulesByFilter` and `workflow/getAuditProofCriticalChanges`
+    (`options.limit`/`options.offset`), `owners/get`, `User/Get` and `Group/Get`, `Members`, `Memberships`,
+    `Resolve` (root keys) and `GET User`, `GET Tenant`, `GET Group`, `GET Compliance/designatedZoneMatrix/zones`
+    (query parameters). `GetRulesByFilter` returns the number of rules of the page in `result.count`
+  - breaking change for API clients that do not page: these endpoints return at most `maxRestResponseObjectLimit`
+    objects per request; clients getting fewer objects see no difference. Flow catalog group lists now return up
+    to 10000 groups per page instead of 250. LDAP member, membership and user lists and the user, tenant and
+    group lists are now ordered (by dn resp. id)
+  - `Rule/GetRulesByFilter`, `owners/get`, `getAuditProofCriticalChanges`, `designatedZoneMatrix/zones` and the
+    user, tenant and LDAP lists (`GET User`, `User/Get`, `GET Tenant`, `GET Group`, `Group/Get`, `Members`,
+    `Memberships`, `Resolve`) now use the rate limit policy for expensive requests (at most 2 concurrent requests per
+    user)
+  - the UI reads every page of the user, tenant and LDAP group lists, so it shows complete lists as before; a list
+    that still has further pages after 1000 pages is reported as an error instead of being shown incomplete
+
+## 9.8.3 - 26.10.2026
+- modelling: new setting "Network Areas excluded from Common Services" - network areas listed there are not offered for selection in common services and cannot be added to them; existing common services containing such an area can only be saved after removing it (#5406)
+- modelling: fix destination area check using the "in Source" flag of common network areas instead of "in Destination"
+- request workflow: the device specific settings autoPlanImplementation and autoPlanImplementationForRules (renamed from planImplementation and planImplementationOverrideForRules) decide which implementation tasks are created automatically, independently of the planning phase
+  - rule tasks (access, rule_modify, rule_delete) need both settings, all other task types autoPlanImplementation; the default of autoPlanImplementationForRules is false
+  - devices entered in the request take precedence over the path analysis algorithm; if the action finds no target, one implementation task without gateway is created
+  - breaking: implementation tasks are only created by the state action "create implementation tasks", no longer when a ticket leaves the approval phase; the action follows the auto plan settings. installation and upgrade provide the action unless one of this type already exists, but do not attach it: an administrator has to attach it to the state in which tickets enter the implementation (e.g. "approved", without approval phase the state ending the request phase), otherwise no implementation tasks are created automatically. With scope ticket it runs once all request tasks have passed the approval, with scope request task at every approved request task
+  - the device specific settings page warns if rules are planned automatically without path analysis algorithm or manually without active planning phase
+  - interface requests from modelling still get their implementation task when they are created, independently of the action and the auto plan settings
+- Workflow Customizing: the option "auto-create implementation tasks" is split up: the new setting reqDeviceInput (never, enter device in request, one task for all devices) and the new path analysis algorithms "For each device" and "First device (if available)"; consider bundling and display bundled tasks as one are grouped as bundling options
+- path analysis REST endpoint resolvePathDevices: the device selections "for each device" and "first device (if available)" are no path analysis, so they can neither be requested nor serve as configured default (400 like none)
+- the upgrade translates reqAutoCreateImplTasks into reqDeviceInput and the path analysis algorithm and removes the old config key; with an active planning phase of access tasks reqDeviceInput becomes "never", as the device field was hidden there before (if the planning phase is switched off later, set "Devices in request" in Workflow Customizing); the auto plan settings are not derived from the planning phases, an administrator sets them (default: auto plan Yes, for rules No)
+  - "after path analysis" ran the routing based path analysis independently of the configured algorithm; now the configured algorithm applies, which is "None" unless changed, so no gateway is found. Select "Network Zone Tree", or attach a path analysis action writing the found devices to the device list before "create implementation tasks" (devices in the request take precedence)
+  - "for each device" and "only for one device" replace the configured path analysis algorithm; a previously configured "Network Zone Tree" is then no longer the default of resolvePathDevices, so callers have to pass the algorithm
+  - if the auto plan settings cannot be read, the defaults apply (auto plan Yes, for rules No)
+- dependencies: update NuGet packages (AngleSharp to 1.8.6, bunit to 2.13.3, MailKit to 4.18.2, Microsoft.AspNetCore.Authentication.JwtBearer to 10.0.14, Microsoft.AspNetCore.Components to 10.0.14, Microsoft.AspNetCore.Mvc.Testing to 10.0.14, Microsoft.AspNetCore.OpenApi to 10.0.14, Microsoft.OpenApi to 2.13.0, Microsoft.Playwright to 1.64.1, MimeKit to 4.18.2, PuppeteerSharp to 25.15.0, Quartz to 4.6.2, RestSharp to 114.1.0, RestSharp.Serializers.NewtonsoftJson to 114.1.0, Scalar.AspNetCore to 2.18.3)
+- dependencies: remove explicit System.Security.Cryptography.Pkcs pin from FWO.Mail; MimeKit 4.18.2 now references the patched 10.0.13 (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx)
+
+## 9.8.2 - 24.10.2026
+- middleware REST API: `getAddressObjects`, `getDesignatedZoneMatrixZones` and `resolveZonesForObjects`
+  now return each inclusive address range as the two-entry `ipRange` instead of separate `ipStart`
+  and `ipEnd` fields; `getAddressObjects` returns an empty range for non-IP objects such as FQDNs
+- workflow API: `createTicket` now creates object-create request tasks for submitted new network objects, services and time objects
+- workflow UI: network and service group modification tasks provide management-aware selectors for existing groups,
+  member add/remove editing, and read-only display of the requested changes
+- workflow configuration transfer: export selected phases with a custom file name; import as a new configuration or merge into an existing one
+- workflow configuration packages include referenced state names and `automatic_only` semantics; missing states are created, equivalent existing states are reused, and conflicting state IDs are rejected before import changes are made
+- stored secrets (import credentials, LDAP and email passwords) are now encrypted with authentication (AES-256-CBC with HMAC-SHA256, encrypt-then-MAC) in the new format `fwo-v2:...` (#5476). Before, a wrong main key was only detected by an invalid padding, so about 1 in 250 decryptions with a wrong key (e.g. after a restore with another main key) returned a garbage secret that was then sent to LDAP, mail or ticket servers instead of failing with "Could not decrypt secret"
+  - the UI, middleware, importer and database read both formats; the installer (install and upgrade) re-encrypts all secrets stored in the old format, the UI re-encrypts a secret in the old format when it is saved
+  - the importer no longer uses the stored ciphertext as password when a secret in the new format cannot be decrypted, the import fails instead
+  - versions before 9.8.2 cannot read the new format, so a downgrade requires re-entering the secrets
+- fix owner recertification failing with "Object reference not set to an instance of an object" when an owner's app roles contain app servers without a name (#5572)
+  - ip addresses added to an owner in the owner settings and the demo owner data are now stored with a name built from the app server naming convention; the upgrade names existing app servers without a name the same way
+  - report links to app roles, groups and network areas whose names share a prefix now point to the right object
+
+## 9.8.1 - 20.10.2026
+- enforces immediate revocation: when an admin reduces a user's permissions, that user's open UI sessions now end at once instead of when the access token expires
+- autodiscovery: alerts and alert log lines no longer contain the import credential secret of the super management; the upgrade removes it from existing alerts. Rotate the credentials of super managements used with autodiscovery, and purge old middleware logs where possible
+- new REST endpoint `POST /api/pathAnalysis/resolvePathDevices` (roles admin, auditor): returns the firewall devices on the paths between every source and every destination, deduplicated and unordered, together with the algorithm and zone matrix actually used. This makes the network zone tree path analysis callable
+  - sources and destinations: 1 to 100 entries each, given as inclusive range (`ipStart`, `ipEnd`) or CIDR network (`ipNetwork`), IPv4 and IPv6; networks with host bits and IPv4 written as IPv6 are rejected
+  - options: `algorithm` (currently `networkZoneTree`), `matrixId` (only together with `networkZoneTree`) and a filter on device id and name; omitted options fall back to the configured algorithm and designated zone matrix
+  - 400 reports every invalid key at once, including a configured default that cannot be used (algorithm none, no designated matrix); 404 a requested matrix that does not exist or holds no configured zones; 500 an unusable designated matrix
+- the network zone tree analyzer rejects a zone matrix holding no configured zones instead of reporting no device since the auto calculated zones alone describe no path
+- new shared request building block for IP address blocks (`IpRangeOrNetworkRequest`) with the address rules of flow compliance, for reuse by further endpoints
+- UI report scheduling: help text and input tooltip for recipient email addresses now list all supported separators: comma ( , ), semicolon ( ; ) and vertical bar ( | )
+- Refresh-token rotation now behaves predictably under concurrent requests, and an unreachable API during authentication is reported as a retryable 503. Before, it came back as a 400 with the raw transport error.
+- dependencies: update NuGet packages (AngleSharp to 1.8.5, bunit to 2.12.5, PuppeteerSharp to 25.14.0, Quartz to 4.6.0)
+
+## 9.8.0 - 20.10.2026
+- main release of features from 9.7.2ff including bugfixing and security fixes
+
+## 9.7.7 - 19.10.2026
+- middleware REST API: unify address inputs for `getAddressObjectId`, `getFlowComplianceState`,
+  `resolveZonesForObjects` and `createTicket.addressObjects`. Each address now uses exactly one of
+  `ipHost`, `ipNetwork` or the two-entry `ipRange`; values follow the shared FWO IP parser and CIDRs
+  are normalized to inclusive bounds. Breaking change: the legacy request fields `ipStart` and
+  `ipEnd` were removed, so clients must migrate start/end pairs to one of the new representations.
+  Response payloads and persisted workflow start/end bounds are unchanged
+- First step towards replacing BlazorTable with FancyTable: the FancyTable based rules report from #5198 is added as a separate preview on a new Monitoring page that only shows up in Debug builds. The productive RulesReport.razor is unchanged.
+
+## 9.7.6 - 18.10.26
+- various sanitizing fixes for XSS (cross site scripting) in reporting, welcome message, and modelling
+
+## 9.7.5 - 16.10.2026
+- request workflow: the task types create object and modify object support time objects with name, start and end time
+  - new element field `time` with columns start_time, end_time, time_obj_id (reqelement, implelement) and flow_timeobj_id (reqelement)
+  - modify object searches the imported time objects of the management by name; the requester role may read them
+  - a created time object is stored in the Flow DB like other single objects
+  - implementation tasks of time objects follow the device specific setting timeObjectCreation; a time object task for a management set to ignore is rejected when it is saved
+- request workflow: new setting "create objects separately (planned)" under Workflow Customizing, currently without effect
+
+## 9.7.4 - 14.10.2026
+- rename the hierarchical provisioning settings to device specific settings, as they are also used e.g. for importing: UI page (now settings/devicespecificsettings), help page, code and the tables provisioning_config_* (now device_specific_config_*)
+- extend the device specific settings for Guardicore: object creation, common service separation, external ticket system, importer host, app-zone and network-area switches, dynamic IP labels, connection IDs, rule implementation and planning overrides
+- migrate setting key names and option values; privately back up old overrides before enforcing the revised scope restrictions (see developer documentation on device specific settings)
+- the migration keeps implementation planning on levels below a former "None" level and reroutes former Tufin SecureChange levels to the configured SecureChange system
+- replace management.importer_hostname with the device specific setting importerHostName (Global, device type, manager; empty means every importer imports); the upgrade moves the most common host to Global and differing hosts to manager overrides, backs up and drops the column; the importer role may read only this setting
+
+## 9.7.3 - 14.10.2026
+- replace cloud client fields with selectable additional credentials; migrate existing values into encrypted credential secrets (#3766)
+- the Cisco ASA importer decrypts the selected additional credential for enable mode
+- modelling: auditors and admins can open the add and edit dialog of app roles again to try it out (closes #4968)
+  - saving stays restricted to owning modellers: the save button is disabled and saving is rejected as well
+  - deleting app roles stays restricted to owning modellers
+- modelling: cancelled changes in the edit dialog of an app role no longer show up in the library until the page is reloaded
+- modelling: if saving an app role fails, the dialog stays open with the changes not yet written, so saving can be retried;
+  the library shows what has already been written
+- request workflow: implicit approvals created when a task bypasses the approval phase are marked as system-generated and receive a configurable approval comment; the comment can be changed under Workflow Customizing
+- request workflow: optionally display request tasks sharing a flow bundle ID as one task when their states match; differing states remain separate
+- request workflow: ticket requester, priority, deadline, reason, and comments can be shown or hidden independently under Workflow Customizing; comments are hidden by default
+- REST-created workflow tickets store requestor and request-contact metadata once at ticket level instead of duplicating it in every request task; the UI displays the external requestor as `name (id)` when available
+- pin System.Security.Cryptography.Pkcs to 10.0.13 (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx)
+
+## 9.7.2 - 12.10.2026
+- security (GHSA-695m-f6mv-9g72): a dn no longer identifies a subject across LDAP connections
+  - every dn belongs to exactly one active LDAP connection, the one whose search or write paths contain it (the most
+    specific path wins). Roles, groups, owner responsibles, workflow visibility groups and workflow assignments
+    naming a dn therefore only apply to the user of that connection. User entries and groups that a directory reports
+    outside its own paths are ignored
+  - active LDAP connections must not share a search or write path (nested paths are allowed, the more specific
+    one wins); saving such a connection is refused. The upgrade and the middleware start log a warning for existing
+    connections sharing a path, whose users below that path can no longer log in until the paths are distinct
+  - an LDAP connection lists up to 10 servers of its directory (ldap_server becomes an array, the REST parameter
+    Address becomes the list Addresses), tried in order with failover. Replicas that were configured as separate
+    connections have to be combined into one connection
+  - the workflow compares requester and handler by local user id and resolves the groups of a caller in the
+    directory of its local user
+  - user administration acts on the directory of the local user only: change, password change and reset, and delete
+    reject the id of another LDAP connection instead of acting on every directory holding the dn; adding a user
+    requires the target connection when several are writable, and a group search covers one connection
+  - local users are bound to the immutable object id of their directory entry (objectGUID, entryUUID, nsUniqueId,
+    ipaUniqueID or GUID) at their next login with password, and follow a renamed entry (also a case-only change of
+    its dn). If the dn of a bound local user later names another entry, login and token refresh are refused (A0008)
+    and its sessions are ended until an admin deletes the local user. The upgrade ends the sessions of local users that are not bound yet, so every user
+    has to log in with password once after the upgrade
+- update NuGet packages: Quartz 4.4.0, PuppeteerSharp 25.13.1, Scalar.AspNetCore 2.17.14, AngleSharp 1.8.4,
+  NUnit3TestAdapter 6.3.1; regenerate SBOM
+- implementation tasks of object tasks are created per target management
+  (group create/modify/delete, object create/modify). The target management follows the provisioning settings
+  address/service object creation (super- or sub-management); request.impltask gets the new column mgm_id
+- new workflow action "create implementation tasks" creates the missing implementation tasks of a ticket, also
+  with an active planning phase; existing implementation tasks are kept
+- the path analysis algorithm moved to the workflow customizing settings; "after path analysis" without an algorithm
+  shows a hint, saving stays possible
+- fix: implementation tasks of rule_delete tasks take the gateway of the rule element instead of the first element,
+  so rule deletions from the modelling no longer get an implementation task without gateway
+- the target managements of object tasks are resolved in the middleware (new endpoint
+  POST /api/workflow/getImplTaskTargets for admin, the workflow roles and the modeller, limited to the managements
+  visible to the caller), so the ui finds every sub-management without read access to the provisioning settings;
+  the targets are resolved once per creation run; targets not visible to the caller are returned without name, so
+  their implementation tasks get no management suffix in the title
+- the implementation task table and the details of group and object implementation tasks show the target management
+  ("not visible" for managements hidden from the user)
+- getImplTaskTargets carries the expensive rate-limit policy and a request body size limit, pages its result with
+  options.limit (default and maximum 1000) / options.offset and the X-Has-More header, orders the targets by name
+  and id with the targets without name last, and limits the name filter to 256 characters; the ui reads every page
+
 ## 9.7.1 - 09.10.2026
+- installer: show a summary of elapsed task time per role at the end of the playbook, longest first;
+  repeated executions of the same role are combined, including handlers
 - security (GHSA-f5f6-w5vg-mxp9): make TLS certificate checking of outbound connections to external systems
   configurable with one switch per connection type, validated against the host trust store:
   - firewall connections (importCheckCertificates): now also covers autodiscovery and Check Point change
@@ -152,6 +933,70 @@
   - rule uids of entries that were already parsed correctly do not change. Entries whose meaning changed (icmp
     with a type, lt / gt ports, any6 and IPv6 addresses, subnets given by a name alias, entries with a
     time-range) get new uids, so they show up as removed and added on the first import after the upgrade
+- security (GHSA-4qpx-88jv-297x): the per-ticket locks of the middleware workflow action endpoint no longer pile up
+  - a lock exists only while a request holds or waits for its ticket and is removed afterwards, so requests with
+    many different ticket ids no longer grow the middleware memory; waiting stops when the client aborts
+  - at most 1000 tickets, 32 requests per ticket and 8 tickets per user are locked or waited for at the same
+    time; further requests get a retry message and are not processed. Ticket ids of 0 or less are rejected
+- security (GHSA-m87v-j229-2g65): bound the work single middleware REST requests can cause
+  - every user may send 600 requests per minute (with bursts of up to one minute's budget); getFlowComplianceState,
+    getIpDataForOwners and the Flow catalog lists additionally run at most 2 requests per user at the same time
+    and accept request bodies up to 1 MiB. Rejected requests get 429 with Retry-After. Service accounts,
+    anonymous tokens and unauthenticated requests are not limited here; the limits can be set in fworch.json
+    (rate_limit_* keys, see documentation/auth/README.md)
+  - breaking change for API clients that do not page: getIpDataForOwners returns at most 10000 applications per
+    request, getAddressObjects, getServiceObjects and getTimeObjects at most 1000 objects and getAddressGroups
+    and getServiceGroups at most 250 groups (new root keys limit and offset for the Flow catalog lists). The
+    response header X-Has-More tells whether further entries follow
+  - getFlowComplianceState loads all requested policies with one query and accepts at most 100 entries each in
+    source, destination, service and policies
+- security (GHSA-frxw-mwhq-xgjq): failed initial workflow actions of a new ticket are no longer reported as success
+  - the ticket stays saved, but the failure is recorded in its change history and raised as an alert
+  - the createTicket api returns the new field actionsStatus (completed or failed)
+  - a ticket that was saved but could not be read back is reported as saved with failed initial actions (which are
+    not executed then) instead of as not saved, so that api clients do not create it a second time
+- security (GHSA-2xpm-58hq-qwvm): getServiceObjectId no longer picks one of several matching portless services
+  - if more than one service object matches (e.g. several icmp services), the lookup answers with 409 and the
+    candidates instead of an id; services with ports and the canonical ANY service are unique
+- security (GHSA-8hf3-3hp5-gj32): verify installer downloads against pinned values
+  - the Hasura container image is pinned by digest and the installer checks that the running server has the
+    configured version; the Hasura cli, dotnet-install.sh (pinned to a commit of dotnet/install-scripts) and the
+    Microsoft repository .deb are checked against a checksum, the Microsoft repository .rpm and the EPEL release
+    package against signing keys with pinned fingerprints, before they are executed or installed; Chrome for Testing
+    is still fetched without a pinned value
+  - remote servers are connected with StrictHostKeyChecking=accept-new instead of no: a changed host key aborts
+    the installation (see documentation/installer/install-advanced.md)
+  - all actions of the GitHub workflows are pinned to commit SHAs; policy tests reject unpinned actions, container
+    images without digest, downloaded scripts and .deb packages without checksum, downloaded .rpm packages without
+    signature check and disabled host key checking in the inventory or ansible.cfg
+  - Chrome for Testing keeps following the current stable release (accepted risk, documented)
+- security (GHSA-9j26-vffp-8f83): fix the release build of the UI, which the installer uses
+  - an unexpected error while checking the report filter is now logged in every build configuration; the
+    filter input is shown without error marker, details appear in the UI in debug builds only
+  - a new job of the test install workflow builds all projects in Release configuration
+- security (GHSA-jhj7-f9vj-r9v8): auditors could read the Authorization header string of external ticket systems
+  in the ticket system configuration and in every external request created with it (external request monitoring)
+  - external ticket systems now reference a credential (username and encrypted password, no key pair) instead of
+    keeping the header string; the middleware builds the basic authentication header right before each call to
+    the ticket system (also for the requester lookup) from the credential the ticket system currently references,
+    so a changed password or a newly selected credential applies to open requests as well; the credential stored
+    with a request is used if its ticket system was removed or no longer has the URL and type the request is sent to
+    (e.g. reused id, moved to another server), so a configured credential does not go to another endpoint. A header
+    that cannot be built when sending counts as a failed attempt of the request
+  - the table import_credential (and its sequence) is renamed to credential, as credentials are no longer used for
+    imports only; the GraphQL root fields change accordingly (credential, insert_credential, ...), the management
+    relationships and columns keep their names. The UI calls them credentials, the C# class ImportCredential is
+    renamed to Credential
+  - credentials still used by an external ticket system cannot be deleted, neither in the settings nor by removing
+    the sample data
+  - upgrades move a basic authentication header string of the form "Basic base64(username:password)" into a new
+    credential named "<ticket system> (external ticket system <id>)", and existing requests of such a ticket system
+    reference it instead of their header string if they are sent to the URL and type the ticket system has now;
+    other header strings (e.g. tokens) are removed from the ticket systems, select a credential for them; the header
+    strings of all other existing requests are kept, encrypted with the main key. The external request monitoring
+    shows such a header as "****".
+    Rotate the passwords of the ticket system accounts, as they may already have been read
+- api: upgrade hasura graphql API to 2.50.3
 - importer: long-running imports no longer fail when the access token expires - the importer now refreshes it via refresh token (proactively and on demand) and resumes, including mid-way through a chunked API call
 
 ## 9.7.0 - 07.10.2026
@@ -183,9 +1028,8 @@
   setting Settings - Logging - default log time range (default: 7 days, used for CSV imports), which a
   log data import file can override in the new optional top-level field log_time_range_in_seconds.
   The middleware warns about entries logged outside the supplied period. New setting to hide the log time column (default: on) (issue #5391).
-  
-## 9.6.2 - 02.10.2026
 
+## 9.6.2 - 02.10.2026
 - installer: Red Hat Enterprise Linux 8 is no longer supported. Fresh installations and
   upgrades now stop before changing the host if its OS release is unsupported. Supported
   platforms are Debian 12+, Ubuntu 22.04+ (LTS only), Red Hat Enterprise Linux 9+ and Rocky 9+;
@@ -241,7 +1085,6 @@
   does not report the managements it has not reached as deleted
 - middleware: jobs get up to 2 minutes to unwind on shutdown; the systemd unit fworch-middleware now allows
   180 seconds (TimeoutStopSec) before killing the process
-
 ## 9.5.10 - 29.09.2026
 - add database storage for hierarchical provisioning configuration nodes and sparse per-node setting overrides
 - add DTOs for hierarchical provisioning configuration

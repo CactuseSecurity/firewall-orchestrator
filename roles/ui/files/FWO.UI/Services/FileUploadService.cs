@@ -5,10 +5,12 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Modelling;
+using FWO.Logging;
 using FWO.Middleware.Client;
 using FWO.Services;
 using FWO.Services.EventMediator.Events;
 using FWO.Services.EventMediator.Interfaces;
+using FWO.Services.Labelling;
 using FWO.Services.Modelling;
 using Microsoft.AspNetCore.Components.Forms;
 using RestSharp;
@@ -38,6 +40,7 @@ namespace FWO.Ui.Services
         private readonly FileUploadEvent FileUploadEvent;
         private readonly AppServerImportEvent AppServerImportEvent;
         private readonly FileUploadEvent MatrixImportEvent;
+        private const int kFixedColumnCount = 4;
 
         public FileUploadService(ApiConnection apiConnection, UserConfig userConfig, MiddlewareClient middlewareClient, string allowedFileFormats, IEventMediator eventMediator)
         {
@@ -133,6 +136,8 @@ namespace FWO.Ui.Services
 
             string text = System.Text.Encoding.UTF8.GetString(UploadedData);
             string[] lines = text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Dictionary<int, string> labelColumns = [];
+            List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers = [];
 
             foreach (string line in lines)
             {
@@ -151,7 +156,10 @@ namespace FWO.Ui.Services
                 }
 
                 if (IsHeader(entries))
+                {
+                    labelColumns = FindLabelColumns(entries, line, errors);
                     continue;
+                }
 
                 string ipString = entries[3];
 
@@ -168,26 +176,17 @@ namespace FWO.Ui.Services
                     AppIPRangeStart = ipRange.Start,
                     AppIPRangeEnd = ipRange.End,
                     AppID = entries[1],
-                    AppServerTyp = entries[2]
+                    AppServerTyp = entries[2],
+                    Labels = CsvLabelColumns.GetLabels(entries, labelColumns)
                 };
 
                 importAppServer.AppServerName = UserConfig.DnsLookup ?
                     await AppServerHelper.ConstructAppServerNameFromDns(importAppServer.ToModellingAppServer(), NamingConvention, UserConfig.OverwriteExistingNames) :
                     entries[0];
 
-                // write to db
-                (bool importSuccess, Exception? e) = await AddAppServerToDb(importAppServer);
-
-                if (!importSuccess && e is not null)
-                {
-                    error.Message = e.Message;
-                    errors.Add(error);
-                }
-                else
-                {
-                    success.Add(line);
-                }
+                await StoreAppServer(line, importAppServer, error, success, errors, uploadedAppServers);
             }
+            await ImportLabels(uploadedAppServers, errors);
 
             if (AppServerImportEvent.EventArgs is not null)
             {
@@ -198,6 +197,27 @@ namespace FWO.Ui.Services
                 AppServerImportEvent.EventArgs.Errors = errors;
 
                 EventMediator.Publish(nameof(ImportAppServersFromCSV), AppServerImportEvent);
+            }
+        }
+
+        /// <summary>
+        /// Writes an app server of the csv file to the database and records its line as success or error.
+        /// </summary>
+        private async Task StoreAppServer(string line, CSVAppServerImportModel importAppServer, CSVFileUploadErrorModel error, List<string> success,
+            List<CSVFileUploadErrorModel> errors, List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers)
+        {
+            (bool importSuccess, Exception? e, long? appServerId, int ownerId) = await AddAppServerToDb(importAppServer);
+
+            if (!importSuccess && e is not null)
+            {
+                error.Message = e.Message;
+                errors.Add(error);
+                return;
+            }
+            success.Add(line);
+            if (appServerId != null)
+            {
+                uploadedAppServers.Add((appServerId.Value, ownerId, importAppServer));
             }
         }
 
@@ -265,39 +285,93 @@ namespace FWO.Ui.Services
             return true;
         }
 
+        /// <summary>
+        /// Writes the labels of the uploaded app servers, see <see cref="WriteLabels"/>. The app servers are already saved
+        /// then, so a failure is reported as an error of the upload, which still shows its result.
+        /// </summary>
+        private async Task ImportLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        {
+            try
+            {
+                await WriteLabels(uploadedAppServers, errors);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(UserConfig.GetText("E5425"), "The labels of the uploaded app servers could not be written.", exception);
+                errors.Add(new() { Message = UserConfig.GetText("E5425"), InternalException = exception, MessageType = MessageType.Error });
+            }
+        }
+
+        /// <summary>
+        /// Writes the labels of the uploaded app servers: the labels of the optional label columns and the App label of
+        /// their owners, with one label change event for the whole upload. Rejected labels are reported as warnings.
+        /// </summary>
+        private async Task WriteLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        {
+            AppServerLabelImport labelImport = new(ApiConnection, () => Task.FromResult<long?>(null), true, (_, _, description) =>
+            {
+                errors.Add(new() { EntryData = description, Message = description, MessageType = MessageType.Warning });
+                return Task.CompletedTask;
+            }, UserConfig.AppLabelKey, UserConfig.AppLabelValueFormat, UserConfig.User.Dn);
+            List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> withLabels = [.. uploadedAppServers.Where(uploaded => uploaded.appServer.Labels != null)];
+            await labelImport.LoadActiveLabels(withLabels.Select(uploaded => uploaded.appServerId));
+            foreach ((long appServerId, _, CSVAppServerImportModel appServer) in withLabels)
+            {
+                await labelImport.SyncLabels(appServerId, appServer.AppServerName ?? "", appServer.Labels);
+            }
+            foreach ((int ownerId, string appId) in uploadedAppServers.Select(uploaded => (uploaded.ownerId, uploaded.appServer.AppID ?? "")).Distinct())
+            {
+                await labelImport.SyncOwnerAppLabels(ownerId, appId);
+            }
+        }
+
+        /// <summary>
+        /// Reads the optional label columns of the header and warns about other optional columns.
+        /// </summary>
+        private Dictionary<int, string> FindLabelColumns(string[] header, string line, List<CSVFileUploadErrorModel> errors)
+        {
+            Dictionary<int, string> labelColumns = CsvLabelColumns.Find(header, kFixedColumnCount, out List<string> unknownColumns);
+            if (unknownColumns.Count > 0)
+            {
+                errors.Add(new() { EntryData = line, Message = $"{UserConfig.GetText("E5424")}: {string.Join(", ", unknownColumns)}", MessageType = MessageType.Warning });
+            }
+            return labelColumns;
+        }
+
         private static bool IsHeader(string[] columns)
         {
-            return columns.Length == 4
+            return columns.Length >= kFixedColumnCount
                    && columns[0].Trim('"').Trim() == "App-Server-Name"
                    && columns[1].Trim('"').Trim() == "External-App-ID"
                    && columns[2].Trim('"').Trim() == "App-Server-Typ"
                    && columns[3].Trim('"').Trim() == "App-IP-Address-Range";
         }
 
-        private async Task<(bool, Exception?)> AddAppServerToDb(CSVAppServerImportModel importAppServer)
+        private async Task<(bool success, Exception? exception, long? appServerId, int ownerId)> AddAppServerToDb(CSVAppServerImportModel importAppServer)
         {
             try
             {
                 AppServerType? appServerType = AppServerTypes.FirstOrDefault(_ => _.Name == importAppServer.AppServerTyp);
                 if (appServerType is null)
                 {
-                    return new(false, new Exception($"{UserConfig.GetText("owner_appservertype_notfound")} At: {importAppServer.AppServerName}/{importAppServer.AppID}"));
+                    return (false, new InvalidDataException($"{UserConfig.GetText("owner_appservertype_notfound")} At: {importAppServer.AppServerName}/{importAppServer.AppID}"), null, 0);
                 }
 
                 List<OwnerIdModel> ownerIds = await ApiConnection.SendQueryAsync<List<OwnerIdModel>>(OwnerQueries.getOwnerId, new { externalAppId = importAppServer.AppID });
                 if (ownerIds is null || ownerIds.Count == 0)
                 {
-                    return new(false, new Exception($"{UserConfig.GetText("owner_appserver_notfound")} At: {importAppServer.AppServerName}/{importAppServer.AppID}"));
+                    return (false, new InvalidDataException($"{UserConfig.GetText("owner_appserver_notfound")} At: {importAppServer.AppServerName}/{importAppServer.AppID}"), null, 0);
                 }
 
-                return ((await AppServerHelper.UpsertAppServer(ApiConnection, UserConfig,
-                            new(importAppServer.ToModellingAppServer()) { ImportSource = ImportSource, AppId = ownerIds.First().Id, CustomType = appServerType.Id },
-                            !UserConfig.DnsLookup
-                    )).Item1 != null, default);
+                int ownerId = ownerIds.First().Id;
+                long? appServerId = (await AppServerHelper.UpsertAppServer(ApiConnection, UserConfig,
+                            new(importAppServer.ToModellingAppServer()) { ImportSource = ImportSource, AppId = ownerId, CustomType = appServerType.Id },
+                            !UserConfig.DnsLookup, assignAppLabel: false)).Item1;
+                return (appServerId != null, default, appServerId, ownerId);
             }
             catch (Exception exception)
             {
-                return (false, exception);
+                return (false, exception, null, 0);
             }
         }
     }

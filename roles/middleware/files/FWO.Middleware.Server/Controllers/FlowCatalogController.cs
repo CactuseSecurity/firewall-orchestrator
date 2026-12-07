@@ -1,10 +1,12 @@
 using FWO.Basics;
+using FWO.Config.Api;
 using FWO.Data.Middleware;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FWO.Middleware.Server.Controllers;
 
@@ -17,20 +19,21 @@ namespace FWO.Middleware.Server.Controllers;
 [Route("api/flow")]
 public class FlowCatalogController : ControllerBase
 {
-    private static readonly RequestRootValidationSchema AddressObjectsRootSchema = RequestRootValidationSchema.ForVisibleInRequest(nameof(GetAddressObjects));
+    private static readonly RequestRootValidationSchema AddressObjectsRootSchema = RequestRootValidationSchema.ForPagedVisibleInRequest(nameof(GetAddressObjects));
     private static readonly RequestFilterValidationSchema AddressObjectsFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetAddressObjects));
-    private static readonly RequestRootValidationSchema AddressGroupsRootSchema = new(
-        nameof(GetAddressGroups),
-        [
-            new RequestKeyDefinition("filter", "Optional filter container for request-visible settings."),
-            new RequestKeyDefinition("option", "Optional option container controlling the response shape.")
-        ]);
-    private static readonly RequestFilterValidationSchema AddressGroupsFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetAddressGroups));
-    private static readonly RequestRootValidationSchema ServiceObjectsRootSchema = RequestRootValidationSchema.ForVisibleInRequest(nameof(GetServiceObjects));
+    private static readonly List<RequestKeyDefinition> kAddressGroupsRootKeys =
+    [
+        new RequestKeyDefinition("filter", "Optional filter container for request-visible settings."),
+        new RequestKeyDefinition("option", "Optional option container controlling the response shape."),
+        .. FlowCatalogPaging.KeyDefinitions()
+    ];
+    private static readonly RequestRootValidationSchema AddressGroupsRootSchema = new(nameof(GetAddressGroups), kAddressGroupsRootKeys);
+    private static readonly RequestFilterValidationSchema AddressGroupsFilterSchema = RequestFilterValidationSchema.ForFlowCatalogGroups(nameof(GetAddressGroups));
+    private static readonly RequestRootValidationSchema ServiceObjectsRootSchema = RequestRootValidationSchema.ForPagedVisibleInRequest(nameof(GetServiceObjects));
     private static readonly RequestFilterValidationSchema ServiceObjectsFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetServiceObjects));
-    private static readonly RequestRootValidationSchema ServiceGroupsRootSchema = RequestRootValidationSchema.ForVisibleInRequest(nameof(GetServiceGroups));
-    private static readonly RequestFilterValidationSchema ServiceGroupsFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetServiceGroups));
-    private static readonly RequestRootValidationSchema TimeObjectsRootSchema = RequestRootValidationSchema.ForVisibleInRequest(nameof(GetTimeObjects));
+    private static readonly RequestRootValidationSchema ServiceGroupsRootSchema = RequestRootValidationSchema.ForPagedVisibleInRequest(nameof(GetServiceGroups));
+    private static readonly RequestFilterValidationSchema ServiceGroupsFilterSchema = RequestFilterValidationSchema.ForFlowCatalogGroups(nameof(GetServiceGroups));
+    private static readonly RequestRootValidationSchema TimeObjectsRootSchema = RequestRootValidationSchema.ForPagedVisibleInRequest(nameof(GetTimeObjects));
     private static readonly RequestFilterValidationSchema TimeObjectsFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetTimeObjects));
     private static readonly RequestRootValidationSchema ServiceObjectIdRootSchema = new(
         nameof(GetServiceObjectId),
@@ -55,8 +58,9 @@ public class FlowCatalogController : ControllerBase
         nameof(GetAddressObjectId),
         [
             new RequestKeyDefinition("filter", "Optional filter container for request-visible settings."),
-            new RequestKeyDefinition("ipStart", "Start IP address for the address object lookup."),
-            new RequestKeyDefinition("ipEnd", "End IP address for the address object lookup.")
+            new RequestKeyDefinition("ipHost", "One maskless IPv4 or IPv6 address."),
+            new RequestKeyDefinition("ipNetwork", "One IPv4 or IPv6 CIDR network; host bits are normalized."),
+            new RequestKeyDefinition("ipRange", "Two maskless addresses defining an inclusive range.")
         ]);
     private static readonly RequestFilterValidationSchema ServiceObjectIdFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetServiceObjectId));
     private static readonly RequestFilterValidationSchema TimeObjectIdFilterSchema = RequestFilterValidationSchema.ForVisibleInRequest(nameof(GetTimeObjectId));
@@ -71,35 +75,55 @@ public class FlowCatalogController : ControllerBase
         ]);
 
     private readonly FlowCatalogService flowCatalogService;
+    private readonly GlobalConfig globalConfig;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FlowCatalogController"/> class.
     /// </summary>
     /// <param name="flowCatalogService">The flow catalog service.</param>
-    public FlowCatalogController(FlowCatalogService flowCatalogService)
+    /// <param name="globalConfig">Global configuration holding the maximum page size.</param>
+    public FlowCatalogController(FlowCatalogService flowCatalogService, GlobalConfig globalConfig)
     {
         this.flowCatalogService = flowCatalogService;
+        this.globalConfig = globalConfig;
     }
+
+    /// <summary>
+    /// Maximum and default page size of the list endpoints, read from the configuration at request time.
+    /// </summary>
+    private int MaxLimit => ListPaging.GetMaxObjectLimit(globalConfig);
 
     /// <summary>
     /// Returns address objects for the requested visibility filter from the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> items (default 10000; root keys
+    /// <c>limit</c> and <c>offset</c>, ordered by name and id); the <c>X-Has-More</c> response header is <c>true</c>
+    /// when further items follow.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getAddressObjects")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<List<AddressObjectResponse>>> GetAddressObjects([FromBody] GetAddressObjectsRequest request)
     {
-        if (!TryValidateVisibleInRequestRequest(request, AddressObjectsRootSchema, AddressObjectsFilterSchema, out ActionResult? errorResult))
+        if (!TryValidatePagedRequest(request, AddressObjectsRootSchema, AddressObjectsFilterSchema, MaxLimit, out ActionResult? errorResult))
         {
             return errorResult!;
         }
 
-        return Ok(await flowCatalogService.GetAddressObjectsAsync(request.Filter?.VisibleInRequest));
+        return PageResult(await flowCatalogService.GetAddressObjectsAsync(request.Filter?.VisibleInRequest, FlowCatalogPaging.GetPageSize(request, MaxLimit), request.Offset));
     }
 
     /// <summary>
     /// Returns address groups for the requested visibility filter from the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> groups (default 10000; root keys
+    /// <c>limit</c> and <c>offset</c>, ordered by name and id); the <c>X-Has-More</c> response header is <c>true</c>
+    /// when further groups follow.
+    /// With separated zone groups the page is taken before the groups are separated.
+    /// With <c>filter.includeTechnicalDetails</c> set to true, every member also contains the fields of an
+    /// <see cref="AddressObjectResponse"/>; false, null, or omission keeps the compact id/name member shape.
+    /// Technical details and zone separation can be enabled together.
     /// With 'option.separateZoneGroups' set to true the result is a
     /// <see cref="SeparatedAddressGroupsResponse"/> holding the zone groups separately;
     /// otherwise a flat JSON array of all groups is returned.
@@ -109,11 +133,13 @@ public class FlowCatalogController : ControllerBase
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getAddressGroups")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     [ProducesResponseType(typeof(List<AddressGroupResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> GetAddressGroups([FromBody] GetAddressGroupsRequest request)
     {
-        if (!TryValidateVisibleInRequestRequest(request, AddressGroupsRootSchema, AddressGroupsFilterSchema, out ActionResult? errorResult))
+        if (!TryValidatePagedGroupRequest(request, AddressGroupsRootSchema, AddressGroupsFilterSchema, MaxLimit, out ActionResult? errorResult))
         {
             return errorResult!;
         }
@@ -125,42 +151,70 @@ public class FlowCatalogController : ControllerBase
 
         if (request.Option?.SeparateZoneGroups == true)
         {
-            return Ok(await flowCatalogService.GetSeparatedAddressGroupsAsync(request.Filter?.VisibleInRequest));
+            (SeparatedAddressGroupsResponse separatedGroups, bool hasMore) =
+                await flowCatalogService.GetSeparatedAddressGroupsAsync(
+                    request.Filter?.VisibleInRequest,
+                    FlowCatalogPaging.GetPageSize(request, MaxLimit),
+                    request.Offset,
+                    request.Filter?.IncludeTechnicalDetails == true);
+            ListPaging.SetHasMoreHeader(HttpContext, hasMore);
+            return Ok(separatedGroups);
         }
 
-        return Ok(await flowCatalogService.GetAddressGroupsAsync(request.Filter?.VisibleInRequest));
+        return PageResult(await flowCatalogService.GetAddressGroupsAsync(
+            request.Filter?.VisibleInRequest,
+            FlowCatalogPaging.GetPageSize(request, MaxLimit),
+            request.Offset,
+            request.Filter?.IncludeTechnicalDetails == true));
     }
 
     /// <summary>
     /// Returns service objects for the requested visibility filter from the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> items (default 10000; root keys
+    /// <c>limit</c> and <c>offset</c>, ordered by name and id); the <c>X-Has-More</c> response header is <c>true</c>
+    /// when further items follow.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getServiceObjects")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<List<ServiceObjectResponse>>> GetServiceObjects([FromBody] GetServiceObjectsRequest request)
     {
-        if (!TryValidateVisibleInRequestRequest(request, ServiceObjectsRootSchema, ServiceObjectsFilterSchema, out ActionResult? errorResult))
+        if (!TryValidatePagedRequest(request, ServiceObjectsRootSchema, ServiceObjectsFilterSchema, MaxLimit, out ActionResult? errorResult))
         {
             return errorResult!;
         }
 
-        return Ok(await flowCatalogService.GetServiceObjectsAsync(request.Filter?.VisibleInRequest));
+        return PageResult(await flowCatalogService.GetServiceObjectsAsync(request.Filter?.VisibleInRequest, FlowCatalogPaging.GetPageSize(request, MaxLimit), request.Offset));
     }
 
     /// <summary>
     /// Returns service groups for the requested visibility filter from the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> groups (default 10000; root keys
+    /// <c>limit</c> and <c>offset</c>, ordered by name and id); the <c>X-Has-More</c> response header is <c>true</c>
+    /// when further groups follow.
+    /// With <c>filter.includeTechnicalDetails</c> set to true, every member also contains the fields of a
+    /// <see cref="ServiceObjectResponse"/>; protocol-only members include null <c>portStart</c> and <c>portEnd</c>.
+    /// False, null, or omission keeps the compact id/name member shape.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getServiceGroups")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<List<ServiceGroupResponse>>> GetServiceGroups([FromBody] GetServiceGroupsRequest request)
     {
-        if (!TryValidateVisibleInRequestRequest(request, ServiceGroupsRootSchema, ServiceGroupsFilterSchema, out ActionResult? errorResult))
+        if (!TryValidatePagedGroupRequest(request, ServiceGroupsRootSchema, ServiceGroupsFilterSchema, MaxLimit, out ActionResult? errorResult))
         {
             return errorResult!;
         }
 
-        return Ok(await flowCatalogService.GetServiceGroupsAsync(request.Filter?.VisibleInRequest));
+        return PageResult(await flowCatalogService.GetServiceGroupsAsync(
+            request.Filter?.VisibleInRequest,
+            FlowCatalogPaging.GetPageSize(request, MaxLimit),
+            request.Offset,
+            request.Filter?.IncludeTechnicalDetails == true));
     }
 
     /// <summary>
@@ -204,26 +258,36 @@ public class FlowCatalogController : ControllerBase
     /// <summary>
     /// Returns time objects for the requested visibility filter from the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> items (default 10000; root keys
+    /// <c>limit</c> and <c>offset</c>, ordered by name and id); the <c>X-Has-More</c> response header is <c>true</c>
+    /// when further items follow.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getTimeObjects")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<List<TimeObjectResponse>>> GetTimeObjects([FromBody] GetTimeObjectsRequest request)
     {
-        if (!TryValidateVisibleInRequestRequest(request, TimeObjectsRootSchema, TimeObjectsFilterSchema, out ActionResult? errorResult))
+        if (!TryValidatePagedRequest(request, TimeObjectsRootSchema, TimeObjectsFilterSchema, MaxLimit, out ActionResult? errorResult))
         {
             return errorResult!;
         }
 
-        return Ok(await flowCatalogService.GetTimeObjectsAsync(request.Filter?.VisibleInRequest));
+        return PageResult(await flowCatalogService.GetTimeObjectsAsync(request.Filter?.VisibleInRequest, FlowCatalogPaging.GetPageSize(request, MaxLimit), request.Offset));
     }
 
     /// <summary>
     /// Resolves a service object identifier from the supplied lookup request against the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
-    /// It is not intended to identify custom protocol-only services because their technical definitions are ambiguous.
+    /// It is not intended to identify custom protocol-only services because their technical definitions are ambiguous:
+    /// when more than one service object matches (several portless services of the same protocol), the lookup returns
+    /// 409 with the candidates instead of an id. Services with ports and the canonical ANY service are unique.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getServiceObjectId")]
+    [ProducesResponseType(typeof(ServiceObjectIdResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(AmbiguousServiceObjectIdResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ServiceObjectIdResponse>> GetServiceObjectId([FromBody] GetServiceObjectIdRequest request)
     {
         if (!TryValidateVisibleInRequestRequest(request, ServiceObjectIdRootSchema, ServiceObjectIdFilterSchema, out ActionResult? errorResult))
@@ -247,7 +311,18 @@ public class FlowCatalogController : ControllerBase
             return BadRequest(serviceErrorMessage);
         }
 
-        return Ok(await flowCatalogService.GetServiceObjectIdAsync(request.Protocol, request.PortStart, request.PortEnd, request.Filter?.VisibleInRequest));
+        List<ServiceObjectIdResponse> matches = await flowCatalogService.FindServiceObjectIdsAsync(
+            request.Protocol, request.PortStart, request.PortEnd, request.Filter?.VisibleInRequest);
+        if (matches.Count > 1)
+        {
+            return Conflict(new AmbiguousServiceObjectIdResponse
+            {
+                Message = "More than one service object matches the lookup; reference one of the candidates by id.",
+                Candidates = matches
+            });
+        }
+
+        return Ok(matches.Count == 1 ? matches[0] : new ServiceObjectIdResponse());
     }
 
     /// <summary>
@@ -279,10 +354,9 @@ public class FlowCatalogController : ControllerBase
     /// <summary>
     /// Resolves an address object identifier from the supplied lookup request against the shared flow catalog.
     /// This lookup is not scoped to a modeller or owner.
-    /// IPv4 and IPv6 ranges are accepted through ipStart and ipEnd.
-    /// Optional host masks (/32 and /128) are ignored; all other masks are rejected.
-    /// IPv6 values that only re-encode an IPv4 address are rejected as well, i.e. the IPv4-mapped form
-    /// (::ffff:a.b.c.d) and the deprecated IPv4-compatible form (::a.b.c.d); use the IPv4 notation instead.
+    /// Supply exactly one address representation: ipHost, ipNetwork, or ipRange.
+    /// Hosts and range endpoints must be maskless. Address text follows the shared FWO parser;
+    /// CIDRs with host bits are normalized to their inclusive network bounds.
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getAddressObjectId")]
@@ -293,26 +367,63 @@ public class FlowCatalogController : ControllerBase
             return errorResult!;
         }
 
-        if (string.IsNullOrWhiteSpace(request.IpStart) || string.IsNullOrWhiteSpace(request.IpEnd))
-        {
-            return BadRequest("'ipStart' and 'ipEnd' are required.");
-        }
-
-        if (!FlowComplianceRequestValidator.TryValidateAndNormalizeIpRange(
-            request.IpStart,
-            request.IpEnd,
-            "address",
-            0,
-            out string normalizedIpStart,
-            out string normalizedIpEnd,
+        if (!AddressInputNormalizer.TryValidateAndNormalize(
+            request,
+            "'address' entry at index 0",
+            out NormalizedAddressBounds normalizedBounds,
             out string? addressErrorMessage))
         {
             return BadRequest(addressErrorMessage);
         }
 
-        request.IpStart = normalizedIpStart;
-        request.IpEnd = normalizedIpEnd;
-        return Ok(await flowCatalogService.GetAddressObjectIdAsync(request.IpStart, request.IpEnd, request.Filter?.VisibleInRequest));
+        request.NormalizedIpStart = normalizedBounds.IpStart;
+        request.NormalizedIpEnd = normalizedBounds.IpEnd;
+        return Ok(await flowCatalogService.GetAddressObjectIdAsync(request.NormalizedIpStart, request.NormalizedIpEnd, request.Filter?.VisibleInRequest));
+    }
+
+    private static bool TryValidatePagedRequest<TRequest>(
+        TRequest request,
+        RequestRootValidationSchema rootSchema,
+        RequestFilterValidationSchema filterSchema,
+        int maxLimit,
+        out ActionResult? errorResult)
+        where TRequest : IVisibleInRequestFilterRequest, IPagedListRequest
+    {
+        if (!TryValidateVisibleInRequestRequest(request, rootSchema, filterSchema, out errorResult))
+        {
+            return false;
+        }
+
+        return FlowCatalogPaging.TryValidate(request, maxLimit, out errorResult);
+    }
+
+    /// <summary>
+    /// Validates root keys, group filters, and paging values for a group catalog request.
+    /// </summary>
+    private static bool TryValidatePagedGroupRequest<TRequest>(
+        TRequest request,
+        RequestRootValidationSchema rootSchema,
+        RequestFilterValidationSchema filterSchema,
+        int maxLimit,
+        out ActionResult? errorResult)
+        where TRequest : IFlowCatalogGroupFilterRequest, IPagedListRequest
+    {
+        if (!RequestRootValidator.TryValidate(request, rootSchema, out errorResult)
+            || !FlowCatalogGroupFilterValidator.TryValidate(request, filterSchema, out errorResult))
+        {
+            return false;
+        }
+
+        return FlowCatalogPaging.TryValidate(request, maxLimit, out errorResult);
+    }
+
+    /// <summary>
+    /// Returns the items of a page and tells through the <c>X-Has-More</c> response header whether further items follow.
+    /// </summary>
+    private OkObjectResult PageResult<T>(ListPage<T> page)
+    {
+        ListPaging.SetHasMoreHeader(HttpContext, page.HasMore);
+        return Ok(page.Items);
     }
 
     private static bool TryValidateVisibleInRequestRequest<TRequest>(

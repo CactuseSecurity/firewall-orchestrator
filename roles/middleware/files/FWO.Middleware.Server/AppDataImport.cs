@@ -1,15 +1,19 @@
 using FWO.Api.Client;
+using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Logging;
 using FWO.Recert;
 using FWO.Services;
 using FWO.Services.Modelling;
+using FWO.Services.Labelling;
 using Novell.Directory.Ldap;
 using System.Data;
+using System.Net;
 using System.Text.Json;
 
 namespace FWO.Middleware.Server
@@ -17,11 +21,13 @@ namespace FWO.Middleware.Server
     /// <summary>
     /// Class handling the App Data Import
     /// </summary>
-    public class AppDataImport : DataImportBase, IDisposable
+    public partial class AppDataImport : DataImportBase, IDisposable
     {
         private List<ModellingImportAppData> ImportedApps = [];
         private List<FwoOwner> ExistingApps = [];
         private List<ModellingAppServer> ExistingAppServers = [];
+        private AppServerLabelImport appServerLabelImport;
+        private readonly HashSet<int> importedOwnerIds = [];
 
         private Ldap internalLdap = new();
 
@@ -39,12 +45,25 @@ namespace FWO.Middleware.Server
         private const string LevelFile = "Import File";
         private const string LevelApp = "App";
         private const string LevelAppServer = "App Server";
+        private readonly Func<IPAddress, Task<string>> reverseDnsLookup;
 
         /// <summary>
         /// Constructor for App Data Import
         /// </summary>
-        public AppDataImport(ApiConnection apiConnection, GlobalConfig globalConfig) : base(apiConnection, globalConfig)
-        { }
+        /// <param name="apiConnection">GraphQL API connection.</param>
+        /// <param name="globalConfig">Global configuration.</param>
+        /// <param name="reverseDnsLookup">Reverse lookup for the app server names, defaults to <see cref="IpOperations.DnsReverseLookUpPreferredAsync"/>.</param>
+        public AppDataImport(ApiConnection apiConnection, GlobalConfig globalConfig, Func<IPAddress, Task<string>>? reverseDnsLookup = null) : base(apiConnection, globalConfig)
+        {
+            this.reverseDnsLookup = reverseDnsLookup ?? IpOperations.DnsReverseLookUpPreferredAsync;
+            appServerLabelImport = NewAppServerLabelImport(new OwnerChangeImportTracker(apiConnection));
+        }
+
+        private AppServerLabelImport NewAppServerLabelImport(OwnerChangeImportTracker ownerChangeTracker)
+        {
+            return new(apiConnection, async () => await ownerChangeTracker.EnsureAnCreateImportControl(), false, AddLogEntry, globalConfig.AppLabelKey,
+                globalConfig.AppLabelValueFormat);
+        }
 
         /// <summary>
         /// Dispose method to clean up resources.
@@ -91,6 +110,8 @@ namespace FWO.Middleware.Server
             cancellationToken.ThrowIfCancellationRequested();
             List<string> failedImports = [];
             var ownerChangeTracker = new OwnerChangeImportTracker(apiConnection);
+            appServerLabelImport = NewAppServerLabelImport(ownerChangeTracker);
+            importedOwnerIds.Clear();
 
             try
             {
@@ -106,6 +127,7 @@ namespace FWO.Middleware.Server
                     }
                     await ImportSingleSource(importSourcePath + ".json", failedImports, ownerChangeTracker, cancellationToken);
                 }
+                await appServerLabelImport.SyncOtherOwners(importedOwnerIds, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -161,7 +183,7 @@ namespace FWO.Middleware.Server
             {
                 ReadFile(importfileName);
                 ModellingImportOwnerData? importedOwnerData = JsonSerializer.Deserialize<ModellingImportOwnerData>(importFile) ?? throw new JsonException("File could not be parsed.");
-                if (importedOwnerData != null && importedOwnerData.Owners != null)
+                if (importedOwnerData.Owners != null)
                 {
                     ImportedApps = importedOwnerData.Owners;
                     await ImportApps(importfileName, ownerChangeTracker, cancellationToken);
@@ -241,6 +263,7 @@ namespace FWO.Middleware.Server
                     await AddOwnerChangeIfNeeded(existingApp, incomingApp, ownerChangeTracker);
                     await AddOwnerLifeCycleStateActiveChangeIfNeeded(existingApp, ownerLifeCycleStateId, incomingApp.ImportSource, ownerChangeTracker);
                 }
+                importedOwnerIds.Add(appId);
                 if (!string.IsNullOrWhiteSpace(incomingApp.MainUser) && IsResponsibleTypeActive(GlobalConst.kOwnerResponsibleTypeMain))
                 {
                     await UpdateRoles(incomingApp.MainUser, GetRolesForType(GlobalConst.kOwnerResponsibleTypeMain));
@@ -329,30 +352,12 @@ namespace FWO.Middleware.Server
             ModellingImportAppData incomingApp,
             OwnerChangeImportTracker ownerChangeTracker)
         {
-            if (!existingApp.Active || HaveAppServerChanges(incomingApp))
+            // a renamed app gets another App label if the values contain the name, which its rules get by the owner change
+            bool appLabelRenamed = new LabelValueFormat(globalConfig.AppLabelValueFormat).NameChangeAltersValue(existingApp.Name, incomingApp.Name);
+            if (!existingApp.Active || HaveAppServerChanges(incomingApp) || appServerLabelImport.LabelsChanged || appLabelRenamed)
             {
                 await ownerChangeTracker.AddOwnerChange(existingApp.Id, existingApp.Id, ChangelogActionType.CHANGE, incomingApp.ImportSource);
             }
-        }
-
-        private bool HaveAppServerChanges(ModellingImportAppData incomingApp)
-        {
-            HashSet<string> existing = BuildAppServerKeys(ExistingAppServers);
-            HashSet<string> incoming = BuildAppServerKeys(incomingApp.AppServers.Select(appServer => appServer.ToModellingAppServer()));
-            return !existing.SetEquals(incoming);
-        }
-
-        private static HashSet<string> BuildAppServerKeys(IEnumerable<ModellingAppServer> appServers)
-        {
-            HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
-            foreach (ModellingAppServer appServer in appServers.Where(appServer => !appServer.IsDeleted))
-            {
-                string ip = string.IsNullOrWhiteSpace(appServer.Ip) ? "" : appServer.Ip.Trim().IpAsCidr();
-                string ipEnd = string.IsNullOrWhiteSpace(appServer.IpEnd) ? ip : appServer.IpEnd.Trim().IpAsCidr();
-                string name = string.IsNullOrWhiteSpace(appServer.Name) ? "" : appServer.Name.Trim();
-                keys.Add($"{ip}|{ipEnd}|{name}");
-            }
-            return keys;
         }
 
         private bool TryGetOwnerLifeCycleStateActive(int? ownerLifeCycleStateId, out bool activeState)
@@ -407,12 +412,11 @@ namespace FWO.Middleware.Server
             }
 
             string trimmedIdentifier = importedIdentifier.Trim();
-            if (LooksLikeDistinguishedName(trimmedIdentifier))
-            {
-                return trimmedIdentifier;
-            }
-
-            string? resolvedDn = await ResolveImportedResponsibleIdentifierToDn(trimmedIdentifier);
+            // a dn is taken only if it names an existing entry of the directory that owns it: the import assigns
+            // workflow roles to it, so it must not grant them to an arbitrary or foreign dn
+            string? resolvedDn = LooksLikeDistinguishedName(trimmedIdentifier)
+                ? await ResolveImportedDistinguishedName(trimmedIdentifier)
+                : await ResolveImportedResponsibleIdentifierToDn(trimmedIdentifier);
             if (!string.IsNullOrWhiteSpace(resolvedDn))
             {
                 return resolvedDn.Trim();
@@ -424,6 +428,26 @@ namespace FWO.Middleware.Server
             string warningText = $"App \"{appLabel}\": could not resolve imported user id \"{trimmedIdentifier}\" from field \"{fieldName}\". Skipping entry.";
             Log.WriteWarning(LogMessageTitle, warningText);
             await AddLogEntry(1, LevelApp, warningText);
+            return null;
+        }
+
+        /// <summary>
+        /// Checks an imported distinguished name against the directories: it is accepted only if an entry with that
+        /// name exists in the connected LDAP whose search paths own it. A directory that cannot be asked throws, so
+        /// that the app fails and keeps its responsibles instead of losing them as if the entry were gone.
+        /// </summary>
+        /// <param name="distinguishedName">Imported distinguished name of a user or group.</param>
+        /// <returns>The distinguished name as stored in the directory if found; otherwise null.</returns>
+        protected virtual async Task<string?> ResolveImportedDistinguishedName(string distinguishedName)
+        {
+            foreach (Ldap ldap in connectedLdaps.Where(ldap => LdapDnNamespace.IsOwnedBy(connectedLdaps, ldap.Id, distinguishedName)))
+            {
+                LdapEntry? entry = await ldap.ReadEntryIfExists(distinguishedName);
+                if (!string.IsNullOrWhiteSpace(entry?.Dn) && LdapDnNamespace.IsOwnedBy(connectedLdaps, ldap.Id, entry.Dn))
+                {
+                    return entry.Dn;
+                }
+            }
             return null;
         }
 
@@ -535,8 +559,10 @@ namespace FWO.Middleware.Server
                 await ApplyRolesToResponsibles(responsibles, rolesToSetByType);
                 foreach (var appServer in incomingApp.AppServers)
                 {
+                    await PrepareIncomingAppServer(appServer);
                     await NewAppServer(appServer, appId, incomingApp.ImportSource);
                 }
+                await appServerLabelImport.SyncOwnerAppLabels(appId, incomingApp.Name);
             }
             return appId;
         }
@@ -560,6 +586,7 @@ namespace FWO.Middleware.Server
             await UpdateOwnerResponsibles(existingApp.Id, responsibles, existingApp.OwnerResponsibles ?? []);
             await ApplyRolesToResponsibles(responsibles, rolesToSetByType);
             await ImportAppServers(incomingApp, existingApp.Id);
+            await appServerLabelImport.SyncOwnerAppLabels(existingApp.Id, incomingApp.Name);
         }
 
         private async Task<(int deleted, int failed)> DeactivateMissingApps(string importSource, OwnerChangeImportTracker ownerChangeTracker)
@@ -828,7 +855,7 @@ namespace FWO.Middleware.Server
             }
 
             string trimmed = rolesJson.TrimStart();
-            if (trimmed.StartsWith("["))
+            if (trimmed.StartsWith('['))
             {
                 List<string> roles = JsonSerializer.Deserialize<List<string>>(rolesJson) ?? [];
                 rolesByType[GlobalConst.kOwnerResponsibleTypeSupporting] = roles;
@@ -903,7 +930,16 @@ namespace FWO.Middleware.Server
             {
                 return true;
             }
-            await UiUserHandler.UpsertUiUser(apiConnection, uiUser, false);
+            try
+            {
+                await UiUserHandler.UpsertUiUser(apiConnection, uiUser, false);
+            }
+            catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
+            {
+                // Only needed for later email resolution; losing it must not fail the app
+                // or skip its recertification setup. Reported by the warning below.
+                Log.WriteDebug(LogMessageTitle, $"Upsert of imported user \"{uiUser.Dn}\" could not reach the API: {exception.Message}");
+            }
             if (uiUser.DbId <= 0)
             {
                 Log.WriteWarning(LogMessageTitle, $"Resolved imported user \"{uiUser.Dn}\" could not be written to uiuser.");
@@ -923,21 +959,23 @@ namespace FWO.Middleware.Server
             bool inputLooksLikeDn = LooksLikeDistinguishedName(userDn);
             foreach (Ldap ldap in connectedLdaps)
             {
-                if (!inputLooksLikeDn
-                    && (string.IsNullOrEmpty(ldap.UserSearchPath)
-                        || !userDn.Contains(ldap.UserSearchPath, StringComparison.OrdinalIgnoreCase)))
+                // a dn names a user only in the directory that owns it (GHSA-695m-f6mv-9g72)
+                if (inputLooksLikeDn
+                    ? !LdapDnNamespace.IsOwnedBy(connectedLdaps, ldap.Id, userDn)
+                    : string.IsNullOrEmpty(ldap.UserSearchPath) || !userDn.Contains(ldap.UserSearchPath, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
                 LdapEntry? ldapUser = await ldap.GetUserDetailsFromLdap(userDn);
-                if (ldapUser != null && !Ldap.IsGroupEntry(ldapUser))
+                if (ldapUser != null && !Ldap.IsGroupEntry(ldapUser) && LdapDnNamespace.IsOwnedBy(connectedLdaps, ldap.Id, ldapUser.Dn))
                 {
                     // add data from ldap entry to uiUser
                     return new()
                     {
                         LdapConnection = new UiLdapConnection() { Id = ldap.Id },
                         Dn = ldapUser.Dn,
+                        DirectoryObjectId = LdapDirectoryObjectId.GetFrom(ldapUser),
                         Name = Ldap.GetName(ldapUser),
                         Firstname = Ldap.GetFirstName(ldapUser),
                         Lastname = Ldap.GetLastName(ldapUser),
@@ -1031,297 +1069,6 @@ namespace FWO.Middleware.Server
         protected virtual async Task RemoveRoleFromDn(string dn, string role)
         {
             await internalLdap.RemoveUserFromEntry(dn, GetRoleDn(role));
-        }
-
-        private async Task ImportAppServers(ModellingImportAppData incomingApp, int applId)
-        {
-            int successCounter = 0;
-            int failCounter = 0;
-            int deleteCounter = 0;
-            int deleteFailCounter = 0;
-
-            var Variables = new
-            {
-                importSource = incomingApp.ImportSource,
-                appId = applId
-            };
-            ExistingAppServers = await apiConnection.SendQueryAsync<List<ModellingAppServer>>(ModellingQueries.getAppServersBySource, Variables);
-            foreach (var incomingAppServer in incomingApp.AppServers)
-            {
-                if (await SaveAppServer(incomingAppServer, applId, incomingApp.ImportSource))
-                {
-                    ++successCounter;
-                }
-                else
-                {
-                    ++failCounter;
-                }
-            }
-            foreach (var existingAppServer in ExistingAppServers.Where(e => !e.IsDeleted).ToList())
-            {
-                if (incomingApp.AppServers.FirstOrDefault(x => x.Ip.IpAsCidr() == existingAppServer.Ip.IpAsCidr() && x.IpEnd.IpAsCidr() == existingAppServer.IpEnd.IpAsCidr()) == null)
-                {
-                    if (await MarkDeletedAppServer(existingAppServer))
-                    {
-                        ++deleteCounter;
-                    }
-                    else
-                    {
-                        ++deleteFailCounter;
-                    }
-                }
-            }
-            Log.WriteDebug(LogMessageTitle, $"for App {incomingApp.Name}: Imported {successCounter} app servers, {failCounter} failed. {deleteCounter} app servers marked as deleted, {deleteFailCounter} failed.");
-        }
-
-        private async Task<bool> SaveAppServer(ModellingImportAppServer incomingAppServer, int appID, string impSource)
-        {
-            try
-            {
-                if (incomingAppServer.IpEnd == "")
-                {
-                    incomingAppServer.IpEnd = incomingAppServer.Ip;
-                }
-                if (globalConfig.DnsLookup)
-                {
-                    incomingAppServer.Name = await BuildAppServerName(incomingAppServer);
-                }
-                ModellingAppServer? existingAppServer = ExistingAppServers.FirstOrDefault(x => x.Ip.IpAsCidr() == incomingAppServer.Ip.IpAsCidr() && x.IpEnd.IpAsCidr() == incomingAppServer.IpEnd.IpAsCidr());
-                if (existingAppServer == null)
-                {
-                    return await NewAppServer(incomingAppServer, appID, impSource);
-                }
-
-                if (existingAppServer.IsDeleted)
-                {
-                    if (!await ReactivateAppServer(existingAppServer))
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    // in case there are still active appservers from other sources (resulting e.g. from older revisions)
-                    await AppServerHelper.DeactivateOtherSources(apiConnection, userConfig, existingAppServer);
-                }
-                if (!existingAppServer.Name.Equals(incomingAppServer.Name))
-                {
-                    if (!await UpdateAppServerName(existingAppServer, incomingAppServer.Name))
-                    {
-                        return false;
-                    }
-                }
-                if (existingAppServer.CustomType == null)
-                {
-                    if (!await UpdateAppServerType(existingAppServer))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"App Server {incomingAppServer.Name} could not be processed.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-                return false;
-            }
-        }
-
-        private async Task<string> BuildAppServerName(ModellingImportAppServer appServer)
-        {
-            try
-            {
-                return await AppServerHelper.ConstructAppServerNameFromDns(appServer.ToModellingAppServer(), NamingConvention, globalConfig.OverwriteExistingNames, true);
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"App Server name {appServer.Name} could not be set according to naming conventions.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-            }
-            return appServer.Name;
-        }
-
-        private async Task<bool> NewAppServer(ModellingImportAppServer incomingAppServer, int appID, string impSource)
-        {
-            try
-            {
-                var Variables = new
-                {
-                    name = incomingAppServer.Name,
-                    appId = appID,
-                    ip = incomingAppServer.Ip.IpAsCidr(),
-                    ipEnd = incomingAppServer.IpEnd != "" ? incomingAppServer.IpEnd.IpAsCidr() : incomingAppServer.Ip.IpAsCidr(),
-                    importSource = impSource,
-                    customType = 0
-                };
-                ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newAppServer, Variables)).ReturnIds;
-                if (returnIds != null && returnIds.Length > 0)
-                {
-                    ModellingAppServer newModAppServer = new(incomingAppServer.ToModellingAppServer()) { Id = returnIds[0].NewIdLong, ImportSource = impSource, AppId = appID };
-                    await ModellingHandlerBase.LogChange(new LogChangeRequest
-                    {
-                        ChangeType = ModellingTypes.ChangeType.Insert,
-                        ObjectType = ModellingTypes.ModObjectType.AppServer,
-                        ObjectId = newModAppServer.Id,
-                        Text = $"New App Server: {newModAppServer.Display()}",
-                        ApiConnection = apiConnection,
-                        UserConfig = userConfig,
-                        ApplicationId = newModAppServer.AppId,
-                        DisplayMessageInUi = DefaultInit.DoNothing,
-                        ChangeSource = newModAppServer.ImportSource
-                    });
-                    await AppServerHelper.DeactivateOtherSources(apiConnection, userConfig, newModAppServer);
-                }
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"App Server {incomingAppServer.Name} could not be processed.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-                return false;
-            }
-            return true;
-        }
-
-        private async Task<bool> ReactivateAppServer(ModellingAppServer appServer)
-        {
-            try
-            {
-                var Variables = new
-                {
-                    id = appServer.Id,
-                    deleted = false
-                };
-                await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.setAppServerDeletedState, Variables);
-                await ModellingHandlerBase.LogChange(new LogChangeRequest
-                {
-                    ChangeType = ModellingTypes.ChangeType.Reactivate,
-                    ObjectType = ModellingTypes.ModObjectType.AppServer,
-                    ObjectId = appServer.Id,
-                    Text = $"Reactivate App Server: {appServer.Display()}",
-                    ApiConnection = apiConnection,
-                    UserConfig = userConfig,
-                    ApplicationId = appServer.AppId,
-                    DisplayMessageInUi = DefaultInit.DoNothing,
-                    ChangeSource = appServer.ImportSource
-                });
-                await AppServerHelper.DeactivateOtherSources(apiConnection, userConfig, appServer);
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"App Server {appServer.Name} could not be reactivated.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-                return false;
-            }
-            return true;
-        }
-
-        private async Task<bool> UpdateAppServerType(ModellingAppServer appServer)
-        {
-            try
-            {
-                var Variables = new
-                {
-                    id = appServer.Id,
-                    customType = 0
-                };
-                await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.setAppServerType, Variables);
-                await ModellingHandlerBase.LogChange(new LogChangeRequest
-                {
-                    ChangeType = ModellingTypes.ChangeType.Update,
-                    ObjectType = ModellingTypes.ModObjectType.AppServer,
-                    ObjectId = appServer.Id,
-                    Text = $"Update App Server Type: {appServer.Display()}",
-                    ApiConnection = apiConnection,
-                    UserConfig = userConfig,
-                    ApplicationId = appServer.AppId,
-                    DisplayMessageInUi = DefaultInit.DoNothing,
-                    ChangeSource = appServer.ImportSource
-                });
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"Type of App Server {appServer.Name} could not be set.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-                return false;
-            }
-            return true;
-        }
-
-        private async Task<bool> UpdateAppServerName(ModellingAppServer appServer, string newName)
-        {
-            if (appServer.Name != newName)
-            {
-                try
-                {
-                    var Variables = new
-                    {
-                        newName,
-                        id = appServer.Id,
-                    };
-                    await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.setAppServerName, Variables);
-                    await ModellingHandlerBase.LogChange(new LogChangeRequest
-                    {
-                        ChangeType = ModellingTypes.ChangeType.Update,
-                        ObjectType = ModellingTypes.ModObjectType.AppServer,
-                        ObjectId = appServer.Id,
-                        Text = $"Update App Server Name: {appServer.Display()}",
-                        ApiConnection = apiConnection,
-                        UserConfig = userConfig,
-                        ApplicationId = appServer.AppId,
-                        DisplayMessageInUi = DefaultInit.DoNothing,
-                        ChangeSource = appServer.ImportSource
-                    });
-                    Log.WriteWarning(LogMessageTitle, $"Name of App Server changed from {appServer.Name} changed to {newName}");
-                }
-                catch (Exception exc)
-                {
-                    string errorText = $"Name of App Server {appServer.Name} could not be set to {newName}.";
-                    Log.WriteError(LogMessageTitle, errorText, exc);
-                    await AddLogEntry(1, LevelAppServer, errorText);
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private async Task<bool> MarkDeletedAppServer(ModellingAppServer appServer)
-        {
-            try
-            {
-                var Variables = new
-                {
-                    id = appServer.Id,
-                    deleted = true
-                };
-                await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.setAppServerDeletedState, Variables);
-                await ModellingHandlerBase.LogChange(new LogChangeRequest
-                {
-                    ChangeType = ModellingTypes.ChangeType.Update,
-                    ObjectType = ModellingTypes.ModObjectType.AppServer,
-                    ObjectId = appServer.Id,
-                    Text = $"Deactivate App Server: {appServer.Display()}",
-                    ApiConnection = apiConnection,
-                    UserConfig = userConfig,
-                    ApplicationId = appServer.AppId,
-                    DisplayMessageInUi = DefaultInit.DoNothing,
-                    ChangeSource = appServer.ImportSource
-                });
-                await AppServerHelper.ReactivateOtherSource(apiConnection, userConfig, appServer);
-            }
-            catch (Exception exc)
-            {
-                string errorText = $"Outdated AppServer {appServer.Name} could not be marked as deleted.";
-                Log.WriteError(LogMessageTitle, errorText, exc);
-                await AddLogEntry(1, LevelAppServer, errorText);
-                return false;
-            }
-            return true;
         }
 
         private async Task InitRecert(ModellingImportAppData incomingApp, int appId)

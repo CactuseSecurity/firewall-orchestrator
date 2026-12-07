@@ -30,23 +30,6 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsManagementsTest
     {
-        private static readonly FieldInfo JwtPublicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingFieldException(typeof(ConfigFile).FullName, "jwtPublicKey");
-
-        private RsaSecurityKey? originalJwtPublicKey;
-
-        [SetUp]
-        public void SetUp()
-        {
-            originalJwtPublicKey = (RsaSecurityKey?)JwtPublicKeyField.GetValue(null);
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            JwtPublicKeyField.SetValue(null, originalJwtPublicKey);
-        }
-
         [Test]
         public async Task OnInitializedAsync_LoadsManagementsDeviceTypesAndCredentialsAndShowsCleanupButton()
         {
@@ -61,7 +44,7 @@ namespace FWO.Test
                         Hostname = "sample.example.org",
                         Port = 443,
                         DeviceType = new DeviceType { Id = 12, Name = "FortiManager", Version = "7", Manufacturer = "Fortinet", IsManagement = true },
-                        ImportCredential = new ImportCredential { Id = 1, Name = "Sample cred" }
+                        ImportCredential = new Credential { Id = 1, Name = "Sample cred" }
                     },
                     new Management
                     {
@@ -70,7 +53,7 @@ namespace FWO.Test
                         Hostname = "regular.example.org",
                         Port = 8443,
                         DeviceType = new DeviceType { Id = 10, Name = "FortiGate", Version = "7", Manufacturer = "Fortinet", IsManagement = true },
-                        ImportCredential = new ImportCredential { Id = 1, Name = "Sample cred" }
+                        ImportCredential = new Credential { Id = 1, Name = "Sample cred" }
                     }
                 ],
                 DeviceTypes =
@@ -80,11 +63,11 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 1, Name = "Sample cred" }
+                    new Credential { Id = 1, Name = "Sample cred" }
                 ]
             };
 
-            SettingsManagements component = CreateDirectComponent(apiConnection, await CreateAuthorizedTokenService());
+            SettingsManagements component = CreateDirectComponent(apiConnection, Roles.Admin);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
 
@@ -96,7 +79,7 @@ namespace FWO.Test
                 Assert.That(apiConnection.Queries[2], Is.EqualTo(DeviceQueries.getCredentials));
                 Assert.That(GetMember<List<Management>>(component, "managements"), Has.Count.EqualTo(2));
                 Assert.That(GetMember<List<DeviceType>>(component, "deviceTypes"), Has.Count.EqualTo(2));
-                Assert.That(GetMember<List<ImportCredential>>(component, "credentials"), Has.Count.EqualTo(1));
+                Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(1));
                 Assert.That(GetMember<List<Management>>(component, "sampleManagements"), Has.Count.EqualTo(1));
                 Assert.That(GetMember<bool>(component, "showCleanupButton"), Is.True);
             });
@@ -111,7 +94,7 @@ namespace FWO.Test
                 ThrowOnManagementsQuery = true
             };
 
-            SettingsManagements component = CreateDirectComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsManagements component = CreateDirectComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
 
@@ -142,11 +125,11 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ]
             };
 
-            SettingsManagements component = CreateDirectComponent(apiConnection, await CreateAuthorizedTokenService(Roles.Auditor));
+            SettingsManagements component = CreateDirectComponent(apiConnection, Roles.Auditor);
 
             await InvokePrivateTask(component, "Refresh");
 
@@ -157,7 +140,51 @@ namespace FWO.Test
                 Assert.That(apiConnection.Queries[1], Is.EqualTo(DeviceQueries.getDeviceTypeDetails));
                 Assert.That(apiConnection.Queries[2], Is.EqualTo(DeviceQueries.getCredentialsWithoutSecrets));
                 Assert.That(GetMember<List<Management>>(component, "managements"), Has.Count.EqualTo(2));
-                Assert.That(GetMember<List<ImportCredential>>(component, "credentials"), Has.Count.EqualTo(1));
+                Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task OnInitializedAsync_LoadsWithSecretsWhenTokenStoreIsEmpty()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingManagementsApiConnection apiConnection = new()
+            {
+                Managements = [BuildManagement(1, "regular-mgmt")],
+                DeviceTypes = [new DeviceType { Id = 10, Name = "FortiGate", Version = "7", Manufacturer = "Fortinet", IsManagement = true }],
+                Credentials = [new Credential { Id = 5, Name = "Read cred" }]
+            };
+            TokenService revokedTokenStore = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
+            await revokedTokenStore.RevokeTokens();
+
+            await using BunitContext context = CreateContext();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
+            context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
+            context.Services.AddSingleton(revokedTokenStore);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, (exception, title, message, isError) =>
+            {
+                messages.Add((exception, title, message, isError));
+            });
+            SettingsManagements component = wrapper.FindComponent<SettingsManagements>().Instance;
+
+            wrapper.WaitForAssertion(() => Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(1)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConnection.Queries.Take(3), Is.EqualTo(new List<string>
+                {
+                    DeviceQueries.getManagementsDetails,
+                    DeviceQueries.getDeviceTypeDetails,
+                    DeviceQueries.getCredentials
+                }));
+                Assert.That(GetMember<List<Management>>(component, "managements"), Has.Count.EqualTo(1));
             });
         }
 
@@ -212,18 +239,16 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ]
             };
 
             await using BunitContext context = CreateContext();
-            TokenService tokenService = await CreateAuthorizedTokenService();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
-            context.Services.AddSingleton(tokenService);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
 
@@ -243,7 +268,7 @@ namespace FWO.Test
                 Hostname = "",
                 Port = 443,
                 DeviceType = GetMember<List<DeviceType>>(component, "deviceTypes")[0],
-                ImportCredential = GetMember<List<ImportCredential>>(component, "credentials")[0]
+                ImportCredential = GetMember<List<Credential>>(component, "credentials")[0]
             });
 
             await wrapper.InvokeAsync(async () => await InvokePrivateTask(component, "Save"));
@@ -274,18 +299,16 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ]
             };
 
             await using BunitContext context = CreateContext();
-            TokenService tokenService = await CreateAuthorizedTokenService();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
-            context.Services.AddSingleton(tokenService);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
 
@@ -305,7 +328,7 @@ namespace FWO.Test
                 Hostname = "valid.example.org",
                 Port = 0,
                 DeviceType = GetMember<List<DeviceType>>(component, "deviceTypes")[0],
-                ImportCredential = GetMember<List<ImportCredential>>(component, "credentials")[0]
+                ImportCredential = GetMember<List<Credential>>(component, "credentials")[0]
             });
 
             await wrapper.InvokeAsync(async () => await InvokePrivateTask(component, "Save"));
@@ -335,18 +358,16 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ]
             };
 
             await using BunitContext context = CreateContext();
-            TokenService tokenService = await CreateAuthorizedTokenService();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
-            context.Services.AddSingleton(tokenService);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
 
@@ -372,7 +393,7 @@ namespace FWO.Test
                 Port = 443,
                 ConfigPath = "",
                 DeviceType = GetMember<List<DeviceType>>(component, "deviceTypes")[0],
-                ImportCredential = GetMember<List<ImportCredential>>(component, "credentials")[0]
+                ImportCredential = GetMember<List<Credential>>(component, "credentials")[0]
             });
 
             await wrapper.InvokeAsync(async () => await InvokePrivateTask(component, "Save"));
@@ -401,19 +422,17 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ],
                 UpdateManagementResult = new ReturnId { UpdatedId = 1 }
             };
 
             await using BunitContext context = CreateContext();
-            TokenService tokenService = await CreateAuthorizedTokenService();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
-            context.Services.AddSingleton(tokenService);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
 
@@ -431,7 +450,7 @@ namespace FWO.Test
                 Hostname = "existing-mgmt-updated.example.org",
                 Port = 8443,
                 DeviceType = GetMember<List<DeviceType>>(component, "deviceTypes")[0],
-                ImportCredential = GetMember<List<ImportCredential>>(component, "credentials")[0]
+                ImportCredential = GetMember<List<Credential>>(component, "credentials")[0]
             });
 
             await wrapper.InvokeAsync(async () => await InvokePrivateTask(component, "Save"));
@@ -461,7 +480,7 @@ namespace FWO.Test
                 ],
                 Credentials =
                 [
-                    new ImportCredential { Id = 5, Name = "Read cred" }
+                    new Credential { Id = 5, Name = "Read cred" }
                 ],
                 NewManagementResult = new ReturnIdWrapper
                 {
@@ -470,13 +489,11 @@ namespace FWO.Test
             };
 
             await using BunitContext context = CreateContext();
-            TokenService tokenService = await CreateAuthorizedTokenService();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig(Roles.Admin));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
-            context.Services.AddSingleton(tokenService);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
 
@@ -497,8 +514,7 @@ namespace FWO.Test
                 Hostname = "new-management.example.org",
                 Port = 443,
                 DeviceType = GetMember<List<DeviceType>>(component, "deviceTypes")[0],
-                ImportCredential = GetMember<List<ImportCredential>>(component, "credentials")[0],
-                ImporterHostname = "importer.example.org",
+                ImportCredential = GetMember<List<Credential>>(component, "credentials")[0],
                 DebugLevel = 3
             });
 
@@ -523,35 +539,15 @@ namespace FWO.Test
             return context;
         }
 
-        private static async Task<TokenService> CreateAuthorizedTokenService(string role = Roles.Admin)
+        private static SimulatedUserConfig CreateUserConfig(string role)
         {
-            using RSA rsa = RSA.Create(2048);
-            RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
-            RsaSecurityKey publicKey = new(rsa.ExportParameters(false));
-            JwtPublicKeyField.SetValue(null, publicKey);
-
-            JwtWriter jwtWriter = new(privateKey);
-            TokenService tokenService = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
-            string accessToken = jwtWriter.CreateJWT(new UiUser
-            {
-                Name = "settings-admin",
-                DbId = 7,
-                Dn = "uid=settings-admin,ou=people,dc=fworch,dc=internal",
-                Roles = [role]
-            }, TimeSpan.FromHours(1));
-
-            await tokenService.SetTokenPair(new TokenPair
-            {
-                AccessToken = accessToken,
-                RefreshToken = "",
-                AccessTokenExpires = DateTime.UtcNow.AddHours(1),
-                RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
-            });
-
-            return tokenService;
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.DbId = 7;
+            userConfig.User.Roles = [role];
+            return userConfig;
         }
 
-        private static SettingsManagements CreateDirectComponent(RecordingManagementsApiConnection apiConnection, TokenService tokenService, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)
+        private static SettingsManagements CreateDirectComponent(RecordingManagementsApiConnection apiConnection, string role, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)
         {
             SettingsManagements component = new();
             SetMember(component, "apiConnection", apiConnection);
@@ -560,10 +556,9 @@ namespace FWO.Test
                 User =
                 {
                     DbId = 7,
-                    Roles = [Roles.Admin]
+                    Roles = [role]
                 }
             });
-            SetMember(component, "tokenService", tokenService);
             SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
             {
                 messages?.Add((exception, title, message, isError));
@@ -574,7 +569,7 @@ namespace FWO.Test
         private static SettingsManagements CreateDirectComponent(out RecordingManagementsApiConnection apiConnection, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)
         {
             apiConnection = new RecordingManagementsApiConnection();
-            return CreateDirectComponent(apiConnection, new TokenService(new MockMiddlewareClient(), new MockProtectedSessionStorage()), messages);
+            return CreateDirectComponent(apiConnection, Roles.Admin, messages);
         }
 
         private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context, Action<Exception?, string, string, bool>? displayMessageInUi = null)
@@ -595,7 +590,7 @@ namespace FWO.Test
                 Hostname = $"{name}.example.org",
                 Port = 443,
                 DeviceType = new DeviceType { Id = 10, Name = "FortiGate", Version = "7", Manufacturer = "Fortinet", IsManagement = true },
-                ImportCredential = new ImportCredential { Id = 5, Name = "Read cred" },
+                ImportCredential = new Credential { Id = 5, Name = "Read cred" },
                 Devices = devices ?? []
             };
         }
@@ -699,7 +694,6 @@ namespace FWO.Test
 
             public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
 
-            public EmptyStringLocalizer<T> WithCulture(System.Globalization.CultureInfo culture) => this;
         }
 
         private sealed class RecordingManagementsApiConnection : SimulatedApiConnection
@@ -708,7 +702,7 @@ namespace FWO.Test
             public List<object?> Variables { get; } = [];
             public List<Management> Managements { get; set; } = [];
             public List<DeviceType> DeviceTypes { get; set; } = [];
-            public List<ImportCredential> Credentials { get; set; } = [];
+            public List<Credential> Credentials { get; set; } = [];
             public ReturnIdWrapper NewManagementResult { get; set; } = new();
             public ReturnId UpdateManagementResult { get; set; } = new();
             public ReturnId DeleteManagementResult { get; set; } = new();
@@ -736,9 +730,9 @@ namespace FWO.Test
                 }
 
                 if ((query == DeviceQueries.getCredentials || query == DeviceQueries.getCredentialsWithoutSecrets) &&
-                    typeof(QueryResponseType) == typeof(List<ImportCredential>))
+                    typeof(QueryResponseType) == typeof(List<Credential>))
                 {
-                    return Task.FromResult((QueryResponseType)(object)Credentials.Select(item => new ImportCredential(item)).ToList());
+                    return Task.FromResult((QueryResponseType)(object)Credentials.Select(item => new Credential(item)).ToList());
                 }
 
                 if (query == DeviceQueries.getDeviceDetails && typeof(QueryResponseType) == typeof(List<Device>))

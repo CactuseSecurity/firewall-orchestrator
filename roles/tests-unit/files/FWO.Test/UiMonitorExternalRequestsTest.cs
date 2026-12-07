@@ -61,6 +61,11 @@ namespace FWO.Test
 
         private static MonitorExternalRequests RenderComponent(MonitorExternalRequestsApiConn apiConn)
         {
+            return RenderPage(apiConn).FindComponent<MonitorExternalRequests>().Instance;
+        }
+
+        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn)
+        {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
@@ -71,9 +76,8 @@ namespace FWO.Test
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
             context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
 
-            IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
+            return context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorExternalRequests>());
-            return component.FindComponent<MonitorExternalRequests>().Instance;
         }
 
         [Test]
@@ -106,7 +110,7 @@ namespace FWO.Test
             MonitorExternalRequestsApiConn apiConn = new();
             apiConn.ThrowOnOpenRequestQuery = true;
             MonitorExternalRequests component = RenderComponent(apiConn);
-            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = [];
 
             SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, errorFlag) =>
                 messages.Add((exception, title, message, errorFlag))));
@@ -175,26 +179,26 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                AssertRequestStateMapping(component, 101, ExtStates.ExtReqInitialized, new List<ExtStates>
-                {
+                AssertRequestStateMapping(component, 101, ExtStates.ExtReqInitialized,
+                [
                     ExtStates.ExtReqRejected,
                     ExtStates.ExtReqAckRejected,
                     ExtStates.ExtReqDiscarded
-                });
-                AssertRequestStateMapping(component, 102, ExtStates.ExtReqFailed, new List<ExtStates>
-                {
+                ]);
+                AssertRequestStateMapping(component, 102, ExtStates.ExtReqFailed,
+                [
                     ExtStates.ExtReqRejected,
                     ExtStates.ExtReqAckRejected,
                     ExtStates.ExtReqDiscarded
-                });
-                AssertRequestStateMapping(component, 103, ExtStates.ExtReqRejected, new List<ExtStates>
-                {
+                ]);
+                AssertRequestStateMapping(component, 103, ExtStates.ExtReqRejected,
+                [
                     ExtStates.ExtReqAckRejected
-                });
-                AssertRequestStateMapping(component, 104, ExtStates.ExtReqDone, new List<ExtStates>
-                {
+                ]);
+                AssertRequestStateMapping(component, 104, ExtStates.ExtReqDone,
+                [
                     ExtStates.ExtReqAcknowledged
-                });
+                ]);
             });
         }
 
@@ -212,6 +216,27 @@ namespace FWO.Test
             {
                 Assert.That(GetPrivateField<ExternalRequest>(component, "actRequest").Id, Is.EqualTo(9));
                 Assert.That(GetPrivateField<bool>(component, "DetailsMode"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task Details_RedactsAuthorizationOfTicketSystem()
+        {
+            const string encryptedAuthorization = "c2VjcmV0LWNpcGhlcnRleHQ=";
+            MonitorExternalRequestsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequests> page = RenderPage(apiConn).FindComponent<MonitorExternalRequests>();
+            ExternalRequest request = CreateRequest(9, ExtStates.ExtReqFailed, false);
+            request.ExtTicketSystem = $"{{\"Id\":1,\"Name\":\"Tufin\",\"Authorization\":\"{encryptedAuthorization}\",\"Url\":\"https://tufin\"}}";
+
+            object[] arguments = [request];
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(ExternalRequest)).Invoke(page.Instance, arguments));
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Not.Contain(encryptedAuthorization));
+                Assert.That(page.Markup, Does.Contain("****"));
+                Assert.That(page.Markup, Does.Contain("https://tufin"));
             });
         }
 
@@ -239,7 +264,7 @@ namespace FWO.Test
         {
             MonitorExternalRequestsApiConn apiConn = new();
             MonitorExternalRequests component = RenderComponent(apiConn);
-            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = [];
             TestMiddlewareClient middlewareClient = new();
             middlewareClient.UseHandler(new AlwaysFailMiddlewareHandler());
 
@@ -336,8 +361,8 @@ namespace FWO.Test
 
     internal sealed class MonitorExternalRequestsApiConn : SimulatedApiConnection
     {
-        public List<ExternalRequest> OpenRequests { get; } = new();
-        public List<string> LastRequestedStates { get; private set; } = new();
+        public List<ExternalRequest> OpenRequests { get; } = [];
+        public List<string> LastRequestedStates { get; private set; } = [];
         public int OpenRequestQueryCount { get; private set; }
         public int UnlockQueryCount { get; private set; }
         public long LastUnlockedId { get; private set; }
@@ -373,7 +398,7 @@ namespace FWO.Test
             PropertyInfo? property = variables?.GetType().GetProperty(propertyName);
             if (property == null)
             {
-                return new List<string>();
+                return [];
             }
 
             return (List<string>)property.GetValue(variables)!;

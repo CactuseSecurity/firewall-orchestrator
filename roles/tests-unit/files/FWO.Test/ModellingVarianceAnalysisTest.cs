@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
@@ -9,6 +10,7 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Services.Workflow;
 using NUnit.Framework;
+using System.Reflection;
 using NUnit.Framework.Legacy;
 
 namespace FWO.Test
@@ -18,12 +20,13 @@ namespace FWO.Test
     {
         const string stdRecogOpt = "{\"nwRegardIp\":true,\"nwRegardName\":false,\"nwRegardGroupName\":false,\"nwResolveGroup\":false,\"nwSeparateGroupAnalysis\":true,\"svcRegardPortAndProt\":true,\"svcRegardName\":false,\"svcRegardGroupName\":false,\"svcResolveGroup\":true,\"svcSplitPortRanges\":true}";
         const string oppRecogOpt = "{\"nwRegardIp\":false,\"nwRegardName\":true,\"nwRegardGroupName\":true,\"nwResolveGroup\":true,\"nwSeparateGroupAnalysis\":false,\"svcRegardPortAndProt\":false,\"svcRegardName\":true,\"svcRegardGroupName\":true,\"svcResolveGroup\":false,\"svcSplitPortRanges\":false}";
+        const string noIpRecogOpt = "{\"nwRegardIp\":false,\"nwRegardName\":true,\"nwRegardGroupName\":false,\"nwResolveGroup\":false,\"nwSeparateGroupAnalysis\":true,\"svcRegardPortAndProt\":true,\"svcRegardName\":false,\"svcRegardGroupName\":false,\"svcResolveGroup\":true,\"svcSplitPortRanges\":true}";
+        const string nameAndIpRecogOpt = "{\"nwRegardIp\":true,\"nwRegardName\":true,\"nwRegardGroupName\":false,\"nwResolveGroup\":false,\"nwSeparateGroupAnalysis\":true,\"svcRegardPortAndProt\":true,\"svcRegardName\":false,\"svcRegardGroupName\":false,\"svcResolveGroup\":true,\"svcSplitPortRanges\":true}";
         const string grpNameRecogOpt = "{\"nwRegardIp\":true,\"nwRegardName\":false,\"nwRegardGroupName\":true,\"nwResolveGroup\":false,\"nwSeparateGroupAnalysis\":true,\"svcRegardPortAndProt\":true,\"svcRegardName\":false,\"svcRegardGroupName\":false,\"svcResolveGroup\":true,\"svcSplitPortRanges\":true}";
 
         static readonly SimulatedUserConfig userConfig = new()
         {
             ModNamingConvention = "{\"networkAreaRequired\":true,\"fixedPartLength\":4,\"freePartLength\":5,\"networkAreaPattern\":\"NA\",\"appRolePattern\":\"AR\"}",
-            ModRolloutResolveServiceGroups = true,
             CreateAppZones = true,
             RuleRecognitionOption = stdRecogOpt,
             ModSpecUserAreas = "[{\"area_id\":1,\"use_in_src\":true,\"use_in_dst\":false}, {\"area_id\":3,\"use_in_src\":true,\"use_in_dst\":true}]",
@@ -42,6 +45,7 @@ namespace FWO.Test
         static readonly ModellingAppRole AR2 = new() { Id = 2, Name = "AppRole2", IdString = "AR504711-002", AppServers = [new() { Content = AS3 }] };
         static readonly ModellingAppRole AR3 = new() { Id = 3, Name = "AppRole3", IdString = "AR504711-003", AppServers = [new() { Content = AS1 }] };
 
+        static readonly List<string> kRequestedNatOfConnection6 = ["NAT: To x.x.x.x"];
         static readonly ModellingService Svc1 = new() { Id = 1, Name = "Service1", Port = 1000, PortEnd = 2000, ProtoId = 6 };
         static readonly ModellingService Svc2 = new() { Id = 2, Name = "Service2", Port = 4000, ProtoId = 6 };
         // Distinct object but port/protocol-equal to Svc1, so the comparer treats both as the same service.
@@ -153,7 +157,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(10, TaskList.Count);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[0].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"AppRoleId\":\"3\"}", TaskList[0].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"GrpType\":\"AppZone\",\"AppRoleId\":\"3\"}", TaskList[0].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[0].RequestAction);
             ClassicAssert.AreEqual(1, TaskList[0].TaskNumber);
             ClassicAssert.AreEqual("Update AppZone: AZ4711: Add Members", TaskList[0].Title);
@@ -175,7 +179,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("1.0.0.0", TaskList[0].Elements[3].IpString);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[1].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"AppRoleId\":\"1\"}", TaskList[1].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"1\"}", TaskList[1].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[1].RequestAction);
             ClassicAssert.AreEqual(2, TaskList[1].TaskNumber);
             ClassicAssert.AreEqual("Update AppRole: AR504711-001: Add Members", TaskList[1].Title);
@@ -199,7 +203,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("unchanged", TaskList[1].Elements[2].RequestAction);
 
             ClassicAssert.AreEqual(WfTaskType.group_create.ToString(), TaskList[2].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-002\",\"AppRoleId\":\"2\"}", TaskList[2].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-002\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"2\"}", TaskList[2].AdditionalInfo);
             ClassicAssert.AreEqual("create", TaskList[2].RequestAction);
             ClassicAssert.AreEqual(3, TaskList[2].TaskNumber);
             ClassicAssert.AreEqual("New AppRole: AR504711-002", TaskList[2].Title);
@@ -212,7 +216,10 @@ namespace FWO.Test
             ClassicAssert.AreEqual("addAfterCreation", TaskList[2].Elements[0].RequestAction);
 
             ClassicAssert.AreEqual(WfTaskType.access.ToString(), TaskList[3].TaskType);
-            ClassicAssert.AreEqual("{\"ConnId\":\"6\"}", TaskList[3].AdditionalInfo);
+            Assert.That(TaskList[3].GetAddInfoValue(AdditionalInfoKeys.ConnId), Is.EqualTo("6"));
+            Assert.That(ModellingRequestExtraConfigs.Read(TaskList[3], AdditionalInfoKeys.ExtraConfigs)?.Select(config => config.Display()),
+                Is.EqualTo(kRequestedNatOfConnection6), "the extra configurations are saved with the request task as requested");
+            Assert.That(ModellingRequestExtraConfigs.Read(TaskList[3], AdditionalInfoKeys.InterfaceExtraConfigs), Is.Empty);
             ClassicAssert.AreEqual(1, TaskList[3].Comments.Count);
             ClassicAssert.AreEqual("FWOC6, Implementation Instructions: NAT: To x.x.x.x", TaskList[3].Comments[0].Comment.CommentText);
             ClassicAssert.AreEqual("create", TaskList[3].RequestAction);
@@ -250,7 +257,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("Delete Rule: FWOC4", TaskList[7].Title);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[8].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"AppRoleId\":\"3\"}", TaskList[8].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"GrpType\":\"AppZone\",\"AppRoleId\":\"3\"}", TaskList[8].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[8].RequestAction);
             ClassicAssert.AreEqual(4, TaskList[8].Elements.Count);
             ClassicAssert.AreEqual("AppServerOld", TaskList[8].Elements[0].Name);
@@ -262,7 +269,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("AppServerNew2", TaskList[8].Elements[3].Name);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[9].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"AppRoleId\":\"1\"}", TaskList[9].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"1\"}", TaskList[9].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[9].RequestAction);
             ClassicAssert.AreEqual(10, TaskList[9].TaskNumber);
             ClassicAssert.AreEqual("Update AppRole: AR504711-001: Remove Members", TaskList[9].Title);
@@ -290,8 +297,9 @@ namespace FWO.Test
         public async Task TestAnalyseModelledConnectionsForRequestWithServiceGroups()
         {
             List<ModellingConnection> Connections = [Connection1];
-            userConfig.ModRolloutResolveServiceGroups = false;
-            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
+            ModellingVarianceAnalysisTestApiConn apiConnection = new();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
+            ModellingVarianceAnalysis varianceAnalysis = new(apiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
             List<WfReqTask> TaskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(Connections);
 
             ClassicAssert.AreEqual(10, TaskList.Count);
@@ -306,7 +314,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[8].TaskType);
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[9].TaskType);
 
-            ClassicAssert.AreEqual("{\"GrpName\":\"SvcGrp1\",\"SvcGrpId\":\"1\"}", TaskList[3].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"SvcGrp1\",\"GrpType\":\"ServiceGroup\",\"SvcGrpId\":\"1\"}", TaskList[3].AdditionalInfo);
             ClassicAssert.AreEqual("create", TaskList[3].RequestAction);
             ClassicAssert.AreEqual(4, TaskList[3].TaskNumber);
             ClassicAssert.AreEqual("New Servicegroup: SvcGrp1", TaskList[3].Title);
@@ -317,7 +325,6 @@ namespace FWO.Test
             ClassicAssert.AreEqual(4000, TaskList[3].Elements[0].Port);
             ClassicAssert.AreEqual("service", TaskList[3].Elements[0].Field);
             ClassicAssert.AreEqual("create", TaskList[3].Elements[0].RequestAction);
-            userConfig.ModRolloutResolveServiceGroups = true;
         }
 
         [Test]
@@ -513,7 +520,8 @@ namespace FWO.Test
         public async Task TestAnalyseModelledConnectionsForRequest_RequestOnlyOwnObjectsKeepsForeignServiceGroupsInAccessTask()
         {
             userConfig.ModRequestOnlyOwnObjects = true;
-            userConfig.ModRolloutResolveServiceGroups = false;
+            ModellingVarianceAnalysisTestApiConn apiConnection = new();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
             try
             {
                 ModellingServiceGroup ownSvcGrp = new() { Id = 10, Name = "OwnSvcGrp", AppId = 1, Services = [new() { Content = Svc1 }] };
@@ -532,7 +540,7 @@ namespace FWO.Test
                     ]
                 };
 
-                ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
+                ModellingVarianceAnalysis varianceAnalysis = new(apiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
                 List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest([connection]);
                 WfReqTask? accessTask = taskList.FirstOrDefault(t => t.GetAddInfoValue(AdditionalInfoKeys.ConnId) == "69");
 
@@ -548,7 +556,6 @@ namespace FWO.Test
             }
             finally
             {
-                userConfig.ModRolloutResolveServiceGroups = true;
                 userConfig.ModRequestOnlyOwnObjects = false;
             }
         }
@@ -701,6 +708,258 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task TestAnalyseRules_DetectsGroupMemberWithDifferingIp()
+        {
+            ModellingVarianceResult result = await AnalyseAppRoleWithChangedMemberIp(stdRecogOpt);
+
+            ClassicAssert.AreEqual(1, result.DifferingAppRoles[1].Count);
+            ModellingAppRole differingAppRole = result.DifferingAppRoles[1][0];
+            ClassicAssert.AreEqual("AR504711-001", differingAppRole.IdString);
+            ClassicAssert.AreEqual(1, differingAppRole.SurplusAppServers.Count);
+            ClassicAssert.AreEqual("AppServerUnchanged", differingAppRole.SurplusAppServers[0].Content.Name);
+            ClassicAssert.AreEqual("1.2.3.4", differingAppRole.SurplusAppServers[0].Content.Ip);
+            ClassicAssert.AreEqual(2, differingAppRole.AppServers.Count);
+            ClassicAssert.AreEqual("AppServerUnchanged", differingAppRole.AppServers[0].Content.Name);
+            ClassicAssert.IsTrue(differingAppRole.AppServers[0].Content.NotImplemented);
+            ClassicAssert.AreEqual("AppServerOld", differingAppRole.AppServers[1].Content.Name);
+            ClassicAssert.IsFalse(differingAppRole.AppServers[1].Content.NotImplemented);
+            ClassicAssert.AreEqual(1, result.AppRoleStats.AppRolesDifferenceCount);
+        }
+
+        [Test]
+        public async Task TestAnalyseRules_IgnoresGroupMemberIpIfNotRegarded()
+        {
+            ModellingVarianceResult result = await AnalyseAppRoleWithChangedMemberIp(noIpRecogOpt);
+
+            ClassicAssert.AreEqual(0, result.DifferingAppRoles[1].Count);
+            ClassicAssert.AreEqual(0, result.AppRoleStats.AppRolesDifferenceCount);
+            ClassicAssert.AreEqual(1, result.AppRoleStats.AppRolesOk);
+        }
+
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_ReplacesGroupMemberWithDifferingIp()
+        {
+            List<ModellingConnection> connections = [CreateConnectionWithChangedMemberIp()];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(stdRecogOpt), Application, DefaultInit.DoNothing);
+
+            List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(connections);
+
+            WfReqTask? addTask = taskList.FirstOrDefault(t => t.Title == "Update AppRole: AR504711-001: Add Members");
+            WfReqTask? removeTask = taskList.FirstOrDefault(t => t.Title == "Update AppRole: AR504711-001: Remove Members");
+            Assert.That(addTask, Is.Not.Null);
+            Assert.That(removeTask, Is.Not.Null);
+            // the existing object keeps its ip, as it may be used elsewhere: a new object is created under an ip suffixed name
+            WfReqElement newMember = addTask!.Elements.First(e => e.RequestAction == RequestAction.create.ToString());
+            ClassicAssert.AreEqual("AppServerUnchanged_1.2.3.5", newMember.Name);
+            ClassicAssert.AreEqual("1.2.3.5/32", newMember.IpString);
+            ClassicAssert.IsNull(newMember.NetworkId);
+            ClassicAssert.AreEqual(1, addTask.Elements.Count(e => e.RequestAction == RequestAction.create.ToString()));
+            ClassicAssert.AreEqual(RequestAction.unchanged.ToString(), addTask.Elements.First(e => e.Name == "AppServerOld").RequestAction);
+            WfReqElement oldMember = removeTask!.Elements.First(e => e.RequestAction == RequestAction.delete.ToString());
+            ClassicAssert.AreEqual("AppServerUnchanged", oldMember.Name);
+            ClassicAssert.AreEqual("1.2.3.4", oldMember.IpString);
+            ClassicAssert.AreEqual(1, removeTask.Elements.Count(e => e.RequestAction == RequestAction.delete.ToString()));
+            ClassicAssert.AreEqual(RequestAction.unchanged.ToString(), removeTask.Elements.First(e => e.Name == "AppServerUnchanged_1.2.3.5").RequestAction);
+            ClassicAssert.AreEqual(0, taskList.SelectMany(t => t.Elements).Count(e => e.RequestAction == RequestAction.modify.ToString()));
+        }
+
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_DuplicateNameDoesNotRemoveMatchingMember()
+        {
+            ModellingConnection connection = CreateConnectionWithChangedMemberIp();
+            ModellingAppRole appRole = connection.SourceAppRoles[0].Content;
+            // AppServerUnchanged is modelled twice: once with the production ip, once with a new ip
+            appRole.AppServers =
+            [
+                new() { Content = new() { Id = 953, Name = "AppServerUnchanged", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" } },
+                .. appRole.AppServers
+            ];
+            List<ModellingConnection> connections = [connection];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(stdRecogOpt), Application, DefaultInit.DoNothing);
+
+            List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(connections);
+
+            List<WfReqElement> appRoleElements = [.. taskList.Where(t => t.Title.StartsWith("Update AppRole: AR504711-001")).SelectMany(t => t.Elements)];
+            ClassicAssert.AreEqual(0, appRoleElements.Count(e => e.RequestAction == RequestAction.delete.ToString()));
+            ClassicAssert.AreEqual(1, appRoleElements.Count(e => e.RequestAction == RequestAction.create.ToString()
+                && e.Name == "AppServerUnchanged_1.2.3.5" && e.IpString == "1.2.3.5/32"));
+        }
+
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_NewMembersWithSameNameGetIpSuffix()
+        {
+            ModellingConnection connection = CreateConnectionWithChangedMemberIp();
+            ModellingAppRole appRole = connection.SourceAppRoles[0].Content;
+            appRole.IdString = "AR504711-099";
+            appRole.AppServers =
+            [
+                new() { Content = new() { Id = 958, Name = "NewDup", Ip = "10.9.9.1/32", IpEnd = "10.9.9.1/32" } },
+                new() { Content = new() { Id = 959, Name = "NewDup", Ip = "10.9.9.2/32", IpEnd = "10.9.9.2/32" } }
+            ];
+            List<ModellingConnection> connections = [connection];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(stdRecogOpt), Application, DefaultInit.DoNothing);
+
+            List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(connections);
+
+            WfReqTask? createTask = taskList.FirstOrDefault(t => t.Title == "New AppRole: AR504711-099");
+            Assert.That(createTask, Is.Not.Null);
+            ClassicAssert.AreEqual(2, createTask!.Elements.Count);
+            ClassicAssert.AreEqual("NewDup", createTask.Elements[0].Name);
+            ClassicAssert.AreEqual(RequestAction.create.ToString(), createTask.Elements[0].RequestAction);
+            ClassicAssert.AreEqual("NewDup_10.9.9.2", createTask.Elements[1].Name);
+            ClassicAssert.AreEqual("10.9.9.2/32", createTask.Elements[1].IpString);
+            ClassicAssert.AreEqual(RequestAction.create.ToString(), createTask.Elements[1].RequestAction);
+        }
+
+        [Test]
+        public async Task TestAnalyseRules_IpSuffixedNameCountsAsSameNameIfNamesRegarded()
+        {
+            ModellingConnection connection = CreateConnectionWithChangedMemberIp();
+            ModellingAppRole appRole = connection.SourceAppRoles[0].Content;
+            appRole.AppServers =
+            [
+                new() { Content = new() { Id = 954, Name = "AppServerUnchanged", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" } },
+                new() { Content = new() { Id = 955, Name = "AppServerOld_1.0.0.0", Ip = "1.0.0.0/32", IpEnd = "1.0.0.0/32" } }
+            ];
+            List<ModellingConnection> connections = [connection];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(nameAndIpRecogOpt), Application, DefaultInit.DoNothing);
+
+            ModellingVarianceResult result = await varianceAnalysis.AnalyseRulesVsModelledConnections(connections, new());
+
+            ClassicAssert.AreEqual(0, result.DifferingAppRoles[1].Count);
+            ClassicAssert.AreEqual(1, result.AppRoleStats.AppRolesOk);
+        }
+
+        [Test]
+        public async Task TestAnalyseRules_DifferingNameIsIgnoredIfOnlyIpRegarded()
+        {
+            ModellingConnection connection = CreateConnectionWithChangedMemberIp();
+            ModellingAppRole appRole = connection.SourceAppRoles[0].Content;
+            appRole.AppServers =
+            [
+                new() { Content = new() { Id = 956, Name = "RenamedServer", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" } },
+                new() { Content = new() { Id = 957, Name = "AppServerOld", Ip = "1.0.0.0/32", IpEnd = "1.0.0.0/32" } }
+            ];
+            List<ModellingConnection> connections = [connection];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(stdRecogOpt), Application, DefaultInit.DoNothing);
+
+            ModellingVarianceResult ipOnlyResult = await varianceAnalysis.AnalyseRulesVsModelledConnections(connections, new());
+            ModellingVarianceAnalysis nameAndIpAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(nameAndIpRecogOpt), Application, DefaultInit.DoNothing);
+            ModellingVarianceResult nameAndIpResult = await nameAndIpAnalysis.AnalyseRulesVsModelledConnections(connections, new());
+
+            ClassicAssert.AreEqual(0, ipOnlyResult.DifferingAppRoles[1].Count);
+            ClassicAssert.AreEqual(1, nameAndIpResult.DifferingAppRoles[1].Count);
+        }
+
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_UnchangedMembersKeepExistingName()
+        {
+            ModellingConnection connection = CreateConnectionWithChangedMemberIp();
+            ModellingAppRole appRole = connection.SourceAppRoles[0].Content;
+            // RenamedServer matches the existing member AppServerUnchanged by ip, NewServer forces an update of the group
+            appRole.AppServers =
+            [
+                new() { Content = new() { Id = 960, Name = "RenamedServer", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" } },
+                new() { Content = new() { Id = 961, Name = "AppServerOld", Ip = "1.0.0.0/32", IpEnd = "1.0.0.0/32" } },
+                new() { Content = new() { Id = 962, Name = "NewServer", Ip = "10.9.9.9/32", IpEnd = "10.9.9.9/32" } }
+            ];
+            List<ModellingConnection> connections = [connection];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(stdRecogOpt), Application, DefaultInit.DoNothing);
+
+            List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(connections);
+
+            WfReqTask? addTask = taskList.FirstOrDefault(t => t.Title == "Update AppRole: AR504711-001: Add Members");
+            Assert.That(addTask, Is.Not.Null);
+            List<WfReqElement> unchangedMembers = [.. addTask!.Elements.Where(e => e.RequestAction == RequestAction.unchanged.ToString())];
+            ClassicAssert.AreEqual(2, unchangedMembers.Count);
+            ClassicAssert.AreEqual("AppServerUnchanged", unchangedMembers[0].Name);
+            ClassicAssert.AreEqual("1.2.3.4", unchangedMembers[0].IpString);
+            ClassicAssert.AreEqual("AppServerOld", unchangedMembers[1].Name);
+            ClassicAssert.AreEqual(0, taskList.SelectMany(t => t.Elements).Count(e => e.Name == "RenamedServer"));
+            ClassicAssert.AreEqual(0, taskList.Count(t => t.Title == "Update AppRole: AR504711-001: Remove Members"));
+        }
+
+        [Test]
+        public void TestIsSameGroupMember_ExistingIpSuffixedNameMatchesModelledName()
+        {
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(nameAndIpRecogOpt), Application, DefaultInit.DoNothing);
+            // state after a replacement: the firewall object got the ip suffixed name, the modelled app server keeps its name
+            ModellingAppServer existingReplacement = new() { Name = "AppServerX_1.2.3.5", Ip = "1.2.3.5/32", IpEnd = "1.2.3.5/32" };
+            ModellingAppServer existingOld = new() { Name = "AppServerX", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" };
+            ModellingAppServer otherSuffix = new() { Name = "AppServerX_1.2.3.6", Ip = "1.2.3.5/32", IpEnd = "1.2.3.5/32" };
+            ModellingAppServer modelled = new() { Name = "AppServerX", Ip = "1.2.3.5/32", IpEnd = "1.2.3.5/32" };
+
+            ClassicAssert.IsTrue(InvokeIsSameGroupMember(varianceAnalysis, existingReplacement, modelled));
+            ClassicAssert.IsTrue(InvokeIsSameGroupMember(varianceAnalysis, modelled, existingReplacement));
+            ClassicAssert.IsFalse(InvokeIsSameGroupMember(varianceAnalysis, existingOld, modelled));
+            ClassicAssert.IsFalse(InvokeIsSameGroupMember(varianceAnalysis, otherSuffix, modelled));
+        }
+
+        private static bool InvokeIsSameGroupMember(ModellingVarianceAnalysis varianceAnalysis, ModellingAppServer appServer1, ModellingAppServer appServer2)
+        {
+            MethodInfo method = typeof(ModellingVarianceAnalysis).GetMethod("IsSameGroupMember", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            object[] arguments = [appServer1, appServer2];
+            return (bool)method.Invoke(varianceAnalysis, arguments)!;
+        }
+
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_IgnoresGroupMemberIpIfNotRegarded()
+        {
+            List<ModellingConnection> connections = [CreateConnectionWithChangedMemberIp()];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(noIpRecogOpt), Application, DefaultInit.DoNothing);
+
+            List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(connections);
+
+            ClassicAssert.AreEqual(0, taskList.Count(t => t.Title.StartsWith("Update AppRole: AR504711-001")));
+        }
+
+        private async Task<ModellingVarianceResult> AnalyseAppRoleWithChangedMemberIp(string recognitionOption)
+        {
+            List<ModellingConnection> connections = [CreateConnectionWithChangedMemberIp()];
+            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, CreateUserConfigForMemberIp(recognitionOption), Application, DefaultInit.DoNothing);
+            return await varianceAnalysis.AnalyseRulesVsModelledConnections(connections, new());
+        }
+
+        private static SimulatedUserConfig CreateUserConfigForMemberIp(string recognitionOption)
+        {
+            return new()
+            {
+                ModNamingConvention = userConfig.ModNamingConvention,
+                CreateAppZones = false,
+                RuleRecognitionOption = recognitionOption,
+                ModSpecUserAreas = userConfig.ModSpecUserAreas,
+                ModRolloutNatHeuristic = false
+            };
+        }
+
+        /// <summary>
+        /// Same members as the production group AR504711-001, but AppServerUnchanged has a different ip
+        /// and AppServerOld uses another notation of the same ip.
+        /// </summary>
+        private static ModellingConnection CreateConnectionWithChangedMemberIp()
+        {
+            ModellingAppRole appRole = new()
+            {
+                Id = 950,
+                Name = "AppRoleIpChanged",
+                IdString = "AR504711-001",
+                AppServers =
+                [
+                    new() { Content = new() { Id = 951, Name = "AppServerUnchanged", Ip = "1.2.3.5/32", IpEnd = "1.2.3.5/32" } },
+                    new() { Content = new() { Id = 952, Name = "AppServerOld", Ip = "1.0.0.0/32", IpEnd = "1.0.0.0/32" } }
+                ]
+            };
+            return new()
+            {
+                Id = 950,
+                Name = "ConnIpChanged",
+                SourceAppRoles = [new() { Content = appRole }],
+                DestinationAppServers = [new() { Content = AS3 }],
+                Services = [new() { Content = new() { Id = 950, Name = "Service950", Port = 950, ProtoId = 6 } }]
+            };
+        }
+
+        [Test]
         public async Task TestAnalyseRulesSpecialUserObjects()
         {
             List<ModellingConnection> Connections = [Connection4];
@@ -781,7 +1040,8 @@ namespace FWO.Test
             ClassicAssert.IsTrue(result.RuleDifferences[0].ImplementedRules[0].Froms[0].Object.IsSurplus);
             ClassicAssert.AreEqual(1, result.RuleDifferences[0].ImplementedRules[0].Tos.Length);
             ClassicAssert.AreEqual("AR504711-001", result.RuleDifferences[0].ImplementedRules[0].Tos[0].Object.Name);
-            ClassicAssert.IsFalse(result.RuleDifferences[0].ImplementedRules[0].Tos[0].Object.IsSurplus);
+            // groups are resolved: the group holds the surplus member AppServerOld, so the group is marked
+            ClassicAssert.IsTrue(result.RuleDifferences[0].ImplementedRules[0].Tos[0].Object.IsSurplus);
             ClassicAssert.AreEqual(1, result.RuleDifferences[0].ImplementedRules[0].Services.Length);
             ClassicAssert.AreEqual("Service1", result.RuleDifferences[0].ImplementedRules[0].Services[0].Content.Name);
             ClassicAssert.IsFalse(result.RuleDifferences[0].ImplementedRules[0].Services[0].Content.IsSurplus);
@@ -1162,7 +1422,7 @@ namespace FWO.Test
         {
             List<ModellingConnection> Connections = [new(Connection1), new(Connection2), new(Connection3), new(Connection4), new(Connection5)];
             ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
-            await varianceAnalysis.AnalyseConnsForStatusAsync(Connections);
+            await varianceAnalysis.AnalyseConnsForStatusAsync(Connections, 0);
 
             ClassicAssert.IsTrue(Connections[0].Props?.ContainsKey(ConState.VarianceChecked.ToString()));
             ClassicAssert.IsTrue(Connections[0].Props?.ContainsKey(ConState.VarianceFound.ToString()));

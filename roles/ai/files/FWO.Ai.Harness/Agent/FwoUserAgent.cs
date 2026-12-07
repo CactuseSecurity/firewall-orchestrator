@@ -11,7 +11,8 @@ namespace FWO.Ai.Harness.Agent;
 
 /// <summary>
 /// Agent of one FWO user for one request, created by <see cref="FwoAgentFactory.CreateUserAgent"/>. Each run
-/// connects to the MCP server with the user's JWT, gets the instructions from it, offers the model the tools this user
+/// connects to the MCP server with the user's JWT, gets the instructions from it (naming the language of the user, see
+/// <see cref="UiLanguage"/>), offers the model the tools this user
 /// may call for this run only, and closes the connection when the run ends. The harness is stateless: a run takes the
 /// conversation the client sends (see <see cref="TurnInput"/>), compacts its history once it exceeds the context
 /// window, and ends with the conversation for the next run (see <see cref="ConversationSnapshot"/>). A tool not marked read-only
@@ -27,6 +28,12 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// (FWO.Ai.Mcp, AgentPrompts.kAgentInstructionsPromptName), keep both in step.
     /// </summary>
     internal const string kInstructionsPromptName = "fwo_agent_instructions";
+
+    /// <summary>
+    /// Argument of the instructions prompt naming the language the user has chosen in the UI (see <see cref="UiLanguage"/>).
+    /// The MCP server takes it by this name (FWO.Ai.Mcp, AgentPrompts.kLanguageArgumentName), keep both in step.
+    /// </summary>
+    internal const string kInstructionsLanguageArgument = "language";
 
     private static readonly List<AgentResponseUpdate> kNoResponseUpdates = [];
 
@@ -138,7 +145,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             turn.RunMessages.AddRange(newMessages);
             List<AITool> tools = await GetToolsAsync(turn.McpConnection, feature, turn.ToolCallSlots, preparationToken);
             List<ChatMessage> instructionMessages = await turn.McpConnection.GetPromptMessagesAsync(kInstructionsPromptName,
-                cancellationToken: preparationToken);
+                GetInstructionsArguments(turnInput), preparationToken);
             turn.RunOptions = CreateRunOptions(tools, JoinInstructions(instructionMessages));
             return turn;
         }
@@ -309,6 +316,14 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             logger.LogError(exception, "A run of the FWO agent failed.");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Returns the arguments of the instructions prompt: the language of the user if the run names one, else none.
+    /// </summary>
+    internal static Dictionary<string, object?>? GetInstructionsArguments(TurnInput turnInput)
+    {
+        return turnInput.Language == null ? null : new Dictionary<string, object?> { [kInstructionsLanguageArgument] = turnInput.Language };
     }
 
     /// <summary>

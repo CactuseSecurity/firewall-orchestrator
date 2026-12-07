@@ -167,7 +167,41 @@
       assert:
         that:
           - "'get_current_user' in ai_mcp_test_tools_list.content"
+          - "'list_help_pages' in ai_mcp_test_tools_list.content"
+          - "'get_help_page' in ai_mcp_test_tools_list.content"
         fail_msg: "unexpected tools/list response for the admin: {{ ai_mcp_test_tools_list.content }}"
+
+    # the help pages are embedded when the installer builds the server, their texts come from the api
+    # with the jwt of the caller
+    - name: read a page of the online help through the ai mcp server as admin
+      ansible.builtin.uri:
+        url: "{{ ai_mcp_native_mcp_uri }}"
+        method: POST
+        status_code: 200
+        headers:
+          Accept: "application/json, text/event-stream"
+          Authorization: "Bearer {{ ai_mcp_test_admin_token_pair.json.AccessToken }}"
+        body:
+          jsonrpc: "2.0"
+          id: 2
+          method: tools/call
+          params:
+            name: get_help_page
+            arguments:
+              path: reporting/filter
+              language: English
+        body_format: json
+        return_content: true
+      register: ai_mcp_test_help_page
+      changed_when: false
+
+    - name: the help page must hold its texts read from the api
+      assert:
+        that:
+          - "'### Filter Syntax' in ai_mcp_test_help_page.content"
+          - "'All filtering is case insensitive.' in ai_mcp_test_help_page.content"
+          - "'\"isError\":true' not in ai_mcp_test_help_page.content"
+        fail_msg: "unexpected get_help_page response for the admin: {{ ai_mcp_test_help_page.content }}"
 
     - name: list the tools the ai mcp server offers to the admin through apache
       ansible.builtin.uri:

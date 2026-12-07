@@ -21,8 +21,9 @@ namespace FWO.Ai.Harness.Agent;
 /// ends with the history of that turn, not with new input. The history (everything before the new input) and the new
 /// input are kept apart, so that only the history is compacted. Of the forwarded properties of an AG-UI input, the turn
 /// also takes the page of the FWO UI the user is on and appends a note naming it to a new user message (see
-/// <see cref="UiPage"/>); a turn naming a prompt or answering approval requests gets no note. The AG-UI state and context
-/// are ignored.
+/// <see cref="UiPage"/>); a turn naming a prompt or answering approval requests gets no note. It also takes the language
+/// the user has chosen in the UI (see <see cref="UiLanguage"/>), which the instructions of the agent name. The AG-UI
+/// state and context are ignored.
 /// </summary>
 internal sealed class TurnInput
 {
@@ -32,12 +33,13 @@ internal sealed class TurnInput
     /// <summary>
     /// Creates the input from its parts, see <see cref="Read"/>.
     /// </summary>
-    private TurnInput(List<ChatMessage> history, List<ChatMessage> newInput, PromptRequest? prompt, string? page)
+    private TurnInput(List<ChatMessage> history, List<ChatMessage> newInput, PromptRequest? prompt, string? page, string? language)
     {
         History = history;
         this.newInput = newInput;
         this.prompt = prompt;
         Page = page;
+        Language = language;
     }
 
     /// <summary>
@@ -64,6 +66,12 @@ internal sealed class TurnInput
     internal string? Page { get; }
 
     /// <summary>
+    /// Language the user has chosen in the FWO UI, which the run names in its forwarded properties; null if it names
+    /// none. See <see cref="UiLanguage"/>.
+    /// </summary>
+    internal string? Language { get; }
+
+    /// <summary>
     /// Whether the run names a prompt and sends no messages besides it (no conversation so far and no approval
     /// messages), so that the prompt starts a new conversation.
     /// </summary>
@@ -77,7 +85,7 @@ internal sealed class TurnInput
     /// <param name="messages">Messages of the run: the conversation of the client</param>
     /// <param name="options">Run options; for an AG-UI run they carry the AG-UI input</param>
     /// <exception cref="ArgumentException">The run has no new input, more than one kind of new input, a malformed
-    /// prompt or a malformed page.</exception>
+    /// prompt, a malformed page or a malformed language.</exception>
     /// <exception cref="NotSupportedException">The AG-UI input declares client tools.</exception>
     internal static TurnInput Read(IEnumerable<ChatMessage> messages, AgentRunOptions? options)
     {
@@ -94,15 +102,16 @@ internal sealed class TurnInput
         List<ChatMessage> approvals = filteredMessages.Where(ConversationFilter.HoldsApprovalsOnly).ToList();
         PromptRequest? prompt = PromptRequest.FromForwardedProperties(aguiInput?.ForwardedProperties);
         string? page = UiPage.FromForwardedProperties(aguiInput?.ForwardedProperties);
+        string? language = UiLanguage.FromForwardedProperties(aguiInput?.ForwardedProperties);
         bool answersApprovals = approvals.Any(message => message.Contents.OfType<ToolApprovalResponseContent>().Any());
         ValidateNewInput(history, prompt, answersApprovals);
         if (answersApprovals || prompt != null)
         {
-            return new TurnInput(history, approvals, prompt, page);
+            return new TurnInput(history, approvals, prompt, page, language);
         }
         List<ChatMessage> newText = [UiPage.AddToMessage(history[^1], page)];
         history.RemoveAt(history.Count - 1);
-        return new TurnInput(history, newText, prompt, page);
+        return new TurnInput(history, newText, prompt, page, language);
     }
 
     /// <summary>

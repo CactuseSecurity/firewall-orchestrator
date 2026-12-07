@@ -21,6 +21,8 @@ namespace FWO.Ai.Tests;
 internal static class HarnessTestSetup
 {
     internal const string kCurrentUserTool = "get_current_user";
+    internal const string kListHelpPagesTool = "list_help_pages";
+    internal const string kGetHelpPageTool = "get_help_page";
     internal const string kRoleRestrictedTool = McpTestRoleRestrictedTools.kRoleRestrictedTool;
     internal const string kAccessRequestPrompt = "check_access_request_reason";
     internal const string kConnectionPrompt = "check_connection_reason";

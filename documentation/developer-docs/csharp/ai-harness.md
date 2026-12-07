@@ -45,6 +45,8 @@ See [Deployment](#deployment) for how the installer deploys it.
   The FWO client creates a new one per run (`AgentConversation.CreateRunId`).
 - **Client tools** (`tools` of the input) are not supported; such a run fails with `RUN_ERROR`.
 - **Page**: `forwardedProps.page` names the page of the FWO UI the user is on, see [UI page](#ui-page).
+- **Language**: `forwardedProps.language` names the language the user has chosen in the FWO UI, see
+  [UI language](#ui-language).
 - **Errors** reach the client as `RUN_ERROR` without details; the harness logs them. The code of the `RUN_ERROR` is
   `StreamingError` of the SDK, except for a run that failed for a reason the client can explain to its user: then it is
   the code of that reason (`AiRunErrorCodes` in FWO.Data, set by `RunErrorCode`), so far only `ProviderAnswerInvalid`, see
@@ -156,6 +158,24 @@ KV cache of Ollama) usable when the user changes the page. Only a string of at m
 (`UiPage.kMaxPageLength`) of ASCII letters, digits, `/`, `-`, `_` and `.` is accepted, so that a client cannot place
 text of its own in the note; any other value fails the run with `RUN_ERROR` before it reaches the AI provider. A run
 naming an MCP prompt or answering tool approvals has no new user message, so the page it names gets no note.
+
+### UI language
+
+A run can also name the language the user has chosen in the FWO UI, as the UI names it (e.g. `English`, `German`); the
+AI chat of the UI sends it with every run:
+
+```json
+"forwardedProps": { "page": "report/generation", "language": "German" }
+```
+
+The harness (`UiLanguage`) passes it as argument `language` to the MCP prompt holding the instructions of the agent
+(`fwo_agent_instructions`, see [AI MCP server](ai-mcp.md#prompts)), which then tells the model to answer in this
+language unless the user writes in another one, and to read the online help (`get_help_page`) in it. Only a language
+name of letters, spaces and hyphens starting with a letter, of at most 32 characters (`UiLanguage.kMaxLanguageLength`),
+is accepted, so that a client cannot place text of its own in the instructions; any other value fails the run with
+`RUN_ERROR` before it reaches the AI provider. The language changes the instructions only when the user changes the
+language, so the prompt cache of the provider stays usable during a conversation. A run naming no language gets the
+instructions without one.
 
 ### AI functions
 
@@ -576,8 +596,9 @@ The JWT public key is read from the FWO config file (`ConfigFile.JwtPublicKey`),
   including the tool results, i.e. firewall data the user may read.
 - The AG-UI input of a client never reaches the AI provider unfiltered: the agent passes only the kept conversation, the
   new input and the user's tools on, never system or developer messages or options of the client. Of the forwarded
-  properties, only the [page of the UI](#ui-page) reaches the model, as a short path of letters, digits and `/-_.` in a
-  note worded by the harness on the user's own message, never in the instructions.
+  properties, only the [page of the UI](#ui-page) and the [language of the UI](#ui-language) reach the model: the page
+  as a short path of letters, digits and `/-_.` in a note worded by the harness on the user's own message, the language
+  as a short language name of letters, spaces and hyphens in the instructions worded by the MCP server.
 - A JWT, an API key, an OAuth client secret or an access token is only sent over https, or over http to a loopback
   address.
 - The API key or the OAuth client secret is stored encrypted in the credential store and never in the environment of
@@ -623,7 +644,8 @@ test server, with a scripted chat client instead of a real AI provider, both dir
 AG-UI endpoint on a second test server (`HarnessServerTest`). `HarnessTurnInputTest`, `HarnessConversationFilterTest`
 and `HarnessConversationSnapshotTest` test what a run takes from the conversation, what it sends to the provider and
 what it returns; `HarnessUiPageTest` tests which pages are accepted and that the note on the user message stays in the
-conversation while the instructions do not change.
+conversation while the instructions do not change. `HarnessUiLanguageTest` tests which languages are accepted and that
+the instructions of the MCP server name the language of the run.
 `HarnessAgentFeatureGateTest` tests the switches and roles of the AI functions, and that a reason check takes
 no conversation and is offered no tools, in the agent and through the AG-UI endpoint. A strict mode of the scripted chat client rejects requests the way
 the providers do (`ProviderHistoryRules`).

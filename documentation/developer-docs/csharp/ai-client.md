@@ -42,8 +42,10 @@ token provider at the start of every run and sends the token it returns, so that
   a thread, the thread only groups the runs of a conversation.
 - `AgentConversation.CreateRunOptions(threadId, runId)` sends the run with a run id of the caller
   (`AgentConversation.CreateRunId`), which the caller needs to stop it; otherwise the AG-UI chat client creates one.
-  `CreateRunOptions(threadId, runId, uiPage)` also names the page of the UI the user is on in `forwardedProps.page`
-  (see [UI page](ai-harness.md#ui-page)); `AgentUiPage.IsValid` tells whether a path can be sent, an invalid one throws.
+  `CreateRunOptions(threadId, runId, uiPage, uiLanguage)` also names the page of the UI the user is on in
+  `forwardedProps.page` (see [UI page](ai-harness.md#ui-page)) and the language the user has chosen in
+  `forwardedProps.language` (see [UI language](ai-harness.md#ui-language)); `AgentUiPage.IsValid` and
+  `AgentUiLanguage.IsValid` tell whether a path or a language can be sent, an invalid one throws.
 - `AgentPromptRequest.ToChatOptions(threadId)` sends an MCP prompt as the user's turn: the prompt in
   `forwardedProps.prompt` (`{ "name": ..., "arguments": { ... } }`, see [MCP prompts](ai-harness.md#mcp-prompts)),
   with the conversation so far and no new user message. The options are for one run only.
@@ -264,7 +266,10 @@ lower case and without query and fragment (`NavigationPathHelper.GetBaseRelative
 harness appends a note naming the page to the new user message (see [UI page](ai-harness.md#ui-page)), so the user can
 ask about "this page". The note comes back in the snapshot and is sent again with the conversation, so the model also
 knows the page of each earlier message; the panel shows the user's own text only. A path the harness would refuse (see
-`AgentUiPage.IsValid`), e.g. of an address the user typed with other characters, is not sent.
+`AgentUiPage.IsValid`), e.g. of an address the user typed with other characters, is not sent. Every run also names the
+language the user has chosen in the UI (`AiChatSession.GetCurrentLanguage`, `UserConfig.GetUserLanguage`), so that the
+model answers in it and reads the online help in it (see [UI language](ai-harness.md#ui-language)); a language the
+harness would refuse (see `AgentUiLanguage.IsValid`) is not sent.
 
 "Cancel" stops the run at the harness (`AiChatSession.Cancel`, see [Stopping a run](#stopping-a-run)): each run is
 sent with a run id of its own, and the first "Cancel" sends the stop request for it. The run then ends as stopped
@@ -307,10 +312,10 @@ reached through the Apache of the middleware at `https://<middleware host>:8888/
     size limit.
   - `AgUiStopRequestTest`: the stop request (endpoint, token, body), a run not going on, the mapping of refusals,
     connection failures, the timeout and the cancellation by the caller.
-  - `AgentConversationTest`, `AgentUiPageTest`, `ConnectionReasonCheckTest`, `ReasonVerdictParserTest`,
+  - `AgentConversationTest`, `AgentUiPageTest`, `AgentUiLanguageTest`, `ConnectionReasonCheckTest`, `ReasonVerdictParserTest`,
     `AgUiBoundedReadStreamTest` and `AgUiRunIdleTimeoutTest`.
   - the AI chat of the UI, with a scripted chat client (`AiChatTestDoubles`): `UiAiChatSessionTest` (conversation and
-    thread across runs, the page sent with each run, approvals, failures, cancelling with and without the stop of the
+    thread across runs, the page and the language sent with each run, approvals, failures, cancelling with and without the stop of the
     harness, new chat, change of the user), `UiAiChatRunTest`,
     `UiAiChatDisplayTest`, and the components in `UiAiChatPanelTest` (including the output encoding),
     `UiAiChatNavButtonTest` and `UiAiChatFooterOffsetTest`.

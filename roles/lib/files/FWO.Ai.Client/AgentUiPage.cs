@@ -1,7 +1,3 @@
-using AGUI.Abstractions;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-
 namespace FWO.Ai.Client;
 
 /// <summary>
@@ -30,22 +26,6 @@ public static class AgentUiPage
     public static bool IsValid(string? page)
     {
         return page != null && page.Length <= kMaxPageLength && page.All(IsPageCharacter);
-    }
-
-    /// <summary>
-    /// Returns the forwarded properties naming the page: <c>{ "page": ... }</c>.
-    /// </summary>
-    /// <param name="page">Path of the page, see <see cref="IsValid"/></param>
-    /// <exception cref="ArgumentException">The page path is not valid.</exception>
-    internal static JsonElement CreateForwardedProperties(string page)
-    {
-        if (!IsValid(page))
-        {
-            throw new ArgumentException($"The page must be a path of at most {kMaxPageLength} characters of letters, digits, \"/\", \"-\", \"_\" and \".\".",
-                nameof(page));
-        }
-        JsonObject forwardedProperties = new() { [kPageProperty] = page };
-        return JsonSerializer.SerializeToElement(forwardedProperties, AGUIJsonSerializerContext.Default.JsonObject);
     }
 
     /// <summary>

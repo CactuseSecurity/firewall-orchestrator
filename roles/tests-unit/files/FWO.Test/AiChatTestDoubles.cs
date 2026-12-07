@@ -130,6 +130,9 @@ internal sealed class AiChatTestSession : IDisposable
     /// <summary>The page the user is on when the session starts.</summary>
     internal const string kStartPage = "report/generation";
 
+    /// <summary>The language the user has chosen.</summary>
+    internal const string kLanguage = "German";
+
     /// <summary>
     /// Creates the session on <see cref="kStartPage"/>; every run is answered by <see cref="ChatClient"/> as it is when
     /// the run starts.
@@ -155,11 +158,16 @@ internal sealed class AiChatTestSession : IDisposable
         IAccessTokenSource accessTokenSource = Substitute.For<IAccessTokenSource>();
         accessTokenSource.GetAccessToken().Returns(kAccessToken);
         Authentication = new AiChatAuthenticationStateProvider(kUserDn);
-        Session = new AiChatSession(Factory, accessTokenSource, Authentication, navigation);
+        UserConfig = new SimulatedUserConfig();
+        UserConfig.User.Language = kLanguage;
+        Session = new AiChatSession(Factory, accessTokenSource, Authentication, navigation, UserConfig);
     }
 
     /// <summary>Navigation of the session, telling the page the user is on.</summary>
     internal AiChatNavigationManager Navigation { get; }
+
+    /// <summary>Configuration of the user of the session, telling the language the user has chosen.</summary>
+    internal UserConfig UserConfig { get; }
 
     /// <summary>Answers the runs; may be replaced between runs.</summary>
     internal ScriptedChatClient ChatClient { get; set; }
@@ -183,6 +191,7 @@ internal sealed class AiChatTestSession : IDisposable
     public void Dispose()
     {
         Session.Dispose();
+        UserConfig.Dispose();
     }
 }
 
@@ -227,12 +236,30 @@ internal static class AiChatTestUpdates
     /// </summary>
     internal static string? GetPage(ChatOptions? options)
     {
+        return GetForwardedProperty(options, "page");
+    }
+
+    /// <summary>
+    /// Returns the language the chat options of a run name in the forwarded properties (<c>forwardedProps.language</c>),
+    /// see <see cref="AgentConversation.CreateRunOptions"/>; null if they name none.
+    /// </summary>
+    internal static string? GetLanguage(ChatOptions? options)
+    {
+        return GetForwardedProperty(options, "language");
+    }
+
+    /// <summary>
+    /// Returns the string property with the given name of the forwarded properties the chat options of a run name; null
+    /// if they name none.
+    /// </summary>
+    private static string? GetForwardedProperty(ChatOptions? options, string propertyName)
+    {
         JsonElement? forwardedProperties = (options?.RawRepresentationFactory?.Invoke(null!) as RunAgentInput)?.ForwardedProperties;
-        if (forwardedProperties is not { ValueKind: JsonValueKind.Object } properties || !properties.TryGetProperty("page", out JsonElement page))
+        if (forwardedProperties is not { ValueKind: JsonValueKind.Object } properties || !properties.TryGetProperty(propertyName, out JsonElement property))
         {
             return null;
         }
-        return page.GetString();
+        return property.GetString();
     }
 
     /// <summary>

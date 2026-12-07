@@ -34,6 +34,14 @@ namespace FWO.Test
             Assert.That(ImportQueries.rollbackImportDataFields, Does.Contain("_in: $importIds"));
         }
 
+        [Test]
+        public void RollbackImportDataFragment_RemovesLabelChangeEventsOfTheImports()
+        {
+            // a failed import keeps its import_control row, so its label history is not removed by cascade
+            Assert.That(ImportQueries.rollbackImportDataFields,
+                Does.Contain("delete_labelling_label_change_event(where: {import_control_id: {_in: $importIds}})"));
+        }
+
         private static int CountOccurrences(string text, string value)
         {
             int count = 0;

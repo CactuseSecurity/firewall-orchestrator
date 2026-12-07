@@ -4985,6 +4985,19 @@
                   },
                   "comment": ""
                 }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "importer",
+                  "permission": {
+                    "filter": {
+                      "import_control_id": {
+                        "_is_null": false
+                      }
+                    }
+                  },
+                  "comment": ""
+                }
               ]
             },
             {

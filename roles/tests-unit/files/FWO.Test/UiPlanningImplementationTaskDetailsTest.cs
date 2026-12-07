@@ -55,6 +55,41 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
         });
     }
 
+    [TestCase(WfTaskType.access, true, true)]
+    [TestCase(WfTaskType.rule_delete, true, true)]
+    [TestCase(WfTaskType.access, false, false)]
+    [TestCase(WfTaskType.generic, true, false)]
+    public async Task PlanningImplementationTaskDetails_ShowsTheOwnerOfRuleTasks(WfTaskType taskType, bool showOwner, bool expected)
+    {
+        WfReqTask requestTask = new()
+        {
+            Id = 11,
+            TaskType = taskType.ToString(),
+            Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 3, Name = "Owner A", ExtAppId = "APP-1" } }]
+        };
+        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType.ToString() };
+        SimulatedUserConfig userConfig = new()
+        {
+            ReqTicketFieldVisibility = new TicketFieldVisibilityConfig
+            {
+                AccessTask = new AccessTaskFieldVisibilityConfig { ShowOwner = showOwner }
+            }.ToConfigValue()
+        };
+
+        await using BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddSingleton<UserConfig>(userConfig);
+        context.Services.AddSingleton<DomEventService>();
+        context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, new WfHandler { ActTicket = new WfTicket() })
+            .Add(parameter => parameter.CreationMode, true));
+
+        Assert.That(cut.Markup.Contains("Owner A (APP-1)"), Is.EqualTo(expected));
+    }
+
     [Test]
     public static void RulePositionDisplayHelper_FormatsKnownRulePositions()
     {
@@ -82,6 +117,46 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
         {
             Assert.That(below, Is.EqualTo("Behind rule rule-42"));
             Assert.That(top, Is.EqualTo("At beginning of layer layer-1"));
+        });
+    }
+
+    [Test]
+    public static void RulePositionDisplayHelper_FormatsSectionPositions()
+    {
+        PositioningUserConfig userConfig = new();
+        string top = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Top,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                "App Section"),
+            userConfig);
+        string bottom = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Bottom,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                "App Section"),
+            userConfig);
+        string unnamed = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Bottom,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                ""),
+            userConfig);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top, Is.EqualTo("At beginning of section \"App Section\" in layer layer-1"));
+            Assert.That(bottom, Is.EqualTo("At end of section \"App Section\" in layer layer-1"));
+            Assert.That(unnamed, Is.EqualTo("At end of section \"section-uid-1\" in layer layer-1"));
         });
     }
 
@@ -514,6 +589,41 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
     }
 
     [Test]
+    public static async Task PlanningImplementationTaskDetails_ShowsTheNameOfADeletedGroupWithoutEditing()
+    {
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.group_delete.ToString(), StateId = 0 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            requestTask.TaskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        WfImplTask groupTask = new(requestTask, false)
+        {
+            Id = 21,
+            TaskNumber = 1,
+            TaskType = WfTaskType.group_delete.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "host-a", GroupName = "old-group", IpString = "10.0.0.1" }]
+        };
+        requestTask.ImplementationTasks = [groupTask];
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, requestTask.ImplementationTasks)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler));
+        AngleSharp.Dom.IElement nameValue = cut.FindAll("label")
+            .Single(label => label.TextContent.Trim() == context.Services.GetRequiredService<UserConfig>().GetText("name") + ":")
+            .ParentElement!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nameValue.TextContent, Does.Contain("old-group"));
+            Assert.That(nameValue.QuerySelectorAll("button"), Is.Empty);
+            Assert.That(cut.Markup, Does.Contain("host-a"));
+        });
+    }
+
+    [Test]
     public static async Task PlanningImplementationTaskDetails_SavesGroupAndTimeObjectNames()
     {
         WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.group_create.ToString() };
@@ -595,6 +705,8 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
                 "rule_position_at_start_of_layer" => "At beginning of layer {0}",
                 "rule_position_before_rule" => "Before rule {0}",
                 "rule_position_at_end_of_layer" => "At end of layer {0}",
+                "rule_position_at_start_of_section" => "At beginning of section \"{0}\" in layer {1}",
+                "rule_position_at_end_of_section" => "At end of section \"{0}\" in layer {1}",
                 _ => key
             };
         }

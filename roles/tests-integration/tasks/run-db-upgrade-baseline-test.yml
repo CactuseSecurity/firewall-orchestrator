@@ -1,0 +1,164 @@
+---
+# Repeats the first upgrade with tracking, which every installation from before 10.0.1 goes through. That needs an
+# empty history, so it runs in a database of its own named db_upgrade_history_test_db that holds only the installer
+# bookkeeping tables: the history of this installation, which may be a production one, is never touched.
+#
+# The integration tests run on production installations, whose database server may hold databases fworch does not
+# know of. So the test tags the database it creates with db_upgrade_history_test_db_tag and drops only that one, or a
+# database with the tag that an interrupted run left behind. A database of that name without the tag belongs to
+# someone else: the test leaves it untouched and is skipped.
+#
+# Expects db_upgrade_history_test_remote_dir from test-db-upgrade-history.yml. Sets db_upgrade_history_test_db_foreign
+# and registers db_upgrade_history_test_db_created, which the decoy test there checks.
+
+- name: Forget the baseline test database of an earlier run of this file
+  set_fact:
+    db_upgrade_history_test_db_created:
+      changed: false
+
+- name: Read the state of the baseline test database
+  include_tasks: read-db-upgrade-baseline-db-state.yml
+
+- name: Set whether the name of the baseline test database is taken by a database the test did not create
+  set_fact:
+    db_upgrade_history_test_db_foreign: >-
+      {{ db_upgrade_history_test_db_present | bool
+         and db_upgrade_history_test_db_found_tag != db_upgrade_history_test_db_tag }}
+
+- name: warn that the database upgrade baseline test is skipped
+  debug:
+    msg: >-
+      WARNING: the database server already holds a database {{ db_upgrade_history_test_db }} that the database upgrade
+      history test did not create, so the test left it untouched and skipped its first-upgrade-with-tracking part.
+      The installation itself is not affected. Rename that database to run the test again.
+  when:
+    - db_upgrade_history_test_db_foreign | bool
+    - not (db_upgrade_history_test_db_expect_foreign | default(false) | bool)
+
+- name: Record the baseline on the first upgrade with tracking
+  when: not (db_upgrade_history_test_db_foreign | bool)
+  block:
+    - name: Remove a baseline test database left behind by an interrupted test run
+      community.postgresql.postgresql_db:
+        name: "{{ db_upgrade_history_test_db }}"
+        state: absent
+      become: true
+      become_user: postgres
+      when: db_upgrade_history_test_db_present | bool
+
+    - name: Create the baseline test database
+      community.postgresql.postgresql_db:
+        name: "{{ db_upgrade_history_test_db }}"
+        state: present
+      register: db_upgrade_history_test_db_created
+      become: true
+      become_user: postgres
+
+    # Unchanged means another database of that name appeared since the state was read, which is neither touched nor
+    # dropped.
+    - name: Assert that the baseline test database was created by this run
+      assert:
+        that:
+          - db_upgrade_history_test_db_created is changed
+        fail_msg: >-
+          A database {{ db_upgrade_history_test_db }} appeared on the database server while the test ran. The test did
+          not create it, so it left it untouched.
+
+    - name: Tag the baseline test database as created by the test
+      community.postgresql.postgresql_query:
+        db: postgres
+        query: "COMMENT ON DATABASE {{ db_upgrade_history_test_db }} IS %(tag)s"
+        named_args:
+          tag: "{{ db_upgrade_history_test_db_tag }}"
+      become: true
+      become_user: postgres
+
+    # The database role removes its install directory at the end of every upgrade, so the creation script is copied
+    # from the role sources instead of read from there.
+    - name: Copy the installer bookkeeping table script to the database host
+      copy:
+        src: "{{ role_path }}/../database/files/sql/creation/fworch-create-tables-installer.sql"
+        dest: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
+        owner: "{{ fworch_user }}"
+        group: "{{ postgres_group }}"
+        # postgres user needs to read the sql file regardless of system umask
+        mode: "0640"
+      become: true
+
+    - name: Create the installer bookkeeping tables in the baseline test database
+      community.postgresql.postgresql_script:
+        db: "{{ db_upgrade_history_test_db }}"
+        path: "{{ db_upgrade_history_test_remote_dir.path }}/fworch-create-tables-installer.sql"
+      become: true
+      become_user: postgres
+
+    # An extra var fworch_db_name would override the task vars below and point the upgrade run at the database of
+    # this installation, so stop before it runs.
+    - name: Assert that the first upgrade with tracking will use the baseline test database
+      assert:
+        that:
+          - fworch_db_name == db_upgrade_history_test_db
+        fail_msg: >-
+          fworch_db_name is set to {{ fworch_db_name }}, probably as an extra var, so the test cannot use the baseline
+          test database {{ db_upgrade_history_test_db }}
+      vars:
+        fworch_db_name: "{{ db_upgrade_history_test_db }}"
+
+    - name: Run the first upgrade with tracking
+      include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+      vars:
+        fworch_db_name: "{{ db_upgrade_history_test_db }}"
+        db_upgrade_script_paths:
+          - "{{ db_upgrade_history_test_script }}"
+        db_upgrade_installed_version: "{{ product_version }}"
+        db_upgrade_target_version: "{{ product_version }}"
+        db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+        db_upgrade_run_missed: true
+
+    - name: Read the state after the first upgrade with tracking
+      community.postgresql.postgresql_query:
+        db: "{{ db_upgrade_history_test_db }}"
+        query: >-
+          SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
+            (SELECT count(*) FROM public.db_upgrade_history) AS history_rows,
+            (SELECT count(*) FROM public.db_upgrade_history
+             WHERE script_version = %(version)s AND source = 'baseline' AND product_version = %(product_version)s
+               AND script_hash = %(script_hash)s) AS baseline_rows,
+            (SELECT count(*) FROM public.installation_history) AS installation_rows,
+            (SELECT count(*) FROM public.installation_history
+             WHERE installation_mode = 'tracking_start' AND product_version = %(product_version)s)
+              AS tracking_start_rows
+        named_args:
+          marker: "public.{{ db_upgrade_history_test_marker }}"
+          version: "{{ db_upgrade_history_test_version }}"
+          product_version: "{{ product_version }}"
+          script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
+      register: db_upgrade_history_test_baseline
+      changed_when: false
+      become: true
+      become_user: postgres
+
+    - name: Assert that the older script was recorded as baseline, not run, and the tracking start was recorded
+      assert:
+        that:
+          - db_upgrade_plan.tracking_start | bool
+          - db_upgrade_plan.baseline == [db_upgrade_history_test_version]
+          - db_upgrade_plan.missed == []
+          - db_upgrade_plan.run == []
+          - not db_upgrade_history_test_baseline.query_result.0.marker_exists
+          - db_upgrade_history_test_baseline.query_result.0.history_rows | int == 1
+          - db_upgrade_history_test_baseline.query_result.0.baseline_rows | int == 1
+          - db_upgrade_history_test_baseline.query_result.0.installation_rows | int == 1
+          - db_upgrade_history_test_baseline.query_result.0.tracking_start_rows | int == 1
+        fail_msg: >-
+          The first upgrade with tracking did not record the baseline as expected: {{ db_upgrade_plan }},
+          {{ db_upgrade_history_test_baseline.query_result.0 }}
+
+  always:
+    - name: Remove the baseline test database
+      community.postgresql.postgresql_db:
+        name: "{{ db_upgrade_history_test_db }}"
+        state: absent
+      become: true
+      become_user: postgres
+      when: db_upgrade_history_test_db_created is changed

@@ -37,6 +37,6 @@
 
 - name: 
   include_tasks: upgrade_ldif_file.yml
-  loop: "{{ upgrade_files | sort }}"
+  loop: "{{ upgrade_files | community.general.version_sort }}"
   loop_control:
     loop_var: outer_item

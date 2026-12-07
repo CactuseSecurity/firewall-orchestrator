@@ -334,6 +334,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         string interfaceName = requestTask?.Title ?? connection.Name ?? globalConfig.GetText("interface");
         string interfaceUrl = $"{globalConfig.UiHostName}/{PageName.Modelling}/{owner.ExtAppId}/{connection.Id}";
         string requesterName = ticket?.Requester?.Name ?? ticket?.RequesterDn ?? "";
+        string requesterDisplayName = string.IsNullOrWhiteSpace(ticket?.RequesterDisplayName) ? requesterName : ticket.RequesterDisplayName;
         return new NotificationPlaceholderResolver.NotificationPlaceholderValues
         {
             Application = owner,
@@ -349,7 +350,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
             NewInterfaceLinkUrl = interfaceUrl,
             Reason = requestTask?.Reason ?? ticket?.Reason ?? connection.Reason ?? "",
             UserName = requesterName,
-            RequesterName = requesterName,
+            RequesterName = requesterDisplayName,
             RequestDate = ticket?.CreationDate.ToString("dd.MM.yyyy") ?? ""
         };
     }

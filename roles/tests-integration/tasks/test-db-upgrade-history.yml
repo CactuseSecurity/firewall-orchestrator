@@ -1,0 +1,425 @@
+---
+# Tests the bookkeeping of the database upgrade scripts (#5838).
+#
+# First checks what this installer run recorded, then drives roles/database/tasks/run-db-upgrade-scripts.yml itself
+# with a missed script: the synthetic files/database/db-upgrade-history/0.0.1.sql, which is older than every release,
+# never recorded, and only creates a marker table. A real old upgrade script is not used, as it would run against a
+# schema newer than the one it was written for. The same script then stands for a changed script (its recorded hash is
+# replaced by another one) and for a row recorded without hash. The marker table and the history row are removed again
+# in any case.
+#
+# Last, it repeats the first upgrade with tracking, which every installation from before 10.0.1 goes through. That needs
+# an empty history, so it runs in a database of its own with only the bookkeeping tables, which is dropped afterwards:
+# the integration tests also run on production installations, whose history must never be emptied, not even briefly.
+# For the same reason that test touches no database it did not create, see run-db-upgrade-baseline-test.yml.
+#
+# The task file takes db_upgrade_run_missed, not db_upgrade_run_missed_scripts, so that these runs keep their value
+# even when the installer was started with -e "db_upgrade_run_missed_scripts=...".
+
+- name: Set the database upgrade history test inputs
+  set_fact:
+    db_upgrade_history_test_version: "0.0.1"
+    db_upgrade_history_test_marker: "fwo_test_db_upgrade_marker"
+    db_upgrade_history_test_db: "fwo_test_db_upgrade_baseline"
+    db_upgrade_history_test_db_tag: "fworch integration test: database upgrade baseline"
+    db_upgrade_history_test_decoy_tag: "fworch integration test: database upgrade baseline decoy"
+    db_upgrade_history_test_script: "{{ role_path }}/files/database/db-upgrade-history/0.0.1.sql"
+    db_upgrade_history_test_scripts: >-
+      {{ query('fileglob', role_path + '/../database/files/upgrade/*.sql')
+         | fwo_db_upgrade_fresh_install_versions(product_version) }}
+
+- name: Read the recorded upgrade scripts and installer runs
+  community.postgresql.postgresql_query:
+    db: "{{ fworch_db_name }}"
+    query: >-
+      SELECT
+        (SELECT coalesce(array_agg(script_version), '{}') FROM public.db_upgrade_history) AS script_versions,
+        (SELECT coalesce(array_agg(script_version), '{}') FROM public.db_upgrade_history
+         WHERE script_hash IS NULL AND source <> 'skipped') AS without_hash,
+        (SELECT count(*) FROM public.installation_history
+         WHERE product_version = %(product_version)s AND installation_mode IN ('new', 'upgrade')) AS runs
+    named_args:
+      product_version: "{{ product_version }}"
+  register: db_upgrade_history_test_recorded
+  changed_when: false
+  become: true
+  become_user: postgres
+
+- name: Assert that this run recorded every upgrade script up to the installed version and itself
+  assert:
+    that:
+      - db_upgrade_history_test_scripts | difference(db_upgrade_history_test_recorded.query_result.0.script_versions) | length == 0
+      - db_upgrade_history_test_scripts | intersect(db_upgrade_history_test_recorded.query_result.0.without_hash) | length == 0
+      - db_upgrade_history_test_recorded.query_result.0.runs | int > 0
+    fail_msg: >-
+      Upgrade scripts without a row in db_upgrade_history:
+      {{ db_upgrade_history_test_scripts | difference(db_upgrade_history_test_recorded.query_result.0.script_versions) }};
+      recorded without hash:
+      {{ db_upgrade_history_test_scripts | intersect(db_upgrade_history_test_recorded.query_result.0.without_hash) }};
+      installer runs of {{ product_version }} in installation_history:
+      {{ db_upgrade_history_test_recorded.query_result.0.runs }}
+
+- name: Drive the upgrade script selection with a synthetic upgrade script
+  block:
+    - name: Create a directory on the database host for the synthetic upgrade script
+      tempfile:
+        state: directory
+        suffix: fwo-db-upgrade-test
+      register: db_upgrade_history_test_remote_dir
+      become: true
+
+    - name: Run a missed upgrade script with and without db_upgrade_run_missed
+      block:
+        - name: Run the upgrade without missed scripts, as in production
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: false
+
+        - name: Read the state after the production upgrade
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
+                (SELECT count(*) FROM public.db_upgrade_history WHERE script_version = %(version)s) AS rows
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+              version: "{{ db_upgrade_history_test_version }}"
+          register: db_upgrade_history_test_production
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that the missed script was only reported
+          assert:
+            that:
+              - db_upgrade_plan.missed_not_run == [db_upgrade_history_test_version]
+              - db_upgrade_plan.run == []
+              - not db_upgrade_history_test_production.query_result.0.marker_exists
+              - db_upgrade_history_test_production.query_result.0.rows | int == 0
+            fail_msg: "The missed script ran without db_upgrade_run_missed: {{ db_upgrade_plan }}"
+
+        # the way documentation/installer/server-upgrade.md tells operators to dismiss a missed script
+        - name: Record the missed script as skipped
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              INSERT INTO public.db_upgrade_history (script_version, product_version, source)
+              VALUES (%(version)s, %(product_version)s, 'skipped')
+            named_args:
+              version: "{{ db_upgrade_history_test_version }}"
+              product_version: "{{ product_version }}"
+          become: true
+          become_user: postgres
+
+        - name: Run the upgrade with missed scripts after the script was skipped
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: true
+
+        - name: Read whether the skipped script ran
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+          register: db_upgrade_history_test_skipped
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that a skipped script is neither run nor reported
+          assert:
+            that:
+              - db_upgrade_plan.missed == []
+              - db_upgrade_plan.changed == []
+              - db_upgrade_plan.adopt == []
+              - db_upgrade_plan.run == []
+              - not db_upgrade_history_test_skipped.query_result.0.marker_exists
+            fail_msg: "The skipped script was still selected: {{ db_upgrade_plan }}"
+
+        - name: Remove the skipped record again
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: DELETE FROM public.db_upgrade_history WHERE script_version = %(version)s
+            named_args:
+              version: "{{ db_upgrade_history_test_version }}"
+          become: true
+          become_user: postgres
+
+        - name: Run the upgrade with missed scripts, as on test installations
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: true
+
+        - name: Read the state after the test upgrade
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
+                (SELECT count(*) FROM public.db_upgrade_history
+                 WHERE script_version = %(version)s AND source = 'executed' AND product_version = %(product_version)s
+                   AND script_hash = %(script_hash)s) AS rows
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+              version: "{{ db_upgrade_history_test_version }}"
+              product_version: "{{ product_version }}"
+              script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
+          register: db_upgrade_history_test_testing
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that the missed script ran and was recorded
+          assert:
+            that:
+              - db_upgrade_plan.run == [db_upgrade_history_test_version]
+              - db_upgrade_history_test_testing.query_result.0.marker_exists
+              - db_upgrade_history_test_testing.query_result.0.rows | int == 1
+            fail_msg: "The missed script did not run or was not recorded with its hash: {{ db_upgrade_plan }}"
+
+        # as if develop changed the script after this installation had applied it
+        - name: Record another hash for the script and remove its marker table
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              DO $$ BEGIN
+                UPDATE public.db_upgrade_history SET script_hash = repeat('0', 64)
+                WHERE script_version = '{{ db_upgrade_history_test_version }}';
+                DROP TABLE IF EXISTS public.{{ db_upgrade_history_test_marker }};
+              END $$
+          become: true
+          become_user: postgres
+
+        - name: Run the upgrade without missed scripts after the script changed, as in production
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: false
+
+        - name: Read whether the changed script ran in production
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+          register: db_upgrade_history_test_changed_production
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that the changed script was only reported
+          assert:
+            that:
+              - db_upgrade_plan.changed_not_run == [db_upgrade_history_test_version]
+              - db_upgrade_plan.missed == []
+              - db_upgrade_plan.run == []
+              - not db_upgrade_history_test_changed_production.query_result.0.marker_exists
+            fail_msg: "The changed script ran without db_upgrade_run_missed: {{ db_upgrade_plan }}"
+
+        - name: Run the upgrade with missed scripts after the script changed, as on test installations
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: true
+
+        - name: Read the state after the changed script ran
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
+                (SELECT count(*) FROM public.db_upgrade_history
+                 WHERE script_version = %(version)s AND script_hash = %(script_hash)s) AS rows
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+              version: "{{ db_upgrade_history_test_version }}"
+              script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
+          register: db_upgrade_history_test_changed_testing
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that the changed script ran again and was recorded with its new hash
+          assert:
+            that:
+              - db_upgrade_plan.changed == [db_upgrade_history_test_version]
+              - db_upgrade_plan.run == [db_upgrade_history_test_version]
+              - db_upgrade_history_test_changed_testing.query_result.0.marker_exists
+              - db_upgrade_history_test_changed_testing.query_result.0.rows | int == 1
+            fail_msg: "The changed script did not run again or kept its old hash: {{ db_upgrade_plan }}"
+
+        # as for rows written before hashes were recorded
+        - name: Remove the hash of the script and its marker table
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              DO $$ BEGIN
+                UPDATE public.db_upgrade_history SET script_hash = NULL
+                WHERE script_version = '{{ db_upgrade_history_test_version }}';
+                DROP TABLE IF EXISTS public.{{ db_upgrade_history_test_marker }};
+              END $$
+          become: true
+          become_user: postgres
+
+        - name: Run the upgrade with missed scripts for a script recorded without hash
+          include_tasks: "{{ role_path }}/../database/tasks/run-db-upgrade-scripts.yml"
+          vars:
+            db_upgrade_script_paths:
+              - "{{ db_upgrade_history_test_script }}"
+            db_upgrade_installed_version: "{{ product_version }}"
+            db_upgrade_target_version: "{{ product_version }}"
+            db_upgrade_remote_dir: "{{ db_upgrade_history_test_remote_dir.path }}"
+            db_upgrade_run_missed: true
+
+        - name: Read the state after the hash was adopted
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: >-
+              SELECT to_regclass(%(marker)s) IS NOT NULL AS marker_exists,
+                (SELECT count(*) FROM public.db_upgrade_history
+                 WHERE script_version = %(version)s AND script_hash = %(script_hash)s AND source = 'executed') AS rows
+            named_args:
+              marker: "public.{{ db_upgrade_history_test_marker }}"
+              version: "{{ db_upgrade_history_test_version }}"
+              script_hash: "{{ db_upgrade_plan.hashes[db_upgrade_history_test_version] }}"
+          register: db_upgrade_history_test_adopted
+          changed_when: false
+          become: true
+          become_user: postgres
+
+        - name: Assert that a script recorded without hash got the hash of its file without running
+          assert:
+            that:
+              - db_upgrade_plan.adopt == [db_upgrade_history_test_version]
+              - db_upgrade_plan.changed == []
+              - db_upgrade_plan.run == []
+              - not db_upgrade_history_test_adopted.query_result.0.marker_exists
+              - db_upgrade_history_test_adopted.query_result.0.rows | int == 1
+            fail_msg: "The script recorded without hash was run or did not get its hash: {{ db_upgrade_plan }}"
+
+      always:
+        - name: Remove the marker table and the history row of the synthetic upgrade script
+          community.postgresql.postgresql_query:
+            db: "{{ fworch_db_name }}"
+            query: "{{ item }}"
+          loop:
+            - "DROP TABLE IF EXISTS public.{{ db_upgrade_history_test_marker }}"
+            - "DELETE FROM public.db_upgrade_history WHERE script_version = '{{ db_upgrade_history_test_version }}'"
+          become: true
+          become_user: postgres
+
+    # The synthetic script is older than the installed version, so the first upgrade with tracking records it as
+    # baseline and runs nothing, see run-db-upgrade-baseline-test.yml. That test creates and drops a database of its
+    # own, so first check that it leaves a database of the same name alone that it did not create: put a decoy there,
+    # tagged differently, and expect the test to skip and the decoy to keep its tag and stay free of bookkeeping tables.
+    # The decoy is only created when the name is free, and only the decoy this run created is dropped again.
+    - name: Leave a database alone that the baseline test did not create
+      block:
+        - name: Read the state of the baseline test database name before the decoy test
+          include_tasks: read-db-upgrade-baseline-db-state.yml
+
+        - name: Remove a baseline test database or decoy left behind by an interrupted test run
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: absent
+          become: true
+          become_user: postgres
+          when:
+            - db_upgrade_history_test_db_present | bool
+            - >-
+              db_upgrade_history_test_db_found_tag
+              in [db_upgrade_history_test_db_tag, db_upgrade_history_test_decoy_tag]
+
+        - name: Create a decoy database under the name of the baseline test database
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: present
+          register: db_upgrade_history_test_decoy_created
+          become: true
+          become_user: postgres
+          when: >-
+            not (db_upgrade_history_test_db_present | bool)
+            or db_upgrade_history_test_db_found_tag
+               in [db_upgrade_history_test_db_tag, db_upgrade_history_test_decoy_tag]
+
+        - name: Run the baseline test next to the decoy
+          when: db_upgrade_history_test_decoy_created is changed
+          block:
+            - name: Tag the decoy database
+              community.postgresql.postgresql_query:
+                db: postgres
+                query: "COMMENT ON DATABASE {{ db_upgrade_history_test_db }} IS %(tag)s"
+                named_args:
+                  tag: "{{ db_upgrade_history_test_decoy_tag }}"
+              become: true
+              become_user: postgres
+
+            - name: Run the first upgrade with tracking while the decoy holds the name of the baseline test database
+              include_tasks: run-db-upgrade-baseline-test.yml
+              vars:
+                db_upgrade_history_test_db_expect_foreign: true
+
+            - name: Read the state of the decoy database
+              community.postgresql.postgresql_query:
+                db: "{{ db_upgrade_history_test_db }}"
+                query: >-
+                  SELECT shobj_description(d.oid, 'pg_database') AS tag,
+                    to_regclass('public.db_upgrade_history') IS NULL AS untouched
+                  FROM pg_database d WHERE d.datname = current_database()
+              register: db_upgrade_history_test_decoy_state
+              changed_when: false
+              become: true
+              become_user: postgres
+
+            - name: Assert that the baseline test skipped and left the decoy untouched
+              assert:
+                that:
+                  - db_upgrade_history_test_db_foreign | bool
+                  - db_upgrade_history_test_db_created is not changed
+                  - db_upgrade_history_test_decoy_state.query_result.0.tag == db_upgrade_history_test_decoy_tag
+                  - db_upgrade_history_test_decoy_state.query_result.0.untouched | bool
+                fail_msg: >-
+                  The baseline test did not leave the decoy database {{ db_upgrade_history_test_db }} alone:
+                  {{ db_upgrade_history_test_decoy_state.query_result.0 }}
+
+      always:
+        - name: Remove the decoy database
+          community.postgresql.postgresql_db:
+            name: "{{ db_upgrade_history_test_db }}"
+            state: absent
+          become: true
+          become_user: postgres
+          when: db_upgrade_history_test_decoy_created is changed
+
+    - name: Record the baseline on the first upgrade with tracking
+      include_tasks: run-db-upgrade-baseline-test.yml
+
+  always:
+    - name: Remove the directory on the database host
+      file:
+        path: "{{ db_upgrade_history_test_remote_dir.path }}"
+        state: absent
+      become: true
+      when: db_upgrade_history_test_remote_dir.path is defined

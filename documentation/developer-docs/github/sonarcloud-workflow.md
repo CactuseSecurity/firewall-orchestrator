@@ -8,7 +8,7 @@ SonarCloud analysis (C# via the SonarScanner for .NET, Python with coverage) of 
 Both workflows use the repository secret `SONAR_TOKEN` and the repository variables
 `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION`.
 
-Python coverage includes importer code, scripts and installer callbacks in `callback_plugins`.
+Python coverage includes importer code, scripts and the installer callbacks and filters in `installer/callback_plugins` and `installer/filter_plugins`.
 The role-duration callback tests stub Ansible's callback base class, so they run without Ansible.
 Do not add Ansible to `scripts/requirements.txt`: the installer deploys that file into the
 customizing venv on every middleware host.
@@ -18,6 +18,10 @@ needs their coverage, so the FWO Test Install workflow does not run them a secon
 [test-install-workflow.md](test-install-workflow.md#where-each-kind-of-test-runs)). A failing test
 fails the job before the analysis ends, so a red **SonarQube Analyze PR** is either a failed test or
 a failed quality gate; the log of the "Build and analyze pull request" step shows which.
+
+The C# coverage of the AI server projects under `roles/ai` comes from their own test project
+`FWO.Ai.Tests` (report `coverage-ai.xml`). The pull request analysis runs it only if the project
+exists in the checked-out pull request.
 
 For a pull request from a fork whose owner is not in `SONAR_TRUSTED_FORK_OWNERS`, the job stops at
 "Gate trusted PR sources", before the build, so no C# unit test runs for it before the merge. The
@@ -56,7 +60,7 @@ Because [`roles/Directory.Build.props`](../../../roles/Directory.Build.props) se
 | Build rule | SonarCloud rule | Checks |
 | --- | --- | --- |
 | CA1822 | (imported) | members that can be `static` (private and internal members only) |
-| CA1825, CA1829, CA1854, CA1860, CA1861, CA2263, SYSLIB1045 | (imported) | performance and modernization rules of the .NET analyzers |
+| CA1825, CA1829, CA1835, CA1854, CA1860, CA1861, CA2263, SYSLIB1045 | (imported) | performance and modernization rules of the .NET analyzers |
 | CA1052 | S1118 | classes with only static members are `static` or `sealed` |
 | CA2201 | S112 | no `throw new Exception(...)` |
 | CA2208 | S3928 | argument exceptions name a real parameter |

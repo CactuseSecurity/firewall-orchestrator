@@ -499,7 +499,7 @@ else
     /// <summary>
     /// Custom flow network objects without IP address, to which further objects can be mapped.
     /// </summary>
-    private List<FlowNwObject> ExistingCustomFlowNwObjects =>
+    private List<FlowNwObject> GetExistingCustomFlowNwObjects() =>
         [.. flowNwObjects.Where(flowObject => flowObject.RemovedDate == null && string.IsNullOrEmpty(flowObject.IpStart))];
 
     /// <summary>
@@ -507,7 +507,7 @@ else
     /// </summary>
     private List<FlowCustomObjectRow> BuildCustomObjectRows()
     {
-        return BuildObjectRows(ExistingCustomFlowNwObjects);
+        return BuildObjectRows(GetExistingCustomFlowNwObjects());
     }
 
     /// <summary>

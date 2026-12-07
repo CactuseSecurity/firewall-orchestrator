@@ -248,7 +248,7 @@ else
 <FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5035"
                           OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
 
-<FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="AssignCandidates" WriteAllowed="WriteAllowed"
+<FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="@GetAssignCandidates()" WriteAllowed="WriteAllowed"
                                 OnAssign="AssignSkipCause" OnClose="CloseAssign" />
 
 <FlowDuplicateResolver TItem="NetworkService"
@@ -410,7 +410,7 @@ else
     /// <summary>
     /// Custom flow service objects without ports, to which further services can be mapped.
     /// </summary>
-    private List<FlowSvcObject> ExistingCustomFlowSvcObjects =>
+    private List<FlowSvcObject> GetExistingCustomFlowSvcObjects() =>
         [.. flowSvcObjects.Where(flowObject => flowObject.RemovedDate == null && flowObject.PortStart == null && flowObject.TryCalculateHash() == null)];
 
     /// <summary>
@@ -418,7 +418,7 @@ else
     /// </summary>
     private List<FlowCustomObjectRow> BuildCustomObjectRows()
     {
-        return BuildObjectRows(ExistingCustomFlowSvcObjects);
+        return BuildObjectRows(GetExistingCustomFlowSvcObjects());
     }
 
     /// <summary>
@@ -469,7 +469,7 @@ else
     /// <summary>
     /// Custom service objects with the protocol of the service to assign.
     /// </summary>
-    private List<FlowCustomObjectRow> AssignCandidates =>
+    private List<FlowCustomObjectRow> GetAssignCandidates() =>
         [.. customObjectRows.Where(row => flowSvcObjects.Any(flowObject => flowObject.Id == row.FlowObjectId && flowObject.ProtoId == assignEntry?.Service?.ProtoId))];
 
     private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)

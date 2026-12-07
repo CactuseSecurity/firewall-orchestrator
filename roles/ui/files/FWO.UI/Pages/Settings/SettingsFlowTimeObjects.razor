@@ -587,7 +587,7 @@ else
     /// </summary>
     private List<FlowCustomObjectRow> BuildCustomObjectRows()
     {
-        return BuildObjectRows(ExistingCustomFlowTimeObjects);
+        return BuildObjectRows(GetExistingCustomFlowTimeObjects());
     }
 
     /// <summary>
@@ -724,7 +724,7 @@ else
     /// <summary>
     /// Custom flow time objects without times, to which further time objects can be mapped.
     /// </summary>
-    private List<FlowTimeObject> ExistingCustomFlowTimeObjects =>
+    private List<FlowTimeObject> GetExistingCustomFlowTimeObjects() =>
         [.. flowTimeObjects.Where(flowObject => flowObject.RemovedDate == null && flowObject.StartTime == null && flowObject.EndTime == null)];
 
     /// <summary>

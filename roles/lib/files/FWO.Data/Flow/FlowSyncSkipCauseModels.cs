@@ -103,10 +103,17 @@ namespace FWO.Data.Flow
         /// <summary>
         /// Which kind of object this cause refers to.
         /// </summary>
-        public FlowSyncSkipCauseKind Kind =>
-            Service != null ? FlowSyncSkipCauseKind.Service
-            : TimeObject != null ? FlowSyncSkipCauseKind.TimeObject
-            : FlowSyncSkipCauseKind.NetworkObject;
+        public FlowSyncSkipCauseKind Kind
+        {
+            get
+            {
+                if (Service != null)
+                {
+                    return FlowSyncSkipCauseKind.Service;
+                }
+                return TimeObject != null ? FlowSyncSkipCauseKind.TimeObject : FlowSyncSkipCauseKind.NetworkObject;
+            }
+        }
 
         /// <summary>
         /// Database id of the normalized object.

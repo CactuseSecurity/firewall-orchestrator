@@ -276,7 +276,7 @@
             Id = ticket.Id,
             Name = ticket.Title,
             TaskCount = ticket.Tasks.Count,
-            Requester = ticket.Requester?.Name ?? "",
+            Requester = ticket.RequesterDisplayName,
             StateId = ticket.StateId,
             Start = ticket.CreationDate,
             End = ticket.CompletionDate

@@ -99,6 +99,55 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
+    public async Task LoadLevel_ResolvesLayerGuardZoneNameReplacementsAtEveryScope()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
+        DeviceSpecificSettingsManager manager = new(api);
+
+        DeviceSpecificSettingsLevel<GatewayDeviceSpecificSettings> compiledDefault =
+            await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath());
+        api.SetValue(1, DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            new Dictionary<string, string> { ["GLOBAL"] = "G" });
+        DeviceSpecificSettingsLevel<GatewayDeviceSpecificSettings> global =
+            await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath());
+        api.SetValue(2, DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            new Dictionary<string, string> { ["DEVICE"] = "D" });
+        DeviceSpecificSettingsLevel<GatewayDeviceSpecificSettings> deviceType =
+            await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath());
+        api.SetValue(3, DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            new Dictionary<string, string> { ["MANAGEMENT"] = "M" });
+        DeviceSpecificSettingsLevel<GatewayDeviceSpecificSettings> management =
+            await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath());
+        api.SetValue(4, DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            new Dictionary<string, string> { ["GATEWAY"] = "GW" });
+        DeviceSpecificSettingsLevel<GatewayDeviceSpecificSettings> gateway =
+            await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(compiledDefault.Settings.CheckPointLayerGuardZoneNameReplacements, Is.Empty);
+            Assert.That(compiledDefault.ValueSources[
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements].UsesCompiledDefault, Is.True);
+            Assert.That(global.Settings.CheckPointLayerGuardZoneNameReplacements,
+                Is.EquivalentTo(new Dictionary<string, string> { ["GLOBAL"] = "G" }));
+            Assert.That(global.ValueSources[
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements].Scope?.NodeId, Is.EqualTo(1));
+            Assert.That(deviceType.Settings.CheckPointLayerGuardZoneNameReplacements,
+                Is.EquivalentTo(new Dictionary<string, string> { ["DEVICE"] = "D" }));
+            Assert.That(deviceType.ValueSources[
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements].Scope?.NodeId, Is.EqualTo(2));
+            Assert.That(management.Settings.CheckPointLayerGuardZoneNameReplacements,
+                Is.EquivalentTo(new Dictionary<string, string> { ["MANAGEMENT"] = "M" }));
+            Assert.That(management.ValueSources[
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements].Scope?.NodeId, Is.EqualTo(3));
+            Assert.That(gateway.Settings.CheckPointLayerGuardZoneNameReplacements,
+                Is.EquivalentTo(new Dictionary<string, string> { ["GATEWAY"] = "GW" }));
+            Assert.That(gateway.ValueSources[
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements].Scope?.NodeId, Is.EqualTo(4));
+        }
+    }
+
+    [Test]
     public async Task LoadEffectiveValue_ReturnsNearestValueAndItsSource()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();

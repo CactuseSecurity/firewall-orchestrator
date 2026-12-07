@@ -101,15 +101,8 @@ namespace FWO.Services.Workflow
         /// <returns>True if the stored ticket could be read.</returns>
         private async Task<bool> TryReloadSavedTicket(long ticketId)
         {
-            WfTicket inMemoryTicket = wfHandler.ActTicket;
-            WfTicket? storedTicket = await wfHandler.ResolveTicket(ticketId);
-            if (storedTicket?.Id == ticketId)
-            {
-                return true;
-            }
-            // a failed read yields an empty ticket, which ResolveTicket has made the current one
-            wfHandler.SetTicketEnv(inMemoryTicket);
-            return false;
+            // a failed read yields null and leaves the in-memory copy the current ticket
+            return await wfHandler.ResolveTicket(ticketId) != null;
         }
 
         public async Task<bool> PromoteTicket(long ticketId, string extReqState)
@@ -208,6 +201,7 @@ namespace FWO.Services.Workflow
             }
 
             int promotedCount = 0;
+            using IDisposable stateChangeCommentScope = wfHandler.BeginStateChangeComment(comment);
             foreach (WfImplTask implTask in implTasks)
             {
                 await wfHandler.ContinueImplPhase(implTask);
@@ -249,7 +243,7 @@ namespace FWO.Services.Workflow
             wfHandler.ActTicket = new WfTicket()
             {
                 StateId = stateId,
-                Title = ticketTitle + wfHandler.Devices.FirstOrDefault(x => x.Id == deviceId)?.Name ?? "",
+                Title = ticketTitle + wfHandler.Devices.FirstOrDefault(x => x.Id == deviceId)?.Name,
                 Requester = userConfig.User,
                 Reason = ticketReason,
                 Priority = priority,

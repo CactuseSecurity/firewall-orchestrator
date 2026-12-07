@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import traceback
 from datetime import datetime
-from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import fwo_const
@@ -14,6 +13,8 @@ from fwo_exceptions import (
     FwoImporterErrorInconsistenciesError,
 )
 from fwo_log import ChangeLogger, FWOLogger
+from model_controllers.fwconfig_import_rule_label import FwConfigImportRuleLabel
+from model_controllers.fwconfig_import_rule_refs import RefType, get_resolved_ref_remove_statement
 from model_controllers.fwconfig_import_ruleorder import update_rule_order_diffs
 from models.rule import Rule, RuleNormalized
 from models.rule_from import RuleFrom
@@ -35,20 +36,6 @@ if TYPE_CHECKING:
     from services.global_state import GlobalState
     from services.group_flats_mapper import GroupFlatsMapper
     from services.uid2id_mapper import Uid2IdMapper
-
-
-class RefType(Enum):
-    # values mirror the Hasura mutation field base names (firewall schema) and are used
-    # to build the insert_/update_ response keys dynamically (see add/remove rule refs)
-    SRC = "firewall_rule_from"
-    DST = "firewall_rule_to"
-    SVC = "firewall_rule_service"
-    NWOBJ_RESOLVED = "firewall_rule_nw_object_resolved"
-    SVC_RESOLVED = "firewall_rule_nw_service_resolved"
-    USER_RESOLVED = "firewall_rule_nw_user_resolved"
-    SRC_ZONE = "firewall_rule_from_zone"
-    DST_ZONE = "firewall_rule_to_zone"
-    TIME = "firewall_rule_time"
 
 
 # this class is used for importing rules and rule refs into the FWO API
@@ -148,6 +135,14 @@ class FwConfigImportRule:
 
         num_set_removed_rules, _removed_rule_ids = self.mark_rules_removed(
             list(removed_rule_uids | changed_rule_uids | xlate_fk_repoint_uids)
+        )
+        rule_label_import = FwConfigImportRuleLabel(self.import_details.api_call, self.import_details.state.import_id)
+        rule_label_import.write_rule_diff_label_assignments(
+            self.uid2id_mapper,
+            prev_rules,
+            curr_rules,
+            added_rule_uids | changed_rule_uids | xlate_fk_repoint_uids,
+            removed_rule_uids | changed_rule_uids | xlate_fk_repoint_uids,
         )
         # remove old rulebases
         removed_rulebase_uids = [
@@ -281,13 +276,15 @@ class FwConfigImportRule:
             tos.append((dst_ref, user_ref))
         svcs = rule.rule_svc_refs.split(fwo_const.LIST_DELIMITER)
         if is_prev:
-            nwobj_resolveds = self.prev_group_flats_mapper.get_network_object_flats([ref[0] for ref in froms + tos])
-            svc_resolveds = self.prev_group_flats_mapper.get_service_object_flats(svcs)
-            user_resolveds = self.prev_group_flats_mapper.get_user_flats(users)
+            nwobj_resolveds = sorted(
+                self.prev_group_flats_mapper.get_network_object_flats([ref[0] for ref in froms + tos])
+            )
+            svc_resolveds = sorted(self.prev_group_flats_mapper.get_service_object_flats(svcs))
+            user_resolveds = sorted(self.prev_group_flats_mapper.get_user_flats(users))
         else:
-            nwobj_resolveds = self.group_flats_mapper.get_network_object_flats([ref[0] for ref in froms + tos])
-            svc_resolveds = self.group_flats_mapper.get_service_object_flats(svcs)
-            user_resolveds = self.group_flats_mapper.get_user_flats(users)
+            nwobj_resolveds = sorted(self.group_flats_mapper.get_network_object_flats([ref[0] for ref in froms + tos]))
+            svc_resolveds = sorted(self.group_flats_mapper.get_service_object_flats(svcs))
+            user_resolveds = sorted(self.group_flats_mapper.get_user_flats(users))
         from_zones = rule.rule_src_zone.split(fwo_const.LIST_DELIMITER) if rule.rule_src_zone else []
         to_zones = rule.rule_dst_zone.split(fwo_const.LIST_DELIMITER) if rule.rule_dst_zone else []
         times = rule.rule_time.split(fwo_const.LIST_DELIMITER) if rule.rule_time else []
@@ -405,27 +402,16 @@ class FwConfigImportRule:
             else:
                 statement["_and"].append({"user_id": {"_is_null": True}})
             return statement
-        if ref_type in (RefType.SVC, RefType.SVC_RESOLVED):
+        if ref_type == RefType.SVC:
             return {
                 "_and": [
                     {"rule_id": {"_eq": self.uid2id_mapper.get_rule_id(rule_uid, before_update=True)}},
                     {"svc_id": {"_eq": self.uid2id_mapper.get_service_object_id(ref_uid, before_update=True)}},  # type: ignore # ref_uid is str here   # noqa: PGH003
                 ]
             }
-        if ref_type == RefType.NWOBJ_RESOLVED:
-            return {
-                "_and": [
-                    {"rule_id": {"_eq": self.uid2id_mapper.get_rule_id(rule_uid, before_update=True)}},
-                    {"obj_id": {"_eq": self.uid2id_mapper.get_network_object_id(ref_uid, before_update=True)}},  # type: ignore # ref_uid is str here  # noqa: PGH003
-                ]
-            }
-        if ref_type == RefType.USER_RESOLVED:
-            return {
-                "_and": [
-                    {"rule_id": {"_eq": self.uid2id_mapper.get_rule_id(rule_uid, before_update=True)}},
-                    {"user_id": {"_eq": self.uid2id_mapper.get_user_id(ref_uid, before_update=True)}},  # type: ignore # ref_uid is str here  # noqa: PGH003
-                ]
-            }
+        if ref_type in (RefType.NWOBJ_RESOLVED, RefType.SVC_RESOLVED, RefType.USER_RESOLVED):
+            mgm_id = self.import_details.state.mgm_details.current_mgm_id
+            return get_resolved_ref_remove_statement(self.uid2id_mapper, mgm_id, ref_type, rule_uid, ref_uid)  # type: ignore # ref_uid is str here  # noqa: PGH003
         if ref_type in (RefType.SRC_ZONE, RefType.DST_ZONE):
             return {
                 "_and": [
@@ -1187,6 +1173,8 @@ class FwConfigImportRule:
             rule_comment=rule.rule_comment,
             rule_src_zone=rule.rule_src_zone,
             rule_dst_zone=rule.rule_dst_zone,
+            rule_src_labels=rule.rule_src_labels,
+            rule_dst_labels=rule.rule_dst_labels,
             access_rule=rule.access_rule,
             nat_rule=rule.nat_rule,
             is_global=False,

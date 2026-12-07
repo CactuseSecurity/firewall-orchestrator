@@ -92,9 +92,23 @@ namespace FWO.Basics
         public static async Task<string> DnsReverseLookUpPreferredAsync(IPAddress address)
         {
             IReadOnlyList<string> names = await DnsReverseLookUpAllAsync(address);
-            return names.FirstOrDefault(name => !name.StartsWith("lx", StringComparison.OrdinalIgnoreCase))
-                ?? names.FirstOrDefault()
-                ?? "";
+            return SelectPreferredPtrName(names);
+        }
+
+        /// <summary>
+        /// Selects the preferred name among the PTR names of an address: the first name not starting with "lx",
+        /// otherwise the first name.
+        /// </summary>
+        /// <param name="names">The PTR names in the order of the DNS answer.</param>
+        /// <returns>The preferred name, or an empty string if there is no name.</returns>
+        public static string SelectPreferredPtrName(IReadOnlyList<string> names)
+        {
+            string? preferredName = names.FirstOrDefault(name => !name.StartsWith("lx", StringComparison.OrdinalIgnoreCase));
+            if (preferredName != null)
+            {
+                return preferredName;
+            }
+            return names.Count > 0 ? names[0] : "";
         }
 
         /// <summary>
@@ -555,7 +569,7 @@ namespace FWO.Basics
 
             intervals.Sort((left, right) => CompareIpValues(left.start, right.start));
 
-            List<(IPAddress start, IPAddress end)> merged = new();
+            List<(IPAddress start, IPAddress end)> merged = [];
             (IPAddress start, IPAddress end) currentInterval = intervals[0];
 
             foreach ((IPAddress start, IPAddress end) in intervals.Skip(1))
@@ -724,7 +738,7 @@ namespace FWO.Basics
 
         private static List<IPNetwork2> ToNetworks(IEnumerable<IPAddressRange> ranges)
         {
-            List<IPNetwork2> networks = new();
+            List<IPNetwork2> networks = [];
             foreach (IPAddressRange range in ranges)
             {
                 if (range.Begin.Equals(range.End))

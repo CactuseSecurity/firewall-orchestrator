@@ -142,6 +142,36 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task DisplayTicket_InitSaveTicketIgnoresOutdatedTicket()
+        {
+            WfHandler handler = new()
+            {
+                ActTicket = new WfTicket
+                {
+                    Id = 10,
+                    Title = "Ticket",
+                    Priority = 1,
+                    Tasks = [new WfReqTask { Id = 1, Title = "Task" }]
+                }
+            };
+            // like after a failed reload of the ticket
+            SetMember(handler, "outdatedTicket", handler.ActTicket);
+            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
+            SetMember(component, "selectedPriority", new WfPriority { NumPrio = 2, Name = "High" });
+
+            bool canSave = InvokePrivateBool(component, "CanSaveActTicket");
+            await InvokePrivateTask(component, "InitSaveTicket");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicketOutdated, Is.True);
+                Assert.That(canSave, Is.False);
+                Assert.That(handler.ActTicket.Priority, Is.EqualTo(1));
+                Assert.That(handler.DisplaySaveTicketMode, Is.False);
+            });
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task DisplayTicket_AddCommentIsDisabledForReadOnlyUsers(bool readOnly)
@@ -339,10 +369,7 @@ namespace FWO.Test
                     AdditionalInfo = "{\"requestorName\":\"Alice Example\",\"requestorId\":\"alice\"}"
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo("Alice Example (alice)"));
         }
@@ -369,10 +396,7 @@ namespace FWO.Test
                     Tasks = [requestTask]
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo(expectedDisplay));
         }
@@ -396,10 +420,7 @@ namespace FWO.Test
                     ]
                 }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.request);
-
-            string requesterDisplay = (string)GetPrivateMethod(typeof(DisplayTicket), "BuildTicketRequesterDisplay")
-                .Invoke(component, null)!;
+            string requesterDisplay = handler.ActTicket.RequesterDisplayName;
 
             Assert.That(requesterDisplay, Is.EqualTo("Alice Example (alice)"));
         }
@@ -504,17 +525,17 @@ namespace FWO.Test
         {
             WfReqTask task = new() { Id = 15, TaskType = WfTaskType.access.ToString() };
             WfHandler handler = new() { ActTicket = new WfTicket { Id = 10, Tasks = [task] } };
-        UiRequestWorkflowTest.SetMatrix(handler, task.TaskType, new StateMatrix());
+            UiRequestWorkflowTest.SetMatrix(handler, task.TaskType, new StateMatrix());
             int resetCalls = 0;
-        await using BunitContext context = new();
-        IRenderedComponent<DisplayTicket> rendered = RenderDisplayTicket(context, handler, WorkflowPhases.approval,
-            new WfStateDict());
-        DisplayTicket component = rendered.Instance;
-        SetMember(component, nameof(DisplayTicket.ResetParent), () =>
-            {
-                resetCalls++;
-                return Task.CompletedTask;
-            });
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayTicket> rendered = RenderDisplayTicket(context, handler, WorkflowPhases.approval,
+                new WfStateDict());
+            DisplayTicket component = rendered.Instance;
+            SetMember(component, nameof(DisplayTicket.ResetParent), () =>
+                {
+                    resetCalls++;
+                    return Task.CompletedTask;
+                });
             SetMember(component, "displayApprovalTaskDetailsView", true);
 
             await InvokePrivateTask(component, "OpenApprovalAccessTaskEditor", task, WorkflowEditableFieldKeys.Reason);
@@ -531,7 +552,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(GetMember<string?>(component, "approvalAccessTaskField"), Is.Null);
-            Assert.That(resetCalls, Is.EqualTo(1));
+                Assert.That(resetCalls, Is.EqualTo(1));
             });
         }
 
@@ -612,20 +633,25 @@ namespace FWO.Test
             Assert.That(visible, Is.EqualTo(expected));
         }
 
-        [TestCase(PromotionMode.Ticket, true)]
-        [TestCase(PromotionMode.Task, false)]
-        [TestCase(PromotionMode.Both, true)]
-        [TestCase(PromotionMode.ActionButtonsOnly, false)]
-        public void DisplayTicket_PlanningClassicSavePromoteButtonFollowsPromotionMode(PromotionMode mode, bool expected)
+        /// <summary>
+        /// Planners only change the state of the ticket and comment, so the classic dialog offers them no save, whatever the
+        /// promotion mode; the request phase does.
+        /// </summary>
+        [TestCase(WorkflowPhases.planning, PromotionMode.Ticket, false)]
+        [TestCase(WorkflowPhases.planning, PromotionMode.Task, false)]
+        [TestCase(WorkflowPhases.planning, PromotionMode.Both, false)]
+        [TestCase(WorkflowPhases.planning, PromotionMode.ActionButtonsOnly, false)]
+        [TestCase(WorkflowPhases.request, PromotionMode.Task, true)]
+        public void DisplayTicket_ClassicSavePromoteButtonOnlyInTheRequestPhase(WorkflowPhases phase, PromotionMode mode, bool expected)
         {
             RequestWorkflowUserConfig userConfig = new();
             WfHandler handler = new()
             {
                 EditTicketMode = true,
-                Phase = WorkflowPhases.planning,
+                Phase = phase,
                 MasterStateMatrix = new StateMatrix { PromotionMode = mode }
             };
-            DisplayTicket component = CreateDisplayTicket(handler, WorkflowPhases.planning, userConfig: userConfig);
+            DisplayTicket component = CreateDisplayTicket(handler, phase, userConfig: userConfig);
 
             bool visible = InvokePrivateBool(component, "CanShowClassicTicketSaveButton");
 

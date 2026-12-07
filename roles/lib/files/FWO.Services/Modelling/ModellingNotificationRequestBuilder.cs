@@ -31,7 +31,7 @@ namespace FWO.Services.Modelling
 
         private WfReqTask BuildAccessTask(ModellingConnection connection, FwoOwner owner, int stateId, int taskNumber)
         {
-            Dictionary<string, string> addInfo = new() { { AdditionalInfoKeys.ConnId, connection.Id.ToString() } };
+            Dictionary<string, string> addInfo = ModellingRequestExtraConfigs.AdditionalInfo(connection);
             return new()
             {
                 Title = BuildTitle(connection),
@@ -93,7 +93,13 @@ namespace FWO.Services.Modelling
 
         private WfReqTask BuildAppRoleTask(ModellingAppRole appRole, FwoOwner owner, int stateId, int taskNumber)
         {
-            Dictionary<string, string> addInfo = new() { { AdditionalInfoKeys.GrpName, appRole.IdString }, { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() } };
+            ModellingTypes.ModObjectType objectType = appRole is ModellingAppZone ? ModellingTypes.ModObjectType.AppZone : ModellingTypes.ModObjectType.AppRole;
+            Dictionary<string, string> addInfo = new()
+            {
+                { AdditionalInfoKeys.GrpName, appRole.IdString },
+                { AdditionalInfoKeys.GrpType, objectType.ToString() },
+                { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() }
+            };
             return new()
             {
                 Title = userConfig.GetText("new_app_role") + appRole.IdString,
@@ -109,7 +115,12 @@ namespace FWO.Services.Modelling
 
         private WfReqTask BuildServiceGroupTask(ModellingServiceGroup serviceGroup, FwoOwner owner, int stateId, int taskNumber)
         {
-            Dictionary<string, string> addInfo = new() { { AdditionalInfoKeys.GrpName, serviceGroup.Name ?? "" }, { AdditionalInfoKeys.SvcGrpId, serviceGroup.Id.ToString() } };
+            Dictionary<string, string> addInfo = new()
+            {
+                { AdditionalInfoKeys.GrpName, serviceGroup.Name ?? "" },
+                { AdditionalInfoKeys.GrpType, nameof(ModellingTypes.ModObjectType.ServiceGroup) },
+                { AdditionalInfoKeys.SvcGrpId, serviceGroup.Id.ToString() }
+            };
             return new()
             {
                 Title = userConfig.GetText("new_svc_grp") + serviceGroup.Name,
@@ -267,7 +278,7 @@ namespace FWO.Services.Modelling
                 : ModellingTypes.ModObjectType.AppRole;
         }
 
-        private List<WfReqElement> BuildElements(ModellingConnection connection)
+        private static List<WfReqElement> BuildElements(ModellingConnection connection)
         {
             return
             [
@@ -321,18 +332,6 @@ namespace FWO.Services.Modelling
                 IpString = appServer.Ip?.StripOffUnnecessaryNetmask(),
                 IpEnd = appServer.IpEnd?.StripOffUnnecessaryNetmask()
             });
-        }
-
-        private static IEnumerable<WfReqElement> BuildServiceElements(IEnumerable<string> serviceGroupNames)
-        {
-            return serviceGroupNames
-                .Where(groupName => !string.IsNullOrWhiteSpace(groupName))
-                .Select(groupName => new WfReqElement
-                {
-                    RequestAction = RequestAction.create.ToString(),
-                    Field = ElemFieldType.service.ToString(),
-                    GroupName = groupName
-                });
         }
 
         private static IEnumerable<WfReqElement> BuildServiceGroupElements(IEnumerable<ModellingServiceGroup> serviceGroups)

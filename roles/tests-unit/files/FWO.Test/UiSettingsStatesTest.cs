@@ -74,16 +74,6 @@ namespace FWO.Test
                 ?? throw new MissingMethodException(componentType.FullName, name);
         }
 
-        private static void SetPrivateField(object component, string fieldName, object? value)
-        {
-            FieldInfo? field = component.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
-            if (field == null)
-            {
-                throw new MissingFieldException(component.GetType().FullName, fieldName);
-            }
-            field.SetValue(component, value);
-        }
-
         private static void SetInjectedApiConnection(SettingsStates component, ApiConnection apiConnection)
         {
             PropertyInfo? prop = typeof(SettingsStates).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
@@ -315,6 +305,60 @@ namespace FWO.Test
                 Assert.That(GetVariable<int>(objects[0], "state_id"), Is.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(component.Instance, "SelectStateMode"), Is.False);
             });
+        }
+
+        [Test]
+        public async Task EditExtStates_StaticStateWithSeveralInternalStates_IsRejected()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            await component.WaitForAssertionAsync(() => Assert.That(((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates")).Cast<object>(), Is.Not.Empty));
+            List<string> messages = [];
+            SetMember(component.Instance, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+            object staticGroup = ((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates"))
+                .Cast<object>()
+                .First(group => GetVariable<string>(group, "Name") == ExtStates.ExtReqDone.ToString());
+            GetPrivateMethod(typeof(EditExtStates), "EditExtStateGroup").Invoke(component.Instance, new object?[] { staticGroup });
+
+            await component.InvokeAsync(async () =>
+            {
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { kTestStates })!;
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!;
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.replaceExtStates));
+                Assert.That(messages, Is.EqualTo(new List<string> { "static_external_state_one_internal_state" }));
+                Assert.That(GetPrivateField<bool>(component.Instance, "SelectStateMode"), Is.True, "the editor stays open for correction");
+            });
+        }
+
+        [Test]
+        public async Task EditExtStates_ManualStateWithSeveralInternalStates_IsSaved()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            await component.WaitForAssertionAsync(() => Assert.That(((System.Collections.IEnumerable)GetPrivateField<object>(component.Instance, "staticExternalStates")).Cast<object>(), Is.Not.Empty));
+
+            await component.InvokeAsync(async () =>
+            {
+                GetPrivateMethod(typeof(EditExtStates), "AddManualExtState").Invoke(component.Instance, null);
+                object editGroup = GetPrivateField<object>(component.Instance, "editGroup");
+                editGroup.GetType().GetProperty("Name")!.SetValue(editGroup, "InProgress");
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { kTestStates })!;
+                await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!;
+            });
+
+            object addVariables = apiConnection.Variables.First(variables => variables.GetType().GetProperty("objects") != null);
+            List<object> objects = ((System.Collections.IEnumerable)GetVariable<object>(addVariables, "objects")).Cast<object>().ToList();
+            Assert.That(objects.Select(o => GetVariable<int?>(o, "state_id")), Is.EqualTo(new List<int?> { 0, 1 }));
         }
 
         [Test]
@@ -959,7 +1003,7 @@ namespace FWO.Test
         {
             SettingsStates component = new();
             SettingsStatesTestApiConn apiConn = new();
-            List<(string title, string message, bool isError)> messages = new();
+            List<(string title, string message, bool isError)> messages = [];
             WfState duplicateState = new()
             {
                 Id = 2,
@@ -998,8 +1042,8 @@ namespace FWO.Test
         [Test]
         public async Task SettingsStates_LoadsUsedStateIdsFromActionExternalParams()
         {
-            List<WfStateAction> actions = new()
-            {
+            List<WfStateAction> actions =
+            [
                 new()
                 {
                     Id = 41000,
@@ -1030,15 +1074,15 @@ namespace FWO.Test
                         Deadline = 7
                     })
                 }
-            };
-            List<WfState> states = new()
-            {
+            ];
+            List<WfState> states =
+            [
                 new() { Id = 41001, Name = "Promoted" },
                 new() { Id = 41002, Name = "Compliant" },
                 new() { Id = 41003, Name = "NonCompliant" },
                 new() { Id = 41004, Name = "Approval" },
                 new() { Id = 41010, Name = "Unrelated" }
-            };
+            ];
 
             await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(actions, states));
             IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
@@ -1057,11 +1101,75 @@ namespace FWO.Test
             });
         }
 
+        private static WfState StateWithProvisioningActions(int extRequestsSortOrder, int implTasksSortOrder)
+        {
+            return new WfState
+            {
+                Id = 99,
+                Name = "Approved",
+                Actions =
+                [
+                    new WfStateActionDataHelper
+                    {
+                        SortOrder = extRequestsSortOrder,
+                        Action = new WfStateAction { Id = 2, Name = "Create external requests", ActionType = nameof(StateActionTypes.CreateExtRequests),
+                            Scope = nameof(WfObjectScopes.Ticket), Event = nameof(StateActionEvents.OnSet) }
+                    },
+                    new WfStateActionDataHelper
+                    {
+                        SortOrder = implTasksSortOrder,
+                        Action = new WfStateAction { Id = 1, Name = "Create implementation tasks", ActionType = nameof(StateActionTypes.CreateImplTasks),
+                            Scope = nameof(WfObjectScopes.Ticket), Event = nameof(StateActionEvents.OnSet) }
+                    }
+                ]
+            };
+        }
+
+        [Test]
+        public async Task SettingsStates_ExtRequestsBeforeImplTasks_WarnsAndNamesTheState()
+        {
+            List<WfState> states = [StateWithProvisioningActions(1, 2), new() { Id = 210, Name = "In Implementation" }];
+
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, states));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("U5332"));
+                Assert.That(component.Find("div.alert-warning-override").TextContent, Does.Contain("99 Approved").And.Not.Contain("In Implementation"));
+            });
+        }
+
+        [Test]
+        public async Task SettingsStates_ImplTasksBeforeExtRequests_ShowsNoWarning()
+        {
+            List<WfState> states = [StateWithProvisioningActions(2, 1)];
+
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, states));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
+            Assert.That(component.Markup, Does.Not.Contain("U5332"));
+        }
+
+        [Test]
+        public async Task EditState_ExtRequestsBeforeImplTasks_WarnsInTheDialog()
+        {
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, [StateWithProvisioningActions(2, 1)]));
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
+
+            await component.InvokeAsync(() => GetPrivateMethod("EditState").Invoke(component.Instance, [StateWithProvisioningActions(1, 2)]));
+            component.Render();
+
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("U5333")));
+        }
+
         [Test]
         public async Task SettingsStates_IgnoresInvalidActionExternalParams()
         {
-            List<WfStateAction> actions = new()
-            {
+            List<WfStateAction> actions =
+            [
                 new()
                 {
                     Id = 42000,
@@ -1076,12 +1184,12 @@ namespace FWO.Test
                     ActionType = StateActionTypes.AddApproval.ToString(),
                     ExternalParams = "{"
                 }
-            };
-            List<WfState> states = new()
-            {
+            ];
+            List<WfState> states =
+            [
                 new() { Id = 42000, Name = "BrokenAutoPromoteState" },
                 new() { Id = 42001, Name = "BrokenAddApprovalState" }
-            };
+            ];
 
             await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(actions, states));
             IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);

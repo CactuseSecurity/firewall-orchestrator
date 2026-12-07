@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Basics.Exceptions;
 using FWO.Config.Api;
+using FWO.Data.Middleware;
 using FWO.Logging;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -61,6 +62,55 @@ public class ComplianceZoneController(DesignatedZoneMatrixService designatedZone
         {
             Log.WriteError("Get Designated Zone Matrix Zones", "Error while getting designated zone matrix zones.", exception);
             return StatusCode(500);
+        }
+    }
+
+    /// <summary>
+    /// Returns the zones of the designated zone matrix that address blocks lie in.
+    /// </summary>
+    /// <remarks>
+    /// Resolves with the rights of the middleware server, as the workflow roles may not read the zone matrix. The answer
+    /// names the zones only, not their ranges. Each address block gets one entry per zone it lies in fully or partly,
+    /// and none if it lies in no zone. Without a configured designated zone matrix the result is empty. Open to admin,
+    /// auditor, approver, planner, implementer and reviewer, not to the requester (see <see cref="Roles.ZoneResolutionRolesList"/>).
+    /// Returns one page of at most the configured <c>maxRestResponseObjectLimit</c> entries (default 10000), ordered by
+    /// address index, zone name and zone id; the <c>X-Has-More</c> response header is <c>true</c> when further entries follow.
+    /// </remarks>
+    /// <param name="request">Address blocks and options of the resolution.</param>
+    /// <returns>The zone assignments of the address blocks.</returns>
+    [HttpPost("designatedZoneMatrix/resolveAddressZones")]
+    [Authorize(Roles = Roles.ZoneResolutionRolesList)]
+    [AggregatedValidationErrors]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
+    [ProducesResponseType(typeof(List<AddressZoneResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(RequestValidationErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<List<AddressZoneResponse>>> ResolveAddressZones([FromBody] ResolveAddressZonesRequest? request)
+    {
+        int maxLimit = ListPaging.GetMaxObjectLimit(globalConfig);
+        RequestValidationErrorResponse validationErrors = ResolveAddressZonesRequestValidator.Validate(request, maxLimit);
+        if (validationErrors.Errors.Count > 0)
+        {
+            return BadRequest(validationErrors);
+        }
+
+        try
+        {
+            List<AddressZoneResponse> assignments = await designatedZoneMatrixService.ResolveAddressZonesAsync(request!);
+            ListPage<AddressZoneResponse> page = ListPage<AddressZoneResponse>.FromOrderedItems(assignments,
+                ListPaging.GetPageSize(request!.Options.Limit, maxLimit), request.Options.Offset);
+            ListPaging.SetHasMoreHeader(HttpContext, page.HasMore);
+            return Ok(page.Items);
+        }
+        catch (Exception exception)
+        {
+            Log.WriteError("Resolve Address Zones", "Error while resolving the zones of address blocks.", exception);
+            return StatusCode(StatusCodes.Status500InternalServerError);
         }
     }
 

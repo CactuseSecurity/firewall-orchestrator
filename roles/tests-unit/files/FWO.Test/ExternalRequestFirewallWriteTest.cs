@@ -1,13 +1,16 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Middleware.Server;
 using FWO.Services.Workflow;
 using NUnit.Framework;
+using System.Text.Json;
 
 namespace FWO.Test
 {
@@ -30,6 +33,7 @@ namespace FWO.Test
         private const int kManagementId = 1;
         private const int kOpenStateId = 210;
         private const int kDoneStateId = 631;
+        private const int kInProgressStateId = 220;
         private const int kRejectedStateId = 700;
         private const int kMaxAttempts = 3;
         private const int kCyclesBetweenAttempts = 5;
@@ -59,8 +63,20 @@ namespace FWO.Test
             /// <summary>Rules with the gateways they take effect on, returned for the query of the enforcing gateways.</summary>
             public List<Rule> EnforcingRules { get; } = [];
 
+            /// <summary>Modelling connections returned for the query of a connection by id.</summary>
+            public List<ModellingConnection> Connections { get; } = [];
+
+            /// <summary>Network areas returned for the query of network areas.</summary>
+            public List<ModellingNetworkArea> NetworkAreas { get; } = [];
+
+            /// <summary>Objects imported from the management, returned for the query of imported objects of given types.</summary>
+            public List<NetworkObject> ImportedObjects { get; } = [];
+
             /// <summary>Requests of the implementation task writing a shared rule, returned newest first.</summary>
             public List<ExternalRequest> WriterRequests { get; } = [];
+
+            /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
+            public int DoneStateId { get; init; } = kDoneStateId;
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -77,6 +93,26 @@ namespace FWO.Test
                 {
                     return (QueryResponseType)(object)EnforcingRules;
                 }
+                if (query == ModellingQueries.getConnectionById)
+                {
+                    return (QueryResponseType)(object)Connections;
+                }
+                if (query == ModellingQueries.getNetworkAreas)
+                {
+                    return (QueryResponseType)(object)NetworkAreas;
+                }
+                if (query == ObjectQueries.getImportedObjectsOfTypes)
+                {
+                    return (QueryResponseType)(object)ImportedObjects;
+                }
+                if (query == DeviceQueries.getManagementHierarchy)
+                {
+                    return (QueryResponseType)(object)new List<Management> { new() { Id = kManagementId } };
+                }
+                if (query == MonitorQueries.getOpenAlerts)
+                {
+                    return (QueryResponseType)(object)new List<Alert>();
+                }
                 if (query == ExtRequestQueries.getUnfinishedRequestsOfTicket)
                 {
                     return (QueryResponseType)(object)new List<ExternalRequest>();
@@ -87,7 +123,7 @@ namespace FWO.Test
                 }
                 if (typeof(QueryResponseType) == typeof(List<WfExtState>))
                 {
-                    return (QueryResponseType)(object)kExtStates;
+                    return (QueryResponseType)(object)ExtStatesWithDone(DoneStateId);
                 }
                 if (typeof(QueryResponseType) == typeof(ConfigItem[]))
                 {
@@ -122,6 +158,13 @@ namespace FWO.Test
                 }
                 return id;
             }
+        }
+
+        private static List<WfExtState> ExtStatesWithDone(int doneStateId)
+        {
+            return [.. kExtStates.Select(extState => extState.Name == ExtStates.ExtReqDone.ToString()
+                ? new WfExtState { Id = extState.Id, Name = extState.Name, StateId = doneStateId }
+                : extState)];
         }
 
         private static WfTicket Ticket(int firstImplTaskStateId = kOpenStateId)
@@ -164,6 +207,40 @@ namespace FWO.Test
             });
         }
 
+        private const int kOwnerId = 77;
+        private const int kConnectionId = 300;
+        private const int kUserAreaId = 5;
+        private const string kUserAreaName = "NA_Users";
+        private const string kUserAreasSetting = "[{\"area_id\":5,\"use_in_src\":true,\"use_in_dst\":false}]";
+        private static readonly List<string?> kAccessRoleNames = ["a_testUser"];
+
+        /// <summary>
+        /// Makes the first request task an access request of the owner for the modelled connection, whose rule has the
+        /// placeholder area for users in its source, with the extra configurations saved as requested, and lets the api
+        /// know the area, the connection and the access role imported from the management.
+        /// </summary>
+        private static void UsePlaceholderConnection(WfTicket ticket, FirewallWriteApiConn apiConnection, params ModellingExtraConfig[] extraConfigs)
+        {
+            WfReqTask reqTask = ticket.Tasks[0];
+            ModellingConnection connection = new() { Id = kConnectionId, AppId = kOwnerId, ExtraConfigs = extraConfigs.ToList() };
+            reqTask.TaskType = WfTaskType.access.ToString();
+            reqTask.AdditionalInfo = JsonSerializer.Serialize(ModellingRequestExtraConfigs.AdditionalInfo(connection));
+            reqTask.Owners.Add(new FwoOwnerDataHelper { Owner = new FwoOwner { Id = kOwnerId } });
+            foreach (WfImplTask implTask in reqTask.ImplementationTasks)
+            {
+                implTask.TaskType = reqTask.TaskType;
+                implTask.ImplElements.Add(new WfImplElement { Id = 1, GroupName = kUserAreaName, Field = ElemFieldType.source.ToString() });
+                implTask.ImplElements.Add(new WfImplElement { Id = 2, GroupName = "NA_Server", Field = ElemFieldType.destination.ToString() });
+            }
+            apiConnection.NetworkAreas.Add(new ModellingNetworkArea { Id = kUserAreaId, IdString = kUserAreaName });
+            apiConnection.Connections.Add(connection);
+            apiConnection.ImportedObjects.Add(new NetworkObject
+            {
+                Name = "a_testUser",
+                Type = new NetworkObjectType { Name = ObjectType.AccessRole }
+            });
+        }
+
         private const string kSingleImplTaskVariables = "{\"ManagementId\":[1],\"SingleImplTask\":[1]}";
 
         private static ExternalRequest Request(long? implTaskId = kImplTaskId, string? state = null, int attempts = 0, int waitCycles = 0,
@@ -186,7 +263,8 @@ namespace FWO.Test
 
         private static ExternalRequestHandler CreateHandler(FirewallWriteApiConn apiConnection, GlobalDeviceSpecificSettings? settings = null)
         {
-            return new ExternalRequestHandler(new SimulatedUserConfig(), apiConnection, null).WithProvisioningSettings(settings ?? new GlobalDeviceSpecificSettings());
+            SimulatedUserConfig userConfig = new() { ModSpecUserAreas = kUserAreasSetting };
+            return new ExternalRequestHandler(userConfig, apiConnection, null).WithProvisioningSettings(settings ?? new GlobalDeviceSpecificSettings());
         }
 
         private sealed class RecordingWriter(ModifyFirewallResult result)
@@ -195,9 +273,12 @@ namespace FWO.Test
 
             public List<IReadOnlyList<int>?> InstallOnGatewayIds { get; } = [];
 
+            public List<WfImplTask> WrittenImplTasks { get; } = [];
+
             public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds)
             {
                 WrittenImplTaskIds.Add(implTask.Id);
+                WrittenImplTasks.Add(implTask);
                 InstallOnGatewayIds.Add(installOnGatewayIds);
                 return Task.FromResult(result);
             }
@@ -226,6 +307,16 @@ namespace FWO.Test
         private static ModifyFirewallResult Failure(FirewallWriteErrorKind kind)
         {
             return ModifyFirewallResult.Failed("write failed", new FirewallWriteError(kind, "native message"));
+        }
+
+        private static List<object?> CreatedRequestImplTaskIds(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Select(variables => Variable(variables, "implTaskId"))];
+        }
+
+        private static List<string?> Alerts(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(MonitorQueries.addAlert).Select(variables => Variable(variables, "description")?.ToString())];
         }
 
         private static object? Variable(object? variables, string name)
@@ -263,6 +354,27 @@ namespace FWO.Test
                 Assert.That(Variable(createdRequests[0], "implTaskId"), Is.EqualTo(kNextImplTaskId));
                 Assert.That(Variable(createdRequests[0], "waitCycles"), Is.EqualTo(0));
                 Assert.That(Variable(createdRequests[0], "ownerId"), Is.Null, "a ticket without owner creates its requests without owner");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulWriteWhoseTaskStaysUnfinished_StopsWithAnAlertInsteadOfWritingItAgain()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket) { DoneStateId = kInProgressStateId };
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            List<string?> alerts = [.. apiConnection.VariablesOf(MonitorQueries.addAlert).Select(variables => Variable(variables, "description")?.ToString())];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.EqualTo(kFirstImplTaskOnly));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kInProgressStateId));
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty, "the same task must not be written again");
+                Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: external request {kRequestId} finished")
+                    .And.Contain($"{ExtStates.ExtReqDone} is mapped to internal state {kInProgressStateId}")
+                    .And.Contain("not written again"));
             }
         }
 
@@ -378,6 +490,8 @@ namespace FWO.Test
                 Assert.That(writer.WrittenImplTaskIds, Is.Empty);
                 Assert.That(ImplTask(ticket, kNextImplTaskId).StateId, Is.EqualTo(kOpenStateId));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.updateExtRequestCreation), Is.Empty);
+                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kImplTaskId }), "the provisioning continues with the writer of the shared rule");
+                Assert.That(Alerts(apiConnection), Has.None.Contain("external state mapping"));
             }
         }
 
@@ -716,6 +830,54 @@ namespace FWO.Test
             {
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAcknowledged.ToString()));
                 Assert.That(Variable(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Single(), "implTaskId"), Is.EqualTo(kImplTaskId));
+            }
+        }
+
+        [Test]
+        public async Task Run_ModellingPlaceholder_IsSubstitutedBeforeTheWriteAndNamedInAComment()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+            UsePlaceholderConnection(ticket, apiConnection, new ModellingExtraConfig { ExtraConfigType = "IDA-User", ExtraConfigText = "a_testUser" });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            WfImplTask written = writer.WrittenImplTasks.First();
+            List<string?> comments = [.. apiConnection.VariablesOf(RequestQueries.newComment).Select(variables => Variable(variables, "text")?.ToString())];
+            List<string?> creationResponses = [.. apiConnection.VariablesOf(ExtRequestQueries.updateExtRequestCreation)
+                .Select(variables => Variable(variables, "creationResponse")?.ToString())];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written.ImplElements.Where(e => e.Field == ElemFieldType.source.ToString()).Select(e => e.GroupName), Is.EqualTo(kAccessRoleNames));
+                Assert.That(ImplTask(ticket, kImplTaskId).ImplElements.First().GroupName, Is.EqualTo(kUserAreaName), "the stored task keeps the placeholder");
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestCreation), Is.EqualTo(kDoneOnly));
+                Assert.That(comments, Has.Some.EqualTo("Modelling placeholders substituted: NA_Users by a_testUser."));
+                Assert.That(creationResponses.Single(), Does.Contain("NA_Users by a_testUser"));
+            }
+        }
+
+        [Test]
+        public async Task Run_RuleNotWritableAutomatically_IsDiscardedWithAnAlertAndNotWritten()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+            UsePlaceholderConnection(ticket, apiConnection, new ModellingExtraConfig { ExtraConfigType = "IDA-User", ExtraConfigText = "a_testUser" },
+                new ModellingExtraConfig { ExtraConfigType = "NAT" });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            List<string?> alerts = [.. apiConnection.VariablesOf(MonitorQueries.addAlert).Select(variables => Variable(variables, "description")?.ToString())];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Does.Not.Contain(kImplTaskId));
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kOpenStateId));
+                Assert.That(alerts, Has.Some.Contain($"implementation task {kImplTaskId}: not written").And.Contain("'NAT'"));
+                Assert.That(alerts, Has.None.Contain("external state mapping"));
+                Assert.That(CreatedRequestImplTaskIds(apiConnection), Is.EqualTo(new List<object?> { kImplTaskId }),
+                    "the provisioning waits for a person implementing the rule, so that the next task does not overtake it");
+                Assert.That(Variable(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Single(), "extQueryVariables")?.ToString(),
+                    Does.Contain("\"WaitForPerson\":[1]"));
             }
         }
     }

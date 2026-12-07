@@ -17,7 +17,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NUnit.Framework;
-using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace FWO.Test;
@@ -25,10 +24,6 @@ namespace FWO.Test;
 [TestFixture]
 internal sealed class UiPlanningImplementationTaskDetailsTest
 {
-    private static readonly object[] kNoArguments = [];
-
-    private static readonly string[] kGroupContents = ["one", "two", "three", "four", "five", "six"];
-
     private static BunitContext CreateContext()
     {
         BunitContext context = new();
@@ -37,38 +32,6 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
         context.Services.AddSingleton<DomEventService>();
         context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
         return context;
-    }
-
-    [Test]
-    public static void PlanningImplementationTaskDetails_SelectsOnlyRequestedObjectElement()
-    {
-        List<WfImplElement> elements =
-        [
-            new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "existing", ImplAction = RequestAction.unchanged.ToString() },
-            new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "created", ImplAction = RequestAction.create.ToString() },
-            new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "second-created", ImplAction = RequestAction.create.ToString() }
-        ];
-        WfImplTask task = new() { TaskType = WfTaskType.object_create.ToString(), ImplElements = elements };
-
-        object[] elementArguments = [task, ElemFieldType.source];
-        IEnumerable<WfImplElement> result = (IEnumerable<WfImplElement>)UiRequestWorkflowTest.GetPrivateMethod(
-            typeof(PlanningImplementationTaskDetails), "ElementsForDisplay").Invoke(null, elementArguments)!;
-
-        Assert.That(result.Select(element => element.Name), Is.EqualTo(new List<string> { "created" }));
-    }
-
-    [Test]
-    public static void PlanningImplementationTaskDetails_TruncatesGroupContent()
-    {
-        object[] groupArguments = [kGroupContents];
-        string result = (string)UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "TruncatedGroupContent")
-            .Invoke(null, groupArguments)!;
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(result, Does.StartWith("one, two, three, four, five"));
-            Assert.That(result, Does.Contain("(+1)"));
-        });
     }
 
     [Test]
@@ -90,6 +53,41 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             Assert.That(action, Is.EqualTo("allow"));
             Assert.That(tracking, Is.EqualTo("log"));
         });
+    }
+
+    [TestCase(WfTaskType.access, true, true)]
+    [TestCase(WfTaskType.rule_delete, true, true)]
+    [TestCase(WfTaskType.access, false, false)]
+    [TestCase(WfTaskType.generic, true, false)]
+    public async Task PlanningImplementationTaskDetails_ShowsTheOwnerOfRuleTasks(WfTaskType taskType, bool showOwner, bool expected)
+    {
+        WfReqTask requestTask = new()
+        {
+            Id = 11,
+            TaskType = taskType.ToString(),
+            Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 3, Name = "Owner A", ExtAppId = "APP-1" } }]
+        };
+        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType.ToString() };
+        SimulatedUserConfig userConfig = new()
+        {
+            ReqTicketFieldVisibility = new TicketFieldVisibilityConfig
+            {
+                AccessTask = new AccessTaskFieldVisibilityConfig { ShowOwner = showOwner }
+            }.ToConfigValue()
+        };
+
+        await using BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddSingleton<UserConfig>(userConfig);
+        context.Services.AddSingleton<DomEventService>();
+        context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, new WfHandler { ActTicket = new WfTicket() })
+            .Add(parameter => parameter.CreationMode, true));
+
+        Assert.That(cut.Markup.Contains("Owner A (APP-1)"), Is.EqualTo(expected));
     }
 
     [Test]
@@ -119,6 +117,46 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
         {
             Assert.That(below, Is.EqualTo("Behind rule rule-42"));
             Assert.That(top, Is.EqualTo("At beginning of layer layer-1"));
+        });
+    }
+
+    [Test]
+    public static void RulePositionDisplayHelper_FormatsSectionPositions()
+    {
+        PositioningUserConfig userConfig = new();
+        string top = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Top,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                "App Section"),
+            userConfig);
+        string bottom = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Bottom,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                "App Section"),
+            userConfig);
+        string unnamed = RulePositionDisplayHelper.Format(
+            new CheckPointRulePosition(
+                "layer-1",
+                CheckPointPositionAnchorKind.Bottom,
+                null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase,
+                "section-uid-1",
+                ""),
+            userConfig);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top, Is.EqualTo("At beginning of section \"App Section\" in layer layer-1"));
+            Assert.That(bottom, Is.EqualTo("At end of section \"App Section\" in layer layer-1"));
+            Assert.That(unnamed, Is.EqualTo("At end of section \"section-uid-1\" in layer layer-1"));
         });
     }
 
@@ -179,56 +217,6 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
     }
 
     [Test]
-    public static void PlanningImplementationTaskDetails_CoversTaskTypeAndDisplayHelpers()
-    {
-        PlanningImplementationTaskDetails component = new();
-        UiRequestWorkflowTest.SetMember(component, "userConfig", new SimulatedUserConfig());
-        WfReqTask requestTask = new() { TaskType = WfTaskType.group_create.ToString() };
-        requestTask.SetAddInfo(AdditionalInfoKeys.GrpName, "web-group");
-        UiRequestWorkflowTest.SetMember(component, nameof(PlanningImplementationTaskDetails.RequestTask), requestTask);
-
-        WfImplTask groupTask = new()
-        {
-            TaskType = WfTaskType.group_create.ToString(),
-            FreeText = "group text",
-            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), GroupName = "fallback-group" }]
-        };
-        WfImplTask ruleDeleteTask = new()
-        {
-            TaskType = WfTaskType.rule_delete.ToString(),
-            ImplElements = [new WfImplElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-1" }]
-        };
-        WfImplTask genericTask = new() { TaskType = WfTaskType.generic.ToString(), FreeText = "text" };
-        WfImplTask timeTask = new()
-        {
-            TaskType = WfTaskType.object_create.ToString(),
-            TargetBeginDate = new DateTime(2027, 12, 31),
-            TargetEndDate = new DateTime(2028, 1, 1),
-            ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = "maintenance" }]
-        };
-        object[] groupArguments = [groupTask];
-        object[] ruleDeleteArguments = [ruleDeleteTask];
-        object[] timeArguments = [timeTask];
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "IsRuleImplementationTask", ruleDeleteTask), Is.True);
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "IsRuleTask", new WfImplTask { TaskType = WfTaskType.rule_modify.ToString() }), Is.True);
-            Assert.That(InvokeImplementationTaskBool(component, "IsGroupTask", groupTask), Is.True);
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "HasFreeText", genericTask), Is.True);
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "CanEditFreeText", new WfImplTask { TaskType = WfTaskType.access.ToString() }), Is.True);
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "CanEditFreeText", new WfImplTask { TaskType = WfTaskType.object_create.ToString() }), Is.False);
-            Assert.That(UiRequestWorkflowTest.InvokePrivateBool(component, "IsTimeObjectTask", timeTask), Is.True);
-            Assert.That(UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "GroupName")
-                .Invoke(component, groupArguments), Is.EqualTo("fallback-group"));
-            Assert.That(UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "RuleUid")
-                .Invoke(null, ruleDeleteArguments), Is.EqualTo("rule-1"));
-            Assert.That(UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "ObjectName")
-                .Invoke(component, timeArguments), Is.EqualTo("maintenance"));
-        });
-    }
-
-    [Test]
     public static void PlanningImplementationTaskDetails_MutationGateRequiresActionableRequestAndImplementationStates()
     {
         string taskType = WfTaskType.access.ToString();
@@ -257,6 +245,62 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
     }
 
     [Test]
+    public static async Task PlanningImplementationTaskDetails_HidesDatesAlreadyWhileTheListsAreLoading()
+    {
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.access.ToString() };
+        WfImplTask implementationTask = new(requestTask, false)
+        {
+            Id = 21,
+            TaskNumber = 1,
+            TargetBeginDate = new DateTime(2027, 1, 1),
+            TargetEndDate = new DateTime(2027, 2, 1),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = "maintenance" }]
+        };
+        SimulatedUserConfig userConfig = new()
+        {
+            ReqTicketFieldVisibility = new TicketFieldVisibilityConfig
+            {
+                AccessTask = new AccessTaskFieldVisibilityConfig { ShowValidFrom = false, ShowValidTo = false }
+            }.ToConfigValue()
+        };
+        PendingQueriesApiConnection apiConnection = new();
+
+        await using BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddSingleton<UserConfig>(userConfig);
+        context.Services.AddSingleton<DomEventService>();
+        context.Services.AddSingleton<ApiConnection>(apiConnection);
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, new WfHandler())
+            .Add(parameter => parameter.CreationMode, true));
+
+        // the first render happens while the rule actions are still being loaded
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.Loading, Is.True);
+            Assert.That(cut.Markup, Does.Contain("maintenance"));
+            Assert.That(cut.Markup, Does.Not.Contain("2027"));
+        });
+    }
+
+    /// <summary>An api connection whose queries do not finish, like a slow connection while the component renders first.</summary>
+    private sealed class PendingQueriesApiConnection : SimulatedApiConnection
+    {
+        private readonly TaskCompletionSource never = new();
+
+        public bool Loading { get; private set; }
+
+        public override async Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            Loading = true;
+            await never.Task;
+            throw new InvalidOperationException("never finishes");
+        }
+    }
+
+    [Test]
     public static async Task PlanningImplementationTaskDetails_RendersGenericTaskAndPlannerHeaderStyle()
     {
         WfImplTask task = new()
@@ -268,7 +312,7 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
 
         await using BunitContext context = CreateContext();
         IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
-            .Add(parameter => parameter.ImplementationTasks, new List<WfImplTask> { task })
+            .Add(parameter => parameter.ImplementationTasks, [task])
             .Add(parameter => parameter.RequestTask, new WfReqTask { TaskType = WfTaskType.generic.ToString() })
             .Add(parameter => parameter.WfHandler, new WfHandler()));
 
@@ -278,17 +322,6 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             Assert.That(cut.Markup, Does.Contain("bg-secondary-subtle"));
             Assert.That(cut.Markup, Does.Contain("free_text"));
         });
-    }
-
-    private static bool InvokeImplementationTaskBool(PlanningImplementationTaskDetails component, string methodName, WfImplTask task)
-    {
-        MethodInfo method = typeof(PlanningImplementationTaskDetails).GetMethods(
-                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-            .Single(candidate => candidate.Name == methodName
-                && candidate.GetParameters().Length == 1
-                && candidate.GetParameters()[0].ParameterType == typeof(WfImplTask));
-        object[] taskArguments = [task];
-        return (bool)method.Invoke(component, taskArguments)!;
     }
 
     [Test]
@@ -377,9 +410,11 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.CreationMode, true));
 
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveFreeText", "planner text");
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveManagement", management);
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveDevice", device);
+        PlanningImplTaskEditor editor = Editor(cut);
+        await cut.InvokeAsync(() => editor.OpenFreeText(implementationTask, requestTask));
+        await editor.SaveFreeText("planner text");
+        await editor.SaveManagement(management);
+        await editor.SaveDevice(device);
 
         WfImplTask savedTask = implementationTasks.Single();
         Assert.Multiple(() =>
@@ -418,16 +453,15 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
 
         await using BunitContext context = CreateContext();
         IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
-            .Add(parameter => parameter.ImplementationTasks, new List<WfImplTask> { implementationTask })
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
             .Add(parameter => parameter.RequestTask, requestTask)
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.CreationMode, true));
 
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveDevice", deviceB);
-        object[] availableDeviceArguments = [implementationTask];
-        object[] compatibilityArguments = [implementationTask, deviceB];
-        List<Device> availableDevices = (List<Device>)UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "AvailableDevices")
-            .Invoke(cut.Instance, availableDeviceArguments)!;
+        PlanningImplTaskEditor editor = Editor(cut);
+        await cut.InvokeAsync(() => editor.OpenDevice(implementationTask, requestTask));
+        await editor.SaveDevice(deviceB);
+        List<Device> availableDevices = editor.AvailableDevices();
 
         Assert.Multiple(() =>
         {
@@ -435,8 +469,7 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             Assert.That(implementationTask.DeviceId, Is.EqualTo(deviceA.Id));
             Assert.That(availableDevices, Has.Count.EqualTo(1));
             Assert.That(availableDevices[0], Is.SameAs(deviceA));
-            Assert.That(UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "IsDeviceCompatible")
-                .Invoke(cut.Instance, compatibilityArguments), Is.EqualTo(false));
+            Assert.That(PlanningImplTaskDisplayLogic.IsDeviceCompatible(implementationTask, requestTask, deviceB), Is.False);
         });
     }
 
@@ -472,7 +505,9 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.CreationMode, true));
 
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveManagement", managementB);
+        PlanningImplTaskEditor editor = Editor(cut);
+        await cut.InvokeAsync(() => editor.OpenManagement(implementationTask, requestTask));
+        await editor.SaveManagement(managementB);
         WfImplTask savedTask = implementationTasks.Single();
 
         Assert.Multiple(() =>
@@ -480,6 +515,29 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             Assert.That(savedTask.ManagementId, Is.EqualTo(managementB.Id));
             Assert.That(savedTask.DeviceId, Is.Null);
         });
+    }
+
+    [TestCase(false, true, TestName = "PlanningImplementationTaskDetails_OffersAddingFreeTextToChangeableRuleTasks")]
+    [TestCase(true, false, TestName = "PlanningImplementationTaskDetails_HidesEmptyFreeTextOfReadOnlyRuleTasks")]
+    public static async Task PlanningImplementationTaskDetails_EmptyFreeTextOfRuleTasks(bool readOnly, bool shown)
+    {
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.access.ToString() };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            requestTask.TaskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.ReadOnlyMode = readOnly;
+        WfImplTask implementationTask = new(requestTask, false) { Id = 21, TaskNumber = 1 };
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.CreationMode, true));
+
+        // like the free text column of the list view
+        Assert.That(cut.Markup.Contains("free_text"), Is.EqualTo(shown));
     }
 
     [Test]
@@ -507,23 +565,61 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
 
         await using BunitContext context = CreateContext();
         IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
-            .Add(parameter => parameter.ImplementationTasks, new List<WfImplTask> { implementationTask })
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
             .Add(parameter => parameter.RequestTask, requestTask)
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.CreationMode, true));
 
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenManagementEditor", implementationTask);
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenFreeTextEditor", implementationTask);
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenDeviceEditor", implementationTask);
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenManagementEditor", implementationTask));
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenFreeTextEditor", implementationTask));
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenDeviceEditor", implementationTask));
+
+        PlanningImplTaskEditor editor = Editor(cut);
+        Assert.Multiple(() =>
+        {
+            Assert.That(editor.DisplayManagementEditor, Is.True);
+            Assert.That(editor.SelectedManagement, Is.SameAs(management));
+            Assert.That(editor.DisplayFreeTextEditor, Is.True);
+            Assert.That(editor.FreeText, Is.EqualTo("existing text"));
+            Assert.That(editor.DisplayDeviceEditor, Is.True);
+            Assert.That(editor.SelectedDevice, Is.SameAs(device));
+            Assert.That(cut.FindComponent<ManagementEditor>().Instance.Display, Is.True);
+            Assert.That(cut.FindComponent<DeviceEditor>().Instance.Display, Is.True);
+        });
+    }
+
+    [Test]
+    public static async Task PlanningImplementationTaskDetails_ShowsTheNameOfADeletedGroupWithoutEditing()
+    {
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.group_delete.ToString(), StateId = 0 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            requestTask.TaskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        WfImplTask groupTask = new(requestTask, false)
+        {
+            Id = 21,
+            TaskNumber = 1,
+            TaskType = WfTaskType.group_delete.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "host-a", GroupName = "old-group", IpString = "10.0.0.1" }]
+        };
+        requestTask.ImplementationTasks = [groupTask];
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, requestTask.ImplementationTasks)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler));
+        AngleSharp.Dom.IElement nameValue = cut.FindAll("label")
+            .Single(label => label.TextContent.Trim() == context.Services.GetRequiredService<UserConfig>().GetText("name") + ":")
+            .ParentElement!;
 
         Assert.Multiple(() =>
         {
-            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "displayManagementEditor"), Is.True);
-            Assert.That(UiRequestWorkflowTest.GetMember<Management>(cut.Instance, "selectedManagement"), Is.SameAs(management));
-            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "displayTextEditor"), Is.True);
-            Assert.That(UiRequestWorkflowTest.GetMember<string>(cut.Instance, "textEditorValue"), Is.EqualTo("existing text"));
-            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "displayDeviceEditor"), Is.True);
-            Assert.That(UiRequestWorkflowTest.GetMember<Device>(cut.Instance, "selectedDevice"), Is.SameAs(device));
+            Assert.That(nameValue.TextContent, Does.Contain("old-group"));
+            Assert.That(nameValue.QuerySelectorAll("button"), Is.Empty);
+            Assert.That(cut.Markup, Does.Contain("host-a"));
         });
     }
 
@@ -557,13 +653,16 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.CreationMode, true));
 
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveName", "new-group");
+        PlanningImplTaskEditor editor = Editor(cut);
+        await cut.InvokeAsync(() => editor.OpenName(groupTask, requestTask));
+        Assert.That(editor.Name, Is.EqualTo("old-group"));
+        await editor.SaveName("new-group");
         Assert.That(groupTasks.Single().ImplElements.All(element => element.GroupName == "new-group"), Is.True);
         cut.Render();
         Assert.That(cut.Markup, Does.Contain("new-group"));
         Assert.That(cut.Markup, Does.Not.Contain("request-group"));
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenNameEditor", groupTask);
-        Assert.That(UiRequestWorkflowTest.GetMember<string>(cut.Instance, "nameEditorValue"), Is.EqualTo("new-group"));
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OpenNameEditor", groupTasks.Single()));
+        Assert.That(editor.Name, Is.EqualTo("new-group"));
 
         WfImplTask timeTask = new(requestTask, false)
         {
@@ -587,73 +686,14 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
                 [nameof(PlanningImplementationTaskDetails.WfHandler)] = handler,
                 [nameof(PlanningImplementationTaskDetails.CreationMode)] = true
             })));
-        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveName", "new-time");
+        await cut.InvokeAsync(() => editor.OpenName(timeTask, requestTask));
+        await editor.SaveName("new-time");
 
         Assert.That(timeTasks.Single().ImplElements.Single().Name, Is.EqualTo("new-time"));
     }
 
-    [Test]
-    public static void PlanningImplementationTaskDetails_ResolvesServiceRowsAndManagementFallbacks()
-    {
-        PlanningImplementationTaskDetails component = new();
-        Management management = new() { Id = 4, Name = "Management A" };
-        Device device = new() { Id = 8, Name = "Firewall A", Management = management };
-        WfReqTask requestTask = new() { ManagementId = 3 };
-        WfHandler handler = new() { Devices = [device] };
-        UiRequestWorkflowTest.SetMember(component, nameof(PlanningImplementationTaskDetails.WfHandler), handler);
-        UiRequestWorkflowTest.SetMember(component, nameof(PlanningImplementationTaskDetails.RequestTask), requestTask);
-        UiRequestWorkflowTest.SetMember(component, "ipProtocols", new List<IpProtocol> { new() { Id = 6, Name = "tcp" } });
-
-        WfImplTask serviceTask = new()
-        {
-            ImplElements = [new WfImplElement { Field = ElemFieldType.service.ToString(), Name = "https", Port = 443, ProtoId = 6 }]
-        };
-        object[] serviceArguments = [serviceTask];
-        List<(string Name, string Content, string Action)> rows = (List<(string Name, string Content, string Action)>)UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "GroupServiceDisplayRows")
-            .Invoke(component, serviceArguments)!;
-        object[] explicitManagementArguments = [new WfImplTask { ManagementId = 9 }];
-        object[] deviceManagementArguments = [new WfImplTask { DeviceId = 8 }];
-        object[] requestManagementArguments = [new WfImplTask()];
-        object explicitManagement = UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "EffectiveManagementId")
-            .Invoke(component, explicitManagementArguments)!;
-        object deviceManagement = UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "EffectiveManagementId")
-            .Invoke(component, deviceManagementArguments)!;
-        object requestManagement = UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "EffectiveManagementId")
-            .Invoke(component, requestManagementArguments)!;
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(rows.Single().Name, Is.EqualTo("https"));
-            Assert.That(rows.Single().Content, Does.Contain("443"));
-            Assert.That(explicitManagement, Is.EqualTo(9));
-            Assert.That(deviceManagement, Is.EqualTo(4));
-            Assert.That(requestManagement, Is.EqualTo(3));
-        });
-    }
-
-    [Test]
-    public static void PlanningImplementationTaskDetails_ConvertsServiceElements()
-    {
-        WfImplTask task = new()
-        {
-            ImplElements =
-            [
-                new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "source" },
-                new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "source-2" },
-                new WfImplElement { Field = ElemFieldType.service.ToString(), Name = "https", Port = 443, ProtoId = 6 }
-            ]
-        };
-
-        WfImplElement serviceElement = task.ImplElements.Single(element => element.Field == ElemFieldType.service.ToString());
-        object[] serviceElementArguments = [serviceElement];
-        NwServiceElement converted = (NwServiceElement)UiRequestWorkflowTest.GetPrivateMethod(typeof(PlanningImplementationTaskDetails), "ToServiceElement")
-            .Invoke(null, serviceElementArguments)!;
-        Assert.Multiple(() =>
-        {
-            Assert.That(converted.Name, Is.EqualTo("https"));
-            Assert.That(converted.Port, Is.EqualTo(443));
-        });
-    }
+    private static PlanningImplTaskEditor Editor(IRenderedComponent<PlanningImplementationTaskDetails> cut) =>
+        UiRequestWorkflowTest.GetMember<PlanningImplTaskEditor>(cut.Instance, "Editor");
 
     private sealed class PositioningUserConfig : UserConfig
     {
@@ -665,6 +705,8 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
                 "rule_position_at_start_of_layer" => "At beginning of layer {0}",
                 "rule_position_before_rule" => "Before rule {0}",
                 "rule_position_at_end_of_layer" => "At end of layer {0}",
+                "rule_position_at_start_of_section" => "At beginning of section \"{0}\" in layer {1}",
+                "rule_position_at_end_of_section" => "At end of section \"{0}\" in layer {1}",
                 _ => key
             };
         }

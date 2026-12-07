@@ -14,17 +14,25 @@
 <hr />
 @if(InitComplete)
 {
-    <ImplOptSelection SelectOwner="SelectOwner" SelectDevice="SelectDevice" Owners="Owners" WfHandler="wfHandler" />
+    <ImplOptSelection Views="views" View="view" SelectView="SelectView" Filter="filter" FilterChanged="Select"
+        Owners="Owners" WfHandler="wfHandler" />
 
     @if(DisplayTickets)
     {
-        <DisplayTicketTable Phase="WorkflowPhases.review" States="states" WfHandler="wfHandler" 
-            ResetParent="Reset" StartImplPhase="StartReviewTask"/>
+        <DisplayTicketTable Phase="WorkflowPhases.review" States="states" WfHandler="wfHandler" Tickets="wfHandler.GetSelectedTickets()"
+            ResetParent="ResetAndSelect" StartImplPhase="StartReviewTask"/>
     }
     else
     {
         <DisplayImplTaskTable Phase="WorkflowPhases.review" States="states" WfHandler="wfHandler" 
-            ResetParent="Select" AllImplTasks="wfHandler.AllVisibleImplTasks" ImplTaskView="true" StartImplPhase="StartReviewTask"/>
+            ResetParent="Select" AllImplTasks="wfHandler.AllVisibleImplTasks" ImplTaskView="true" StartImplPhase="StartReviewTask"
+            ContinueImplPhaseInView="@(UseReviewView ? ContinueReviewTask : null)"/>
+        @if (UseReviewView)
+        {
+            @* the implementation task list opens the tickets of its tasks in the configured review view *@
+            <DisplayTicket Phase="WorkflowPhases.review" States="states" WfHandler="wfHandler" ResetParent="ResetReviewTicket"
+                OpenApprovalTaskDetails="openReviewView" StartImplPhase="StartReviewTask"/>
+        }
     }
 }
 else
@@ -45,14 +53,22 @@ else
     public string? TicketId { get; set; }
 
     private WfHandler wfHandler = new ();
-    private WfStateDict states = new ();
+    private readonly WfStateDict states = new ();
     private List<FwoOwner> Owners = new();
     private bool InitComplete = false;
     private bool WorkInProgress = false;
 
-    private bool DisplayTickets = true;
-    private Device selectedDeviceOpt = new ();
-    private FwoOwner selectedOwnerOpt = new (){ Id = -1 };
+    private IReadOnlyList<ImplTaskPageView> views = [ImplTaskPageView.Tickets];
+    private ImplTaskPageView view = ImplTaskPageView.Tickets;
+    private readonly ImplTaskFilter filter = new();
+    private bool DisplayTickets => view == ImplTaskPageView.Tickets;
+    private bool openReviewView = false;
+
+    /// <summary>
+    /// Whether the implementation task list opens the tickets of its tasks in the configured card or list view; read-only
+    /// users keep the classic dialogs, as the review view is only offered for changeable tickets.
+    /// </summary>
+    private bool UseReviewView => userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic && !wfHandler.ReadOnlyMode;
 
 
     protected override async Task OnInitializedAsync()
@@ -65,8 +81,11 @@ else
             {
                 Owners = await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi);
             }
-            wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.review, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient)){};
+            wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.review, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient));
             await Reset();
+            // the promotion mode of the phase is known after the initialization
+            views = ImplTaskViewOptions.OfferedViews(userConfig, wfHandler);
+            view = views[0];
             await HandleTicketId();
             wfHandler.SetContinueEnv(ObjAction.review);
             await Select();
@@ -87,47 +106,59 @@ else
             {
                 NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{TicketId}");
             }
+            else
+            {
+                await OpenLinkedTicketInReviewView();
+            }
         }
     }
 
+    /// <summary>
+    /// Opens the ticket of a direct link, already selected for editing, in the configured review view; the tickets view opens
+    /// it in the view on its own (see DisplayTicketTable). As from the implementation task list, the planner of the ticket only
+    /// gets it displayed if the four eyes principle is active.
+    /// </summary>
+    private async Task OpenLinkedTicketInReviewView()
+    {
+        if (!wfHandler.EditTicketMode || !UseReviewView)
+        {
+            return;
+        }
+        if (wfHandler.IsBlockedByFourEyes(wfHandler.ActTicket))
+        {
+            await wfHandler.SelectTicket(wfHandler.ActTicket, ObjAction.display);
+            return;
+        }
+        openReviewView = true;
+    }
+
+    /// <summary>Selects the tickets and implementation tasks matching the filters.</summary>
     private async Task Select()
     {
-        if(userConfig.ReqOwnerBased)
-        {
-            await SelectOwner(selectedOwnerOpt);
-        }
-        else
-        {
-            await SelectDevice(selectedDeviceOpt);
-        }
-    }
-
-    private async Task SelectOwner(FwoOwner newOwnerOpt)
-    {
         try
         {
-            selectedOwnerOpt = newOwnerOpt;
-            DisplayTickets = wfHandler.SelectOwnerImplTasks(selectedOwnerOpt);
+            ImplTaskViewOptions.Select(wfHandler, userConfig, filter, Owners);
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("select_owner"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText(userConfig.ReqOwnerBased ? "select_owner" : "select_device"), "", true);
         }
     }
 
-    private async Task SelectDevice(Device newDeviceOpt)
+    /// <summary>Changes between the tickets and the implementation tasks.</summary>
+    /// <param name="newView">The view to display.</param>
+    private async Task SelectView(ImplTaskPageView newView)
     {
-        try
-        {
-            selectedDeviceOpt = newDeviceOpt;
-            DisplayTickets = wfHandler.SelectDeviceImplTasks(selectedDeviceOpt);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (Exception exception)
-        {
-            DisplayMessageInUi(exception, userConfig.GetText("select_device"), "", true);
-        }
+        view = newView;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Reloads the tickets and selects them again, as the selection holds the loaded tickets.</summary>
+    private async Task ResetAndSelect()
+    {
+        await Reset();
+        await Select();
     }
 
     private async Task Reset()
@@ -154,6 +185,10 @@ else
         {
             await InvokeAsync(StateHasChanged);
             await wfHandler.StartWorkOnImplTask(implTask, ObjAction.review);
+            if (!DisplayTickets && UseReviewView)
+            {
+                await OpenTicketInReviewView(implTask);
+            }
         }
         catch (Exception exception)
         {
@@ -164,5 +199,48 @@ else
             WorkInProgress = false;
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    /// <summary>Takes over the review of a task of the implementation task list and opens its ticket in the review view.</summary>
+    /// <param name="implTask">The implementation task.</param>
+    private async Task ContinueReviewTask(WfImplTask implTask)
+    {
+        try
+        {
+            await wfHandler.ContinueImplPhase(implTask);
+            await OpenTicketInReviewView(implTask);
+            // the list calls back without rendering the page, which hosts the ticket
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("start_work"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Opens the ticket of an implementation task in the configured review view instead of the classic implementation task
+    /// dialog opened when the work was started or continued. The planner of the ticket only gets it displayed if the four
+    /// eyes principle is active.
+    /// </summary>
+    /// <param name="implTask">The implementation task.</param>
+    private async Task OpenTicketInReviewView(WfImplTask implTask)
+    {
+        wfHandler.ResetImplTaskActions();
+        WfTicket? ticket = wfHandler.TicketList.FirstOrDefault(candidate => candidate.Id == implTask.TicketId);
+        if (ticket == null)
+        {
+            return;
+        }
+        await wfHandler.SelectTicket(ticket, wfHandler.IsBlockedByFourEyes(ticket) ? ObjAction.display : ObjAction.edit, true);
+        openReviewView = true;
+    }
+
+    /// <summary>Closes the ticket opened from the implementation task list and reloads the list.</summary>
+    private async Task ResetReviewTicket()
+    {
+        openReviewView = false;
+        wfHandler.ResetTicketActions();
+        await ResetAndSelect();
     }
 }

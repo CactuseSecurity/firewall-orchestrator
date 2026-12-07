@@ -173,7 +173,7 @@
                 {
                     Log.WriteDebug("Delete Import", $"rolled back all imports of management with ID {ManagementId}");
                     workInProgress = false;
-                    await deleteLatestConfigOfManagement(ManagementId);
+                    await deleteLatestConfigOfManagement();
                     DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5107"), false);
                 }
             }
@@ -185,7 +185,7 @@
         }
     }
 
-    private async Task deleteLatestConfigOfManagement(int mgmId)
+    private async Task deleteLatestConfigOfManagement()
     {
         // guard the destructive latest-config deletion independently of the calling path:
         // this row is only removed here as part of a full rollback, which requires the setting.
@@ -195,12 +195,12 @@
         }
         try
         {
-            var variablesdeleteLatestConfigOfManagement = new { mgmId = mgmId };
+            var variablesdeleteLatestConfigOfManagement = new { mgmId = ManagementId };
             ReturnId id = await apiConnection.SendQueryAsync<ReturnId>(FWO.Api.Client.Queries.ImportQueries.deleteLatestConfigOfManagement, variablesdeleteLatestConfigOfManagement);
         }
         catch (Exception)
         {
-            Log.WriteDebug("Delete latest config", $"error while deleting latest config for management with ID {mgmId}");
+            Log.WriteDebug("Delete latest config", $"error while deleting latest config for management with ID {ManagementId}");
         }
 
     }

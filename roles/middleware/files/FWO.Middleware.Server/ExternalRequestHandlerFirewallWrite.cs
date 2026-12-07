@@ -42,6 +42,7 @@ namespace FWO.Middleware.Server
         public async Task<(WfImplTask? ImplTask, bool IsFinished)> LoadImplTaskOfRequest(ExternalRequest request)
         {
             WfTicket? ticket = await InitAndResolve(request.TicketId);
+            firewallWriteTicket = ticket;
             (_, WfImplTask? implTask) = FindImplTask(ticket, request.ImplTaskId);
             if (implTask == null)
             {
@@ -60,7 +61,10 @@ namespace FWO.Middleware.Server
         /// A rejected write rejects the other open implementation tasks of its request task and the following request
         /// tasks, each with the reason in its history; otherwise the next entry of the provisioning work list of the
         /// ticket follows. Nothing follows the write of a single implementation task started by its own action, and a
-        /// rejection of it leaves the other tasks to the person who started it.
+        /// rejection of it leaves the other tasks to the person who started it. If it ended a wait for a person, see
+        /// <see cref="ExternalVarKeys.ResumeProvisioning"/>, a rejection rejects the tasks after it like any other, so
+        /// that nothing overtakes it, and the provisioning continues after it in either case: only open tasks before it
+        /// can follow.
         /// </summary>
         private async Task HandleImplTaskStateChange(WfTicket ticket, ExternalRequest request)
         {
@@ -81,7 +85,8 @@ namespace FWO.Middleware.Server
                 Log.WriteWarning(kFirewallWriteLogTitle, $"Implementation task {request.ImplTaskId} of external request {request.Id} not found in ticket {ticket.Id}.");
             }
             await Acknowledge(request);
-            if (rejected && !IsSingleImplTaskRequest(request))
+            bool resumesProvisioning = ResumesProvisioning(request);
+            if (rejected && (!IsSingleImplTaskRequest(request) || resumesProvisioning))
             {
                 if (reqTask != null && implTask != null)
                 {
@@ -90,8 +95,9 @@ namespace FWO.Middleware.Server
                 await RejectFollowingTasks(ticket, request.TaskNumber, kFirewallWriteRequester);
                 Log.WriteInfo($"External Request {request.Id} rejected", $"Reject Following Tasks for internal ticket {ticket.Id}");
             }
-            else if (!rejected)
+            if (!rejected || resumesProvisioning)
             {
+                // after a rejected single task that ended a wait, only open tasks before it are left to continue with
                 await StartProvisioning(ticket.Id, null, request);
             }
         }
@@ -104,13 +110,14 @@ namespace FWO.Middleware.Server
         private async Task RejectOpenImplTasksOfRequestTask(WfTicket ticket, WfReqTask reqTask, WfImplTask rejectedImplTask, ExternalRequest request)
         {
             List<int> coveredTaskNumbers = ExtQueryVariable(request, ExternalVarKeys.CoveredTasks) ?? [];
+            string requester = IsWaitForPersonRequest(request) ? kWaitForPersonRequester : kFirewallWriteRequester;
             List<WfImplTask> openImplTasks = [.. reqTask.ImplementationTasks.Where(task => task.Id != rejectedImplTask.Id && !IsImplTaskFinished(task))];
             foreach (WfImplTask openImplTask in openImplTasks)
             {
                 string reason = coveredTaskNumbers.Contains(openImplTask.TaskNumber)
                     ? $"covered by the rule of implementation task {rejectedImplTask.TaskNumber}, which was rejected"
                     : $"not written, implementation task {rejectedImplTask.TaskNumber} of the same request task was rejected";
-                await CompleteImplTask(ticket, reqTask, openImplTask, ExtStates.ExtReqRejected.ToString(), reason);
+                await CompleteImplTask(ticket, reqTask, openImplTask, ExtStates.ExtReqRejected.ToString(), reason, requester);
             }
         }
 
@@ -122,7 +129,9 @@ namespace FWO.Middleware.Server
         /// <param name="implTask">Implementation task to finish.</param>
         /// <param name="extRequestState">External request state giving the internal state.</param>
         /// <param name="rejectReason">Reason of a rejection; null if the task is implemented.</param>
-        private async Task CompleteImplTask(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, string extRequestState, string? rejectReason)
+        /// <param name="requester">Requester written to the history entry.</param>
+        private async Task CompleteImplTask(WfTicket ticket, WfReqTask reqTask, WfImplTask implTask, string extRequestState, string? rejectReason,
+            string requester = kFirewallWriteRequester)
         {
             if (IsImplTaskFinished(implTask))
             {
@@ -141,11 +150,11 @@ namespace FWO.Middleware.Server
             await wfHandler.PromoteImplTask(new WfStatefulObject { StateId = internalStateId.Value });
             if (rejectReason != null)
             {
-                await LogImplTaskChange(reqTask, implTask, ModellingTypes.ChangeType.Reject, rejectReason);
+                await LogImplTaskChange(reqTask, implTask, ModellingTypes.ChangeType.Reject, rejectReason, requester);
             }
             else
             {
-                await LogImplTaskChange(reqTask, implTask, ModellingTypes.ChangeType.Implement);
+                await LogImplTaskChange(reqTask, implTask, ModellingTypes.ChangeType.Implement, null, requester);
             }
         }
 
@@ -218,7 +227,8 @@ namespace FWO.Middleware.Server
         /// Writes the history entry of an implementation task to the object of its request task, naming the management
         /// written to.
         /// </summary>
-        private async Task LogImplTaskChange(WfReqTask reqTask, WfImplTask implTask, ModellingTypes.ChangeType changeType, string? comment = null)
+        private async Task LogImplTaskChange(WfReqTask reqTask, WfImplTask implTask, ModellingTypes.ChangeType changeType, string? comment = null,
+            string requester = kFirewallWriteRequester)
         {
             (long objId, ModellingTypes.ModObjectType objType) = GetObject(reqTask);
             int? managementId = await wfHandler.ResolveImplTaskManagementId(reqTask, implTask) ?? implTask.ManagementId;
@@ -234,7 +244,7 @@ namespace FWO.Middleware.Server
                 UserConfig = UserConfig,
                 ApplicationId = reqTask.Owners.FirstOrDefault()?.Owner.Id,
                 DisplayMessageInUi = DefaultInit.DoNothing,
-                Requester = kFirewallWriteRequester
+                Requester = requester
             });
         }
     }

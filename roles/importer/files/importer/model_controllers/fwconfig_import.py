@@ -12,8 +12,10 @@ from fwo_exceptions import FwoImporterError, ImportInterruptionError
 from fwo_log import FWOLogger
 from model_controllers.check_consistency import FwConfigImportCheckConsistency
 from model_controllers.fwconfig_import_gateway import FwConfigImportGateway
+from model_controllers.fwconfig_import_label import FwConfigImportLabel
 from model_controllers.fwconfig_import_object import FwConfigImportObject
 from model_controllers.fwconfig_import_rule import FwConfigImportRule
+from model_controllers.fwconfig_import_rule_label import FwConfigImportRuleLabel
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from model_controllers.management_controller import (
     ConnectionInfo,
@@ -264,6 +266,10 @@ class FwConfigImport:
         prev_global_config: FwConfigNormalized | None,
         single_manager: FwConfigManager,
     ) -> None:
+        if self.normalized_config is not None:
+            label_import = FwConfigImportLabel(self.import_state.api_call)
+            label_import.upsert_labels(FwConfigImportLabel.collect_labels(self.normalized_config))
+
         self._fw_config_import_object.update_object_diffs(prev_config, prev_global_config, single_manager)
 
         if fwo_globals.shutdown_requested:
@@ -432,7 +438,12 @@ class FwConfigImport:
             for gw in normalized_config_from_db.gateways
             if any(gw.Uid == imported_gw.Uid for imported_gw in normalized_config.gateways)
         ]
-        all_diffs = find_all_diffs(normalized_config.model_dump(), normalized_config_from_db.model_dump(), strict=True)
+        # labels are global and not part of the config read back from the database
+        all_diffs = find_all_diffs(
+            normalized_config.model_dump(exclude={"labels"}),
+            normalized_config_from_db.model_dump(exclude={"labels"}),
+            strict=True,
+        )
         if len(all_diffs) > 0:
             FWOLogger.warning(
                 f"normalized config for mgm id {self.import_state.state.mgm_details.current_mgm_id} is inconsistent to database state: {all_diffs[0]}"
@@ -516,7 +527,7 @@ class FwConfigImport:
             mutation markRulesRemoved($importId: bigint!, $mgmId: Int!, $uids: [String!]!) {
                 update_firewall_rule(where: {removed: { _is_null: true }, rule_uid: {_in: $uids}, mgm_id: {_eq: $mgmId}}, _set: {removed: $importId}) {
                     affected_rows
-                    returning { rule_id }
+                    returning { rule_id rule_src_labels rule_dst_labels }
                 }
             }
         """
@@ -531,11 +542,29 @@ class FwConfigImport:
             removed_rule_ids = result["data"]["update_firewall_rule"]["returning"]
             FWOLogger.info(f"marked {len(removed_rule_ids)!s} rules as removed in DB to fix consistency issues")
             self.import_state.state.stats.statistics.inconsistent_rule_delete_count += len(removed_rule_ids)
+            self.close_label_assignments_of_fixed_rules(removed_rule_ids)
         except Exception:
             FWOLogger.exception(
                 f"failed to fix rule consistency issues for mgm id {self.import_state.state.mgm_details.current_mgm_id!s}: {traceback.format_exc()!s}"
             )
             raise FwoImporterError("error while trying to fix rule consistency issues") from None
+
+    def close_label_assignments_of_fixed_rules(self, removed_rules: list[dict[str, Any]]) -> None:
+        """
+        Close the label assignments of the rule versions the consistency fix marked as removed, as update_rulebase_diffs
+        does for the rule versions it removes. Nothing is written if none of them carried labels.
+
+        Args:
+            removed_rules (list[dict[str, Any]]): The removed rule versions with rule_id, rule_src_labels and rule_dst_labels.
+
+        """
+        labelled_rule_ids: list[int] = [
+            int(rule["rule_id"]) for rule in removed_rules if rule.get("rule_src_labels") or rule.get("rule_dst_labels")
+        ]
+        if len(labelled_rule_ids) == 0:
+            return
+        rule_label_import = FwConfigImportRuleLabel(self.import_state.api_call, self.import_state.state.import_id)
+        rule_label_import.write_rule_label_assignments({}, labelled_rule_ids)
 
     def fix_rulebase_links_in_db(self, previous_config: FwConfigNormalized) -> None:
         """

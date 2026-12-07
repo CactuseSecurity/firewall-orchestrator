@@ -20,6 +20,7 @@ namespace FWO.Report
     public abstract class ReportTicketsBase(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType, WorkflowFilter workflowFilter)
         : ReportBase(query, userConfig, reportType)
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
         /// <inheritdoc />
         public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
@@ -95,8 +96,8 @@ namespace FWO.Report
             {
                 report.Append(OutputCsv(ticket.Id.ToString()));
                 report.Append(OutputCsv(ticket.Title));
-                report.Append(OutputCsv(ticket.Tasks.Count.ToString()));
-                report.Append(OutputCsv(ticket.Requester?.Name));
+                report.Append(OutputCsv(BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig).ToString()));
+                report.Append(OutputCsv(ticket.RequesterDisplayName));
                 report.Append(OutputCsv(ResolveStateName(ticket.StateId)));
                 report.Append(OutputCsv(ticket.CreationDate.ToString()));
                 report.Append(OutputCsv(ticket.CompletionDate.ToString()));
@@ -118,7 +119,7 @@ namespace FWO.Report
         /// <inheritdoc />
         public override string ExportToJson()
         {
-            return JsonSerializer.Serialize(ReportData.Tickets, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(ReportData.Tickets, kIndentedJsonSerializerOptions);
         }
 
         /// <inheritdoc />
@@ -227,8 +228,8 @@ namespace FWO.Report
             report.AppendLine("<tr>");
             report.AppendLine($"<td>{ticket.Id}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Title)}</td>");
-            report.AppendLine($"<td>{ticket.Tasks.Count}</td>");
-            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Requester?.Name)}</td>");
+            report.AppendLine($"<td>{BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.RequesterDisplayName)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(ticket.StateId))}</td>");
             report.AppendLine($"<td>{ticket.CreationDate}</td>");
             report.AppendLine($"<td>{ticket.CompletionDate}</td>");
@@ -450,7 +451,7 @@ namespace FWO.Report
         private string BuildWorkflowFilterSummary()
         {
             List<string> filterParts = [];
-            int allRealTaskTypesCount = Enum.GetValues(typeof(WfTaskType)).Cast<WfTaskType>().Count(taskType => taskType != WfTaskType.master);
+            int allRealTaskTypesCount = Enum.GetValues<WfTaskType>().Count(taskType => taskType != WfTaskType.master);
 
             if (ReportType == ReportType.TicketChangeReport && ReportData.WorkflowFilter.ReferenceDate != WorkflowReferenceDate.AnyActivity)
             {

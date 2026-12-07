@@ -1,12 +1,8 @@
-@using FWO.Middleware.Client
-@using System.Security.Authentication
-
 @page "/settings/gateways"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
-@inject TokenService tokenService
 
 <div class="input-group">
     <h3>@(userConfig.GetText("gateways"))</h3>
@@ -195,22 +191,9 @@
             devices = await apiConnection.SendQueryAsync<List<Device>>(DeviceQueries.getDeviceDetails);
             deviceTypes = await apiConnection.SendQueryAsync<List<DeviceType>>(DeviceQueries.getDeviceTypeDetails);
 
-            string? accessToken = await tokenService.GetAccessToken();
+            bool canViewSecrets = userConfig.CanViewSecrets();
 
-            if (string.IsNullOrWhiteSpace(accessToken))
-            {
-                throw new AuthenticationException("not_authorized");
-            }
-
-            JwtReader jwt = new(accessToken);
-            JwtValidationResult validationResult = await jwt.ValidateToken();
-
-            if (!validationResult.IsSuccess)
-            {
-                throw new AuthenticationException("not_authorized");
-            }
-
-            if (jwt.ContainsAllowedRole(Roles.Admin))
+            if (canViewSecrets)
             {
                 managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementsDetails);
             }
@@ -373,7 +356,7 @@
 
     private bool CheckValues()
     {
-        if (string.IsNullOrEmpty(actDevice.Name)) //||(actDevice.DeviceType.Manufacturer != "Cisco" && actDevice.DeviceType.Manufacturer != "DummyRouter" && string.IsNullOrEmpty(actDevice.LocalRulebase)))
+        if (string.IsNullOrEmpty(actDevice.Name))
         {
             DisplayMessageInUi(null, userConfig.GetText("save_gateway"), userConfig.GetText("E5102"), true);
             return false;

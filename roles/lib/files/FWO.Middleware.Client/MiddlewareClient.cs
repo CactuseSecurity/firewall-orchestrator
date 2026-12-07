@@ -33,7 +33,7 @@ namespace FWO.Middleware.Client
         public MiddlewareClient(string middlewareServerUri) : base(middlewareServerUri + "api/", checkCertificates: true)
         { }
 
-        public async Task<RestResponse<TokenPair>> AuthenticateUser(AuthenticationTokenGetParameters parameters)
+        public virtual async Task<RestResponse<TokenPair>> AuthenticateUser(AuthenticationTokenGetParameters parameters)
         {
             RestRequest request = new("AuthenticationToken/GetTokenPair", Method.Post);
             request.AddJsonBody(parameters);
@@ -89,7 +89,7 @@ namespace FWO.Middleware.Client
             return await restClient.ExecuteAsync<string>(request);
         }
 
-        public async Task<RestResponse<List<RoleGetReturnParameters>>> GetAllRoles()
+        public virtual async Task<RestResponse<List<RoleGetReturnParameters>>> GetAllRoles()
         {
             RestRequest request = new("Role", Method.Get);
             return await restClient.ExecuteAsync<List<RoleGetReturnParameters>>(request);
@@ -125,7 +125,13 @@ namespace FWO.Middleware.Client
             return await ExecutePagedPostAsync<string>("Group/Memberships", parameters);
         }
 
-        public async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
+        /// <summary>Returns the group dns the authenticated user is a member of, reading all pages.</summary>
+        public virtual async Task<RestResponse<List<string>>> GetOwnGroupMemberships()
+        {
+            return await ExecuteAllPagesAsync<string>(offset => BuildPagedGetRequest("Group/OwnMemberships", offset, addEmptyBody: false));
+        }
+
+        public virtual async Task<RestResponse<List<GroupGetReturnParameters>>> GetInternalGroups()
         {
             return await ExecuteAllPagesAsync<GroupGetReturnParameters>(offset => BuildPagedGetRequest("Group", offset, addEmptyBody: false));
         }
@@ -272,6 +278,49 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Checks the access tasks of a stored workflow ticket against the policies of the conditional auto-promote actions
+        /// with the rights of the middleware server, reading every page of the result.
+        /// </summary>
+        /// <param name="ticketId">Database id of the ticket.</param>
+        /// <param name="recheckAll">Checks all access tasks, ignoring stored positive results.</param>
+        /// <returns>The compliance results of the ticket's access tasks; empty if no policy check is configured.</returns>
+        public virtual async Task<RestResponse<List<RequestTaskComplianceResponse>>> CheckRequestTaskCompliance(long ticketId, bool recheckAll)
+        {
+            return await ExecuteAllPagesAsync<RequestTaskComplianceResponse>(offset =>
+            {
+                RequestTaskComplianceParameters parameters = new()
+                {
+                    TicketId = ticketId,
+                    Options = new() { RecheckAll = recheckAll, Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Workflow/RequestTaskCompliance", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
+        /// Resolves the zones of the designated zone matrix that address blocks lie in, with the rights of the middleware
+        /// server, reading every page of the result.
+        /// </summary>
+        /// <param name="addresses">Address blocks, at most <see cref="ResolveAddressZonesParameters.kMaxAddresses"/>.</param>
+        /// <returns>One entry per address block and zone; the address index refers to the position in <paramref name="addresses"/>.</returns>
+        public virtual async Task<RestResponse<List<AddressZoneResponse>>> ResolveAddressZones(List<ResolveAddressZonesAddress> addresses)
+        {
+            return await ExecuteAllPagesAsync<AddressZoneResponse>(offset =>
+            {
+                ResolveAddressZonesParameters parameters = new()
+                {
+                    Addresses = addresses,
+                    Options = new() { Offset = offset == 0 ? null : offset }
+                };
+                RestRequest request = new("Compliance/designatedZoneMatrix/resolveAddressZones", Method.Post);
+                request.AddJsonBody(parameters);
+                return request;
+            });
+        }
+
+        /// <summary>
         /// Resolves the target managements of an object task with the rights of the middleware server.
         /// </summary>
         /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>
@@ -354,13 +403,13 @@ namespace FWO.Middleware.Client
             return await restClient.ExecuteAsync<bool>(request);
         }
 
-        public async Task<RestResponse<ComplianceCheckStartResult>> StartComplianceCheck()
+        public virtual async Task<RestResponse<ComplianceCheckStartResult>> StartComplianceCheck()
         {
             RestRequest request = new("Compliance/ComplianceCheck/Start", Method.Post);
             return await restClient.ExecuteAsync<ComplianceCheckStartResult>(request);
         }
 
-        public async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
+        public virtual async Task<RestResponse<ComplianceCheckJobStatus>> GetComplianceCheckStatus(string jobId)
         {
             RestRequest request = new($"Compliance/ComplianceCheck/Status/{jobId}", Method.Get);
             return await restClient.ExecuteAsync<ComplianceCheckJobStatus>(request);

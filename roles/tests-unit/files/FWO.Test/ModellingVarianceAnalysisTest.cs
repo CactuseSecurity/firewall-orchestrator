@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
@@ -26,7 +27,6 @@ namespace FWO.Test
         static readonly SimulatedUserConfig userConfig = new()
         {
             ModNamingConvention = "{\"networkAreaRequired\":true,\"fixedPartLength\":4,\"freePartLength\":5,\"networkAreaPattern\":\"NA\",\"appRolePattern\":\"AR\"}",
-            ModRolloutResolveServiceGroups = true,
             CreateAppZones = true,
             RuleRecognitionOption = stdRecogOpt,
             ModSpecUserAreas = "[{\"area_id\":1,\"use_in_src\":true,\"use_in_dst\":false}, {\"area_id\":3,\"use_in_src\":true,\"use_in_dst\":true}]",
@@ -45,6 +45,7 @@ namespace FWO.Test
         static readonly ModellingAppRole AR2 = new() { Id = 2, Name = "AppRole2", IdString = "AR504711-002", AppServers = [new() { Content = AS3 }] };
         static readonly ModellingAppRole AR3 = new() { Id = 3, Name = "AppRole3", IdString = "AR504711-003", AppServers = [new() { Content = AS1 }] };
 
+        static readonly List<string> kRequestedNatOfConnection6 = ["NAT: To x.x.x.x"];
         static readonly ModellingService Svc1 = new() { Id = 1, Name = "Service1", Port = 1000, PortEnd = 2000, ProtoId = 6 };
         static readonly ModellingService Svc2 = new() { Id = 2, Name = "Service2", Port = 4000, ProtoId = 6 };
         // Distinct object but port/protocol-equal to Svc1, so the comparer treats both as the same service.
@@ -156,7 +157,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(10, TaskList.Count);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[0].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"AppRoleId\":\"3\"}", TaskList[0].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"GrpType\":\"AppZone\",\"AppRoleId\":\"3\"}", TaskList[0].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[0].RequestAction);
             ClassicAssert.AreEqual(1, TaskList[0].TaskNumber);
             ClassicAssert.AreEqual("Update AppZone: AZ4711: Add Members", TaskList[0].Title);
@@ -178,7 +179,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("1.0.0.0", TaskList[0].Elements[3].IpString);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[1].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"AppRoleId\":\"1\"}", TaskList[1].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"1\"}", TaskList[1].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[1].RequestAction);
             ClassicAssert.AreEqual(2, TaskList[1].TaskNumber);
             ClassicAssert.AreEqual("Update AppRole: AR504711-001: Add Members", TaskList[1].Title);
@@ -202,7 +203,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("unchanged", TaskList[1].Elements[2].RequestAction);
 
             ClassicAssert.AreEqual(WfTaskType.group_create.ToString(), TaskList[2].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-002\",\"AppRoleId\":\"2\"}", TaskList[2].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-002\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"2\"}", TaskList[2].AdditionalInfo);
             ClassicAssert.AreEqual("create", TaskList[2].RequestAction);
             ClassicAssert.AreEqual(3, TaskList[2].TaskNumber);
             ClassicAssert.AreEqual("New AppRole: AR504711-002", TaskList[2].Title);
@@ -215,7 +216,10 @@ namespace FWO.Test
             ClassicAssert.AreEqual("addAfterCreation", TaskList[2].Elements[0].RequestAction);
 
             ClassicAssert.AreEqual(WfTaskType.access.ToString(), TaskList[3].TaskType);
-            ClassicAssert.AreEqual("{\"ConnId\":\"6\"}", TaskList[3].AdditionalInfo);
+            Assert.That(TaskList[3].GetAddInfoValue(AdditionalInfoKeys.ConnId), Is.EqualTo("6"));
+            Assert.That(ModellingRequestExtraConfigs.Read(TaskList[3], AdditionalInfoKeys.ExtraConfigs)?.Select(config => config.Display()),
+                Is.EqualTo(kRequestedNatOfConnection6), "the extra configurations are saved with the request task as requested");
+            Assert.That(ModellingRequestExtraConfigs.Read(TaskList[3], AdditionalInfoKeys.InterfaceExtraConfigs), Is.Empty);
             ClassicAssert.AreEqual(1, TaskList[3].Comments.Count);
             ClassicAssert.AreEqual("FWOC6, Implementation Instructions: NAT: To x.x.x.x", TaskList[3].Comments[0].Comment.CommentText);
             ClassicAssert.AreEqual("create", TaskList[3].RequestAction);
@@ -253,7 +257,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("Delete Rule: FWOC4", TaskList[7].Title);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[8].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"AppRoleId\":\"3\"}", TaskList[8].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AZ4711\",\"GrpType\":\"AppZone\",\"AppRoleId\":\"3\"}", TaskList[8].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[8].RequestAction);
             ClassicAssert.AreEqual(4, TaskList[8].Elements.Count);
             ClassicAssert.AreEqual("AppServerOld", TaskList[8].Elements[0].Name);
@@ -265,7 +269,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("AppServerNew2", TaskList[8].Elements[3].Name);
 
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[9].TaskType);
-            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"AppRoleId\":\"1\"}", TaskList[9].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"AR504711-001\",\"GrpType\":\"AppRole\",\"AppRoleId\":\"1\"}", TaskList[9].AdditionalInfo);
             ClassicAssert.AreEqual("modify", TaskList[9].RequestAction);
             ClassicAssert.AreEqual(10, TaskList[9].TaskNumber);
             ClassicAssert.AreEqual("Update AppRole: AR504711-001: Remove Members", TaskList[9].Title);
@@ -293,8 +297,9 @@ namespace FWO.Test
         public async Task TestAnalyseModelledConnectionsForRequestWithServiceGroups()
         {
             List<ModellingConnection> Connections = [Connection1];
-            userConfig.ModRolloutResolveServiceGroups = false;
-            ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
+            ModellingVarianceAnalysisTestApiConn apiConnection = new();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
+            ModellingVarianceAnalysis varianceAnalysis = new(apiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
             List<WfReqTask> TaskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest(Connections);
 
             ClassicAssert.AreEqual(10, TaskList.Count);
@@ -309,7 +314,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[8].TaskType);
             ClassicAssert.AreEqual(WfTaskType.group_modify.ToString(), TaskList[9].TaskType);
 
-            ClassicAssert.AreEqual("{\"GrpName\":\"SvcGrp1\",\"SvcGrpId\":\"1\"}", TaskList[3].AdditionalInfo);
+            ClassicAssert.AreEqual("{\"GrpName\":\"SvcGrp1\",\"GrpType\":\"ServiceGroup\",\"SvcGrpId\":\"1\"}", TaskList[3].AdditionalInfo);
             ClassicAssert.AreEqual("create", TaskList[3].RequestAction);
             ClassicAssert.AreEqual(4, TaskList[3].TaskNumber);
             ClassicAssert.AreEqual("New Servicegroup: SvcGrp1", TaskList[3].Title);
@@ -320,7 +325,6 @@ namespace FWO.Test
             ClassicAssert.AreEqual(4000, TaskList[3].Elements[0].Port);
             ClassicAssert.AreEqual("service", TaskList[3].Elements[0].Field);
             ClassicAssert.AreEqual("create", TaskList[3].Elements[0].RequestAction);
-            userConfig.ModRolloutResolveServiceGroups = true;
         }
 
         [Test]
@@ -516,7 +520,8 @@ namespace FWO.Test
         public async Task TestAnalyseModelledConnectionsForRequest_RequestOnlyOwnObjectsKeepsForeignServiceGroupsInAccessTask()
         {
             userConfig.ModRequestOnlyOwnObjects = true;
-            userConfig.ModRolloutResolveServiceGroups = false;
+            ModellingVarianceAnalysisTestApiConn apiConnection = new();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
             try
             {
                 ModellingServiceGroup ownSvcGrp = new() { Id = 10, Name = "OwnSvcGrp", AppId = 1, Services = [new() { Content = Svc1 }] };
@@ -535,7 +540,7 @@ namespace FWO.Test
                     ]
                 };
 
-                ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
+                ModellingVarianceAnalysis varianceAnalysis = new(apiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
                 List<WfReqTask> taskList = await varianceAnalysis.AnalyseModelledConnectionsForRequest([connection]);
                 WfReqTask? accessTask = taskList.FirstOrDefault(t => t.GetAddInfoValue(AdditionalInfoKeys.ConnId) == "69");
 
@@ -551,7 +556,6 @@ namespace FWO.Test
             }
             finally
             {
-                userConfig.ModRolloutResolveServiceGroups = true;
                 userConfig.ModRequestOnlyOwnObjects = false;
             }
         }
@@ -921,7 +925,6 @@ namespace FWO.Test
             return new()
             {
                 ModNamingConvention = userConfig.ModNamingConvention,
-                ModRolloutResolveServiceGroups = true,
                 CreateAppZones = false,
                 RuleRecognitionOption = recognitionOption,
                 ModSpecUserAreas = userConfig.ModSpecUserAreas,

@@ -10,8 +10,13 @@ restrictions apply to editing; inherited values remain available at descendant
 levels through `DeviceSpecificSettingsManager.LoadEffectiveValueAsync`.
 
 The settings page exposes the configuration contract for Guardicore integration.
-The Guardicore writer is separate work. Path analysis remains configured under
-General settings; no additional device specific path-analysis setting is introduced.
+The firewall write library writes groups to Guardicore as dynamic IP labels (operations
+`LabelWrite` and `LabelDelete`); `labelCreation` decides where the network objects and
+groups of Guardicore managements are implemented. Rules of modelled connections are written
+to the Allow section, one rule per protocol (operations `RuleCreate`, `RuleDelete` and
+`Publish`), found again by the connection marker in the rule comment. Path analysis remains
+configured under General settings; access tasks of Guardicore managements skip it and get one
+implementation task on the gateway of their management.
 
 "Config levels" are the levels at which the API accepts an override. The settings
 page offers a setting only down to its "UI levels"; an override stored deeper
@@ -22,6 +27,9 @@ remains effective and is shown as a dormant override that can be cleared there.
 | installOn | enum | ANY | All | All |
 | positioningAlgorithm | enum | DefaultEndOfRulebase | All | All |
 | checkPointLayerGuardSectionNameTemplate | string | `[@@SOURCE_ZONE@@] -> [@@DESTINATION_ZONE@@]` | All | All |
+| rulesetNameFormat | string | `{id}` | Global, device type, manager | Global to manager |
+| commonServiceRulesetNameFormat | string | `ComSvc {id}` | Global, device type, manager | Global to manager |
+| checkPointLayerGuardZoneNameReplacements | JSON object of strings | `{}` | All | All |
 | ruleLoggingOverride | enum | log | All | All |
 | serviceObjectCreation | enum | Supermanager | All | Global to manager |
 | addressObjectCreation | enum | Supermanager | All | Global to manager |
@@ -33,6 +41,7 @@ remains effective and is shown as a dormant override that can be cleared there.
 | ruleZoneToOverride | string | ANY | All | Global to manager (Fortinet only) |
 | implementationMode | enum | Automatic | All | All |
 | implementationModeForRules | enum | Automatic | All | All |
+| implementationModeForNewRules | enum | undefined (as for rules) | All | All |
 | rerouteToExternalTicketSystem | enum (tufinSecureChange) | undefined | All | Global to manager |
 | scUrl | string | empty | Global, device type, manager | Global to manager |
 | scCredential | integer (credential ID) | undefined | Global, device type, manager | Global to manager |
@@ -47,12 +56,15 @@ remains effective and is shown as a dormant override that can be cleared there.
 | sshLegacyKeyExchange | bool | false | Global, device type, manager | Global to manager |
 | autoPlanImplementation | boolean | true | All | All |
 | autoPlanImplementationForRules | boolean | false | All | All |
+| autoCompletePlanning | boolean | false | All | All |
 | modellingCreateAppZones | boolean | true | Global, device type, manager | Global to manager |
 | modellingImplementNetworkAreaObjects | boolean | false | Global, device type, manager | Global to manager |
 | modellingDynIpLabelsVisibleAsGroups | boolean | true | Global, device type, manager | Global to manager |
 | modellingConnectionIdField | enum | Name | Global, device type, manager | Global to manager |
 | modellingConnectionIdTemplate | string | FWOC{ID} | Global, device type, manager | Global to manager |
 | templates | string | {} | Device type | Device type |
+| provisioningExcludedObjectTypes | string array | [] | Global, device type, manager | Global to manager |
+| resolveServiceGroups | boolean | true | Global, device type, manager | Global to manager, not for Guardicore |
 
 Booleans are stored as JSON `true`/`false`. `installOn` offers `ANY` and `gatewaysInPath`.
 `ruleType` additionally offers `accessAndNat`, `accessAndIPS`, `accessNatIPS`, and
@@ -65,6 +77,15 @@ Implementation modes are `Automatic`, `Manual`, and
 and `rerouteToExternalTicketSystem`. `rerouteToExternalTicketSystem` stores the
 positive ID of a configured external ticket system (JSON integer); undefined is not
 stored, so the level inherits instead.
+
+`implementationModeForNewRules` applies to access tasks (new rules) only and accepts `Automatic` and `Manual`.
+Undefined is not stored, so the level inherits; if no level sets it, the effective `implementationModeForRules`
+applies, so existing installations behave as before. rule_modify and rule_delete always follow
+`implementationModeForRules`. While `implementationModeForRules` is `rerouteToExternalTicketSystem`, the external
+ticket system takes over the new rules as well, as it takes over whole managements. The value decides both whether
+"Create implementation tasks" creates an implementation task on a gateway for an access task and whether the
+provisioning writes it; e.g. Check Point with rules `Automatic` and new rules `Manual` writes rule changes and
+deletions, while new rules are left to a person.
 
 Positioning offers `DefaultEndOfRulebase`, `cpInlineLayerPerZonePair`, `endOfZone`,
 `endOfAppSection`, `endOfAppSectionDistinguishCommonServices`, and
@@ -80,6 +101,54 @@ matrix lookup. The rendered name is trimmed and uppercased once, while interior
 whitespace remains significant. The value inherits through Global > device type >
 manager > gateway like the other settings.
 
+`checkPointLayerGuardZoneNameReplacements` optionally abbreviates substrings in the
+resolved source and destination zone names before the section template is rendered.
+Matching is literal and case-insensitive. The original zone name is scanned once from
+left to right; when several keys match at one position, the longest wins. Replacement
+text is appended without being scanned again, so replacements cannot cascade. Blank
+keys or values and keys that differ only by case are rejected. The default is an empty
+object and the value uses the same Global > device type > manager > gateway inheritance.
+
+On firewalls that group rules by ruleset (Guardicore), `rulesetNameFormat` names the
+ruleset the rules of a modelled connection are written to, with the placeholders
+`{name}` and `{id}` of the app of the connection (e.g. `{name} ({id})` for
+`Exchange (COM-1611)`; default `{id}`, the external app id). With the positioning
+algorithm `gcEndOfAppRulesetCommonSvc` the rules of common services go to a ruleset
+of their own named by `commonServiceRulesetNameFormat` (default `ComSvc {id}`); the
+Guardicore importer reads this format (importer role) to show these rulesets first
+within a section. Both formats follow the rules of `LabelValueFormat` (`{id}` exactly
+once and delimited, `{name}` at most once, at most 100 characters); the settings page
+and the import reject other formats, and an empty or invalid stored format falls back
+to the default. The firewall writer and the variance analysis read them with the
+effective settings of every task and analysis, so a change applies without a
+middleware restart, and rules in another ruleset are moved with the next request of
+their connection. The roles that run the variance analysis may read both formats and
+`positioningAlgorithm`.
+
+`provisioningExcludedObjectTypes` lists the group types of `ModellingTypes.ModObjectType`
+that the variance analysis does not request and the firewall write library does not write
+for a management. Only `AppRole`, `AppZone`, `NetworkArea`, and `ServiceGroup`
+(`GlobalDeviceSpecificSettings.ExcludableObjectTypes`) are accepted; app servers,
+networks, and services are members of these groups and cannot be excluded, and stored
+entries of other types are ignored. When writing, a group or label has the type of its
+label key (name "key: value"), else the type its request task names in the additional
+info `GrpType` (set by the variance analysis and the modelling notifications); the type is
+never guessed from a naming convention prefix. The task of an excluded group is left out
+with all its steps, including the member objects created for it. A group without such a
+type (e.g. a service group from the createTicket API) is never left out. The roles that run the variance analysis (modeller,
+recertifier, reporter, reporter-viewall) may read only this key, the modelling keys
+`modellingCreateAppZones` and `modellingImplementNetworkAreaObjects`, `resolveServiceGroups`, and `fwWriteDeleteObjects`,
+which decides whether obsolete labels are requested for deletion.
+
+`resolveServiceGroups` decides whether the variance analysis requests the services of a service
+group directly in the access request of a connection instead of the group (until 10.0.0 the
+global modelling setting `modRolloutResolveServiceGroups`). Managements that write groups as
+labels (Guardicore) know no service groups: they always get the services, so the setting is
+not offered at or below their device type, and a stored value has no effect there. Service
+group tasks that reach such a management in another way (e.g. createTicket API) are left out
+with a note. As all ports of a Guardicore rule apply to all its protocols, a connection with
+services of different protocols becomes one rule per protocol; the variance analysis compares
+the connection with all rules of such a management that carry its ID together.
 `modellingConnectionIdField` offers `Name`, `Comment`, and `CustomField`: the field of
 a provisioned object that carries the ID of the modelling connection, formatted by
 `modellingConnectionIdTemplate`.
@@ -97,6 +166,19 @@ on the levels that each importer is responsible for.
 `diffie-hellman-group14-sha1` in addition to the OpenSSH defaults. It is off by default since
 9.8.6; before, every ASA connection offered it. A device that offers nothing else fails with an
 error naming this setting.
+
+## Automatic completion of the planning
+
+`autoCompletePlanning` lets the action "Create implementation tasks" finish the planning by itself: after creating the
+implementation tasks, it promotes an approved request task that is still in an active planning phase to the end state
+of that phase (e.g. 149 "Planned"), if the request task has implementation tasks and the target of each of them (the
+gateway of a rule task, the management of an object or group task) resolves `autoCompletePlanning` to `true`. The
+promotion is commented on the request task. Implementation tasks without target, task types without targets and request
+tasks without active planning phase are not promoted, so the planning stays a manual step there. With "Create external
+requests" attached after "Create implementation tasks" at the state that ends the approval, the request task is then
+written in the same run; for request tasks planned by a person, attach "Create external requests" to the end state of
+the planning as well. Example: `true` for the Guardicore device type and `false` (default) elsewhere plans and writes
+access tasks on Guardicore fully automatically, while a planner confirms those on Check Point.
 
 ## Upgrade to 9.7.4
 

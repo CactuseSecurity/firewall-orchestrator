@@ -19,7 +19,7 @@ namespace FWO.Api.Client
         private GraphQLHttpClient _graphQlClient;
         public GraphQLRequest Request { get; init; }
 
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private bool _disposed;
 
         public GraphQlApiSubscription(ApiConnection apiConnection, GraphQLHttpClient graphQlClient, GraphQLRequest request, Action<Exception> exceptionHandler, SubscriptionUpdate onUpdate)
@@ -89,9 +89,9 @@ namespace FWO.Api.Client
                 else
                 {
                     JObject data = (JObject)response.Data;
-                    JProperty prop = (JProperty)(data.First ?? throw new Exception($"Could not retrieve unique result attribute from Json.\nJson: {response.Data}"));
+                    JProperty prop = (JProperty)(data.First ?? throw new Newtonsoft.Json.JsonSerializationException($"Could not retrieve unique result attribute from Json.\nJson: {response.Data}"));
                     JToken result = prop.Value;
-                    SubscriptionResponseType returnValue = result.ToObject<SubscriptionResponseType>() ?? throw new Exception($"Could not convert result from Json to {typeof(SubscriptionResponseType)}.\nJson: {response.Data}");
+                    SubscriptionResponseType returnValue = result.ToObject<SubscriptionResponseType>() ?? throw new Newtonsoft.Json.JsonSerializationException($"Could not convert result from Json to {typeof(SubscriptionResponseType)}.\nJson: {response.Data}");
                     OnUpdate?.Invoke(returnValue);
                 }
             }

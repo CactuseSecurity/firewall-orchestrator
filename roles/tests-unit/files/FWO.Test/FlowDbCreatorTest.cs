@@ -2145,6 +2145,57 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CreateFlowInFlowDb_ChecksEndOnlyBoundsAfterSynchronizingTheReferencedTimeObject()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            WfReqTask accessTask = CreateStartOnlyAccessTaskReferencing(44, 43);
+            WfReqTask objectTask = CreateObjectTask(43, WfTaskType.object_create, CreateTimeElement(431, 43, "maintenance"));
+            WfTicket ticket = new() { Id = 7, Tasks = [accessTask, objectTask] };
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            FlowTimeObject insertedTimeObject = apiConn.InsertedTimeObjects.Single();
+            TimeRef timeRef = (TimeRef)apiConn.InsertedAccess!.AccessTimeObjects!.Data.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(flowDbCreator.Refusals, Is.Empty);
+                Assert.That(insertedTimeObject.StartTime, Is.Null);
+                Assert.That(insertedTimeObject.EndTime, Is.EqualTo(kObjectTimeEnd.ToUniversalTime()));
+                Assert.That(timeRef.TimeObjId, Is.EqualTo(insertedTimeObject.Id));
+                Assert.That(apiConn.UpdatedRequestTaskIds, Is.EqualTo(new List<long> { 44 }));
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_RefusesStartOnlyBoundsTakenOverFromAReferencedObjectModifyTimeElement()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            WfReqTask accessTask = CreateStartOnlyAccessTaskReferencing(44, 43);
+            accessTask.TargetEndDate = kObjectTimeEnd;
+            accessTask.Elements.Single(element => element.Field == ElemFieldType.time.ToString()).EndTime = kObjectTimeEnd;
+            WfReqElement startOnlyElement = CreateTimeElement(431, 43, "open end");
+            startOnlyElement.EndTime = null;
+            WfReqTask objectTask = CreateObjectTask(43, WfTaskType.object_modify, startOnlyElement);
+            WfTicket ticket = new() { Id = 7, Tasks = [accessTask, objectTask] };
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(flowDbCreator.Refusals.Select(refusal => refusal.ReasonTextKey),
+                    Has.All.EqualTo("flow_creation_time_object_end_required"));
+                Assert.That(flowDbCreator.Refusals, Is.Not.Empty);
+                Assert.That(apiConn.InsertedTimeObjects, Is.Empty);
+                Assert.That(apiConn.InsertedAccess, Is.Null);
+                Assert.That(apiConn.UpdatedRequestTaskIds, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task CreateFlowInFlowDb_IgnoresStartOnlyDatesOfNonFlowTicketTasksWhenTimeObjectsAreEndOnly()
         {
             FlowDbCreatorTestApiConn apiConn = new();
@@ -2253,6 +2304,22 @@ namespace FWO.Test
                     CreateServiceElement(taskId * 10 + 3, taskId, port)
                 ]
             };
+        }
+
+        private static WfReqTask CreateStartOnlyAccessTaskReferencing(long taskId, long timeObjectTaskId)
+        {
+            WfReqTask accessTask = CreateAccessTask(taskId, "10.0.0.1", "10.0.1.1", 443);
+            accessTask.Title = "access with stale dates";
+            accessTask.TargetBeginDate = kObjectTimeStart;
+            accessTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                TaskId = taskId,
+                ObjectTaskId = timeObjectTaskId,
+                Name = "stale",
+                StartTime = kObjectTimeStart
+            });
+            return accessTask;
         }
 
         private static WfReqTask CreateNetworkGroupTask(long taskId, string groupName, string memberIp)

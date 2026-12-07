@@ -231,19 +231,21 @@ Alter table "zone" add  foreign key ("zone_create") references "import_control" 
 
 Alter table "owner" add constraint owner_last_recertifier_uiuser_uiuser_id_f_key foreign key (last_recertifier) references uiuser (uiuser_id) on update restrict;
 
+ALTER TABLE credential ADD CONSTRAINT credential_additional_credential_id_foreign_key FOREIGN KEY (additional_credential_id) REFERENCES credential(id) ON UPDATE RESTRICT ON DELETE RESTRICT;
+
 ALTER TABLE owner_ticket ADD CONSTRAINT owner_ticket_owner_id_foreign_key FOREIGN KEY (owner_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE owner_ticket ADD CONSTRAINT owner_ticket_ticket_id_foreign_key FOREIGN KEY (ticket_id) REFERENCES request.ticket(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE ext_request ADD CONSTRAINT ext_request_owner_id_foreign_key FOREIGN KEY (owner_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE ext_request ADD CONSTRAINT ext_request_ticket_id_foreign_key FOREIGN KEY (ticket_id) REFERENCES request.ticket(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE ext_request ADD CONSTRAINT ext_request_impltask_id_foreign_key FOREIGN KEY (impltask_id) REFERENCES request.impltask(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 
-Alter table "time_object" add  foreign key ("mgm_id") references "management" ("mgm_id") on update restrict on delete cascade;
-Alter table "time_object" add  foreign key ("created") references "import_control" ("control_id") on update restrict on delete cascade;
-Alter table "time_object" add  foreign key ("removed") references "import_control" ("control_id") on update restrict on delete cascade;
-Alter table "time_object" add constraint "flow_timeobj_id_foreign_key" foreign key ("flow_timeobj_id") references "flow"."timeobject" ("timeobj_id") on update restrict on delete set null;
+Alter table firewall."time_object" add  foreign key ("mgm_id") references "management" ("mgm_id") on update restrict on delete cascade;
+Alter table firewall."time_object" add  foreign key ("created") references "import_control" ("control_id") on update restrict on delete cascade;
+Alter table firewall."time_object" add  foreign key ("removed") references "import_control" ("control_id") on update restrict on delete cascade;
+Alter table firewall."time_object" add constraint "flow_timeobj_id_foreign_key" foreign key ("flow_timeobj_id") references "flow"."timeobject" ("timeobj_id") on update restrict on delete set null;
 
 Alter table "rule_time" add  foreign key ("rule_id") references "rule" ("rule_id") on update restrict on delete cascade;
-Alter table "rule_time" add  foreign key ("time_obj_id") references "time_object" ("time_obj_id") on update restrict on delete cascade;
+Alter table "rule_time" add  foreign key ("time_obj_id") references firewall."time_object" ("time_obj_id") on update restrict on delete cascade;
 Alter table "rule_time" add  foreign key ("created") references "import_control" ("control_id") on update restrict on delete cascade;
 Alter table "rule_time" add  foreign key ("removed") references "import_control" ("control_id") on update restrict on delete cascade;
 
@@ -271,7 +273,7 @@ ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_flow_nwobject_f
 ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_flow_nwgroup_foreign_key FOREIGN KEY (flow_nwgrp_id) REFERENCES flow.nwgroup(nwgrp_id) ON UPDATE RESTRICT ON DELETE SET NULL;
 ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_flow_svcobject_foreign_key FOREIGN KEY (flow_svcobj_id) REFERENCES flow.svcobject(svcobj_id) ON UPDATE RESTRICT ON DELETE SET NULL;
 ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_flow_svcgroup_foreign_key FOREIGN KEY (flow_svcgrp_id) REFERENCES flow.svcgroup(svcgrp_id) ON UPDATE RESTRICT ON DELETE SET NULL;
-ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_time_object_foreign_key FOREIGN KEY (time_obj_id) REFERENCES time_object(time_obj_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_time_object_foreign_key FOREIGN KEY (time_obj_id) REFERENCES firewall.time_object(time_obj_id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_flow_timeobject_foreign_key FOREIGN KEY (flow_timeobj_id) REFERENCES flow.timeobject(timeobj_id) ON UPDATE RESTRICT ON DELETE SET NULL;
 ALTER TABLE request.reqelement ADD CONSTRAINT request_reqelement_object_task_foreign_key FOREIGN KEY (object_task_id) REFERENCES request.reqtask(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 --- request.approval ---
@@ -343,7 +345,7 @@ ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_object_foreig
 ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_proto_foreign_key FOREIGN KEY (ip_proto_id) REFERENCES stm_ip_proto(ip_proto_id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_request_impltask_foreign_key FOREIGN KEY (implementation_task_id) REFERENCES request.impltask(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_usr_foreign_key FOREIGN KEY (user_id) REFERENCES firewall.nw_user(user_id) ON UPDATE RESTRICT ON DELETE CASCADE;
-ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_time_object_foreign_key FOREIGN KEY (time_obj_id) REFERENCES time_object(time_obj_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_time_object_foreign_key FOREIGN KEY (time_obj_id) REFERENCES firewall.time_object(time_obj_id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE request.implelement ADD CONSTRAINT request_implelement_object_task_foreign_key FOREIGN KEY (object_task_id) REFERENCES request.reqtask(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 --- request.impltask
 ALTER TABLE request.impltask ADD CONSTRAINT request_impltask_request_reqtask_foreign_key FOREIGN KEY (reqtask_id) REFERENCES request.reqtask(id) ON UPDATE RESTRICT ON DELETE CASCADE;
@@ -459,4 +461,49 @@ ALTER TABLE flow.nwgroup_member ADD CONSTRAINT flow_nwgroup_member_nwobject_fore
 ALTER TABLE flow.svcgroup_member ADD CONSTRAINT flow_svcgroup_member_svcgroup_foreign_key FOREIGN KEY (svcgrp_id) REFERENCES flow.svcgroup(svcgrp_id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE flow.svcgroup_member ADD CONSTRAINT flow_svcgroup_member_svcobject_foreign_key FOREIGN KEY (svcobj_id) REFERENCES flow.svcobject(svcobj_id) ON UPDATE RESTRICT ON DELETE CASCADE;
 
-ALTER TABLE credential ADD CONSTRAINT credential_additional_credential_id_foreign_key FOREIGN KEY (additional_credential_id) REFERENCES credential(id) ON UPDATE RESTRICT ON DELETE RESTRICT;
+-- labelling
+ALTER TABLE labelling.label_value ADD CONSTRAINT labelling_label_value_label_key_fkey FOREIGN KEY (key_id) REFERENCES labelling.label_key(key_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.label_value ADD CONSTRAINT labelling_label_value_owner_fkey FOREIGN KEY (owner_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.label_change_event ADD CONSTRAINT labelling_label_change_event_import_control_fkey FOREIGN KEY (import_control_id) REFERENCES import_control(control_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.label_change_event ADD CONSTRAINT labelling_label_change_event_request_ticket_fkey FOREIGN KEY (request_id) REFERENCES request.ticket(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+ALTER TABLE labelling.label_change_event ADD CONSTRAINT labelling_label_change_event_connection_fkey FOREIGN KEY (connection_id) REFERENCES modelling.connection(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+ALTER TABLE labelling.label_change_event ADD CONSTRAINT labelling_label_change_event_actor_fkey FOREIGN KEY (actor_id) REFERENCES uiuser(uiuser_id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.rule_source_label ADD CONSTRAINT labelling_rule_source_label_rule_fkey FOREIGN KEY (rule_id) REFERENCES firewall.rule(rule_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_source_label ADD CONSTRAINT labelling_rule_source_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_source_label ADD CONSTRAINT labelling_rule_source_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_source_label ADD CONSTRAINT labelling_rule_source_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.rule_destination_label ADD CONSTRAINT labelling_rule_destination_label_rule_fkey FOREIGN KEY (rule_id) REFERENCES firewall.rule(rule_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_destination_label ADD CONSTRAINT labelling_rule_destination_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_destination_label ADD CONSTRAINT labelling_rule_destination_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_destination_label ADD CONSTRAINT labelling_rule_destination_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.rule_label ADD CONSTRAINT labelling_rule_label_rule_fkey FOREIGN KEY (rule_id) REFERENCES firewall.rule(rule_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_label ADD CONSTRAINT labelling_rule_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_label ADD CONSTRAINT labelling_rule_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.rule_label ADD CONSTRAINT labelling_rule_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.connection_source_label ADD CONSTRAINT labelling_connection_source_label_connection_fkey FOREIGN KEY (connection_id) REFERENCES modelling.connection(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_source_label ADD CONSTRAINT labelling_connection_source_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_source_label ADD CONSTRAINT labelling_connection_source_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_source_label ADD CONSTRAINT labelling_connection_source_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.connection_destination_label ADD CONSTRAINT labelling_connection_destination_label_connection_fkey FOREIGN KEY (connection_id) REFERENCES modelling.connection(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_destination_label ADD CONSTRAINT labelling_connection_destination_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_destination_label ADD CONSTRAINT labelling_connection_destination_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_destination_label ADD CONSTRAINT labelling_connection_destination_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.connection_label ADD CONSTRAINT labelling_connection_label_connection_fkey FOREIGN KEY (connection_id) REFERENCES modelling.connection(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_label ADD CONSTRAINT labelling_connection_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_label ADD CONSTRAINT labelling_connection_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.connection_label ADD CONSTRAINT labelling_connection_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+ALTER TABLE labelling.access_flow_label ADD CONSTRAINT labelling_access_flow_label_flow_access_fkey FOREIGN KEY (flow_access_id) REFERENCES flow.access(access_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.access_flow_label ADD CONSTRAINT labelling_access_flow_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+
+ALTER TABLE labelling.owner_network_label ADD CONSTRAINT labelling_owner_network_label_owner_network_fkey FOREIGN KEY (owner_network_id) REFERENCES owner_network(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.owner_network_label ADD CONSTRAINT labelling_owner_network_label_label_value_fkey FOREIGN KEY (label_id) REFERENCES labelling.label_value(label_id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.owner_network_label ADD CONSTRAINT labelling_owner_network_label_created_event_fkey FOREIGN KEY (created_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE labelling.owner_network_label ADD CONSTRAINT labelling_owner_network_label_removed_event_fkey FOREIGN KEY (removed_event_id) REFERENCES labelling.label_change_event(id) ON UPDATE RESTRICT ON DELETE SET NULL;

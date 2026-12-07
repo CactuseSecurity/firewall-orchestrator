@@ -387,7 +387,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task TimeObjectSelector_EndOnlyOffersOnlyCatalogTimeObjectsWithoutStart()
+        public async Task TimeObjectSelector_EndOnlyStillOffersCatalogTimeObjectsWithStart()
         {
             FlowTimeObject withStart = new()
             {
@@ -432,9 +432,51 @@ namespace FWO.Test
                 .Select(timeObject => timeObject.Id).ToList();
             Assert.Multiple(() =>
             {
-                Assert.That(offeredIds, Does.Not.Contain(withStart.Id));
+                Assert.That(offeredIds, Does.Contain(withStart.Id));
                 Assert.That(offeredIds, Does.Contain(endOnly.Id));
                 Assert.That(offeredIds, Does.Contain(ticketTimeObject.Id));
+            });
+        }
+
+        [Test]
+        public async Task TimeObjectSelector_EndOnlyKeepsBoundsOfSelectedCatalogTimeObjectWithStart()
+        {
+            FlowTimeObject withStart = new()
+            {
+                Id = 301,
+                Name = "Business Hours",
+                StartTime = new DateTime(2026, 8, 1, 8, 0, 0),
+                EndTime = new DateTime(2026, 8, 1, 17, 0, 0),
+                ShowInRequestModule = true
+            };
+            FlowTimeObject? picked = null;
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn { FlowTimeObjects = [withStart] });
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig
+            {
+                ReqUseFlowDb = true,
+                ReqFlowIntegration = new FlowIntegrationConfig
+                {
+                    SelectTimeObjects = FlowIntegrationObjectSelectionOptions.FromFlowDb,
+                    TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly
+                }.ToConfigValue()
+            });
+            context.Services.AddSingleton<DomEventService>();
+
+            IRenderedComponent<TimeObjectSelector> component = context.Render<TimeObjectSelector>(parameters => parameters
+                .Add(p => p.SelectedId, withStart.Id)
+                .Add(p => p.SelectedName, withStart.Name)
+                .Add(p => p.TimeObjectSelected, timeObject => picked = timeObject));
+
+            Dropdown<FlowTimeObject> dropdown = component.FindComponent<Dropdown<FlowTimeObject>>().Instance;
+            FlowTimeObject offered = dropdown.Elements.Single(timeObject => timeObject.Id == withStart.Id);
+            await component.InvokeAsync(() => dropdown.SelectedElementChanged.InvokeAsync(offered));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(offered.StartTime, Is.EqualTo(withStart.StartTime));
+                Assert.That(offered.EndTime, Is.EqualTo(withStart.EndTime));
+                Assert.That(picked?.EndTime, Is.EqualTo(withStart.EndTime));
             });
         }
 

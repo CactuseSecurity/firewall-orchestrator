@@ -77,7 +77,6 @@
                     ?? new List<FlowTimeObject>()
                 : new List<FlowTimeObject>();
             flowTimeObjects = catalog.Where(FlowObjectEligibility.IsRequestable)
-                .Where(ActiveFlowIntegration.IsSelectableTimeObject)
                 .Concat(TicketTimeObjects)
                 .DistinctBy(timeObject => timeObject.Id)
                 .ToList();

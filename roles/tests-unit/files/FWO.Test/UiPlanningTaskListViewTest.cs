@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -141,6 +142,42 @@ internal sealed class UiPlanningTaskListViewTest
     }
 
     [Test]
+    public async Task PlanningDetailsView_ListViewTogglesElementDisplayOfRequestAndImplementationTasks()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningDetailsView> cut = RenderListView(context, CreateHandler());
+        string implementationRow = $"{kAccessTable} tbody tr.planning-task-list-impl-row";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.FindAll($"{kAccessTable} .task-list-header-buttons button.planning-task-display-toggle"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".planning-task-list[data-table=\"Other\"] button.planning-task-display-toggle"), Is.Empty);
+            Assert.That(cut.Find("button.planning-task-display-toggle").InnerHtml, Does.Contain("technical_view"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Contain("impl-client"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Contain("10.0.0.5"));
+        });
+
+        cut.Find("button.planning-task-display-toggle").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Find("button.planning-task-display-toggle").InnerHtml, Does.Contain("unresolved_groups_view"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Not.Contain("impl-client"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Contain("10.0.0.5"));
+        });
+
+        cut.Find("button.planning-task-display-toggle").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Find("button.planning-task-display-toggle").InnerHtml, Does.Contain("resolved_view"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Contain("impl-client"));
+            Assert.That(cut.Find(implementationRow).TextContent, Does.Not.Contain("10.0.0.5"));
+            Assert.That(cut.FindAll($"{kAccessTable} .task-list-header-buttons button.planning-task-list-mode-toggle"), Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
     public async Task PlanningDetailsView_ListViewOffersAddAndDeleteOfImplementationTasks()
     {
         await using BunitContext context = CreateContext();
@@ -216,17 +253,20 @@ internal sealed class UiPlanningTaskListViewTest
         handler.ActTicket.Tasks.Add(requestTask);
         UiRequestWorkflowTest.SetMatrix(handler, ruleDelete, new StateMatrix { LowestInputState = 0, LowestStartedState = 2, LowestEndState = 10 });
         IRenderedComponent<PlanningDetailsView> cut = RenderListView(context, handler);
-        string otherTable = ".planning-task-list[data-table=\"Other\"]";
-        List<string> otherColumns = [.. cut.FindAll($"{otherTable} th[data-column-key]").Select(header => header.GetAttribute("data-column-key") ?? "")];
-        int deviceColumn = otherColumns.IndexOf(PlanningTaskListRowBuilder.kDevice);
+        List<string> accessColumns = [.. cut.FindAll($"{kAccessTable} th[data-column-key]").Select(header => header.GetAttribute("data-column-key") ?? "")];
+        int deviceColumn = accessColumns.IndexOf(PlanningTaskListRowBuilder.kDevice);
+        // the rule delete task is listed after the access task, so its implementation task is the last one of the table
+        IElement ruleDeleteRow = cut.FindAll($"{kAccessTable} tr.planning-task-list-impl-row")[^1];
 
         Assert.Multiple(() =>
         {
             Assert.That(deviceColumn, Is.GreaterThanOrEqualTo(0));
-            Assert.That(otherColumns, Does.Not.Contain(PlanningTaskListRowBuilder.kRulePosition));
+            Assert.That(accessColumns, Does.Contain(ApprovalTaskListRowBuilder.kRuleUid));
+            Assert.That(cut.Find(kAccessTable).TextContent, Does.Contain("list rule delete"));
+            Assert.That(cut.FindAll(".planning-task-list[data-table=\"Other\"]").Single().TextContent, Does.Not.Contain("list rule delete"));
         });
 
-        cut.FindAll($"{otherTable} tr.planning-task-list-impl-row td")[deviceColumn].QuerySelector("button.task-list-edit")!.Click();
+        ruleDeleteRow.QuerySelectorAll("td")[deviceColumn].QuerySelector("button.task-list-edit")!.Click();
 
         Assert.Multiple(() =>
         {

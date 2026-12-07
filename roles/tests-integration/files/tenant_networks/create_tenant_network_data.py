@@ -3,7 +3,7 @@ from random import randint
 from netaddr import IPNetwork
 
 
-def createTenantTestData(tenantTopIpNet: IPNetwork, numberOfTenantNetworks: int, tenantId: int) -> str:
+def create_tenant_test_data(tenantTopIpNet: IPNetwork, numberOfTenantNetworks: int, tenantId: int) -> str:
 	code = ""
 	i = 0
 	mask = 0
@@ -22,4 +22,4 @@ def createTenantTestData(tenantTopIpNet: IPNetwork, numberOfTenantNetworks: int,
 
 if __name__ == '__main__':
 
-	print(createTenantTestData(IPNetwork('10.0.0.0/12'), 1000, 6))
+	print(create_tenant_test_data(IPNetwork('10.0.0.0/12'), 1000, 6))

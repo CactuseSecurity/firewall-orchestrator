@@ -1,5 +1,6 @@
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Ui.Services;
 using NUnit.Framework;
 
@@ -41,6 +42,72 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.True);
                 Assert.That(errorMsg, Is.Empty);
+            });
+        }
+
+        [TestCase('!')]
+        [TestCase('?')]
+        [TestCase('(')]
+        [TestCase(')')]
+        [TestCase('{')]
+        [TestCase('}')]
+        [TestCase('=')]
+        [TestCase('~')]
+        [TestCase('$')]
+        [TestCase('%')]
+        [TestCase('&')]
+        [TestCase('#')]
+        [TestCase('*')]
+        [TestCase('-')]
+        [TestCase('+')]
+        [TestCase('.')]
+        [TestCase(',')]
+        [TestCase('_')]
+        public void CheckPolicy_AcceptsEveryListedSpecialCharacter(char specialCharacter)
+        {
+            GlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.PwSpecialCharactersRequired = true;
+            SimulatedUserConfig userConfig = new();
+
+            bool result = PasswordPolicy.CheckPolicy($"abcd{specialCharacter}efg", globalConfig, userConfig, out string errorMsg);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(errorMsg, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void DefaultPolicy_RequiresLengthOnly()
+        {
+            ConfigData defaults = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(defaults.PwMinLength, Is.EqualTo(15));
+                Assert.That(defaults.PwUpperCaseRequired, Is.False);
+                Assert.That(defaults.PwLowerCaseRequired, Is.False);
+                Assert.That(defaults.PwNumberRequired, Is.False);
+                Assert.That(defaults.PwSpecialCharactersRequired, Is.False);
+            });
+        }
+
+        [Test]
+        public void DefaultPolicy_RejectsShortAndAcceptsLongPassword()
+        {
+            SimulatedGlobalConfig globalConfig = new();
+            SimulatedUserConfig userConfig = new();
+
+            bool shortResult = PasswordPolicy.CheckPolicy(new string('a', 14), globalConfig, userConfig, out string shortError);
+            bool longResult = PasswordPolicy.CheckPolicy(new string('a', 15), globalConfig, userConfig, out string longError);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(shortResult, Is.False);
+                Assert.That(shortError, Is.EqualTo("E5411" + 15));
+                Assert.That(longResult, Is.True);
+                Assert.That(longError, Is.Empty);
             });
         }
 

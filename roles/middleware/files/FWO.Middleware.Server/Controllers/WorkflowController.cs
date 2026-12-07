@@ -24,18 +24,13 @@ namespace FWO.Middleware.Server.Controllers
     [Authorize]
     [ApiController]
     [Route("api/[controller]")]
-    public class WorkflowController : ControllerBase
+    public partial class WorkflowController : ControllerBase
     {
         private readonly GlobalConfig globalConfig;
         private readonly List<Ldap> ldaps;
         private readonly JwtWriter jwtWriter;
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
-        // A ticket promotion can fan out into one action request per request task. Do not cap
-        // callers for one ticket: the ticket itself determines the fan-out size. Keep the global
-        // key cap and the per-owner distinct-ticket cap as flood protection.
-        private static readonly KeyedAsyncLock<long> TicketActionLocks = new(
-            maxCallersPerKey: int.MaxValue,
-            maxCallersPerOwnerAndKey: int.MaxValue);
+        private readonly WorkflowTicketLocks ticketActionLocks;
         private static readonly WorkflowEmailBundleStore EmailBundleStore = new();
         private static readonly List<string> kNoGroups = [];
         private const string kStateChangeRefusalTitleKey = "actions";
@@ -44,12 +39,19 @@ namespace FWO.Middleware.Server.Controllers
         /// <summary>
         /// Constructor.
         /// </summary>
-        public WorkflowController(GlobalConfig globalConfig, List<Ldap> ldaps, JwtWriter jwtWriter, TokenLifetimeProvider tokenLifetimeProvider)
+        /// <param name="globalConfig">Global configuration.</param>
+        /// <param name="ldaps">Connected LDAPs.</param>
+        /// <param name="jwtWriter">Writer of the middleware server JWT.</param>
+        /// <param name="tokenLifetimeProvider">Lifetime of internal service tokens.</param>
+        /// <param name="ticketActionLocks">Per-ticket locks shared with the job performing the "While set" actions.</param>
+        public WorkflowController(GlobalConfig globalConfig, List<Ldap> ldaps, JwtWriter jwtWriter, TokenLifetimeProvider tokenLifetimeProvider,
+            WorkflowTicketLocks ticketActionLocks)
         {
             this.globalConfig = globalConfig;
             this.ldaps = ldaps;
             this.jwtWriter = jwtWriter;
             this.tokenLifetimeProvider = tokenLifetimeProvider;
+            this.ticketActionLocks = ticketActionLocks;
         }
 
         /// <summary>
@@ -179,7 +181,7 @@ namespace FWO.Middleware.Server.Controllers
             WorkflowPhases phase, long lockTicketId, WorkflowActionResult result)
         {
             string caller = User.FindFirstValue("x-hasura-uuid") ?? "";
-            using IDisposable? ticketActionLock = await TicketActionLocks.TryAcquireAsync(lockTicketId, caller,
+            using IDisposable? ticketActionLock = await ticketActionLocks.TryAcquireAsync(lockTicketId, caller,
                 HttpContext?.RequestAborted ?? CancellationToken.None);
             if (ticketActionLock == null)
             {
@@ -245,6 +247,12 @@ namespace FWO.Middleware.Server.Controllers
 
             if (!ValidateExecutionRequest(wfHandler, parameters, scope, phase, statefulObject, result))
             {
+                return result;
+            }
+
+            if (IsRefusedByFourEyes(wfHandler, parameters, scope, phase, statefulObject, ticket))
+            {
+                SetWarning(result, $"The four eyes principle does not allow the planner of ticket {ticket.Id} to review it.");
                 return result;
             }
 
@@ -353,6 +361,24 @@ namespace FWO.Middleware.Server.Controllers
             return parameters.ActionId > 0
                 ? ValidateOfferedAction(wfHandler, parameters, scope, phase, statefulObject, result)
                 : ValidatePersistedStateTransition(parameters, statefulObject, result);
+        }
+
+        /// <summary>
+        /// Returns whether the four eyes principle refuses the request: the caller planned the ticket and the request may change
+        /// it in the review. Read-only actions stay allowed, as in the UI.
+        /// </summary>
+        private static bool IsRefusedByFourEyes(WfHandler wfHandler, WorkflowActionParameters parameters, WfObjectScopes scope,
+            WorkflowPhases phase, WfStatefulObject statefulObject, WfTicket ticket)
+        {
+            // the handler runs in the system context, but on behalf of the caller
+            if (!wfHandler.IsUserBlockedByFourEyes(ticket))
+            {
+                return false;
+            }
+            WfStateAction? action = parameters.ActionId > 0
+                ? wfHandler.ActionHandler?.GetOfferedActions(statefulObject, scope, phase).FirstOrDefault(offered => offered.Id == parameters.ActionId)
+                : null;
+            return action == null || !WfStateAction.IsReadonlyType(action.ActionType);
         }
 
         private static bool ValidateOfferedAction(WfHandler wfHandler, WorkflowActionParameters parameters, WfObjectScopes scope,

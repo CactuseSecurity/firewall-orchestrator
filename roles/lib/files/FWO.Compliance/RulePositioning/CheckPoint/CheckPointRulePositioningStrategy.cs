@@ -128,7 +128,10 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         PreparedInputs inputs = preparation.Inputs!;
 
         PositioningResult<string, CheckPointLayerGuardSectionNameFailureCategory> sectionNameResult =
-            CheckPointLayerGuardSectionNameResolver.Resolve(sectionNameTemplate, inputs.ZoneInput);
+            CheckPointLayerGuardSectionNameResolver.Resolve(
+                sectionNameTemplate,
+                inputs.ZoneInput,
+                context.EffectiveSettings.CheckPointLayerGuardZoneNameReplacements);
         if (!sectionNameResult.TryGetValue(out string? normalizedSectionName))
         {
             sectionNameResult.TryGetFailure(out CheckPointLayerGuardSectionNameFailureCategory sectionNameFailure);

@@ -14,12 +14,22 @@
                 <PlanningTaskListView WfHandler="WfHandler" States="States" ResetParent="Reset"
                     AddImplementationTask="OpenImplementationTaskCreation"
                     DeleteImplementationTask="OpenDeleteConfirmation"
-                    PerformRequestTaskAction="PerformRequestTaskGroupAction" />
+                    PerformRequestTaskAction="PerformRequestTaskGroupAction" ReadOnlyContent="ReadOnlyContent"
+                    StartWithRequestTasks="ListStartsWithRequestTasks"
+                    ShowImplementedRules="ShowImplementedRules"
+                    AccessTaskButtons="ElementDisplayToggle" />
             </CascadingValue>
         }
         else if (Display)
         {
-            @foreach (List<WfReqTask> taskGroup in TaskGroups())
+            List<List<WfReqTask>> taskGroups = TaskGroups();
+            @if (taskGroups.Any(group => IsAccessTask(group[0]) || ApprovalTaskListRowBuilder.IsRuleChangeTask(group[0])))
+            {
+                <div class="d-flex justify-content-end mb-3">
+                    @ElementDisplayToggle
+                </div>
+            }
+            @foreach (List<WfReqTask> taskGroup in taskGroups)
             {
                 WfReqTask requestTask = taskGroup[0];
                 <div class="mb-1">
@@ -30,7 +40,7 @@
                             {
                                 <div class="ms-2 mb-1">
                                     <CascadingValue Value="@CreateTaskViewContext()">
-                                        @if (IsAccessTask(requestTask))
+                                        @if (IsAccessTask(requestTask) || ApprovalTaskListRowBuilder.IsRuleChangeTask(requestTask))
                                         {
                                             <ApprovalTaskAccessBody Task="requestTask" TaskGroup="taskGroup" />
                                         }
@@ -59,7 +69,9 @@
                                 <div class="ms-2" @key="implementedTask.Id">
                                     <PlanningImplementationTaskDetails ImplementationTasks="implementedTask.ImplementationTasks"
                                         RequestTask="implementedTask" WfHandler="WfHandler" States="States" Phase="@Phase" ResetParent="Reset"
-                                        DeleteImplementationTask="@OpenDeleteConfirmation" />
+                                        DeleteImplementationTask="@OpenDeleteConfirmation" ReadOnlyContent="ReadOnlyContent"
+                                        ShowImplementedRules="ShowImplementedRules"
+                                        ElementDisplayMode="editorService.accessElementDisplayMode" />
                                 </div>
                             }
                         </div>
@@ -114,6 +126,16 @@
     [Parameter] public Func<Task> Closed { get; set; } = DefaultInit.DoNothing;
     /// <summary>Shows every request and implementation task as one table row instead of one card per task.</summary>
     [Parameter] public bool ListView { get; set; }
+    /// <summary>
+    /// Shows the tickets of the implementation or review phase: all tasks are read-only and implementation tasks are neither
+    /// created nor deleted; the configured actions stay available, also for implementation tasks whose request task left the
+    /// phase.
+    /// </summary>
+    [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>Whether the list view starts with all tasks or with the implementation tasks only, as configured for the phase.</summary>
+    [Parameter] public bool ListStartsWithRequestTasks { get; set; } = true;
+    /// <summary>Shows the uids of the implemented rules of rule implementation tasks (review phase).</summary>
+    [Parameter] public bool ShowImplementedRules { get; set; }
 
     private readonly ApprovalTaskDetailsEditorService editorService = new();
     private readonly HashSet<long> collapsedRequestTaskDetails = [];
@@ -127,7 +149,7 @@
     {
         editorService.Configure(WfHandler, userConfig, ResetParent);
         editorService.ReadOnlyDisplay = true;
-        editorService.PlannerOwnerChangesAllowed = userConfig.ReqAllowOwnerChangesByPlanner;
+        editorService.PlannerOwnerChangesAllowed = PlannerOwnerChangesAllowed;
         await editorService.InitializeAsync(apiConnection);
     }
 
@@ -154,17 +176,38 @@
         }
     }
 
+    /// <summary>
+    /// Resolves the zones of new address ranges when the view is shown; the retained view may come back after the
+    /// ticket was changed in another editor.
+    /// </summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        await editorService.ResolveMissingZonesOnDisplayAsync(Display);
+    }
+
     /// <summary>Creates the display logic, visibility and editor callbacks shared by the request task bodies and the list view.</summary>
     private ApprovalTaskViewContext CreateTaskViewContext()
     {
         editorService.Configure(WfHandler, userConfig, ResetParent);
-        editorService.PlannerOwnerChangesAllowed = userConfig.ReqAllowOwnerChangesByPlanner;
+        editorService.PlannerOwnerChangesAllowed = PlannerOwnerChangesAllowed;
         return editorService.CreateTaskViewContext();
     }
+
+    /// <summary>Whether the owner of request tasks may be changed: if configured for planners, never with read-only content.</summary>
+    private bool PlannerOwnerChangesAllowed => !ReadOnlyContent && userConfig.ReqAllowOwnerChangesByPlanner;
 
     /// <summary>Saves the owner chosen in the owner editor.</summary>
     /// <param name="owner">The owner.</param>
     private Task SaveOwner(FwoOwner owner) => editorService.SaveOwner(owner);
+
+    /// <summary>
+    /// Switches the display of sources, destinations and services of access request and implementation tasks to the next
+    /// mode: resolved, technical, unresolved groups. The button shows the mode it switches to, as in the approval view.
+    /// </summary>
+    private RenderFragment ElementDisplayToggle =>
+        @<button type="button" class="btn btn-sm btn-primary mr-2 planning-task-display-toggle" @onclick="editorService.ToggleAccessElementDisplay">
+            @(DisplayService.DisplayButton(userConfig, editorService.NextDisplayModeTextKey(), Icons.Swap))
+        </button>;
 
     /// <summary>Returns whether a ticket action is offered: if allowed on the ticket and, in read-only mode, only if it changes nothing.</summary>
     /// <param name="action">The action.</param>
@@ -198,9 +241,14 @@
     /// <param name="requestTask">The request task.</param>
     private bool RequestTaskDetailsExpanded(WfReqTask requestTask) => !collapsedRequestTaskDetails.Contains(requestTask.Id);
 
-    /// <summary>Returns whether the user may change a request task, e.g. add implementation tasks to it.</summary>
+    /// <summary>Returns whether the user may change a request task, e.g. add implementation tasks to it; never with read-only content.</summary>
     /// <param name="requestTask">The request task.</param>
-    private bool CanMutateRequestTask(WfReqTask requestTask) => WorkflowTaskActions.CanChangeRequestTasks(WfHandler, [requestTask]);
+    private bool CanMutateRequestTask(WfReqTask requestTask) => CanMutateRequestTasks([requestTask]);
+
+    /// <summary>Returns whether the user may change all request tasks of a group; never with read-only content.</summary>
+    /// <param name="taskGroup">The request tasks: a single task or a bundle displayed as one.</param>
+    private bool CanMutateRequestTasks(IReadOnlyList<WfReqTask> taskGroup) =>
+        !ReadOnlyContent && WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup);
 
     /// <summary>Expands or collapses the details of a request task.</summary>
     /// <param name="requestTask">The request task.</param>
@@ -346,7 +394,7 @@
         builder.AddContent(20, DisplayService.DisplayButton(userConfig, "details",
             RequestTaskDetailsExpanded(requestTask) ? Icons.CollapseUp : Icons.CollapseDown));
         builder.CloseElement();
-        if (WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup))
+        if (CanMutateRequestTasks(taskGroup))
         {
             builder.OpenElement(21, "button");
             builder.AddAttribute(22, "type", "button");

@@ -3,9 +3,11 @@ using FWO.Basics;
 using FWO.Logging;
 using GraphQL;
 using GraphQL.Client.Abstractions;
+using GraphQL.Client.Abstractions.Websocket;
 using GraphQL.Client.Http;
 using GraphQL.Client.Serializer.Newtonsoft;
 using GraphQL.Client.Serializer.SystemTextJson;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace FWO.Api.Client
@@ -41,11 +43,20 @@ namespace FWO.Api.Client
                         webSocketOptions.RemoteCertificateValidationCallback = (_, certificate, chain, errors) => GraphQlTlsCertificateSupport.ValidateApiServerCertificate(certificate, chain, errors);
                     }
                 }
-            }, ApiConstants.UseSystemTextJsonSerializer ? new SystemTextJsonSerializer() : new NewtonsoftJsonSerializer());
+            }, CreateJsonSerializer());
 
             client.HttpClient.Timeout = new TimeSpan(1, 0, 0);
             return client;
         }
+
+        /// <summary>
+        /// Creates the configured transport serializer. Untyped JSON values remain their declared JSON scalar type so
+        /// strings that resemble timestamps are not changed before their target type is known.
+        /// </summary>
+        internal static IGraphQLWebsocketJsonSerializer CreateJsonSerializer() =>
+            ApiConstants.UseSystemTextJsonSerializer
+                ? new SystemTextJsonSerializer()
+                : new NewtonsoftJsonSerializer(settings => settings.DateParseHandling = DateParseHandling.None);
 
         /// <summary>
         /// Creates the replacement client used when subscriptions reconnect.
@@ -274,7 +285,7 @@ namespace FWO.Api.Client
             return true;
         }
 
-        private static object ReplaceChunkVariable(object variables, string propertyName, List<object?> batch)
+        private static Dictionary<string, object?> ReplaceChunkVariable(object variables, string propertyName, List<object?> batch)
         {
             Dictionary<string, object?> values = new(StringComparer.Ordinal);
 

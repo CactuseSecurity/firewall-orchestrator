@@ -59,6 +59,15 @@
                         title="@(ConnHandler.ActConn.IsRequested ? userConfig.PureLine("U9012") : "")" @bind="ConnHandler.ActConn.Reason" />
                     }
                 </div>
+                @if(AiReasonCheckDisplay.IsAvailable(userConfig))
+                {
+                    <div class="form-group row me-auto">
+                        <div class="col-sm-9 offset-sm-3 p-0">
+                            <AiReasonCheck @key="ConnHandler.ActConn" Disabled="ConnHandler.ReadOnly && string.IsNullOrWhiteSpace(ConnHandler.ActConn.Reason)"
+                                CreateRequest="() => ConnectionReasonCheckFactory.CreatePromptRequest(ConnHandler, userConfig.User.Language)"/>
+                        </div>
+                    </div>
+                }
                 @if(availableExtraConfigs.Count > 0)
                 {
                     <div class="form-group row mt-2 me-auto" data-toggle="tooltip" title="@(userConfig.PureLine("H9081"))">
@@ -222,6 +231,8 @@
                                 </EditList>
                             </div>
                         }
+                        <ConnLabelEditor ConnHandler="ConnHandler" IsSource="true" ReadOnly="@(ConnHandler.ReadOnly || ConnHandler.SrcReadOnly || !ConnHandler.LabelEditingEnabled)"
+                                         Changed="() => { ConnHandler.CalcVisibility(); StateHasChanged(); }" />
                     </div>
                     <div class="col-sm-4">
                         <h6>@(userConfig.GetText("service"))</h6>
@@ -376,6 +387,8 @@
                                 </EditList>
                             </div>
                         }
+                        <ConnLabelEditor ConnHandler="ConnHandler" IsSource="false" ReadOnly="@(ConnHandler.ReadOnly || ConnHandler.DstReadOnly || !ConnHandler.LabelEditingEnabled)"
+                                         Changed="() => { ConnHandler.CalcVisibility(); StateHasChanged(); }" />
                     </div>
                 </div>
                 @if(ConnHandler.ActConn.IsInterface && ConnHandler.ActConn.InterfacePermission == InterfacePermissions.Restricted.ToString())

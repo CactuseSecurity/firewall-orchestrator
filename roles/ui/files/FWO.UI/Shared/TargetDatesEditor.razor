@@ -120,7 +120,7 @@
 
     private Task OnTimeObjectSelected(FlowTimeObject timeObject)
     {
-        editingModel.BeginDate = timeObject.StartTime;
+        editingModel.BeginDate = FlowIntegrationConfig.Parse(userConfig.ReqFlowIntegration).GetEffectiveStartTime(timeObject.StartTime);
         editingModel.EndDate = timeObject.EndTime;
         targetDatesValid = true;
         return Task.CompletedTask;

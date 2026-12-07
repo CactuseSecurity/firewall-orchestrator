@@ -24,6 +24,7 @@ public static class ApiExampleServiceCollectionExtensions
         services.AddSingleton<IApiExampleProvider, GetAddressObjectIdRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetFlowComplianceStateRequestExample>();
         services.AddSingleton<IApiExampleProvider, ResolveZonesForObjectsRequestExample>();
+        services.AddSingleton<IApiExampleProvider, ResolveAddressZonesRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetOwnersRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetAuditProofCriticalChangesRequestExample>();
         services.AddSingleton<IApiExampleProvider, CreateTicketResponseExample>();
@@ -244,6 +245,23 @@ public sealed class GetFlowComplianceStateRequestExample : ApiExampleProvider<Ge
             }
         ],
         Policies = [17]
+    };
+}
+
+/// <summary>
+/// Provides a typed example for <see cref="ResolveAddressZonesRequest"/>.
+/// </summary>
+public sealed class ResolveAddressZonesRequestExample : ApiExampleProvider<ResolveAddressZonesRequest>
+{
+    /// <inheritdoc />
+    public override ResolveAddressZonesRequest GetExample() => new()
+    {
+        Addresses =
+        [
+            new AddressInputRequest { IpHost = "10.0.0.5" },
+            new AddressInputRequest { IpNetwork = "10.0.1.0/24" },
+            new AddressInputRequest { IpRange = ["10.0.2.1", "10.0.2.10"] }
+        ]
     };
 }
 

@@ -29,6 +29,8 @@ namespace FWO.Test
     {
         private static readonly List<string> kNoUserGroups = [];
         private static readonly List<Ldap> kNoLdaps = [];
+        // Shared by all controllers of the tests, like the singleton in the middleware.
+        private static readonly WorkflowTicketLocks kTicketActionLocks = new();
         private const string kVisibilityUserPath = "ou=users,ou=operator,dc=fworch,dc=internal";
         private const string kVisibilityGroupPath = "ou=groups,ou=operator,dc=fworch,dc=internal";
         private const int kVisibilityLdapId = 3;
@@ -98,6 +100,9 @@ namespace FWO.Test
             public List<WfState> States { get; set; } = [];
             public WfTicket Ticket { get; set; } = new();
 
+            /// <summary>Config items answered to the config queries, none by default.</summary>
+            public ConfigItem[] ConfigItems { get; set; } = [];
+
             /// <summary>
             /// Rows the state-change execution claim reports as written. One means the transition
             /// was claimed by this request, zero that it had already been executed.
@@ -153,6 +158,11 @@ namespace FWO.Test
                 {
                     RecordStateChangeExecution(variables);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+
+                if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase) && typeof(T) == typeof(ConfigItem[]) && ConfigItems.Length > 0)
+                {
+                    return Task.FromResult((T)(object)ConfigItems);
                 }
 
                 if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase)
@@ -614,6 +624,48 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The workflow action endpoint and the job of the "While set" actions share the ticket locks:
+        /// a request for a ticket the job is working on waits for it instead of running concurrently.
+        /// </summary>
+        [Test]
+        public async Task WorkflowController_ExecuteActionsWaitsWhileTheWhileSetJobHoldsTheTicket()
+        {
+            const long ticketId = 900098;
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            using CancellationTokenSource requestAborted = new();
+            controller.HttpContext.RequestAborted = requestAborted.Token;
+            IDisposable? jobLock = GetTicketActionLocks().TryAcquireImmediately(ticketId, WorkflowWhileSetActionExecutor.kTicketLockOwner);
+            bool completedWhileJobHoldsTicket;
+            WorkflowActionResult result;
+            try
+            {
+                Task<WorkflowActionResult> request = controller.ExecuteActions(new WorkflowActionParameters
+                {
+                    Scope = WfObjectScopes.Ticket.ToString(),
+                    Phase = WorkflowPhases.request.ToString(),
+                    ObjectId = ticketId
+                });
+                await Task.Yield();
+                completedWhileJobHoldsTicket = request.IsCompleted;
+                // end the waiting request before the job releases the ticket, otherwise it may still get the lock
+                await requestAborted.CancelAsync();
+                result = await request;
+            }
+            finally
+            {
+                jobLock?.Dispose();
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(jobLock, Is.Not.Null);
+                Assert.That(completedWhileJobHoldsTicket, Is.False);
+                Assert.That(result.ErrorMessage, Is.EqualTo("The request was cancelled."));
+                Assert.That(GetTicketActionLockCount(), Is.Zero);
+            });
+        }
+
+        /// <summary>
         /// SEC-24: a caller already holding or waiting for the maximum number of distinct tickets is
         /// rejected before a further ticket lock is allocated.
         /// </summary>
@@ -623,7 +675,7 @@ namespace FWO.Test
             const string callerDn = "uid=flood,ou=users,dc=test";
             const long firstHeldTicketId = 900001;
             WorkflowController controller = CreateWorkflowController(PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
-            KeyedAsyncLock<long> ticketActionLocks = GetTicketActionLocks();
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
             List<IDisposable> heldLocks = [];
             try
             {
@@ -704,7 +756,7 @@ namespace FWO.Test
         [Test]
         public async Task TicketActionLock_AllowsOneCallerToQueueActionsForOneTicket()
         {
-            KeyedAsyncLock<long> ticketActionLocks = GetTicketActionLocks();
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
             const long ticketId = 900099;
             const string callerDn = "uid=batch,ou=users,dc=test";
             IDisposable? firstLock = await ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
@@ -728,7 +780,7 @@ namespace FWO.Test
         [Test]
         public async Task TicketActionLock_AllowsMoreThanThirtyTwoActionsForOneTicket()
         {
-            KeyedAsyncLock<long> ticketActionLocks = GetTicketActionLocks();
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
             const long ticketId = 900100;
             const string callerDn = "uid=large-ticket,ou=users,dc=test";
             IDisposable? firstLock = await ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
@@ -1210,6 +1262,55 @@ namespace FWO.Test
                     Assert.That(apiConnection.Queries, Has.Some.EqualTo(RequestQueries.getStates));
                     Assert.That(apiConnection.Queries, Has.Some.EqualTo(RequestQueries.getTicketById));
                     Assert.That(apiConnection.Roles, Does.Contain(Roles.MiddlewareServer));
+                });
+            }
+            finally
+            {
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        /// <summary>
+        /// The four eyes principle refuses the caller's review of a ticket they planned, although the handler of the workflow
+        /// API runs in the system context; the review of another planner's ticket goes on.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task WorkflowController_ExecuteActionsInMiddlewareContext_RefusesTheReviewOfThePlanner(bool callerIsPlanner)
+        {
+            const string callerDn = "uid=planner,ou=users,dc=fworch,dc=internal";
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
+            WfReqTask reqTask = new() { Id = 11, TicketId = 42, TaskType = WfTaskType.access.ToString(), StateId = 8 };
+            reqTask.SetAddInfo(AdditionalInfoKeys.Planner, callerIsPlanner ? callerDn : "uid=otherplanner,ou=users,dc=fworch,dc=internal");
+            WorkflowExecutionApiConn apiConnection = new()
+            {
+                States = [],
+                Ticket = new WfTicket { Id = 42, StateId = 8, Tasks = [reqTask] },
+                ConfigItems = [new ConfigItem { Key = "reqReviewFourEyes", Value = "true" }]
+            };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = WfObjectScopes.Ticket.ToString(),
+                Phase = WorkflowPhases.review.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 5,
+                NewStateId = 8
+            };
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                WorkflowActionResult executed = await InvokePrivateAsync<WorkflowActionResult>(controller, "ExecuteActionsInMiddlewareContext",
+                    apiConnection, parameters, WfObjectScopes.Ticket, WorkflowPhases.review, 42L, new WorkflowActionResult());
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(executed.Success, Is.EqualTo(!callerIsPlanner));
+                    Assert.That(executed.ErrorMessage, callerIsPlanner
+                        ? Is.EqualTo("The four eyes principle does not allow the planner of ticket 42 to review it.")
+                        : Is.Empty);
+                    Assert.That(apiConnection.Queries.Contains(RequestQueries.claimStateChangeExecution), Is.EqualTo(!callerIsPlanner));
                 });
             }
             finally
@@ -2659,7 +2760,8 @@ namespace FWO.Test
         private static WorkflowController CreateWorkflowController(ClaimsPrincipal user, List<Ldap> ldaps)
         {
             RSA rsa = RSA.Create(2048);
-            WorkflowController controller = new(new SimulatedGlobalConfig(), ldaps, new JwtWriter(new RsaSecurityKey(rsa)), new TokenLifetimeProvider())
+            WorkflowController controller = new(new SimulatedGlobalConfig(), ldaps, new JwtWriter(new RsaSecurityKey(rsa)), new TokenLifetimeProvider(),
+                kTicketActionLocks)
             {
                 ControllerContext = new ControllerContext
                 {
@@ -2677,11 +2779,9 @@ namespace FWO.Test
             return GetTicketActionLocks().Count;
         }
 
-        private static KeyedAsyncLock<long> GetTicketActionLocks()
+        private static WorkflowTicketLocks GetTicketActionLocks()
         {
-            FieldInfo field = typeof(WorkflowController).GetField("TicketActionLocks", BindingFlags.NonPublic | BindingFlags.Static)
-                ?? throw new MissingFieldException(nameof(WorkflowController), "TicketActionLocks");
-            return (KeyedAsyncLock<long>)field.GetValue(null)!;
+            return kTicketActionLocks;
         }
 
         private static string? GetApiServerUri()
@@ -2690,7 +2790,7 @@ namespace FWO.Test
             PropertyInfo dataProperty = configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("ConfigFile.Data not found.");
             object data = dataProperty.GetValue(null)!;
-            return (string?)data.GetType().GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
+            return (string?)data.GetType().GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
         }
 
         private static void SetApiServerUri(string? apiServerUri)
@@ -2699,7 +2799,7 @@ namespace FWO.Test
             Type? configFileDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic);
             object configData = Activator.CreateInstance(configFileDataType ?? throw new MissingMemberException(configFileType.FullName, "ConfigFileData"))
                 ?? throw new InvalidOperationException("Could not create config file data.");
-            configFileDataType.GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            configFileDataType.GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
                 .SetValue(configData, apiServerUri);
             configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!
                 .SetValue(null, configData);

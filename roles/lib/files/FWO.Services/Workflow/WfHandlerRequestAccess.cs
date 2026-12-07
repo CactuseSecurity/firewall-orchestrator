@@ -21,14 +21,17 @@ namespace FWO.Services.Workflow
         private List<int>? scopedOwnerIds;
         private List<int> responsibleOwnerIds = [];
         private List<long> responsibleOwnerTicketIds = [];
+        /// <summary>The owners each ticket is registered for (owner_ticket), loaded for the owners of the handler.</summary>
+        private Dictionary<long, HashSet<int>> ownerTicketRegistrations = [];
 
         /// <summary>
         /// Checks whether the active ticket may be changed. Without the request restriction this is always the case, as
-        /// the other phases decide on their own who may change a ticket.
+        /// the other phases decide on their own who may change a ticket, except for the four eyes principle of the review
+        /// (see <see cref="IsBlockedByFourEyes(WfTicket)"/>).
         /// </summary>
         public bool CanChangeActTicket()
         {
-            return !RestrictToResponsibleRequests || ActTicket.Editable;
+            return (!RestrictToResponsibleRequests || ActTicket.Editable) && !IsBlockedByFourEyes(ActTicket);
         }
 
         /// <summary>
@@ -51,13 +54,21 @@ namespace FWO.Services.Workflow
             {
                 return true;
             }
-            DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E5114"), true);
+            if (IsBlockedByFourEyes(ActTicket))
+            {
+                DisplayFourEyesRefusal();
+            }
+            else
+            {
+                DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E5114"), true);
+            }
             return false;
         }
 
         /// <summary>
-        /// Keeps the apps the handler was initialized with and, if the request restriction applies, loads the tickets
-        /// registered for them.
+        /// Keeps the apps the handler was initialized with and loads the tickets registered for them, if the request
+        /// restriction applies or, in the UI, the workflow is owner based: there the registrations also select tickets
+        /// by owner (see <see cref="IsRegisteredForOwners"/>).
         /// </summary>
         /// <param name="activeApiConnection">Connection running with the role of the user.</param>
         /// <param name="ownerIds">Ids of the apps of the user, null if the caller does not scope the handler to them.</param>
@@ -66,12 +77,26 @@ namespace FWO.Services.Workflow
             scopedOwnerIds = ownerIds;
             responsibleOwnerIds = ownerIds ?? [];
             responsibleOwnerTicketIds = [];
-            if (RestrictToResponsibleRequests && responsibleOwnerIds.Count > 0)
+            ownerTicketRegistrations = [];
+            bool selectsByOwner = userConfig.ReqOwnerBased && !usedInMwServer;
+            if ((RestrictToResponsibleRequests || selectsByOwner) && responsibleOwnerIds.Count > 0)
             {
                 List<TicketId> ownerTickets = await activeApiConnection.SendQueryAsync<List<TicketId>>(RequestQueries.getOwnerTicketIds,
                     new { ownerIds = responsibleOwnerIds });
-                responsibleOwnerTicketIds = ownerTickets.ConvertAll(ticket => ticket.Id);
+                responsibleOwnerTicketIds = [.. ownerTickets.Select(ticket => ticket.Id).Distinct()];
+                ownerTicketRegistrations = ownerTickets
+                    .GroupBy(ticket => ticket.Id)
+                    .ToDictionary(group => group.Key, group => group.Select(ticket => ticket.OwnerId).ToHashSet());
             }
+        }
+
+        /// <summary>Returns whether a ticket is registered (owner_ticket) for one of the owners.</summary>
+        /// <param name="ticketId">The id of the ticket.</param>
+        /// <param name="ownerIds">The owners.</param>
+        private bool IsRegisteredForOwners(long ticketId, IReadOnlyCollection<int> ownerIds)
+        {
+            return ownerTicketRegistrations.TryGetValue(ticketId, out HashSet<int>? registeredOwnerIds)
+                && registeredOwnerIds.Overlaps(ownerIds);
         }
 
         /// <summary>

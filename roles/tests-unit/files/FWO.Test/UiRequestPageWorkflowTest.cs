@@ -169,68 +169,44 @@ namespace FWO.Test
             Assert.That(navigationManager.LastUri, Is.EqualTo(expectedUri));
         }
 
-        [Test]
-        public async Task RequestImplementations_Select_UsesOwnerSelectionWhenConfigured()
-        {
-            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Implementer);
-            userConfig.ReqOwnerBased = true;
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.implementation, WfTaskType.access.ToString(), new WfTicket());
-            RequestImplementations component = new();
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, "wfHandler", handler);
-            SetMember(component, "selectedOwnerOpt", new FwoOwner { Id = -1 });
-
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestImplementations), component, "Select");
-
-            Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-        }
-
-        [Test]
-        public async Task RequestImplementations_Select_UsesDeviceSelectionWhenConfigured()
-        {
-            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Implementer);
-            userConfig.ReqOwnerBased = false;
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.implementation, WfTaskType.access.ToString(), new WfTicket());
-            RequestImplementations component = new();
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, "wfHandler", handler);
-            SetMember(component, "selectedDeviceOpt", new Device { Id = 1, Name = "gw-1" });
-
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestImplementations), component, "Select");
-
-            Assert.That(GetMember<Device>(component, "selectedDeviceOpt").Id, Is.EqualTo(1));
-        }
-
-        [Test]
-        public async Task RequestReviews_Select_UsesOwnerSelectionWhenConfigured()
+        [TestCase(typeof(RequestImplementations), WorkflowPhases.implementation, true)]
+        [TestCase(typeof(RequestImplementations), WorkflowPhases.implementation, false)]
+        [TestCase(typeof(RequestReviews), WorkflowPhases.review, true)]
+        [TestCase(typeof(RequestReviews), WorkflowPhases.review, false)]
+        public async Task RequestPages_Select_SelectsTheTicketsAndTasksOfTheFilters(Type pageType, WorkflowPhases phase, bool ownerBased)
         {
             UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Reviewer);
-            userConfig.ReqOwnerBased = true;
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.review, WfTaskType.access.ToString(), new WfTicket());
-            RequestReviews component = new();
+            userConfig.ReqOwnerBased = ownerBased;
+            WfReqTask ownTask = CreateAccessTask(11, "10.0.0.1", "10.0.0.2", 443);
+            ownTask.Owners.Add(new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 5 } });
+            ownTask.ImplementationTasks.Add(new WfImplTask { Id = 21, ReqTaskId = ownTask.Id, DeviceId = 1 });
+            WfReqTask otherTask = CreateAccessTask(12, "10.0.0.3", "10.0.0.4", 443);
+            otherTask.Owners.Add(new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 6 } });
+            otherTask.ImplementationTasks.Add(new WfImplTask { Id = 22, ReqTaskId = otherTask.Id, DeviceId = 2 });
+            WfHandler handler = CreateWorkflowHandler(phase, WfTaskType.access.ToString(), new WfTicket { Id = 7, Tasks = { ownTask } });
+            handler.TicketList.Add(new WfTicket { Id = 8, Tasks = { otherTask } });
+            object component = Activator.CreateInstance(pageType)!;
             SetMember(component, "userConfig", userConfig);
             SetMember(component, "wfHandler", handler);
-            SetMember(component, "selectedOwnerOpt", new FwoOwner { Id = -1 });
+            SetMember(component, "Owners", new List<FwoOwner> { new() { Id = 5 }, new() { Id = 6 } });
 
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestReviews), component, "Select");
+            ImplTaskFilter filter = GetMember<ImplTaskFilter>(component, "filter");
+            if (ownerBased)
+            {
+                filter.Owner = 5;
+            }
+            else
+            {
+                filter.Gateway = 1;
+            }
 
-            Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-        }
+            await UiRequestCoverageTest.InvokePrivateTask(pageType, component, "Select");
 
-        [Test]
-        public async Task RequestReviews_Select_UsesDeviceSelectionWhenConfigured()
-        {
-            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Reviewer);
-            userConfig.ReqOwnerBased = false;
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.review, WfTaskType.access.ToString(), new WfTicket());
-            RequestReviews component = new();
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, "wfHandler", handler);
-            SetMember(component, "selectedDeviceOpt", new Device { Id = 1, Name = "gw-1" });
-
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestReviews), component, "Select");
-
-            Assert.That(GetMember<Device>(component, "selectedDeviceOpt").Id, Is.EqualTo(1));
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.GetSelectedTickets().Select(ticket => ticket.Id), Is.EqualTo(new List<long> { 7 }));
+                Assert.That(handler.AllVisibleImplTasks.Select(task => task.Id), Is.EqualTo(new List<long> { 21 }));
+            });
         }
 
         [Test]
@@ -285,50 +261,6 @@ namespace FWO.Test
             Assert.That(handler.ReadOnlyMode, Is.False);
         }
 
-        [Test]
-        public async Task RequestImplementations_SelectOwner_FiltersVisibleImplementationTasks()
-        {
-            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Implementer);
-            WfReqTask reqTask = CreateAccessTask(11, "10.0.0.1", "10.0.0.2", 443);
-            reqTask.ImplementationTasks.Add(new WfImplTask { Id = 21, ReqTaskId = reqTask.Id, DeviceId = 1 });
-            WfTicket ticket = new() { Id = 7, Tasks = { reqTask } };
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.implementation, WfTaskType.access.ToString(), ticket);
-            RequestImplementations component = new();
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, "wfHandler", handler);
-
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestImplementations), component, "SelectOwner", new FwoOwner { Id = -1 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-                Assert.That(GetMember<bool>(component, "DisplayTickets"), Is.False);
-                Assert.That(handler.AllVisibleImplTasks, Has.Count.EqualTo(1));
-            });
-        }
-
-        [Test]
-        public async Task RequestReviews_SelectOwner_FiltersVisibleImplementationTasks()
-        {
-            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Reviewer);
-            WfReqTask reqTask = CreateAccessTask(11, "10.0.0.1", "10.0.0.2", 443);
-            reqTask.ImplementationTasks.Add(new WfImplTask { Id = 21, ReqTaskId = reqTask.Id, DeviceId = 1 });
-            WfTicket ticket = new() { Id = 7, Tasks = { reqTask } };
-            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.review, WfTaskType.access.ToString(), ticket);
-            RequestReviews component = new();
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, "wfHandler", handler);
-
-            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestReviews), component, "SelectOwner", new FwoOwner { Id = -1 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-                Assert.That(GetMember<bool>(component, "DisplayTickets"), Is.False);
-                Assert.That(handler.AllVisibleImplTasks, Has.Count.EqualTo(1));
-            });
-        }
-
         [TestCase(typeof(RequestPlannings))]
         [TestCase(typeof(RequestImplementations))]
         [TestCase(typeof(RequestApprovals))]
@@ -349,20 +281,22 @@ namespace FWO.Test
             Assert.That(messages, Has.Count.EqualTo(1));
         }
 
-        [TestCase(typeof(RequestImplementations), "SelectOwner", typeof(FwoOwner))]
-        [TestCase(typeof(RequestImplementations), "SelectDevice", typeof(Device))]
-        [TestCase(typeof(RequestReviews), "SelectOwner", typeof(FwoOwner))]
-        [TestCase(typeof(RequestReviews), "SelectDevice", typeof(Device))]
-        public async Task RequestPages_SelectionFailure_DisplaysError(Type pageType, string methodName, Type optionType)
+        [TestCase(typeof(RequestImplementations), true)]
+        [TestCase(typeof(RequestImplementations), false)]
+        [TestCase(typeof(RequestReviews), true)]
+        [TestCase(typeof(RequestReviews), false)]
+        public async Task RequestPages_SelectionFailure_DisplaysError(Type pageType, bool ownerBased)
         {
             object component = Activator.CreateInstance(pageType)!;
             List<string> messages = [];
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig();
+            userConfig.ReqOwnerBased = ownerBased;
 
-            SetMember(component, "userConfig", UiRequestCoverageTest.CreateUserConfig());
+            SetMember(component, "userConfig", userConfig);
             SetMember(component, "wfHandler", (WfHandler)null!);
             SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
 
-            await UiRequestCoverageTest.InvokePrivateTask(pageType, component, methodName, Activator.CreateInstance(optionType)!);
+            await UiRequestCoverageTest.InvokePrivateTask(pageType, component, "Select");
 
             Assert.That(messages, Has.Count.EqualTo(1));
         }

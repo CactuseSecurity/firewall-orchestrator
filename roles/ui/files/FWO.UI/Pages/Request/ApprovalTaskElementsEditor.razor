@@ -75,6 +75,9 @@
 </PopUp>
 
 @code {
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
     [Parameter] public bool Display { get; set; }
     [Parameter] public EventCallback<bool> DisplayChanged { get; set; }
     [Parameter] public WfReqTask Task { get; set; } = new();
@@ -187,13 +190,27 @@
         ? TicketNetworkChoices.Concat(FlowNetworkChoices)
         : TicketServiceChoices.Concat(FlowServiceChoices);
 
+    /// <summary>
+    /// Loads the selectable flow objects and groups. A failing lookup is reported and leaves the
+    /// editor usable with the ticket elements and whatever catalog data could be loaded.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
-        flowNetworkObjects.AddRange(await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowRequestNwObjectCatalog) ?? []);
-        flowServiceObjects.AddRange(await apiConnection.SendQueryAsync<List<FlowSvcObject>>(FlowQueries.getFlowRequestSvcObjectCatalog) ?? []);
-        flowNetworkGroups.AddRange(await apiConnection.SendQueryAsync<List<FlowNwGroup>>(FlowQueries.getFlowAddressGroups) ?? []);
-        flowServiceGroups.AddRange(await apiConnection.SendQueryAsync<List<FlowSvcGroup>>(FlowQueries.getFlowServiceGroups) ?? []);
-        InitComplete = true;
+        try
+        {
+            flowNetworkObjects.AddRange(await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowRequestNwObjectCatalog) ?? []);
+            flowServiceObjects.AddRange(await apiConnection.SendQueryAsync<List<FlowSvcObject>>(FlowQueries.getFlowRequestSvcObjectCatalog) ?? []);
+            flowNetworkGroups.AddRange(await apiConnection.SendQueryAsync<List<FlowNwGroup>>(FlowQueries.getFlowAddressGroups) ?? []);
+            flowServiceGroups.AddRange(await apiConnection.SendQueryAsync<List<FlowSvcGroup>>(FlowQueries.getFlowServiceGroups) ?? []);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+        }
+        finally
+        {
+            InitComplete = true;
+        }
     }
 
     protected override void OnParametersSet()

@@ -897,7 +897,8 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         ApprovalTaskDetailsEditorService service = new();
         service.Configure(handler, config, () => Task.CompletedTask);
 
-        service.networkZones = [new NetworkZone { Id = 1, Name = "zone" }];
+        ApprovalTaskZoneLookup zoneLookup = new();
+        service.zoneLookup = zoneLookup;
         service.ipProtocols = [new IpProtocol { Id = 6, Name = "tcp" }];
         service.selectableIpProtocols = service.ipProtocols;
         service.ruleActions = [new RuleAction { Id = 2, Name = "allow" }];
@@ -948,7 +949,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         {
             Assert.That(service.WfHandler, Is.SameAs(handler));
             Assert.That(service.userConfig, Is.SameAs(config));
-            Assert.That(service.networkZones, Has.Count.EqualTo(1));
+            Assert.That(service.zoneLookup, Is.SameAs(zoneLookup));
             Assert.That(service.ipProtocols[0].Name, Is.EqualTo("tcp"));
             Assert.That(service.ruleActions[0].Name, Is.EqualTo("allow"));
             Assert.That(service.trackings[0].Name, Is.EqualTo("log"));

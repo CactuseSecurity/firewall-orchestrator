@@ -728,7 +728,7 @@ namespace FWO.Report
             if (format == PaperFormat.Custom)
                 return new PuppeteerSharp.Media.PaperFormat(CustomWidth, CustomHeight);
 
-            PropertyInfo[] propertyInfos = typeof(PuppeteerSharp.Media.PaperFormat).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic);
+            PropertyInfo[] propertyInfos = typeof(PuppeteerSharp.Media.PaperFormat).GetProperties(BindingFlags.Public | BindingFlags.Static);
 
             PropertyInfo? prop = propertyInfos.SingleOrDefault(_ => _.Name == format.ToString());
 

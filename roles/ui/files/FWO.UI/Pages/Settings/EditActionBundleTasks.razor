@@ -1,53 +1,33 @@
 @inject UserConfig userConfig
 
-<div class="col-sm-4">
-    <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5535"))">
-        <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("bundle_type")):</label>
-        <div class="col-sm-8">
-            <Dropdown ElementType="BundleTaskType"
-                      SelectedElement="selectedBundleTaskType"
-                      SelectedElementChanged="OnBundleTypeChanged"
-                      ElementToString="@(t => userConfig.GetText(t.ToString()))"
-                      Elements="Enum.GetValues(typeof(BundleTaskType)).Cast<BundleTaskType>()">
-                <ElementTemplate Context="bundleType">
-                    @(userConfig.GetText(bundleType.ToString()))
-                </ElementTemplate>
-            </Dropdown>
-        </div>
+<div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5535"))">
+    <label class="form-label small mb-1">@(userConfig.GetText("bundle_type")):</label>
+    <Dropdown ElementType="BundleTaskType"
+              SelectedElement="selectedBundleTaskType"
+              SelectedElementChanged="OnBundleTypeChanged"
+              ElementToString="@(t => userConfig.GetText(t.ToString()))"
+              Elements="Enum.GetValues(typeof(BundleTaskType)).Cast<BundleTaskType>()">
+        <ElementTemplate Context="bundleType">
+            @(userConfig.GetText(bundleType.ToString()))
+        </ElementTemplate>
+    </Dropdown>
+</div>
+<div class="col-sm-6 mb-2 d-flex align-items-end" data-toggle="tooltip" title="@(userConfig.PureLine("H5537"))">
+    <div class="form-check mb-1">
+        <input id="cleanBundleZones" class="form-check-input" type="checkbox" checked="@cleanBundleZones" disabled="@(!CleanZonesSelectable)" @onchange="OnCleanZonesChanged" />
+        <label class="form-check-label small" for="cleanBundleZones">@(userConfig.GetText("clean_zones"))</label>
     </div>
 </div>
-<div class="col-sm-4">
-    <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5537"))">
-        <label class="col-sm-10 col-form-label col-form-label-sm" for="cleanBundleZones">@(userConfig.GetText("clean_zones")):</label>
-        <div class="col-sm-2">
-            <input id="cleanBundleZones" class="form-check-input mt-2" type="checkbox" checked="@cleanBundleZones" @onchange="OnCleanZonesChanged" />
-        </div>
+@if (!DesignatedZoneMatrixSet)
+{
+    <div class="col-sm-12 mb-2">
+        <div class="alert alert-warning-override small mb-0"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5512"))</div>
     </div>
-</div>
-<div class="col-sm-4">
-    <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5537"))">
-        <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("policies")):</label>
-        <div class="col-sm-8">
-            <Dropdown ElementType="CompliancePolicy"
-                      SelectedElement="selectedBundlePolicy"
-                      SelectedElementChanged="OnPolicyChanged"
-                      ElementToString="@(p => p.Name)"
-                      Elements="Policies"
-                      Nullable="true"
-                      NoneSelectedText="@(userConfig.GetText("None"))">
-                <ElementTemplate Context="policy">
-                    @policy.Name
-                </ElementTemplate>
-            </Dropdown>
-        </div>
-    </div>
-</div>
-<div class="col-sm-4 mt-2">
-    <div class="form-group row" data-toggle="tooltip" title="@(userConfig.PureLine("H5537"))">
-        <label class="col-sm-10 col-form-label col-form-label-sm" for="confirmBundleMessage">@(userConfig.GetText("confirm_action_message")):</label>
-        <div class="col-sm-2">
-            <input id="confirmBundleMessage" class="form-check-input mt-2" type="checkbox" checked="@confirmUiMessage" @onchange="OnConfirmMessageChanged" />
-        </div>
+}
+<div class="col-sm-6 mb-2 d-flex align-items-end" data-toggle="tooltip" title="@(userConfig.PureLine("H5537"))">
+    <div class="form-check mb-1">
+        <input id="confirmBundleMessage" class="form-check-input" type="checkbox" checked="@confirmUiMessage" @onchange="OnConfirmMessageChanged" />
+        <label class="form-check-label small" for="confirmBundleMessage">@(userConfig.GetText("confirm_action_message"))</label>
     </div>
 </div>
 
@@ -55,13 +35,18 @@
     [Parameter]
     public WfStateAction ActAction { get; set; } = new();
 
-    [Parameter]
-    public List<CompliancePolicy> Policies { get; set; } = [];
-
     private BundleTaskType selectedBundleTaskType = BundleTaskType.TwoOutOfThree;
     private bool cleanBundleZones;
-    private CompliancePolicy? selectedBundlePolicy;
     private bool confirmUiMessage;
+
+    /// <summary>Whether a designated zone matrix is set, which clean-zone bundling compares the zones with.</summary>
+    private bool DesignatedZoneMatrixSet => userConfig.DesignatedZoneMatrixId > 0;
+
+    /// <summary>
+    /// Clean zones can only be switched on while a designated zone matrix is set. An action that has them on stays
+    /// editable, so they can be switched off.
+    /// </summary>
+    private bool CleanZonesSelectable => DesignatedZoneMatrixSet || cleanBundleZones;
 
     protected override void OnParametersSet()
     {
@@ -73,7 +58,6 @@
     {
         selectedBundleTaskType = BundleTaskType.TwoOutOfThree;
         cleanBundleZones = false;
-        selectedBundlePolicy = null;
         confirmUiMessage = false;
     }
 
@@ -82,7 +66,6 @@
         BundleTasksActionParams bundleParams = BundleTasksActionParams.FromExternalParams(ActAction.ExternalParams);
         selectedBundleTaskType = bundleParams.BundleType;
         cleanBundleZones = bundleParams.CleanZones;
-        selectedBundlePolicy = Policies.FirstOrDefault(policy => policy.Id == bundleParams.PolicyId);
         confirmUiMessage = bundleParams.ConfirmUiMessage;
     }
 
@@ -100,13 +83,6 @@
         return Task.CompletedTask;
     }
 
-    private Task OnPolicyChanged(CompliancePolicy? policy)
-    {
-        selectedBundlePolicy = policy;
-        UpdateExternalParams();
-        return Task.CompletedTask;
-    }
-
     private Task OnConfirmMessageChanged(ChangeEventArgs changeEventArgs)
     {
         confirmUiMessage = bool.TryParse(changeEventArgs.Value?.ToString(), out bool checkedValue) && checkedValue;
@@ -120,7 +96,6 @@
         {
             BundleType = selectedBundleTaskType,
             CleanZones = cleanBundleZones,
-            PolicyId = selectedBundlePolicy?.Id,
             ConfirmUiMessage = confirmUiMessage
         }.ToExternalParams();
     }

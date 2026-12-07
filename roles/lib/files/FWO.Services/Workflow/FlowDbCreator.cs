@@ -45,12 +45,12 @@ namespace FWO.Services.Workflow
         public async Task<bool?> CreateFlowInFlowDb(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope,
             FwoOwner? owner, long? ticketId)
         {
+            List<FlowCreationPayload> payloads = BuildFlowCreationPayloads(statefulObject, scope, owner, ticketId,
+                timeObjectPrecision, timeObjectOriginSuffixes, timeObjectEndOnly);
             if (!HasValidEndOnlyTimeBounds(statefulObject, scope))
             {
                 return false;
             }
-            List<FlowCreationPayload> payloads = BuildFlowCreationPayloads(statefulObject, scope, owner, ticketId,
-                timeObjectPrecision, timeObjectOriginSuffixes, timeObjectEndOnly);
             if (payloads.Count == 0)
             {
                 Log.WriteWarning(LogMessageTitle, $"Flow creation action '{action.Name}' found no request task flow data.");
@@ -148,11 +148,22 @@ namespace FWO.Services.Workflow
             return refusals.Count == refusalsBefore;
         }
 
+        /// <summary>
+        /// Checks whether a request element is a time object with a start date but no end date. With end-only
+        /// time objects the start is dropped, so such an element would leave the flow without any time bound.
+        /// </summary>
+        /// <param name="element">The request element to check.</param>
+        /// <returns>True for a time element that has a start but no end date.</returns>
         private static bool IsStartOnlyTimeElement(WfReqElement element)
         {
             return element.Field == ElemFieldType.time.ToString() && element.StartTime.HasValue && !element.EndTime.HasValue;
         }
 
+        /// <summary>
+        /// Records a refusal because a time bound has a start but no end date, and logs it as a warning.
+        /// </summary>
+        /// <param name="refusedValue">The task title or time-object name shown to the user.</param>
+        /// <param name="logDetail">The technical detail for the log, e.g. the task or element ID.</param>
         private void RefuseTimeBounds(string refusedValue, string logDetail)
         {
             Log.WriteWarning(LogMessageTitle, $"Refused Flow creation: {logDetail}.");
@@ -672,9 +683,9 @@ namespace FWO.Services.Workflow
             return inserted;
         }
 
-        private static IEnumerable<TimeRef> BuildTimeRefs(FlowTimeObject? timeObject)
+        private static TimeRef[] BuildTimeRefs(FlowTimeObject? timeObject)
         {
-            return timeObject == null ? Array.Empty<TimeRef>() : new[] { new TimeRef { TimeObjId = timeObject.Id } };
+            return timeObject == null ? [] : [new TimeRef { TimeObjId = timeObject.Id }];
         }
 
         private async Task UpdateNetworkElementFlowIds(List<FlowObjectSnapshot> snapshots, List<FlowNetworkReference> references, long? parentGroupId = null)

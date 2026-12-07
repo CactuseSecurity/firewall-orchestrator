@@ -25,7 +25,8 @@ PyYAML==6.0.4
 
 # Linting
 ruff==0.17.3
-pre-commit==4.7.0
+pre-commit==4.7.0; python_version >= "3.11"
+pre-commit==4.6.2; python_version < "3.11"
 pyright==1.1.414
 
 # OPNsense import

@@ -32,6 +32,33 @@ namespace FWO.Data.Flow
         }
 
         /// <summary>
+        /// Returns the text key of the title of the list of objects without flow object of the given kind.
+        /// </summary>
+        public static string GetListTitleKey(FlowSyncSkipCauseKind kind)
+        {
+            return kind switch
+            {
+                FlowSyncSkipCauseKind.Service => "service_objects_without_flow",
+                FlowSyncSkipCauseKind.TimeObject => "time_objects_without_flow",
+                _ => "network_objects_without_flow"
+            };
+        }
+
+        /// <summary>
+        /// Returns the text key of the column with the technical data of <see cref="FormatTechnicalDetails"/>: the
+        /// protocol of a service, the type of a network object. Null for time objects, which have none to show.
+        /// </summary>
+        public static string? GetTechnicalDetailsTitleKey(FlowSyncSkipCauseKind kind)
+        {
+            return kind switch
+            {
+                FlowSyncSkipCauseKind.Service => "protocol",
+                FlowSyncSkipCauseKind.NetworkObject => "type",
+                _ => null
+            };
+        }
+
+        /// <summary>
         /// Returns the text key of the status of the object.
         /// </summary>
         public static string GetStatusTextKey(FlowSyncSkipCauseEntry entry)

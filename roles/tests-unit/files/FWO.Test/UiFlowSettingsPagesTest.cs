@@ -719,6 +719,13 @@ namespace FWO.Test
             {
                 Assert.That(component.Markup, Does.Contain(userConfig.GetText("mapped_in_managements")));
                 Assert.That(component.Markup, Does.Contain("1 / 1"));
+                Assert.That(component.Find("h3").TextContent, Is.EqualTo(userConfig.GetText("flow_service_objects")));
+                List<string> expectedHeaders =
+                [
+                    userConfig.GetText("service_objects_without_flow"), userConfig.GetText("duplicate_service_objects"),
+                    userConfig.GetText("custom_service_objects"), userConfig.GetText("all_flow_service_objects")
+                ];
+                Assert.That(component.FindAll("h4").Select(header => header.TextContent.Trim()), Is.SupersetOf(expectedHeaders));
                 Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("only_coverage_gaps")} (0)"));
                 Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty);
             });

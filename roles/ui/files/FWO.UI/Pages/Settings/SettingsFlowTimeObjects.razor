@@ -14,7 +14,7 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("time_objects"))</h3>
+    <h3>@(userConfig.GetText("flow_time_objects"))</h3>
     <HelpLink Page="settings/flows/timeobjects" />
 </div>
 
@@ -22,7 +22,7 @@
                        OnAssign="OpenAssignSkipCause" OnCreate="CreateForSkipCause" OnUpdated="Refresh" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_time_objects"))</h4>
 </div>
 <div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
@@ -36,7 +36,7 @@
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowTimeObjectName)" Sortable="true" Filterable="true" Context="group">
             <Template>
                 <div>@($"{group.FlowTimeObjectName} (#{group.FlowTimeObjectId})")</div>
-                <div class="text-muted small">@BuildFlowTimeObjectTechnicalDetails(group.FlowTimeObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("time_span")}: {BuildFlowTimeObjectTechnicalDetails(group.FlowTimeObjectId)}")</div>
             </Template>
         </Column>
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
@@ -60,12 +60,12 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_duplicate_conflicts"))</div>
 }
 
-<FlowCustomObjectList Title="@(userConfig.GetText("custom_time_objects"))" CreateTextKey="create_custom_time_object"
+<FlowCustomObjectList DetailsTextKey="time_span" Title="@(userConfig.GetText("custom_time_objects"))" CreateTextKey="create_custom_time_object"
                       Rows="customObjectRows" WriteAllowed="WriteAllowed" OnCreate="OpenCreateCustomObject" OnEdit="EditCustomObject"
                       OnMakeLeading="MakeLeading" OnRemoveMapping="RemoveMapping" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_time_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_time_objects"))</h4>
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowTimeObjects, true)">
             @if (workInProgress)
@@ -114,7 +114,7 @@ else
                 @timeObject.ShowInRequestModule.ShowAsHtml()
             </Template>
         </Column>
-        <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("details"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
+        <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("time_span"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
                 @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject)
             </Template>
@@ -160,7 +160,7 @@ else
     </Footer>
 </PopUp>
 
-<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5035"
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="time_span" ExplanationTextKey="U5035"
                           OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
 
 <FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="customObjectRows" WriteAllowed="WriteAllowed"
@@ -168,7 +168,7 @@ else
 
 <FlowDuplicateResolver TItem="TimeObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_time_objects"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -179,13 +179,13 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowTimeObjectName (#@SelectedDuplicateGroup.FlowTimeObjectId)</div>
-            <div class="text-muted small">@BuildFlowTimeObjectTechnicalDetails(SelectedDuplicateGroup.FlowTimeObjectId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("time_span")}: {BuildFlowTimeObjectTechnicalDetails(SelectedDuplicateGroup.FlowTimeObjectId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="TimeObject" Title="@(userConfig.GetText("uid"))" Field="@(timeObject => timeObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="TimeObject" Title="@(userConfig.GetText("details"))" Field="@(timeObject => timeObject.Name)" Sortable="false" Filterable="false" Context="timeObject">
+        <Column TableItem="TimeObject" Title="@(userConfig.GetText("time_span_uid"))" Field="@(timeObject => timeObject.Name)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
                 <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(timeObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatTimeObjectTechnicalDetails(timeObject)

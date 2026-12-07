@@ -14,12 +14,12 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("network_groups"))</h3>
+    <h3>@(userConfig.GetText("flow_network_groups"))</h3>
     <HelpLink Page="settings/flows/networkgroups" />
 </div>
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_network_groups"))</h4>
 </div>
 <div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
@@ -58,7 +58,7 @@ else
 }
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_network_groups"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_network_groups"))</h4>
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowNwGroups, true)">
             @if (workInProgress)
@@ -154,12 +154,12 @@ else
     </Footer>
 </PopUp>
 
-<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5036"
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="members" ExplanationTextKey="U5036"
                           OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
 
 <FlowDuplicateResolver TItem="NetworkObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_network_groups"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -170,13 +170,13 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowNwGroupName (#@SelectedDuplicateGroup.FlowNwGroupId)</div>
-            <div class="text-muted small">@BuildFlowNwGroupMemberDetails(SelectedDuplicateGroup.FlowNwGroupId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("members")}: {BuildFlowNwGroupMemberDetails(SelectedDuplicateGroup.FlowNwGroupId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Field="@(nwObject => nwObject.Name)" Sortable="false" Filterable="false" Context="nwObject">
+        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Field="@(nwObject => nwObject.Name)" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
                 <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(nwObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
@@ -284,7 +284,7 @@ else
         {
             FlowObjectId = flowGroup.Id,
             Name = flowGroup.Name,
-            Details = BuildFlowNwGroupTechnicalDetails(flowGroup.Id),
+            Details = flowGroup.NwGroupMembers.Count.ToString(),
             ShowInRequestModule = flowGroup.ShowInRequestModule
         };
         IEnumerable<FlowObjectMappingRow> mappings = customObjectManagements.SelectMany(management => (management.Objects ?? [])

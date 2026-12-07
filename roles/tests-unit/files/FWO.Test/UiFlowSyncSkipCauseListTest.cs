@@ -185,6 +185,47 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(FlowSyncSkipCauseKind.Service, "service_objects_without_flow", "protocol")]
+        [TestCase(FlowSyncSkipCauseKind.TimeObject, "time_objects_without_flow", null)]
+        public async Task TitleAndTechnicalColumn_FollowTheKindOfObject(FlowSyncSkipCauseKind kind, string titleKey, string? columnKey)
+        {
+            FlowSyncSkipCauseEntry entry = CreateEntry(1, "icmp-a", FlowSyncSkipReason.ServiceWithoutPorts);
+            if (kind == FlowSyncSkipCauseKind.TimeObject)
+            {
+                entry = new FlowSyncSkipCauseEntry
+                {
+                    Id = 1,
+                    ManagementId = 10,
+                    ReasonName = nameof(FlowSyncSkipReason.TimeObjectWithoutTimes),
+                    Management = new Management { Id = 10, Name = "Management" },
+                    TimeObject = new TimeObject { Id = 1, Name = "weekdays", Uid = "uid-1" }
+                };
+            }
+            FlowSyncProgressApiConn apiConnection = new() { SkipCauses = [entry] };
+            await using BunitContext context = CreateContext(apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<FlowSyncSkipCauseList> component = context.Render<FlowSyncSkipCauseList>(parameters => parameters
+                .Add(parameter => parameter.Kind, kind));
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tbody tr"), Is.Not.Empty));
+
+            List<string> headers = [.. component.FindAll("th").Select(header => header.TextContent.Trim())];
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Find("h4").TextContent, Is.EqualTo(userConfig.GetText(titleKey)));
+                Assert.That(headers, Does.Not.Contain(userConfig.GetText("details")));
+                if (columnKey != null)
+                {
+                    Assert.That(headers, Does.Contain(userConfig.GetText(columnKey)));
+                }
+                else
+                {
+                    Assert.That(headers, Does.Not.Contain(userConfig.GetText("protocol")));
+                    Assert.That(headers, Does.Not.Contain(userConfig.GetText("type")));
+                }
+            });
+        }
+
         [Test]
         public async Task HideNotMappable_IsNotOfferedWhenAllObjectsCanBeMapped()
         {

@@ -11,7 +11,7 @@
 @implements IDisposable
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_sync_unmapped_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText(FlowSyncSkipCauseDisplay.GetListTitleKey(Kind)))</h4>
     <button type="button" class="btn btn-sm btn-primary" disabled="@(!WriteAllowed || loading)" @onclick="RequestUpdateNow">
         @(DisplayService.DisplayButton(userConfig, "update_flow_data_now", Icons.Refresh))
     </button>
@@ -81,11 +81,14 @@ else if (entries.Count > 0)
         <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("management"))" Field="@(entry => entry.ManagementName)" Sortable="true" Filterable="true" />
         <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("name"))" Field="@(entry => entry.ObjectName)" Sortable="true" Filterable="true" />
         <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("uid"))" Field="@(entry => entry.ObjectUid)" Sortable="true" Filterable="true" />
-        <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("details"))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
-            <Template>
-                @FlowSyncSkipCauseDisplay.FormatTechnicalDetails(entry)
-            </Template>
-        </Column>
+        @if (TechnicalDetailsTitleKey != null)
+        {
+            <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText(TechnicalDetailsTitleKey))" Field="@(entry => entry.Id)" Sortable="false" Filterable="false" Context="entry">
+                <Template>
+                    @FlowSyncSkipCauseDisplay.FormatTechnicalDetails(entry)
+                </Template>
+            </Column>
+        }
         <Column TableItem="FlowSyncSkipCauseEntry" Title="@(userConfig.GetText("reason"))" Field="@(entry => entry.ReasonName)" Sortable="true" Filterable="true" Context="entry">
             <Template>
                 @(userConfig.GetText(FlowSyncSkipCauseDisplay.GetReasonTextKey(entry.Reason)))
@@ -110,9 +113,17 @@ else
     <Body>
         @if (selectedEntry != null)
         {
-            <div class="mb-2">
-                <span class="fw-bold">@selectedEntry.ObjectName</span>
-                <span class="text-muted small">@($"{selectedEntry.ManagementName}, {selectedEntry.BlockedRuleCount} {userConfig.GetText("rules")}")</span>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("object")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm fw-bold">@selectedEntry.ObjectName</label>
+            </div>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("management")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm">@selectedEntry.ManagementName</label>
+            </div>
+            <div class="form-group row mb-2">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("blocked_rules")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm">@selectedEntry.BlockedRuleCount</label>
             </div>
             @if (selectedEntry.BlockedRuleCount > kMaxShownRules)
             {
@@ -195,6 +206,12 @@ else
     private FlowSyncSkipCauseEntry? selectedEntry;
     private List<Rule> selectedRules = [];
     private bool loading = true;
+
+    /// <summary>
+    /// Title of the column with the protocol of a service or the type of a network object; time objects have no such
+    /// column, as there is nothing to show.
+    /// </summary>
+    private string? TechnicalDetailsTitleKey => FlowSyncSkipCauseDisplay.GetTechnicalDetailsTitleKey(Kind);
     private bool hideNotMappable = false;
     private bool onlyBlocking = false;
 
@@ -233,7 +250,7 @@ else
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("flow_sync_unmapped_objects"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText(FlowSyncSkipCauseDisplay.GetListTitleKey(Kind)), "", true);
         }
         loading = false;
         StateHasChanged();

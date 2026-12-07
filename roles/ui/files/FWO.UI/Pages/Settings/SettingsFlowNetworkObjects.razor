@@ -12,7 +12,7 @@
 @inject UserConfig userConfig
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("network_objects"))</h3>
+    <h3>@(userConfig.GetText("flow_network_objects"))</h3>
     <HelpLink Page="settings/flows/networkobjects"/>
 </div>
 
@@ -20,7 +20,7 @@
                        OnAssign="OpenAssignSkipCause" OnCreate="CreateForSkipCause" OnUpdated="Refresh" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_network_objects"))</h4>
 </div>
 <div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
@@ -34,7 +34,7 @@
         <Column TableItem="FlowNwObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowNwObjectName)" Sortable="true" Filterable="true" Context="group">
             <Template>
                 <div>@($"{group.FlowNwObjectName} (#{group.FlowNwObjectId})")</div>
-                <div class="text-muted small">@BuildFlowNwObjectTechnicalDetails(group.FlowNwObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("ip")}: {BuildFlowNwObjectTechnicalDetails(group.FlowNwObjectId)}")</div>
             </Template>
         </Column>
         <Column TableItem="FlowNwObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
@@ -58,12 +58,12 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_duplicate_conflicts"))</div>
 }
 
-<FlowCustomObjectList Title="@(userConfig.GetText("custom_network_objects"))" CreateTextKey="create_custom_network_object"
+<FlowCustomObjectList DetailsTextKey="ip" Title="@(userConfig.GetText("custom_network_objects"))" CreateTextKey="create_custom_network_object"
                       Rows="customObjectRows" WriteAllowed="WriteAllowed" OnCreate="OpenCreateCustomObject" OnEdit="EditCustomObject"
                       OnMakeLeading="MakeLeading" OnRemoveMapping="RemoveMapping" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_network_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_network_objects"))</h4>
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowNwObjects, true)">
             @if (workInProgress)
@@ -160,7 +160,7 @@ else
     </Footer>
 </PopUp>
 
-<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" ExplanationTextKey="U5035"
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="ip" ExplanationTextKey="U5035"
                           OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
 
 <FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="customObjectRows" WriteAllowed="WriteAllowed"
@@ -168,7 +168,7 @@ else
 
 <FlowDuplicateResolver TItem="NetworkObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_network_objects"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -179,13 +179,13 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowNwObjectName (#@SelectedDuplicateGroup.FlowNwObjectId)</div>
-            <div class="text-muted small">@BuildFlowNwObjectTechnicalDetails(SelectedDuplicateGroup.FlowNwObjectId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("ip")}: {BuildFlowNwObjectTechnicalDetails(SelectedDuplicateGroup.FlowNwObjectId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Sortable="false" Filterable="false" Context="nwObject">
+        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
                 <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(nwObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
@@ -244,7 +244,7 @@ else
                                    ShowSearchBar="false"
                                    TableRowClass="@(nwObject => GetCustomObjectRowClass(selection, nwObject))">
                                 <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-                                <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Sortable="false" Filterable="false" Context="nwObject">
+                                <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Sortable="false" Filterable="false" Context="nwObject">
                                     <Template>
                                         @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
                                     </Template>

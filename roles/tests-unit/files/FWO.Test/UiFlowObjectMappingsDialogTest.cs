@@ -106,5 +106,20 @@ namespace FWO.Test
                 Assert.That(FindButtons(cut, "make_leading"), Is.Empty);
             });
         }
+
+        [Test]
+        public async Task Header_NamesNameAndTechnicalDataExplicitly()
+        {
+            await using BunitContext context = CreateContext();
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<FlowObjectMappingsDialog> cut = context.Render<FlowObjectMappingsDialog>(parameters => parameters
+                .Add(p => p.Row, CreateRow())
+                .Add(p => p.DetailsTextKey, "port_protocol"));
+
+            List<string> labels = [.. cut.FindAll("label.col-form-label").Select(label => label.TextContent.Trim())];
+            List<string> expectedLabels = [$"{userConfig.GetText("name")}:", kPayloadName, $"{userConfig.GetText("port_protocol")}:", "tcp/80"];
+            Assert.That(labels, Is.SupersetOf(expectedLabels));
+        }
     }
 }

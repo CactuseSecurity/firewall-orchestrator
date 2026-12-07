@@ -7,10 +7,17 @@
     <Body>
         @if (Row != null)
         {
-            <div class="mb-2">
-                <span class="fw-bold">@Row.Name</span>
-                <span class="text-muted small">@Row.Details</span>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm fw-bold">@Row.Name</label>
             </div>
+            @if (!string.IsNullOrWhiteSpace(Row.Details) && Row.Details != "-")
+            {
+                <div class="form-group row">
+                    <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText(DetailsTextKey)):</label>
+                    <label class="col-sm-8 col-form-label col-form-label-sm">@Row.Details</label>
+                </div>
+            }
             <div class="text-muted small mb-2">@(userConfig.GetText(ExplanationTextKey))</div>
             <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
                    TableItem="FlowObjectMappingRow"
@@ -81,6 +88,13 @@
     /// </summary>
     [Parameter]
     public bool AllowRemove { get; set; }
+
+    /// <summary>
+    /// Text key of the label of the technical data of the flow object (<see cref="FlowCustomObjectRow.Details"/>),
+    /// e.g. "port_protocol" for services or "ip" for network objects.
+    /// </summary>
+    [Parameter]
+    public string DetailsTextKey { get; set; } = "details";
 
     /// <summary>
     /// Text key of the explanation above the mapped objects.

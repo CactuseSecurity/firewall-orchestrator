@@ -83,5 +83,17 @@ namespace FWO.Test
                 Service = new NetworkService { Id = 3, Name = "icmp-echo", Uid = "uid-3", ProtoId = 1, FlowServiceObjectId = flowSvcObjectId }
             };
         }
+
+        [TestCase(FlowSyncSkipCauseKind.NetworkObject, "network_objects_without_flow", "type")]
+        [TestCase(FlowSyncSkipCauseKind.Service, "service_objects_without_flow", "protocol")]
+        [TestCase(FlowSyncSkipCauseKind.TimeObject, "time_objects_without_flow", null)]
+        public void TitleKeys_NameTheKindOfObjectAndItsTechnicalData(FlowSyncSkipCauseKind kind, string listTitleKey, string? detailsTitleKey)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowSyncSkipCauseDisplay.GetListTitleKey(kind), Is.EqualTo(listTitleKey));
+                Assert.That(FlowSyncSkipCauseDisplay.GetTechnicalDetailsTitleKey(kind), Is.EqualTo(detailsTitleKey));
+            });
+        }
     }
 }

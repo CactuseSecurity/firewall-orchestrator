@@ -34,7 +34,7 @@
             </Template>
         </Column>
         <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("name"))" Field="@(row => row.Name)" Sortable="true" Filterable="true" DefaultSortColumn="true" />
-        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("details"))" Field="@(row => row.Details)" Sortable="true" Filterable="true" />
+        <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText(DetailsTextKey))" Field="@(row => row.Details)" Sortable="true" Filterable="true" />
         <Column TableItem="FlowCustomObjectRow" Title="@(userConfig.GetText("mapped_objects"))" Field="@(row => row.SearchText)" Sortable="false" Filterable="true" Context="row">
             <Template>
                 @row.FormatMappingSummary(userConfig.GetText("leading"), userConfig.GetText("none"))
@@ -53,7 +53,7 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_custom_objects"))</div>
 }
 
-<FlowObjectMappingsDialog Row="selectedRow" WriteAllowed="WriteAllowed" AllowRemove="true"
+<FlowObjectMappingsDialog Row="selectedRow" WriteAllowed="WriteAllowed" AllowRemove="true" DetailsTextKey="@DetailsTextKey"
                           OnMakeLeading="OnMakeLeading" OnRemoveMapping="OnRemoveMapping" OnClose="CloseMappings" />
 
 @code
@@ -69,6 +69,12 @@ else
     /// </summary>
     [Parameter]
     public string CreateTextKey { get; set; } = "";
+
+    /// <summary>
+    /// Text key of the column and label with the technical data of the custom objects, e.g. "port_protocol".
+    /// </summary>
+    [Parameter]
+    public string DetailsTextKey { get; set; } = "details";
 
     /// <summary>
     /// The custom objects with their mapped objects.

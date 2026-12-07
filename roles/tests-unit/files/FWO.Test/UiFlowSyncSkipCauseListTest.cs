@@ -158,6 +158,34 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task OnlyBlocking_HidesObjectsNoRuleUsesAndTheyHaveNoRulesButton()
+        {
+            FlowSyncSkipCauseEntry blocking = CreateEntry(1, "icmp-a", FlowSyncSkipReason.ServiceWithoutPorts);
+            blocking.BlockedRuleCount = 3;
+            FlowSyncProgressApiConn apiConnection = new() { SkipCauses = [blocking, CreateEntry(2, "icmp-unused", FlowSyncSkipReason.ServiceWithoutPorts)] };
+            await using BunitContext context = CreateContext(apiConnection);
+            SimulatedUserConfig userConfig = new();
+            string rulesText = userConfig.GetText("rules");
+
+            IRenderedComponent<FlowSyncSkipCauseList> component = context.Render<FlowSyncSkipCauseList>(parameters => parameters
+                .Add(parameter => parameter.Kind, FlowSyncSkipCauseKind.Service));
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("icmp-unused")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("only_blocking_objects")} (1)"));
+                Assert.That(component.FindAll("button").Count(button => button.InnerHtml.Contains(rulesText, StringComparison.Ordinal)), Is.EqualTo(1));
+            });
+
+            component.Find("#flowSyncOnlyBlockingService").Change(true);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Not.Contain("icmp-unused"));
+                Assert.That(component.Markup, Does.Contain("icmp-a"));
+            });
+        }
+
+        [Test]
         public async Task HideNotMappable_IsNotOfferedWhenAllObjectsCanBeMapped()
         {
             FlowSyncProgressApiConn apiConnection = new() { SkipCauses = [CreateEntry(1, "icmp-a", FlowSyncSkipReason.ServiceWithoutPorts)] };

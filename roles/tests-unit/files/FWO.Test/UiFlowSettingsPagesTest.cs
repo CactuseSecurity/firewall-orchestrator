@@ -708,6 +708,23 @@ namespace FWO.Test
         private static readonly List<string> kRemoveButtonKeys = ["remove"];
 
         [Test]
+        public async Task FlowServiceObjectsPage_CatalogListsAllFlowObjectsWithTheirManagements()
+        {
+            await using BunitContext context = CreateDuplicateResolverContext(out _);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("mapped_in_managements")));
+                Assert.That(component.Markup, Does.Contain("1 / 1"));
+                Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("only_coverage_gaps")} (0)"));
+                Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty);
+            });
+        }
+
+        [Test]
         public async Task FlowServiceObjectsPage_ResolveDuplicateMapping_BackfillsMissingFlowName()
         {
             await using BunitContext context = CreateUnnamedDuplicateResolverContext(out FlowServiceObjectsUnnamedDuplicateResolverApiConn apiConnection);

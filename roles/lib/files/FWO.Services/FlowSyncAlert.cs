@@ -29,10 +29,10 @@ namespace FWO.Services
         /// <param name="mgmId">Management whose rules were synchronized.</param>
         /// <param name="managementName">Name of the management, used in the description.</param>
         /// <param name="report">Skip report of the rules of this management.</param>
-        /// <param name="hadStoredCausesBefore">Whether the management had stored skip causes before this sync
+        /// <param name="hadBlockingCausesBefore">Whether the management had stored objects blocking rules before this sync
         /// (<see cref="FlowSyncSkipStore.ReplaceAsync"/>); null if unknown. If it had none, the situation is new, and an
         /// alert with the same text as an acknowledged earlier one is written again.</param>
-        public async Task UpdateAsync(int mgmId, string managementName, FlowSyncSkipReport report, bool? hadStoredCausesBefore)
+        public async Task UpdateAsync(int mgmId, string managementName, FlowSyncSkipReport report, bool? hadBlockingCausesBefore)
         {
             try
             {
@@ -50,7 +50,7 @@ namespace FWO.Services
                 }
 
                 bool sameText = latestAlert?.Description == description;
-                bool situationIsNew = hadStoredCausesBefore == false;
+                bool situationIsNew = hadBlockingCausesBefore == false;
                 if (sameText && (latestIsOpen || !situationIsNew))
                 {
                     return;

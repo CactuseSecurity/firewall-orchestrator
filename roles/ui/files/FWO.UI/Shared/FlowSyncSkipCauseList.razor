@@ -11,7 +11,7 @@
 @implements IDisposable
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_sync_blocking_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("flow_sync_unmapped_objects"))</h4>
     <button type="button" class="btn btn-sm btn-primary" disabled="@(!WriteAllowed || loading)" @onclick="RequestUpdateNow">
         @(DisplayService.DisplayButton(userConfig, "update_flow_data_now", Icons.Refresh))
     </button>
@@ -36,13 +36,22 @@
 }
 else if (entries.Count > 0)
 {
-    @if (NotMappableCount > 0)
-    {
-        <div class="form-check mb-2">
-            <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
-            <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({NotMappableCount})")</small></label>
-        </div>
-    }
+    <div class="d-flex flex-wrap gap-3 mb-2">
+        @if (NotMappableCount > 0)
+        {
+            <div class="form-check">
+                <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
+                <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({NotMappableCount})")</small></label>
+            </div>
+        }
+        @if (BlockingCount > 0 && BlockingCount < entries.Count)
+        {
+            <div class="form-check">
+                <input class="form-check-input" id="flowSyncOnlyBlocking@(Kind)" type="checkbox" @bind="onlyBlocking" @bind:after="UpdateShownEntries">
+                <label class="form-check-label" for="flowSyncOnlyBlocking@(Kind)"><small>@($"{userConfig.GetText("only_blocking_objects")} ({BlockingCount})")</small></label>
+            </div>
+        }
+    </div>
     <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
            TableItem="FlowSyncSkipCauseEntry"
            Items="shownEntries"
@@ -60,9 +69,12 @@ else if (entries.Count > 0)
                             @(DisplayService.DisplayButton(userConfig, "create_new", Icons.Add))
                         </button>
                     }
-                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ShowRules(entry)">
-                        @(DisplayService.DisplayButton(userConfig, "rules", Icons.Display))
-                    </button>
+                    @if (entry.BlockedRuleCount > 0)
+                    {
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="() => ShowRules(entry)">
+                            @(DisplayService.DisplayButton(userConfig, "rules", Icons.Display))
+                        </button>
+                    }
                 </div>
             </Template>
         </Column>
@@ -91,7 +103,7 @@ else if (entries.Count > 0)
 }
 else
 {
-    <div class="text-muted small mb-3">@(userConfig.GetText("no_flow_sync_blocking_objects"))</div>
+    <div class="text-muted small mb-3">@(userConfig.GetText("no_flow_sync_unmapped_objects"))</div>
 }
 
 <PopUp Title="@(userConfig.GetText("blocked_rules"))" Show="@(selectedEntry != null)" Size=PopupSize.Large OnClose="CloseRules">
@@ -184,6 +196,7 @@ else
     private List<Rule> selectedRules = [];
     private bool loading = true;
     private bool hideNotMappable = false;
+    private bool onlyBlocking = false;
 
     /// <summary>
     /// Number of listed objects whose reason rules out a manual mapping, e.g. groups without members.
@@ -191,7 +204,12 @@ else
     private int NotMappableCount => entries.Count(entry => !entry.IsMappable);
 
     /// <summary>
-    /// The listed objects, without those that cannot be mapped if the user hides them.
+    /// Number of listed objects that keep at least one rule out of the flow data; the others are not used in rules yet.
+    /// </summary>
+    private int BlockingCount => entries.Count(entry => entry.BlockedRuleCount > 0);
+
+    /// <summary>
+    /// The listed objects, without those that cannot be mapped or that block no rule if the user hides them.
     /// </summary>
     private List<FlowSyncSkipCauseEntry> shownEntries = [];
     private CancellationTokenSource? pollCancellation;
@@ -215,7 +233,7 @@ else
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("flow_sync_blocking_objects"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("flow_sync_unmapped_objects"), "", true);
         }
         loading = false;
         StateHasChanged();
@@ -240,7 +258,9 @@ else
 
     private void UpdateShownEntries()
     {
-        shownEntries = hideNotMappable ? [.. entries.Where(entry => entry.IsMappable)] : entries;
+        shownEntries = hideNotMappable || onlyBlocking
+            ? [.. entries.Where(entry => (!hideNotMappable || entry.IsMappable) && (!onlyBlocking || entry.BlockedRuleCount > 0))]
+            : entries;
     }
 
     public void Dispose()

@@ -288,9 +288,10 @@ namespace FWO.Test
                 if (query == FlowQueries.replaceFlowSyncSkipCauses)
                 {
                     int mgmId = GetVariable<int>(variables, "mgmId");
-                    int previousCount = StoredSkipCauses.GetValueOrDefault(mgmId, []).Count;
+                    // like the mutation, the result counts the deleted rows that blocked rules
+                    int previousBlockingCount = StoredSkipCauses.GetValueOrDefault(mgmId, []).Count(cause => cause.BlockedRuleCount > 0);
                     StoredSkipCauses[mgmId] = GetVariable<List<FlowSyncSkipCauseInsert>>(variables, "causes");
-                    return Task.FromResult((T)(object)new MutationResult { AffectedRows = previousCount });
+                    return Task.FromResult((T)(object)new MutationResult { AffectedRows = previousBlockingCount });
                 }
                 if (query == MonitorQueries.getLatestAlertByManagement)
                 {
@@ -854,7 +855,48 @@ namespace FWO.Test
             Assert.That(apiConn.Alerts, Has.Count.EqualTo(1));
             Assert.That(apiConn.Alerts[0].Description, Does.StartWith("1 rule of management \"Branch-HAM\" cannot be added to the flow data,"));
             Assert.That(apiConn.Alerts[0].AckTimestamp, Is.Not.Null);
-            Assert.That(apiConn.StoredSkipCauses[7], Is.Empty);
+            // the unmapped service stays listed, without blocked rules
+            FlowSyncSkipCauseInsert storedCause = apiConn.StoredSkipCauses[7].Single();
+            Assert.That(storedCause.ServiceId, Is.EqualTo(3));
+            Assert.That(storedCause.BlockedRuleCount, Is.Zero);
+            Assert.That(storedCause.Rules.Data, Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_StoresMappableObjectsThatNoRuleUsesWithoutAlert()
+        {
+            NetworkObject withoutIp = new() { Id = 5, Name = "dyn-object", Uid = "dyn-1", Type = new NetworkObjectType { Name = "dynamic_net_obj" } };
+            NetworkObject host = CreateNetworkObject(1, "host", "10.0.0.1", "10.0.0.1");
+            NetworkObject emptyGroup = new() { Id = 6, Name = "empty-group", Uid = "grp-1", Type = new NetworkObjectType { Name = ObjectType.Group }, ObjectGroupFlats = [] };
+            NetworkService icmp = new() { Id = 3, Name = "icmp-echo", ProtoId = 1, Type = new NetworkServiceType { Name = "simple" } };
+            NetworkService http = new() { Id = 4, Name = "http", ProtoId = 6, DestinationPort = 80, DestinationPortEnd = 80, Type = new NetworkServiceType { Name = "simple" } };
+            TimeObject recurring = new() { Id = 8, Name = "weekdays", Uid = "time-1" };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    Name = "Branch-HAM",
+                    NetworkObjects = [withoutIp, host, emptyGroup],
+                    ServiceObjects = [icmp, http],
+                    TimeObjects = [recurring]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            await flowSync.Run();
+
+            List<FlowSyncSkipCauseInsert> stored = apiConn.StoredSkipCauses[7];
+            Assert.Multiple(() =>
+            {
+                // the empty group cannot be mapped and blocks no rule, so it is not listed
+                Assert.That(stored.Select(cause => cause.NetworkObjectId).OfType<long>(), Is.EquivalentTo(new List<long> { 5 }));
+                Assert.That(stored.Select(cause => cause.ServiceId).OfType<long>(), Is.EquivalentTo(new List<long> { 3 }));
+                Assert.That(stored.Select(cause => cause.TimeObjectId).OfType<long>(), Is.EquivalentTo(new List<long> { 8 }));
+                Assert.That(stored.All(cause => cause.BlockedRuleCount == 0), Is.True);
+                Assert.That(apiConn.Alerts, Is.Empty);
+            });
         }
 
         [Test]

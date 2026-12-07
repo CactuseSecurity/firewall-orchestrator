@@ -126,7 +126,12 @@ namespace FWO.Data.Flow
         /// <summary>
         /// True if the object can be mapped to a custom flow object, so that the rules can reach the flow data.
         /// </summary>
-        public bool IsMappable => kMappableReasons.Contains(Reason);
+        public bool IsMappable => IsMappableReason(Reason);
+
+        /// <summary>
+        /// True if an object with this reason can be mapped to a custom flow object.
+        /// </summary>
+        public static bool IsMappableReason(FlowSyncSkipReason reason) => kMappableReasons.Contains(reason);
 
         /// <summary>
         /// True if the object has been mapped to a flow object since the last flow sync of the management. Its rules

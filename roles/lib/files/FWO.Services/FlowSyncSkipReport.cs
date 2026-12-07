@@ -7,7 +7,9 @@ namespace FWO.Services
     /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines,
     /// the description of the flow sync alert, and the rows stored for Settings > Flow.
     /// The aggregate skip count alone does not tell an admin what to map; this report names the objects, most
-    /// blocking first.
+    /// blocking first. Objects without flow object that no rule uses yet are stored as well if they can be mapped, with
+    /// no blocked rules, because future rules and flow requests need them; log lines and alert only count the blocking
+    /// objects.
     /// </summary>
     internal sealed class FlowSyncSkipReport
     {
@@ -50,6 +52,21 @@ namespace FWO.Services
         }
 
         /// <summary>
+        /// Records an object that has no flow object, whether rules use it or not, so that an admin can map it before
+        /// rules or flow requests need it. Only objects that can be mapped are recorded this way: the others (e.g. empty
+        /// groups, or application objects that Check Point imports as service groups containing only themselves) are
+        /// numerous and nothing can be done about them; they are listed only while they block rules. An object already
+        /// recorded with blocked rules stays as it is; causes without an object are ignored.
+        /// </summary>
+        public void AddUnmappedObject(FlowSyncSkipCause cause)
+        {
+            if (cause.HasObject && FlowSyncSkipCauseEntry.IsMappableReason(cause.Reason) && !entries.ContainsKey(cause))
+            {
+                entries.Add(cause, new CauseEntry(cause));
+            }
+        }
+
+        /// <summary>
         /// Builds the log lines for the report: a summary line, then one line per object (most blocked rules first, at
         /// most <see cref="kMaxReportedCauses"/>), and a closing line if more objects were found. Empty if no rule was skipped.
         /// </summary>
@@ -60,7 +77,7 @@ namespace FWO.Services
                 return [];
             }
 
-            List<CauseEntry> orderedEntries = GetOrderedEntries();
+            List<CauseEntry> orderedEntries = GetBlockingEntries();
             int shownCount = Math.Min(orderedEntries.Count, kMaxReportedCauses);
 
             List<string> lines =
@@ -91,7 +108,7 @@ namespace FWO.Services
                 return "";
             }
 
-            List<CauseEntry> orderedEntries = GetOrderedEntries();
+            List<CauseEntry> orderedEntries = GetBlockingEntries();
             string objectCount = orderedEntries.Count == 1 ? "1 object" : $"{orderedEntries.Count} objects";
             IEnumerable<string> shownEntries = orderedEntries
                 .Take(kMaxAlertCauses)
@@ -102,8 +119,9 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds the rows stored in flow.sync_skip_cause for the management, one per blocking object with its blocked
-        /// rules. Causes without an object (empty rule field, unknown) cannot be stored and are left out.
+        /// Builds the rows stored in flow.sync_skip_cause for the management, one per object without flow object with
+        /// its blocked rules (none for an object no rule uses). Causes without an object (empty rule field, unknown)
+        /// cannot be stored and are left out.
         /// </summary>
         /// <param name="mgmId">Management of the blocked rules.</param>
         public List<FlowSyncSkipCauseInsert> BuildSkipCauseInserts(int mgmId)
@@ -149,6 +167,14 @@ namespace FWO.Services
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Returns the entries that block at least one rule, the most blocked rules first.
+        /// </summary>
+        private List<CauseEntry> GetBlockingEntries()
+        {
+            return [.. GetOrderedEntries().Where(entry => entry.RuleCount > 0)];
         }
 
         /// <summary>

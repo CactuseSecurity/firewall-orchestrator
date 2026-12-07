@@ -81,11 +81,11 @@ else
 
 <FlowObjectTable TItem="FlowNwGroup"
                  FilteredItems="FilteredFlowNwGroups"
-                 FilteredCount="FilteredFlowNwGroups.Count"
                  TotalCount="flowNwGroups.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" GapFilter="@(nwGroup => coverage.Count(nwGroup.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowNwGroup" Title="@(userConfig.GetText("actions"))" Field="@(nwGroup => nwGroup.Id)" Sortable="false" Filterable="false" Context="nwGroup">
@@ -113,6 +113,7 @@ else
                 @BuildFlowNwGroupMemberDetails(nwGroup.Id)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowNwGroup" Coverage="coverage" IdField="@(nwGroup => nwGroup.Id)" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -197,6 +198,7 @@ else
     private List<FlowNwGroupDuplicateGroup> duplicateGroups = [];
     private FlowNwGroupDuplicateGroup? SelectedDuplicateGroup;
     private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -231,6 +233,7 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwGroups, customObjectManagements);
+            coverage = FlowManagementCoverage.Build(customObjectManagements, management => (management.Objects ?? []).Select(member => member.FlowNetworkGroupId));
             catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
 
             workInProgress = false;

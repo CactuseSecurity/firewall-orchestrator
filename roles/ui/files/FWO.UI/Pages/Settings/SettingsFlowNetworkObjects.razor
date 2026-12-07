@@ -85,11 +85,11 @@ else
 
 <FlowObjectTable TItem="FlowNwObject"
                  FilteredItems="FilteredFlowNwObjects"
-                 FilteredCount="FilteredFlowNwObjects.Count"
                  TotalCount="flowNwObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" GapFilter="@(nwObject => coverage.Count(nwObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowNwObject" Title="@(userConfig.GetText("actions"))" Field="@(nwObject => nwObject.Id)" Sortable="false" Filterable="false" Context="nwObject">
@@ -119,6 +119,7 @@ else
                     : FlowAdminHelper.FormatFlowNwObjectTechnicalDetails(nwObject))
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowNwObject" Coverage="coverage" IdField="@(nwObject => nwObject.Id)" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -303,6 +304,7 @@ else
     private FlowSyncSkipCauseEntry? assignEntry;
     private FlowNwObjectDuplicateGroup? SelectedDuplicateGroup;
     private FlowNwObject NewCustomFlowNwObject = new();
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -337,6 +339,7 @@ else
             flowNwObjects = await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowNwObjectCatalog);
             await LoadObjectManagements(forceReload: true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwObjects, namingObjectManagements);
+            coverage = FlowManagementCoverage.Build(namingObjectManagements, management => (management.Objects ?? []).Select(member => member.FlowNetworkObjectId));
             customObjectRows = BuildCustomObjectRows();
             catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
             customObjectSelections = [];

@@ -27,11 +27,11 @@
 </div>
 <div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
-@if (DuplicateGroups.Count > 0)
+@if (duplicateGroups.Count > 0)
 {
     <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
            TableItem="FlowSvcObjectDuplicateGroup"
-           Items="DuplicateGroups"
+           Items="duplicateGroups"
            PageSize="10"
            ColumnReorder="true">
         <Column TableItem="FlowSvcObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowSvcObjectName)" Sortable="true" Filterable="true" Context="group">
@@ -88,11 +88,11 @@ else
 
 <FlowObjectTable TItem="FlowSvcObject"
                  FilteredItems="FilteredFlowSvcObjects"
-                 FilteredCount="FilteredFlowSvcObjects.Count"
                  TotalCount="flowSvcObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" GapFilter="@(svcObject => coverage.Count(svcObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("actions"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
@@ -120,6 +120,7 @@ else
                 @FlowAdminHelper.FormatFlowSvcObjectTechnicalDetails(svcObject, ipProtos)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowSvcObject" Coverage="coverage" IdField="@(svcObject => svcObject.Id)" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -298,6 +299,7 @@ else
     private FlowSyncSkipCauseEntry? assignEntry;
     private FlowSvcObjectDuplicateGroup? SelectedDuplicateGroup;
     private FlowSvcObject NewCustomFlowSvcObject = new();
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -328,6 +330,7 @@ else
 
             await LoadServiceManagements(true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
+            coverage = FlowManagementCoverage.Build(namingServiceManagements, management => (management.Services ?? []).Select(member => member.FlowServiceObjectId));
             customObjectRows = BuildCustomObjectRows();
             catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
             customServiceObjectSelections = [];
@@ -553,9 +556,6 @@ else
         Management? management = namingServiceManagements.FirstOrDefault(namingManagement => namingManagement.Id == managementId);
         return management?.Services.Any(service => service.FlowServiceObjectId == flowSvcObjectId && service.FlowActive) ?? false;
     }
-
-    private List<FlowSvcObjectDuplicateGroup> DuplicateGroups =>
-        duplicateGroups;
 
     private List<FlowSvcObject> FilteredFlowSvcObjects =>
         string.IsNullOrWhiteSpace(objectSearchText)

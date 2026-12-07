@@ -272,7 +272,7 @@ namespace FWO.Services
             cancellationToken.ThrowIfCancellationRequested();
             flowData = await GetFlowSyncDataAsync(mgmId);
             // Finally, process accesses which reference all object types
-            await ProcessRulesAsync(mgmId, managementData.Name, managementData.Rules, flowData);
+            await ProcessRulesAsync(mgmId, managementData, flowData);
 
             // remove flow mappings from all normalized entries that are set to removed
             cancellationToken.ThrowIfCancellationRequested();
@@ -882,22 +882,25 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Inserts missing flow accesses and updates normalized rule mappings.
+        /// Inserts missing flow accesses and updates normalized rule mappings. Stores the objects that still have no flow
+        /// object, those blocking rules and those not used in rules yet, and updates the alert about the blocked rules.
         /// </summary>
-        private async Task ProcessRulesAsync(int mgmId, string managementName, IEnumerable<Rule> rules, FlowSyncFlowData flowData)
+        private async Task ProcessRulesAsync(int mgmId, FlowSyncManagementData managementData, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowAccessInsert> pendingAccessInserts = [];
             Dictionary<string, List<FlowRuleMappingUpdate>> newFlowMappings = [];
 
             FlowSyncSkipReport skipReport = new();
 
-            foreach (var rule in rules)
+            foreach (var rule in managementData.Rules)
             {
                 if (!TryBuildRuleAccess(rule, flowData, pendingAccessInserts, newFlowMappings))
                 {
                     skipReport.AddSkippedRule(rule, FlowSyncSkipCauseFinder.FindCauses(rule, flowData));
                 }
             }
+            // objects not used in rules yet are listed too: they block future rules and flow requests
+            FlowSyncSkipCauseFinder.FindUnmappedObjectCauses(managementData, flowData).ForEach(skipReport.AddUnmappedObject);
 
             // insert newFlowAccesses and newFlowAccessMembers
             var newFlowAccesses = pendingAccessInserts.Values.ToList();
@@ -919,8 +922,8 @@ namespace FWO.Services
             List<string> skipLogLines = skipReport.BuildLogLines(mgmId);
             skipLogLines.Take(1).ToList().ForEach(line => Log.WriteInfo(LogMessageTitle, line));
             skipLogLines.Skip(1).ToList().ForEach(line => Log.WriteDebug(LogMessageTitle, line));
-            bool? hadStoredCausesBefore = await flowSyncSkipStore.ReplaceAsync(mgmId, skipReport);
-            await flowSyncAlert.UpdateAsync(mgmId, managementName, skipReport, hadStoredCausesBefore);
+            bool? hadBlockingCausesBefore = await flowSyncSkipStore.ReplaceAsync(mgmId, skipReport);
+            await flowSyncAlert.UpdateAsync(mgmId, managementData.Name, skipReport, hadBlockingCausesBefore);
 
             // update normalized rules with flow mappings
             if (newFlowMappings.Count != 0)

@@ -1,7 +1,7 @@
 @typeparam TItem
 @using BlazorTable
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+<div class="d-flex flex-wrap align-items-center gap-3 mb-2">
     <div class="input-group input-group-sm cwidth-400">
         <span class="input-group-text">@SearchLabel</span>
         <input type="text" class="form-control" value="@SearchText" @oninput="HandleSearchInput" />
@@ -17,17 +17,27 @@
             </button>
         }
     </div>
+    @if (GapFilter != null)
+    {
+        <div class="form-check">
+            <input class="form-check-input" id="@gapFilterId" type="checkbox" @bind="onlyGaps">
+            <label class="form-check-label" for="@gapFilterId"><small>@($"{GapFilterLabel} ({FilteredItems.Count(GapFilter)})")</small></label>
+        </div>
+    }
 </div>
 
-@if (!string.IsNullOrWhiteSpace(SearchText))
+@if (!string.IsNullOrWhiteSpace(SearchText) || onlyGaps)
 {
     <div class="text-muted small mb-2">
-        @($"{FilteredCount} / {TotalCount}")
+        @($"{ShownItems.Count()} / {TotalCount}")
     </div>
+}
 
+@if (ShowWithoutSearch || !string.IsNullOrWhiteSpace(SearchText))
+{
     <Table TableClass="@TableClass"
            TableItem="TItem"
-           Items="FilteredItems"
+           Items="ShownItems"
            PageSize="PageSize"
            ColumnReorder="true">
         @ChildContent
@@ -54,8 +64,24 @@
     [Parameter]
     public EventCallback<string> SearchTextChanged { get; set; }
 
+    /// <summary>
+    /// True if all rows are shown before anything is searched, e.g. in the catalogs of Settings > Flow; otherwise the
+    /// table only appears with a search text.
+    /// </summary>
     [Parameter]
-    public int FilteredCount { get; set; }
+    public bool ShowWithoutSearch { get; set; }
+
+    /// <summary>
+    /// Optional filter offered as a checkbox next to the search, e.g. flow objects missing in some management.
+    /// </summary>
+    [Parameter]
+    public Func<TItem, bool>? GapFilter { get; set; }
+
+    /// <summary>
+    /// Label of the checkbox of <see cref="GapFilter"/>; the number of matching rows is appended.
+    /// </summary>
+    [Parameter]
+    public string GapFilterLabel { get; set; } = "";
 
     [Parameter]
     public int TotalCount { get; set; }
@@ -65,6 +91,14 @@
 
     [Parameter]
     public string TableClass { get; set; } = "table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header";
+
+    private readonly string gapFilterId = $"flowObjectGapFilter{Guid.NewGuid():N}";
+    private bool onlyGaps = false;
+
+    /// <summary>
+    /// The rows matching the search, and the gap filter if it is checked.
+    /// </summary>
+    private IEnumerable<TItem> ShownItems => onlyGaps && GapFilter != null ? FilteredItems.Where(GapFilter) : FilteredItems;
 
     private async Task ClearSearch()
     {

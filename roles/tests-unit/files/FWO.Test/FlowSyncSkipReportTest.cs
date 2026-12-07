@@ -17,6 +17,47 @@ namespace FWO.Test
             new(FlowSyncSkipReason.NetworkObjectWithoutIp, FlowSyncSkipCauseFinder.kKindNetworkObject, 1, "www.example.com", "uid-1");
 
         [Test]
+        public void AddUnmappedObject_IsStoredWithoutRulesButNotLoggedOrAlerted()
+        {
+            FlowSyncSkipReport report = new();
+            report.AddUnmappedObject(kFqdnCause);
+
+            List<FlowSyncSkipCauseInsert> inserts = report.BuildSkipCauseInserts(kMgmId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(inserts.Single().NetworkObjectId, Is.EqualTo(1));
+                Assert.That(inserts.Single().BlockedRuleCount, Is.Zero);
+                Assert.That(inserts.Single().SoleBlockerRuleCount, Is.Zero);
+                Assert.That(inserts.Single().Rules.Data, Is.Empty);
+                Assert.That(report.BuildLogLines(kMgmId), Is.Empty);
+                Assert.That(report.BuildAlertDescription(kMgmName), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void AddUnmappedObject_KeepsTheBlockedRulesOfAnObjectAlreadyRecordedAndOnlyCountsBlockingObjects()
+        {
+            FlowSyncSkipReport report = new();
+            report.AddSkippedRule(CreateRule(1, "r-1"), [kIcmpCause]);
+            report.AddUnmappedObject(kIcmpCause);
+            report.AddUnmappedObject(kFqdnCause);
+            report.AddUnmappedObject(new FlowSyncSkipCause(FlowSyncSkipReason.Unknown, "rule", 0));
+            report.AddUnmappedObject(new FlowSyncSkipCause(FlowSyncSkipReason.GroupWithoutMembers, FlowSyncSkipCauseFinder.kKindServiceGroup, 9, "#hashtags", "uid-9"));
+            report.AddUnmappedObject(new FlowSyncSkipCause(FlowSyncSkipReason.ServiceWithoutProtocol, FlowSyncSkipCauseFinder.kKindService, 10, "app", "uid-10"));
+
+            List<FlowSyncSkipCauseInsert> inserts = report.BuildSkipCauseInserts(kMgmId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(inserts, Has.Count.EqualTo(2));
+                Assert.That(inserts.Single(insert => insert.ServiceId == 3).BlockedRuleCount, Is.EqualTo(1));
+                Assert.That(report.BuildLogLines(kMgmId)[0], Does.Contain("showing 1 of 1"));
+                Assert.That(report.BuildAlertDescription(kMgmName), Does.Contain("blocked by 1 object."));
+            });
+        }
+
+        [Test]
         public void BuildLogLines_IsEmptyWithoutSkippedRules()
         {
             FlowSyncSkipReport report = new();

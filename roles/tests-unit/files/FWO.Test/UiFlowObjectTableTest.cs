@@ -46,7 +46,6 @@ namespace FWO.Test
 
             IRenderedComponent<FlowObjectTable<FlowNwObject>> cut = context.Render<FlowObjectTable<FlowNwObject>>(parameters => parameters
                 .Add(p => p.FilteredItems, filteredItems)
-                .Add(p => p.FilteredCount, filteredItems.Count)
                 .Add(p => p.TotalCount, 2)
                 .Add(p => p.PageSize, 25)
                 .Add(p => p.SearchLabel, "Search")
@@ -78,7 +77,6 @@ namespace FWO.Test
             Assert.That(searchText, Is.EqualTo("one"));
             cut = context.Render<FlowObjectTable<FlowNwObject>>(parameters => parameters
                 .Add(p => p.FilteredItems, filteredItems)
-                .Add(p => p.FilteredCount, filteredItems.Count)
                 .Add(p => p.TotalCount, 2)
                 .Add(p => p.PageSize, 25)
                 .Add(p => p.SearchLabel, "Search")
@@ -111,6 +109,47 @@ namespace FWO.Test
             Assert.That(cut.Find("input").GetAttribute("value"), Is.EqualTo(""));
             Assert.That(searchText, Is.EqualTo(""));
             Assert.That(filteredItems, Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public void ShowWithoutSearch_ListsAllRowsAndTheGapFilterNarrowsThem()
+        {
+            using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddBlazorTable();
+            List<FlowNwObject> items =
+            [
+                new FlowNwObject { Id = 1, Name = "on-both", IpStart = "192.0.2.10", IpEnd = "" },
+                new FlowNwObject { Id = 2, Name = "only-fw-a", IpStart = "198.51.100.10", IpEnd = "" }
+            ];
+
+            IRenderedComponent<FlowObjectTable<FlowNwObject>> cut = context.Render<FlowObjectTable<FlowNwObject>>(parameters => parameters
+                .Add(p => p.FilteredItems, items)
+                .Add(p => p.TotalCount, 2)
+                .Add(p => p.SearchLabel, "Search")
+                .Add(p => p.ShowWithoutSearch, true)
+                .Add(p => p.GapFilter, item => item.Id == 2)
+                .Add(p => p.GapFilterLabel, "Only gaps")
+                .AddChildContent<Column<FlowNwObject>>(column => column
+                    .Add(p => p.Title, "Id")
+                    .Add(p => p.Field, (Expression<Func<FlowNwObject, object>>)(x => x.Id))
+                    .Add(p => p.Template, (RenderFragment<FlowNwObject>)(item => builder => builder.AddContent(0, item.Name)))));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(cut.FindAll("table"), Has.Count.EqualTo(1));
+                Assert.That(cut.Markup, Does.Contain("on-both"));
+                Assert.That(cut.Markup, Does.Contain("Only gaps (1)"));
+            });
+
+            cut.Find("input[type='checkbox']").Change(true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(cut.Markup, Does.Not.Contain("on-both"));
+                Assert.That(cut.Markup, Does.Contain("only-fw-a"));
+                Assert.That(cut.Markup, Does.Contain("1 / 2"));
+            });
         }
     }
 }

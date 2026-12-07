@@ -5,9 +5,10 @@ using FWO.Data.Flow;
 namespace FWO.Services
 {
     /// <summary>
-    /// Names the objects that keep a rule out of the flow data. The flow sync stops at the first object it cannot
-    /// resolve; this finder looks at all objects of a skipped rule, so that one sync run lists everything an admin
-    /// has to map. It follows the same resolution rules as <see cref="FlowSync"/> and only runs for skipped rules.
+    /// Names the objects that have no flow object: those that keep a rule out of the flow data, and those of a
+    /// management that rules do not use yet. The flow sync stops at the first object it cannot resolve; this finder
+    /// looks at all objects of a skipped rule, so that one sync run lists everything an admin has to map. It follows
+    /// the same resolution rules as <see cref="FlowSync"/>.
     /// </summary>
     internal static class FlowSyncSkipCauseFinder
     {
@@ -38,6 +39,30 @@ namespace FWO.Services
                 distinctCauses.Add(new FlowSyncSkipCause(FlowSyncSkipReason.Unknown, "rule", 0));
             }
             return distinctCauses;
+        }
+
+        /// <summary>
+        /// Returns the objects of the management that still have no flow object after the sync, whether rules use them
+        /// or not: leaf objects without a deterministic hash, the members of groups that keep the group out of the flow
+        /// data, and groups without usable members. The sync data only holds objects that were unmapped before the sync;
+        /// those mapped by it have a hash in the refreshed flow data and are left out.
+        /// </summary>
+        internal static List<FlowSyncSkipCause> FindUnmappedObjectCauses(FlowSyncManagementData managementData, FlowSyncFlowData flowData)
+        {
+            List<FlowSyncSkipCause> causes = [];
+            foreach (NetworkObject obj in managementData.NetworkObjects)
+            {
+                AddNetworkObjectCauses(obj, flowData, causes);
+            }
+            foreach (NetworkService svc in managementData.ServiceObjects)
+            {
+                AddServiceCauses(svc, flowData, causes);
+            }
+            foreach (TimeObject timeObj in managementData.TimeObjects)
+            {
+                AddTimeObjectCause(timeObj, flowData, causes);
+            }
+            return [.. causes.Distinct()];
         }
 
         /// <summary>
@@ -191,10 +216,18 @@ namespace FWO.Services
         {
             foreach (var timeObj in ruleTimes.Select(ruleTime => ruleTime.TimeObj).OfType<TimeObject>())
             {
-                if (!FlowSync.TryGetFlowTimeObjectHash(timeObj, flowData, out _))
-                {
-                    causes.Add(new FlowSyncSkipCause(FlowSyncSkipReason.TimeObjectWithoutTimes, kKindTimeObject, timeObj.Id, timeObj.Name, timeObj.Uid));
-                }
+                AddTimeObjectCause(timeObj, flowData, causes);
+            }
+        }
+
+        /// <summary>
+        /// Adds a cause for a time object that has no hash.
+        /// </summary>
+        private static void AddTimeObjectCause(TimeObject timeObj, FlowSyncFlowData flowData, List<FlowSyncSkipCause> causes)
+        {
+            if (!FlowSync.TryGetFlowTimeObjectHash(timeObj, flowData, out _))
+            {
+                causes.Add(new FlowSyncSkipCause(FlowSyncSkipReason.TimeObjectWithoutTimes, kKindTimeObject, timeObj.Id, timeObj.Name, timeObj.Uid));
             }
         }
 

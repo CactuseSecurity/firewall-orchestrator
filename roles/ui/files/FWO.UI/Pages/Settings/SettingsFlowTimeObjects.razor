@@ -87,11 +87,11 @@ else
 
 <FlowObjectTable TItem="FlowTimeObject"
                  FilteredItems="FilteredFlowTimeObjects"
-                 FilteredCount="FilteredFlowTimeObjects.Count"
                  TotalCount="flowTimeObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" GapFilter="@(timeObject => coverage.Count(timeObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
@@ -119,6 +119,7 @@ else
                 @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowTimeObject" Coverage="coverage" IdField="@(timeObject => timeObject.Id)" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -282,6 +283,7 @@ else
     private bool CreateCustomObjectMode = false;
     private string newCustomObjectName = "";
     private bool newCustomObjectShowInRequestModule = false;
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -316,6 +318,7 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowTimeObjects, customTimeManagements);
+            coverage = FlowManagementCoverage.Build(customTimeManagements, management => (management.TimeObjects ?? []).Select(member => member.FlowTimeObjectId));
             customObjectRows = BuildCustomObjectRows();
             catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
 

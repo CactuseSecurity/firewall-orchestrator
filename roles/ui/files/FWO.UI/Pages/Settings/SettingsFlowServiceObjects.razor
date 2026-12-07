@@ -92,7 +92,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(svcObject => coverage.Count(svcObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("actions"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
@@ -331,8 +331,7 @@ else
             await LoadServiceManagements(true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
             coverage = FlowManagementCoverage.Build(namingServiceManagements, management => (management.Services ?? []).Select(member => member.FlowServiceObjectId));
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
             customServiceObjectSelections = [];
 
             workInProgress = false;
@@ -414,11 +413,12 @@ else
         [.. flowSvcObjects.Where(flowObject => flowObject.RemovedDate == null && flowObject.PortStart == null && flowObject.TryCalculateHash() == null)];
 
     /// <summary>
-    /// The custom service objects with the services mapped to them.
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
     /// </summary>
-    private List<FlowCustomObjectRow> BuildCustomObjectRows()
+    private void RebuildMappingRows()
     {
-        return BuildObjectRows(GetExistingCustomFlowSvcObjects());
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowSvcObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
     }
 
     /// <summary>
@@ -454,16 +454,7 @@ else
             }),
             namingServiceManagements.SelectMany(management => (management.Services ?? [])
                 .Where(service => service.FlowServiceObjectId != null)
-                .Select(service => new FlowObjectMappingRow
-                {
-                    FlowObjectId = service.FlowServiceObjectId!.Value,
-                    ManagementId = management.Id,
-                    ManagementName = management.Name,
-                    ObjectId = service.Id,
-                    ObjectName = service.Name ?? "",
-                    ObjectUid = service.Uid ?? "",
-                    IsLeading = service.FlowActive
-                })));
+                .Select(service => FlowObjectMappingRow.Create(management, service.FlowServiceObjectId!.Value, service.Id, service.Name, service.Uid, service.FlowActive))));
     }
 
     /// <summary>
@@ -497,8 +488,7 @@ else
             }
             int ownerManagementId = namingServiceManagements
                 .FirstOrDefault(management => (management.Services ?? []).Any(service => service.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.SetMappingAsync(apiConnection, FlowObjectMappingKind.Service, assignEntry.ObjectId, row.FlowObjectId,
-                !HasActiveServiceMapping(ownerManagementId, row.FlowObjectId));
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.Service, assignEntry.ObjectId, ownerManagementId, row);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();
@@ -624,8 +614,7 @@ else
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)

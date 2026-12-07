@@ -123,13 +123,19 @@ namespace FWO.Test
                 new FlowNwObject { Id = 1, Name = "on-both", IpStart = "192.0.2.10", IpEnd = "" },
                 new FlowNwObject { Id = 2, Name = "only-fw-a", IpStart = "198.51.100.10", IpEnd = "" }
             ];
+            List<Management> managements =
+            [
+                new Management { Id = 10, Name = "fw-a", Objects = [new NetworkObject { Id = 11, FlowNetworkObjectId = 1 }, new NetworkObject { Id = 12, FlowNetworkObjectId = 2 }] },
+                new Management { Id = 20, Name = "fw-b", Objects = [new NetworkObject { Id = 21, FlowNetworkObjectId = 1 }] }
+            ];
+            FlowManagementCoverage coverage = FlowManagementCoverage.Build(managements, management => management.Objects.Select(nwObject => nwObject.FlowNetworkObjectId));
 
             IRenderedComponent<FlowObjectTable<FlowNwObject>> cut = context.Render<FlowObjectTable<FlowNwObject>>(parameters => parameters
                 .Add(p => p.FilteredItems, items)
                 .Add(p => p.TotalCount, 2)
                 .Add(p => p.SearchLabel, "Search")
                 .Add(p => p.ShowWithoutSearch, true)
-                .Add(p => p.GapFilter, item => item.Id == 2)
+                .Add(p => p.Coverage, coverage)
                 .Add(p => p.GapFilterLabel, "Only gaps")
                 .AddChildContent<Column<FlowNwObject>>(column => column
                     .Add(p => p.Title, "Id")

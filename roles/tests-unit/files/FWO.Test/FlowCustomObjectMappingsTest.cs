@@ -63,6 +63,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AssignAsync_MakesTheObjectLeadingOnlyIfItsManagementHasNoLeadingObjectYet()
+        {
+            MappingApiConn apiConn = new();
+            FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [Mapping(1, 10, true), Mapping(2, 20, false)] };
+
+            await FlowCustomObjectMappings.AssignAsync(apiConn, FlowObjectMappingKind.NetworkObject, 3, 10, row);
+            await FlowCustomObjectMappings.AssignAsync(apiConn, FlowObjectMappingKind.NetworkObject, 4, 20, row);
+            await FlowCustomObjectMappings.AssignAsync(apiConn, FlowObjectMappingKind.NetworkObject, 6, 30, row);
+
+            Assert.That(apiConn.Calls.Select(call => (call.Variables["objId"], call.Variables["flowNwobjId"], call.Variables["activeOnMgm"])),
+                Is.EqualTo(new List<(object?, object?, object?)> { (3L, 5L, false), (4L, 5L, true), (6L, 5L, true) }));
+        }
+
+        [Test]
         public async Task MakeLeadingAsync_ForAServiceGroupResetsThePreviousLeadingGroupFirst()
         {
             MappingApiConn apiConn = new();

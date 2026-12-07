@@ -37,18 +37,18 @@
 else if (entries.Count > 0)
 {
     <div class="d-flex flex-wrap gap-3 mb-2">
-        @if (NotMappableCount > 0)
+        @if (notMappableCount > 0)
         {
             <div class="form-check">
                 <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
-                <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({NotMappableCount})")</small></label>
+                <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({notMappableCount})")</small></label>
             </div>
         }
-        @if (BlockingCount > 0 && BlockingCount < entries.Count)
+        @if (blockingCount > 0 && blockingCount < entries.Count)
         {
             <div class="form-check">
                 <input class="form-check-input" id="flowSyncOnlyBlocking@(Kind)" type="checkbox" @bind="onlyBlocking" @bind:after="UpdateShownEntries">
-                <label class="form-check-label" for="flowSyncOnlyBlocking@(Kind)"><small>@($"{userConfig.GetText("only_blocking_objects")} ({BlockingCount})")</small></label>
+                <label class="form-check-label" for="flowSyncOnlyBlocking@(Kind)"><small>@($"{userConfig.GetText("only_blocking_objects")} ({blockingCount})")</small></label>
             </div>
         }
     </div>
@@ -218,12 +218,12 @@ else
     /// <summary>
     /// Number of listed objects whose reason rules out a manual mapping, e.g. groups without members.
     /// </summary>
-    private int NotMappableCount => entries.Count(entry => !entry.IsMappable);
+    private int notMappableCount;
 
     /// <summary>
     /// Number of listed objects that keep at least one rule out of the flow data; the others are not used in rules yet.
     /// </summary>
-    private int BlockingCount => entries.Count(entry => entry.BlockedRuleCount > 0);
+    private int blockingCount;
 
     /// <summary>
     /// The listed objects, without those that cannot be mapped or that block no rule if the user hides them.
@@ -275,6 +275,8 @@ else
 
     private void UpdateShownEntries()
     {
+        notMappableCount = entries.Count(entry => !entry.IsMappable);
+        blockingCount = entries.Count(entry => entry.BlockedRuleCount > 0);
         shownEntries = hideNotMappable || onlyBlocking
             ? [.. entries.Where(entry => (!hideNotMappable || entry.IsMappable) && (!onlyBlocking || entry.BlockedRuleCount > 0))]
             : entries;
@@ -304,8 +306,7 @@ else
         progress = await QueryProgress();
         if (managementNames.Count == 0 && (progress.IsUpdating || progress.FailedManagementIds.Count > 0))
         {
-            List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements) ?? [];
-            managementNames = managements.ToDictionary(management => management.Id, management => management.Name);
+            await LoadManagements();
         }
         if (progress.IsUpdating)
         {
@@ -333,8 +334,7 @@ else
     private void StopPolling()
     {
         pollCancellation?.Cancel();
-        pollCancellation?.Dispose();
-        pollCancellation = null;
+        EndPolling();
     }
 
     /// <summary>
@@ -456,7 +456,7 @@ else
     {
         try
         {
-            List<int> managementIds = await GetAllManagementIds();
+            List<int> managementIds = await LoadManagements();
             await FlowSyncRequestService.RequestAsync(apiConnection, managementIds, true);
             DisplayMessageInUi(null, userConfig.GetText("update_flow_data_now"), userConfig.GetText("U5023"), false);
             await Refresh();
@@ -467,7 +467,10 @@ else
         }
     }
 
-    private async Task<List<int>> GetAllManagementIds()
+    /// <summary>
+    /// Loads the managements the flow sync works on, keeps their names for the progress and returns their ids.
+    /// </summary>
+    private async Task<List<int>> LoadManagements()
     {
         List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements) ?? [];
         managementNames = managements.ToDictionary(management => management.Id, management => management.Name);

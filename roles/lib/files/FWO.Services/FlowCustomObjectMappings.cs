@@ -56,6 +56,20 @@ namespace FWO.Services
         }
 
         /// <summary>
+        /// Maps the normalized object to the flow object of the row. It becomes the leading one of its management unless
+        /// that management already has a leading object for the flow object; then it is mapped as additional object.
+        /// </summary>
+        /// <param name="apiConnection">GraphQL API connection.</param>
+        /// <param name="kind">Kind of the mapping.</param>
+        /// <param name="objectId">Id of the network object, service or time object.</param>
+        /// <param name="managementId">Management the normalized object belongs to.</param>
+        /// <param name="row">The flow object with its current mappings.</param>
+        public static async Task AssignAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId, int managementId, FlowCustomObjectRow row)
+        {
+            await SetMappingAsync(apiConnection, kind, objectId, row.FlowObjectId, row.GetLeading(managementId) == null);
+        }
+
+        /// <summary>
         /// Makes the mapped object the leading one of its management for the flow object.
         /// </summary>
         public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)

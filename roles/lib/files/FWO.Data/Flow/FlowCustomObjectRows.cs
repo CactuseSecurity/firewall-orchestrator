@@ -27,6 +27,29 @@ namespace FWO.Data.Flow
 
         /// <summary>True if the object is the leading one of its management (flow_active).</summary>
         public bool IsLeading { get; init; }
+
+        /// <summary>
+        /// Creates the mapping of a normalized object of the management to the flow object.
+        /// </summary>
+        /// <param name="management">Management of the normalized object.</param>
+        /// <param name="flowObjectId">The flow object the normalized object is mapped to.</param>
+        /// <param name="objectId">Id of the normalized object.</param>
+        /// <param name="objectName">Name of the normalized object.</param>
+        /// <param name="objectUid">Uid of the normalized object.</param>
+        /// <param name="isLeading">True if the object is the leading one of its management (flow_active).</param>
+        public static FlowObjectMappingRow Create(Management management, long flowObjectId, long objectId, string? objectName, string? objectUid, bool isLeading)
+        {
+            return new FlowObjectMappingRow
+            {
+                FlowObjectId = flowObjectId,
+                ManagementId = management.Id,
+                ManagementName = management.Name,
+                ObjectId = objectId,
+                ObjectName = objectName ?? "",
+                ObjectUid = objectUid ?? "",
+                IsLeading = isLeading
+            };
+        }
     }
 
     /// <summary>
@@ -67,9 +90,16 @@ namespace FWO.Data.Flow
             }
             IEnumerable<string> managementSummaries = Mappings
                 .GroupBy(mapping => mapping.ManagementName)
-                .Select(group => $"{group.Key}: " + string.Join(", ", group.Select(mapping =>
-                    mapping.IsLeading && group.Count() > 1 ? $"{mapping.ObjectName} ({leadingLabel})" : mapping.ObjectName)));
+                .Select(group => FormatManagementSummary(group.Key, [.. group], leadingLabel));
             return string.Join("; ", managementSummaries);
+        }
+
+        private static string FormatManagementSummary(string managementName, List<FlowObjectMappingRow> mappings, string leadingLabel)
+        {
+            bool markLeading = mappings.Count > 1;
+            IEnumerable<string> objectNames = mappings.Select(mapping =>
+                markLeading && mapping.IsLeading ? $"{mapping.ObjectName} ({leadingLabel})" : mapping.ObjectName);
+            return $"{managementName}: {string.Join(", ", objectNames)}";
         }
 
         /// <summary>
@@ -94,7 +124,10 @@ namespace FWO.Data.Flow
         /// <param name="mappings">Mapped normalized objects of all managements.</param>
         public static List<FlowCustomObjectRow> Build(IEnumerable<FlowCustomObjectRow> customObjects, IEnumerable<FlowObjectMappingRow> mappings)
         {
+            List<FlowCustomObjectRow> rows = [.. customObjects.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.FlowObjectId)];
+            HashSet<long> flowObjectIds = [.. rows.Select(row => row.FlowObjectId)];
             Dictionary<long, List<FlowObjectMappingRow>> mappingsByFlowObject = mappings
+                .Where(mapping => flowObjectIds.Contains(mapping.FlowObjectId))
                 .GroupBy(mapping => mapping.FlowObjectId)
                 .ToDictionary(group => group.Key, group => group
                     .OrderBy(mapping => mapping.ManagementName, StringComparer.OrdinalIgnoreCase)
@@ -102,7 +135,6 @@ namespace FWO.Data.Flow
                     .ThenBy(mapping => mapping.ObjectName, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(mapping => mapping.ObjectId)
                     .ToList());
-            List<FlowCustomObjectRow> rows = [.. customObjects.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.FlowObjectId)];
             foreach (FlowCustomObjectRow row in rows)
             {
                 row.Mappings = mappingsByFlowObject.GetValueOrDefault(row.FlowObjectId, []);

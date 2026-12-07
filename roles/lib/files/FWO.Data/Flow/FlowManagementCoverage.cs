@@ -50,6 +50,14 @@ namespace FWO.Data.Flow
         }
 
         /// <summary>
+        /// True if the flow object misses a mapped object in at least one of the managements.
+        /// </summary>
+        public bool HasGap(long flowObjectId)
+        {
+            return Count(flowObjectId) < TotalManagements;
+        }
+
+        /// <summary>
         /// The managements with an object mapped to the flow object, comma separated.
         /// </summary>
         public string FormatNames(long flowObjectId)

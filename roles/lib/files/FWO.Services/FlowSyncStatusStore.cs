@@ -15,30 +15,30 @@ namespace FWO.Services
         /// <summary>
         /// Records the start of the sync of a management. A failure is logged and does not interrupt the flow sync.
         /// </summary>
-        public async Task MarkStartedAsync(int mgmId, DateTime startedAtUtc)
+        public Task MarkStartedAsync(int mgmId, DateTime startedAtUtc)
         {
-            try
-            {
-                await apiConnection.SendQueryAsync<object>(FlowQueries.setFlowSyncStarted, new { mgmId, startedAt = startedAtUtc });
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning(kLogTitle, $"Could not record the start of the flow sync of management {mgmId}: {exception.Message}");
-            }
+            return TrySendAsync(FlowQueries.setFlowSyncStarted, new { mgmId, startedAt = startedAtUtc },
+                $"Could not record the start of the flow sync of management {mgmId}");
         }
 
         /// <summary>
         /// Records the end of the sync of a management. A failure is logged and does not interrupt the flow sync.
         /// </summary>
-        public async Task MarkFinishedAsync(int mgmId, DateTime finishedAtUtc, bool succeeded)
+        public Task MarkFinishedAsync(int mgmId, DateTime finishedAtUtc, bool succeeded)
+        {
+            return TrySendAsync(FlowQueries.setFlowSyncFinished, new { mgmId, finishedAt = finishedAtUtc, succeeded },
+                $"Could not record the end of the flow sync of management {mgmId}");
+        }
+
+        private async Task TrySendAsync(string mutation, object variables, string failureText)
         {
             try
             {
-                await apiConnection.SendQueryAsync<object>(FlowQueries.setFlowSyncFinished, new { mgmId, finishedAt = finishedAtUtc, succeeded });
+                await apiConnection.SendQueryAsync<object>(mutation, variables);
             }
             catch (Exception exception)
             {
-                Log.WriteWarning(kLogTitle, $"Could not record the end of the flow sync of management {mgmId}: {exception.Message}");
+                Log.WriteWarning(kLogTitle, $"{failureText}: {exception.Message}");
             }
         }
     }

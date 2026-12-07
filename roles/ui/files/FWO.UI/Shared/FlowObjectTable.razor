@@ -18,11 +18,11 @@
             </button>
         }
     </div>
-    @if (GapFilter != null)
+    @if (Coverage != null && !string.IsNullOrEmpty(GapFilterLabel))
     {
         <div class="form-check">
-            <input class="form-check-input" id="@gapFilterId" type="checkbox" @bind="onlyGaps">
-            <label class="form-check-label" for="@gapFilterId"><small>@($"{GapFilterLabel} ({FilteredItems.Count(GapFilter)})")</small></label>
+            <input class="form-check-input" id="@gapFilterId" type="checkbox" @bind="onlyGaps" @bind:after="UpdateShownItems">
+            <label class="form-check-label" for="@gapFilterId"><small>@($"{GapFilterLabel} ({gapCount})")</small></label>
         </div>
     }
 </div>
@@ -30,7 +30,7 @@
 @if (!string.IsNullOrWhiteSpace(SearchText) || onlyGaps)
 {
     <div class="text-muted small mb-2">
-        @($"{ShownItems.Count()} / {TotalCount}")
+        @($"{shownItems.Count} / {TotalCount}")
     </div>
 }
 
@@ -38,7 +38,7 @@
 {
     <Table TableClass="@TableClass"
            TableItem="TItem"
-           Items="ShownItems"
+           Items="shownItems"
            PageSize="PageSize"
            ColumnReorder="true">
         @ChildContent
@@ -80,13 +80,8 @@
     public FlowManagementCoverage? Coverage { get; set; }
 
     /// <summary>
-    /// Optional filter offered as a checkbox next to the search, e.g. flow objects missing in some management.
-    /// </summary>
-    [Parameter]
-    public Func<TItem, bool>? GapFilter { get; set; }
-
-    /// <summary>
-    /// Label of the checkbox of <see cref="GapFilter"/>; the number of matching rows is appended.
+    /// Label of the checkbox next to the search that shows only the flow objects missing in some management. The
+    /// checkbox is offered if the label and <see cref="Coverage"/> are set; the number of matching rows is appended.
     /// </summary>
     [Parameter]
     public string GapFilterLabel { get; set; } = "";
@@ -102,15 +97,28 @@
 
     private readonly string gapFilterId = $"flowObjectGapFilter{Guid.NewGuid():N}";
     private bool onlyGaps = false;
-
-    /// <summary>
-    /// The rows matching the search, and the gap filter if it is checked.
-    /// </summary>
-    private IEnumerable<TItem> ShownItems => onlyGaps && GapFilter != null ? FilteredItems.Where(GapFilter) : FilteredItems;
+    private List<TItem> shownItems = [];
+    private int gapCount;
 
     protected override void OnParametersSet()
     {
         Coverage?.ApplyTo(FilteredItems.OfType<IFlowCatalogItem>());
+        UpdateShownItems();
+    }
+
+    /// <summary>
+    /// Takes the rows matching the search, and the gap filter if it is checked, once per change instead of per render.
+    /// </summary>
+    private void UpdateShownItems()
+    {
+        List<TItem> gaps = [.. FilteredItems.Where(HasGap)];
+        gapCount = gaps.Count;
+        shownItems = onlyGaps ? gaps : [.. FilteredItems];
+    }
+
+    private bool HasGap(TItem item)
+    {
+        return Coverage != null && item is IFlowCatalogItem catalogItem && Coverage.HasGap(catalogItem.Id);
     }
 
     private async Task ClearSearch()

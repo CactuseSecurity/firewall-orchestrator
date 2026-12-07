@@ -37,6 +37,8 @@ namespace FWO.Test
                 Assert.That(coverage.FormatNames(5), Is.EqualTo("fw-a, fw-b"));
                 Assert.That(coverage.Count(6), Is.EqualTo(1));
                 Assert.That(coverage.FormatNames(6), Is.EqualTo("fw-b"));
+                Assert.That(coverage.HasGap(5), Is.False);
+                Assert.That(coverage.HasGap(6), Is.True);
             });
         }
 

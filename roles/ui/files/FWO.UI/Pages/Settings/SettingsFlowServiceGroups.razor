@@ -85,7 +85,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(svcGroup => coverage.Count(svcGroup.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("actions"))" Field="@(svcGroup => svcGroup.Id)" Sortable="false" Filterable="false" Context="svcGroup">
@@ -291,16 +291,7 @@ else
         };
         IEnumerable<FlowObjectMappingRow> mappings = customServiceManagements.SelectMany(management => (management.Services ?? [])
             .Where(service => service.FlowServiceGroupId == flowGroup.Id)
-            .Select(service => new FlowObjectMappingRow
-            {
-                FlowObjectId = flowGroup.Id,
-                ManagementId = management.Id,
-                ManagementName = management.Name,
-                ObjectId = service.Id,
-                ObjectName = service.Name ?? "",
-                ObjectUid = service.Uid ?? "",
-                IsLeading = service.FlowActive
-            }));
+            .Select(service => FlowObjectMappingRow.Create(management, flowGroup.Id, service.Id, service.Name, service.Uid, service.FlowActive)));
         return FlowCustomObjectRows.Build([row], mappings).FirstOrDefault();
     }
 

@@ -91,7 +91,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(timeObject => coverage.Count(timeObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
@@ -319,8 +319,7 @@ else
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowTimeObjects, customTimeManagements);
             coverage = FlowManagementCoverage.Build(customTimeManagements, management => (management.TimeObjects ?? []).Select(member => member.FlowTimeObjectId));
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
 
             workInProgress = false;
         }
@@ -402,8 +401,7 @@ else
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowTimeObjects, customTimeManagements);
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)
@@ -583,11 +581,12 @@ else
     }
 
     /// <summary>
-    /// The custom time objects with the time objects mapped to them.
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
     /// </summary>
-    private List<FlowCustomObjectRow> BuildCustomObjectRows()
+    private void RebuildMappingRows()
     {
-        return BuildObjectRows(GetExistingCustomFlowTimeObjects());
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowTimeObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
     }
 
     /// <summary>
@@ -623,16 +622,7 @@ else
             }),
             customTimeManagements.SelectMany(management => management.TimeObjects
                 .Where(timeObject => timeObject.FlowTimeObjectId != null)
-                .Select(timeObject => new FlowObjectMappingRow
-                {
-                    FlowObjectId = timeObject.FlowTimeObjectId!.Value,
-                    ManagementId = management.Id,
-                    ManagementName = management.Name,
-                    ObjectId = timeObject.Id,
-                    ObjectName = timeObject.Name ?? "",
-                    ObjectUid = timeObject.Uid ?? "",
-                    IsLeading = timeObject.FlowActive
-                })));
+                .Select(timeObject => FlowObjectMappingRow.Create(management, timeObject.FlowTimeObjectId!.Value, timeObject.Id, timeObject.Name, timeObject.Uid, timeObject.FlowActive))));
     }
 
     private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)
@@ -658,10 +648,9 @@ else
             {
                 return;
             }
-            Management? owner = customTimeManagements.FirstOrDefault(management => management.TimeObjects.Any(timeObject => timeObject.Id == assignEntry.ObjectId));
-            int ownerManagementId = owner?.Id ?? assignEntry.ManagementId;
-            bool hasActiveMapping = owner?.TimeObjects.Any(timeObject => timeObject.FlowTimeObjectId == row.FlowObjectId && timeObject.FlowActive) ?? false;
-            await FlowCustomObjectMappings.SetMappingAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, row.FlowObjectId, !hasActiveMapping);
+            int ownerManagementId = customTimeManagements
+                .FirstOrDefault(management => management.TimeObjects.Any(timeObject => timeObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();

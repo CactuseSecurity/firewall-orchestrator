@@ -85,7 +85,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(nwGroup => coverage.Count(nwGroup.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowNwGroup" Title="@(userConfig.GetText("actions"))" Field="@(nwGroup => nwGroup.Id)" Sortable="false" Filterable="false" Context="nwGroup">
@@ -289,16 +289,7 @@ else
         };
         IEnumerable<FlowObjectMappingRow> mappings = customObjectManagements.SelectMany(management => (management.Objects ?? [])
             .Where(nwObject => nwObject.FlowNetworkGroupId == flowGroup.Id)
-            .Select(nwObject => new FlowObjectMappingRow
-            {
-                FlowObjectId = flowGroup.Id,
-                ManagementId = management.Id,
-                ManagementName = management.Name,
-                ObjectId = nwObject.Id,
-                ObjectName = nwObject.Name ?? "",
-                ObjectUid = nwObject.Uid ?? "",
-                IsLeading = nwObject.FlowActive
-            }));
+            .Select(nwObject => FlowObjectMappingRow.Create(management, flowGroup.Id, nwObject.Id, nwObject.Name, nwObject.Uid, nwObject.FlowActive)));
         return FlowCustomObjectRows.Build([row], mappings).FirstOrDefault();
     }
 

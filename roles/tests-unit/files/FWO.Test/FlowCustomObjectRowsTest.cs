@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Data.Flow;
 using NUnit.Framework;
 
@@ -8,16 +9,20 @@ namespace FWO.Test
     {
         private static FlowObjectMappingRow Mapping(long flowObjectId, int managementId, string managementName, long objectId, string objectName, bool isLeading)
         {
-            return new FlowObjectMappingRow
+            Management management = new() { Id = managementId, Name = managementName };
+            return FlowObjectMappingRow.Create(management, flowObjectId, objectId, objectName, $"uid-{objectId}", isLeading);
+        }
+
+        [Test]
+        public void Create_TakesTheManagementAndReplacesMissingNamesByEmptyText()
+        {
+            FlowObjectMappingRow mapping = FlowObjectMappingRow.Create(new Management { Id = 10, Name = "mgm A" }, 5, 11, null, null, true);
+
+            Assert.Multiple(() =>
             {
-                FlowObjectId = flowObjectId,
-                ManagementId = managementId,
-                ManagementName = managementName,
-                ObjectId = objectId,
-                ObjectName = objectName,
-                ObjectUid = $"uid-{objectId}",
-                IsLeading = isLeading
-            };
+                Assert.That((mapping.FlowObjectId, mapping.ManagementId, mapping.ManagementName, mapping.ObjectId), Is.EqualTo((5L, 10, "mgm A", 11L)));
+                Assert.That((mapping.ObjectName, mapping.ObjectUid, mapping.IsLeading), Is.EqualTo(("", "", true)));
+            });
         }
 
         [Test]

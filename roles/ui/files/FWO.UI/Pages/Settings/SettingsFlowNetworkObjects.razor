@@ -89,7 +89,7 @@ else
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
-                 ShowWithoutSearch="true" Coverage="coverage" GapFilter="@(nwObject => coverage.Count(nwObject.Id) < coverage.TotalManagements)" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowNwObject" Title="@(userConfig.GetText("actions"))" Field="@(nwObject => nwObject.Id)" Sortable="false" Filterable="false" Context="nwObject">
@@ -340,8 +340,7 @@ else
             await LoadObjectManagements(forceReload: true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwObjects, namingObjectManagements);
             coverage = FlowManagementCoverage.Build(namingObjectManagements, management => (management.Objects ?? []).Select(member => member.FlowNetworkObjectId));
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
             customObjectSelections = [];
 
             workInProgress = false;
@@ -425,8 +424,7 @@ else
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwObjects, namingObjectManagements);
-            customObjectRows = BuildCustomObjectRows();
-            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)
@@ -503,11 +501,12 @@ else
         [.. flowNwObjects.Where(flowObject => flowObject.RemovedDate == null && string.IsNullOrEmpty(flowObject.IpStart))];
 
     /// <summary>
-    /// The custom network objects with the network objects mapped to them.
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
     /// </summary>
-    private List<FlowCustomObjectRow> BuildCustomObjectRows()
+    private void RebuildMappingRows()
     {
-        return BuildObjectRows(GetExistingCustomFlowNwObjects());
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowNwObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
     }
 
     /// <summary>
@@ -543,16 +542,7 @@ else
             }),
             namingObjectManagements.SelectMany(management => (management.Objects ?? [])
                 .Where(nwObject => nwObject.FlowNetworkObjectId != null)
-                .Select(nwObject => new FlowObjectMappingRow
-                {
-                    FlowObjectId = nwObject.FlowNetworkObjectId!.Value,
-                    ManagementId = management.Id,
-                    ManagementName = management.Name,
-                    ObjectId = nwObject.Id,
-                    ObjectName = nwObject.Name ?? "",
-                    ObjectUid = nwObject.Uid ?? "",
-                    IsLeading = nwObject.FlowActive
-                })));
+                .Select(nwObject => FlowObjectMappingRow.Create(management, nwObject.FlowNetworkObjectId!.Value, nwObject.Id, nwObject.Name, nwObject.Uid, nwObject.FlowActive))));
     }
 
     private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)
@@ -580,8 +570,7 @@ else
             }
             int ownerManagementId = namingObjectManagements
                 .FirstOrDefault(management => (management.Objects ?? []).Any(nwObject => nwObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.SetMappingAsync(apiConnection, FlowObjectMappingKind.NetworkObject, assignEntry.ObjectId, row.FlowObjectId,
-                !HasActiveObjectMapping(ownerManagementId, row.FlowObjectId));
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.NetworkObject, assignEntry.ObjectId, ownerManagementId, row);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();

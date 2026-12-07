@@ -486,10 +486,10 @@ namespace FWO.Test
         {
             // Arrange
             IPAddressRange source = new IPAddressRange(IPAddress.Parse("10.0.0.0"), IPAddress.Parse("10.0.0.255"));
-            List<IPAddressRange> subtract = new List<IPAddressRange>
-            {
+            List<IPAddressRange> subtract =
+            [
                 new IPAddressRange(IPAddress.Parse("10.0.0.10"), IPAddress.Parse("10.0.0.20"))
-            };
+            ];
 
             // Act
             List<IPAddressRange> result = IpOperations.Subtract(source, subtract);
@@ -529,7 +529,7 @@ namespace FWO.Test
         public void ToMergedRanges_AdjacentNetworks_Succeeds()
         {
             // Arrange
-            List<IPNetwork2> nets = new List<IPNetwork2>();
+            List<IPNetwork2> nets = [];
             if (IPNetwork2.TryParseRange("192.168.10.0-192.168.10.127", out IEnumerable<IPNetwork2>? a)) nets.AddRange(a);
             if (IPNetwork2.TryParseRange("192.168.10.128-192.168.10.255", out IEnumerable<IPNetwork2>? b)) nets.AddRange(b);
 
@@ -729,6 +729,17 @@ namespace FWO.Test
         public void SelectReverseLookupNames_ReturnsNullForAFailedLookup(DnsHeaderResponseCode responseCode)
         {
             Assert.That(IpOperations.SelectReverseLookupNames(responseCode, kPtrNames), Is.Null);
+        }
+
+        /// <summary>
+        /// The first name not starting with "lx" is preferred; without such a name the first name is used.
+        /// </summary>
+        [TestCase(new[] { "lxhost.example.com", "server.example.com", "other.example.com" }, "server.example.com")]
+        [TestCase(new[] { "LXhost.example.com", "lxother.example.com" }, "LXhost.example.com")]
+        [TestCase(new string[0], "")]
+        public void SelectPreferredPtrName_PrefersNamesNotStartingWithLx(string[] names, string expectedName)
+        {
+            Assert.That(IpOperations.SelectPreferredPtrName(names), Is.EqualTo(expectedName));
         }
 
         [TestCase("10.0.0.1", null, "10.0.0.1", "10.0.0.1")]

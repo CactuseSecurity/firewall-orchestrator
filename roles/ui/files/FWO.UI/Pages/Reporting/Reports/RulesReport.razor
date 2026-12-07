@@ -1,3 +1,4 @@
+@using FWO.Basics.Exceptions
 @using FWO.Report
 @using FWO.Report.Data
 @using FWO.Ui.Display
@@ -107,6 +108,15 @@
                                     <Column TableItem="RuleTreeItem" Title="@(userConfig.GetText("name"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="true" Filterable="false" Hideable="true" />
                                 }
 
+                                @if (_ruleDisplay.ShowRuleLevelLabels)
+                                {
+                                    <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("rule_labels"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="false" Filterable="false" Hideable="true">
+                                        <Template>
+                                            @((MarkupString)RuleDisplayHtml.DisplayRuleLabels(ruleTreeItem.Data!))
+                                        </Template>
+                                    </Column>
+                                }
+
                                 @if (_emptyColumns[2] == false)
                                 {
                                     <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("source_zone"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.RuleFromZones)" Sortable="true" Filterable="false" Hideable="true">
@@ -121,6 +131,15 @@
                                     <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("source"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="true" Filterable="false" Hideable="true">
                                         <Template>
                                             @((MarkupString)_ruleDisplay.DisplaySource(ruleTreeItem.Data!, GetActLocation(), SelectedReportType))
+                                        </Template>
+                                    </Column>
+                                }
+
+                                @if (_ruleDisplay.ShowSourceLabelColumn)
+                                {
+                                    <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("source_labels"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="false" Filterable="false" Hideable="true">
+                                        <Template>
+                                            @((MarkupString)RuleDisplayHtml.DisplaySourceLabels(ruleTreeItem.Data!))
                                         </Template>
                                     </Column>
                                 }
@@ -139,6 +158,15 @@
                                     <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("destination"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="true" Filterable="false" Hideable="true">
                                         <Template>
                                             @((MarkupString)_ruleDisplay.DisplayDestination(ruleTreeItem.Data!, GetActLocation(), SelectedReportType))
+                                        </Template>
+                                    </Column>
+                                }
+
+                                @if (_ruleDisplay.ShowDestinationLabelColumn)
+                                {
+                                    <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("destination_labels"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Name)" Sortable="false" Filterable="false" Hideable="true">
+                                        <Template>
+                                            @((MarkupString)RuleDisplayHtml.DisplayDestinationLabels(ruleTreeItem.Data!))
                                         </Template>
                                     </Column>
                                 }
@@ -209,16 +237,13 @@
                                     <Column TableItem="RuleTreeItem" Title="@(userConfig.GetText("comment"))" Field="@(ruleTreeItem => ruleTreeItem.Data!.Comment)" Sortable="true" Filterable="false" Hideable="true" />
                                 }
 
-                                @if (_emptyColumns[13] == false)
+                                @if (_emptyColumns[13] == false && !_showLastModifiedAfterLastHit)
                                 {
-                                    @if (!_showLastModifiedAfterLastHit)
-                                    {
-                                        <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
-                                            <Template>
-                                                @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
-                                            </Template>
-                                        </Column>
-                                    }
+                                    <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
+                                        <Template>
+                                            @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
+                                        </Template>
+                                    </Column>
                                 }
 
                                 @if (_emptyColumns[14] == false && ShowLastHitColumn)
@@ -343,9 +368,9 @@
 
     private NatRuleDisplayHtml? _ruleDisplay;
     private bool _showLastModifiedAfterLastHit => SelectedReportType == ReportType.UnusedRules || SelectedReportType == ReportType.AppRules;
-    private bool ShowLastHitColumn => ReportTypeGroups.IsRuleReport(SelectedReportType);
+    // unused rules and app rules show the last hit right after the number already
+    private bool ShowLastHitColumn => ReportTypeGroups.IsRuleReport(SelectedReportType) && !_showLastModifiedAfterLastHit;
 
-    private Rule? _lastClickedRule = null;
 
     #endregion
 
@@ -357,6 +382,12 @@
         // TODO: are we using NatRuleDisplayHtml for non-NAT rules?
     }
 
+    protected override void OnParametersSet()
+    {
+        // label columns are only shown if the reported rules carry labels
+        _ruleDisplay?.SetLabelPresence(RuleDisplayBase.RulesOf(Managements));
+    }
+
     #endregion
 
     #region Methods - Private
@@ -364,7 +395,8 @@
     private string GetTableRowClasses(Rule rule)
     {
         string classes = "";
-        if (rule.SectionHeader != null)
+        // same check as the section header row: an empty header is a regular rule, whose cells must stay visible
+        if (!string.IsNullOrEmpty(rule.SectionHeader))
         {
             classes = "hide-all-but-second-child second-child-full-width ";
         }
@@ -416,7 +448,7 @@
 
         if (treeItem == null)
         {
-            throw new Exception("No tree item found for rule");
+            throw new InternalException("No tree item found for rule");
         }
 
         // Print hidden span for rows (rules or dummy rules for rulebase headers) which are not expandable
@@ -440,10 +472,6 @@
 
     private void OnNumberIconClickToggle(Rule rule, ManagementReport managementReport, DeviceReport deviceReport)
     {
-        // Capture clicked rule
-
-        _lastClickedRule = rule;
-
         // Get corresponding tree item for rule
 
         RuleTreeItem ruleTree = GetRuleTree(managementReport, deviceReport);

@@ -18,7 +18,6 @@ namespace FWO.Api.Client.Queries
 
         public static readonly string getRuleOverview;
         public static readonly string getRuleDetails;
-        // public static readonly string getRuleDetailsForReport;
         public static readonly string getRuleByUid;
         public static readonly string getRuleLayers;
         public static readonly string getSectionLinks;
@@ -32,7 +31,6 @@ namespace FWO.Api.Client.Queries
         public static readonly string getModelledRulesByManagementComment;
         public static readonly string getNatRuleOverview;
         public static readonly string getNatRuleDetails;
-        // public static readonly string getNatRuleDetailsForReport;
 
         public static readonly string countRules;
         public static readonly string countActiveRules;
@@ -52,6 +50,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getRuleDetailsById;
         public static readonly string getTimeBasedRulesByOwner;
         public static readonly string getRuleIdsByRuleOwner;
+        public static readonly string getRuleIdsByRuleUid;
         public static readonly string getActiveRulesByOwner;
         public static readonly string getModelledRulesByRuleOwnerNameField;
         public static readonly string getNameFieldRuleOwnerPreFilterCompletenessRules;
@@ -64,6 +63,8 @@ namespace FWO.Api.Client.Queries
                 GetQueryText("networkObject/fragments/networkObjectOverview.graphql") +
                 GetQueryText("networkService/fragments/networkServiceOverview.graphql") +
                 GetQueryText("user/fragments/userOverview.graphql") +
+                GetQueryText("rule/fragments/ruleLabelsBeforeChange.graphql") +
+                GetQueryText("rule/fragments/ruleLabelsAfterChange.graphql") +
                 GetQueryText("rule/fragments/ruleOverviewChangesOld.graphql") +
                 GetQueryText("rule/fragments/ruleOverviewChangesNew.graphql") +
                 GetQueryText("networkObject/fragments/networkObjectDetailsChangesOld.graphql") +
@@ -85,6 +86,8 @@ namespace FWO.Api.Client.Queries
                 GetQueryText("networkService/fragments/networkServiceDetailsChangesNew.graphql") +
                 GetQueryText("user/fragments/userDetailsChangesOld.graphql") +
                 GetQueryText("user/fragments/userDetailsChangesNew.graphql") +
+                GetQueryText("rule/fragments/ruleLabelsBeforeChange.graphql") +
+                GetQueryText("rule/fragments/ruleLabelsAfterChange.graphql") +
                 GetQueryText("rule/fragments/ruleDetailsChangesOld.graphql") +
                 GetQueryText("rule/fragments/ruleDetailsChangesNew.graphql");
         }
@@ -97,6 +100,7 @@ namespace FWO.Api.Client.Queries
                 ObjectQueries.networkServiceDetailsFragment +
                 ObjectQueries.userDetailsFragment +
                 GetQueryText("rule/fragments/ruleEnforcedOnGateways.graphql") +
+                GetQueryText("rule/fragments/ruleLabelsAtReportTime.graphql") +
                 GetQueryText("rule/fragments/ruleDetailsForReport.graphql");
         }
 
@@ -119,6 +123,7 @@ namespace FWO.Api.Client.Queries
                     GetQueryText("networkService/fragments/networkServiceOverview.graphql") +
                     GetQueryText("user/fragments/userOverview.graphql") +
                     GetQueryText("rule/fragments/ruleEnforcedOnGateways.graphql") +
+                    GetQueryText("rule/fragments/ruleLabelsAtReportTime.graphql") +
                     GetQueryText("rule/fragments/ruleOverview.graphql");
                 ruleOverviewForChangeReportFragments = BuildRuleOverviewForChangeReportFragments();
                 ruleDetailsFragments =
@@ -134,6 +139,7 @@ namespace FWO.Api.Client.Queries
                     ObjectQueries.networkObjectDetailsFragment +
                     ObjectQueries.networkServiceDetailsFragment +
                     ObjectQueries.userDetailsFragment +
+                    GetQueryText("rule/fragments/ruleLabelsAtReportTime.graphql") +
                     GetQueryText("rule/fragments/natRuleDetailsForReport.graphql");
                 ruleDetailsForChangeReportFragments = BuildRuleDetailsForChangeReportFragments();
                 natRuleOverviewForChangeReportFragments = ruleOverviewForChangeReportFragments +
@@ -176,6 +182,7 @@ namespace FWO.Api.Client.Queries
                 getRuleDetailsById = GetQueryText("rule/getRuleDetailByID.graphql");
                 getTimeBasedRulesByOwner = GetQueryText("rule/getTimeBasedRulesByOwner.graphql");
                 getRuleIdsByRuleOwner = GetQueryText("rule/getRuleIdsByRuleOwner.graphql");
+                getRuleIdsByRuleUid = GetQueryText("rule/getRuleIdsByRuleUid.graphql");
                 getActiveRulesByOwner = GetQueryText("rule/getActiveRulesByOwner.graphql");
                 getModelledRulesByRuleOwnerNameField = ruleDetailsForReportFragments + GetQueryText("report/getModelledRulesByRuleOwnerNameField.graphql");
                 getNameFieldRuleOwnerPreFilterCompletenessRules = GetQueryText("report/getNameFieldRuleOwnerPreFilterCompletenessRules.graphql");

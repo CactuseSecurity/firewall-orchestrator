@@ -1,9 +1,13 @@
+using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Services.EventMediator.Events;
 using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components.Forms;
+using NSubstitute;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -26,6 +30,12 @@ namespace FWO.Test
             "broken|line"
         ];
         private static readonly string kValidImportCsv = string.Join(Environment.NewLine, kValidImportCsvLines);
+        private static readonly List<string> kLabelledImportCsvLines =
+        [
+            "App-Server-Name;External-App-ID;App-Server-Typ;App-IP-Address-Range;label:Stage;Remark",
+            "Server2;App2;MissingType;10.0.0.2/32;Prod;x"
+        ];
+        private static readonly string kLabelledImportCsv = string.Join(Environment.NewLine, kLabelledImportCsvLines);
 
         [Test]
         public async Task ReadFileToBytes_WithSupportedFile_PublishesSuccessAndAllowsLogoImport()
@@ -111,6 +121,58 @@ namespace FWO.Test
                 Assert.That(eventArgs.Errors.Any(error => error.Message == "E5422"), Is.True);
                 Assert.That(eventArgs.Errors.Any(error => error.Message == "E5423"), Is.True);
                 Assert.That(eventArgs.Errors.Any(error => error.Message?.Contains("owner_appservertype_notfound") == true), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task ImportAppServersFromCsv_AcceptsLabelColumnsAndWarnsAboutUnknownColumns()
+        {
+            RecordingEventMediator mediator = new();
+            using TestMiddlewareClient middlewareClient = new();
+            FileUploadService service = CreateService(mediator, middlewareClient);
+            await service.ReadFileToBytes(CreateInputFileChangeEventArgs("apps.csv", "text/csv", Encoding.UTF8.GetBytes(kLabelledImportCsv), kLabelledImportCsv.Length));
+
+            await service.ImportAppServersFromCSV("apps.csv");
+
+            AppServerImportEvent importEvent = (AppServerImportEvent)mediator.PublishedEvents.Last(eventItem => eventItem.Name == nameof(FileUploadService.ImportAppServersFromCSV)).Event;
+            AppServerImportEventArgs eventArgs = importEvent.EventArgs ?? throw new AssertionException("Missing app server import event args.");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(eventArgs.Errors.Single(error => error.MessageType == MessageType.Warning).Message, Is.EqualTo("E5424: Remark"));
+                Assert.That(eventArgs.Errors.Any(error => error.Message == "E5423"), Is.False);
+                Assert.That(eventArgs.Errors.Any(error => error.Message?.Contains("owner_appservertype_notfound") == true), Is.True);
+            });
+        }
+
+        /// <summary>
+        /// The labels are written after the app servers were saved: a failure there is reported as an error of the upload
+        /// instead of ending it without result.
+        /// </summary>
+        [Test]
+        public async Task ImportLabels_FailingLabelRead_IsReportedAsUploadError()
+        {
+            MockApiConnection apiConnection = new();
+            apiConnection.AsSub()
+                .SendQueryAsync<List<OwnerNetworkLabel>>(LabellingQueries.getOwnerNetworkLabels, Arg.Any<object>())
+                .Returns(Task.FromException<List<OwnerNetworkLabel>>(new InvalidOperationException("simulated read failure")));
+            using TestMiddlewareClient middlewareClient = new();
+            SimulatedUserConfig userConfig = new() { ModAppServerTypes = JsonSerializer.Serialize(new List<AppServerType> { new() { Id = 1, Name = "TypeA" } }) };
+            FileUploadService service = new(apiConnection.AsSub(), userConfig, middlewareClient, kAllowedFileFormats, new RecordingEventMediator());
+            CSVAppServerImportModel appServer = new() { AppServerName = "Server1", AppID = "App1", Labels = [new() { Key = "Stage", Value = "Prod" }] };
+            List<(long, int, CSVAppServerImportModel)> uploadedAppServers = [(1, 5, appServer)];
+            List<CSVFileUploadErrorModel> errors = [];
+            MethodInfo importLabels = typeof(FileUploadService).GetMethod("ImportLabels", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(typeof(FileUploadService).FullName, "ImportLabels");
+
+            await (Task)importLabels.Invoke(service, [uploadedAppServers, errors])!;
+
+            CSVFileUploadErrorModel error = errors.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(error.MessageType, Is.EqualTo(MessageType.Error));
+                Assert.That(error.Message, Is.EqualTo("E5425"));
+                Assert.That(error.InternalException, Is.TypeOf<InvalidOperationException>());
             });
         }
 
@@ -263,7 +325,7 @@ namespace FWO.Test
         private static InputFileChangeEventArgs CreateInputFileChangeEventArgs(string fileName, string contentType, ReadOnlyMemory<byte> content, long size)
         {
             TestBrowserFile browserFile = new(fileName, contentType, content, size);
-            return new InputFileChangeEventArgs(new List<IBrowserFile> { browserFile });
+            return new InputFileChangeEventArgs([browserFile]);
         }
 
         private static string? InvokeGetResponseMessage(RestResponse<string> response)

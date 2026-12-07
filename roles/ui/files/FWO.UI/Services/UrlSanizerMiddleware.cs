@@ -21,7 +21,7 @@ namespace FWO.Ui.Services
             if (sanitized is null)
             {
                 context.Response.StatusCode = 400;
-                await context.Response.WriteAsync("Invalid or unsafe URL.");
+                await context.Response.WriteAsync("Invalid or unsafe URL.", context.RequestAborted);
                 return;
             }
 

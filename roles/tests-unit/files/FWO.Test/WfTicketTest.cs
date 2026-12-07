@@ -262,5 +262,71 @@ namespace FWO.Test
             Assert.That(copy.Tasks, Is.EqualTo(original.Tasks));
             Assert.That(copy.Comments, Is.EqualTo(original.Comments));
         }
+
+        [Test]
+        public void RequesterDisplayName_ShowsNameAndIdOfTheDeliveredRequestor()
+        {
+            WfTicket ticket = new()
+            {
+                Requester = new UiUser { Name = "api-user" },
+                AdditionalInfo = "{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}"
+            };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("Jane Doe (jd42)"));
+        }
+
+        [Test]
+        public void RequesterDisplayName_ShowsTheDeliveredRequestorIdAlone()
+        {
+            WfTicket ticket = new()
+            {
+                Requester = new UiUser { Name = "api-user" },
+                AdditionalInfo = "{\"requestorId\":\"jd42\"}"
+            };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("jd42"));
+        }
+
+        [Test]
+        public void RequesterDisplayName_FallsBackToTheRequestorOfATask()
+        {
+            WfReqTask task = new();
+            task.SetAddInfo(AdditionalInfoKeys.RequestorName, "Jane Doe");
+            WfTicket ticket = new() { Requester = new UiUser { Name = "api-user" }, Tasks = [task] };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("Jane Doe"));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("not json")]
+        [TestCase("{\"requestorName\":\" \"}")]
+        public void RequesterDisplayName_FallsBackToTheInternalRequester(string? additionalInfo)
+        {
+            WfTicket ticket = new() { Requester = new UiUser { Name = "alice" }, AdditionalInfo = additionalInfo };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("alice"));
+        }
+
+        [Test]
+        public void RequesterDisplayName_IsEmptyWithoutAnyRequester()
+        {
+            Assert.That(new WfTicket().RequesterDisplayName, Is.Empty);
+        }
+
+        [Test]
+        public void RequesterDisplayName_IsNotSerialized()
+        {
+            WfTicket ticket = new() { Requester = new UiUser { Name = "alice" } };
+
+            string systemTextJson = JsonSerializer.Serialize(ticket);
+            string newtonsoftJson = Newtonsoft.Json.JsonConvert.SerializeObject(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(systemTextJson, Does.Not.Contain(nameof(WfTicket.RequesterDisplayName)));
+                Assert.That(newtonsoftJson, Does.Not.Contain(nameof(WfTicket.RequesterDisplayName)));
+            });
+        }
     }
 }

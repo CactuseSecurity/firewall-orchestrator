@@ -17,8 +17,10 @@ public partial class ActionHandler
     /// Starts the provisioning of the ticket: creates the external request for the next entry of its provisioning
     /// work list, i.e. hands a request task to its external ticket system or writes an implementation task to the
     /// firewall. In the request task scope only this task, a bundled task together with its bundle, is provisioned.
-    /// In the implementation task scope only this implementation task is written, and nothing follows it.
-    /// Offered as a button, implementation tasks on Manual targets in the scope are written as well.
+    /// In the implementation task scope only this implementation task is written, and nothing follows it; offered as a
+    /// button there, it is written on a Manual target as well. In the ticket and request task scope a button starts
+    /// the provisioning like the state does: implementation tasks on Manual targets are left to a person, unless the
+    /// action is set to write them as well (<see cref="CreateExtRequestsActionParams.WriteManualTargets"/>).
     /// Runs in the middleware server only, which processes the external requests.
     /// </summary>
     /// <param name="action">The executed action.</param>
@@ -43,7 +45,8 @@ public partial class ActionHandler
             return;
         }
         long? scopeReqTaskId = scope == WfObjectScopes.RequestTask && statefulObject is WfReqTask reqTask ? reqTask.Id : null;
-        if (!await provisioning.StartProvisioning(apiConnection, wfHandler.userConfig, ticket.Id, scopeReqTaskId, IsOfferedAsButton(action)))
+        bool writeManualTargets = IsOfferedAsButton(action) && CreateExtRequestsActionParams.FromExternalParams(action.ExternalParams).WriteManualTargets;
+        if (!await provisioning.StartProvisioning(apiConnection, wfHandler.userConfig, ticket.Id, scopeReqTaskId, writeManualTargets))
         {
             Log.WriteWarning(kCreateExtRequestsLogTitle, $"Action '{action.Name}' could not start the provisioning of ticket {ticket.Id}.");
         }

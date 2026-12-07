@@ -35,7 +35,7 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
     private AccessTaskFieldVisibilityConfig AccessTaskVisibility =>
         TicketFieldVisibilityConfig.Parse(context.UserConfig.ReqTicketFieldVisibility).AccessTask;
 
-    internal Task OpenTargetDatesEditor(WfReqTask task, string fieldKey)
+    internal Task OpenTargetDatesEditor(WfReqTask task, string _)
     {
         state.DisplayElementsEditor = false;
         state.EditingElementsTask = null;
@@ -272,7 +272,7 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
 
     internal IEnumerable<WfReqTask> GetTasksToUpdate(WfReqTask task)
     {
-        return ApprovalTaskBundleHelper.GetTasksToUpdate(context.WfHandler.ActTicket.Tasks, task, context.UserConfig);
+        return TaskBundleHelper.GetTasksToUpdate(context.WfHandler.ActTicket.Tasks, task, context.UserConfig);
     }
 
     internal void ApplyTimeObjectModel(TargetDatesEditorModel model)

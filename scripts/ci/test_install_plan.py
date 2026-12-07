@@ -36,8 +36,9 @@ ANSIBLE_PATHS = (
     "ansible.cfg",
     "requirements.txt",
     "inventory/group_vars/all.yml",
-    "collections/requirements.yml",
-    "callback_plugins/fwo_role_durations.py",
+    "installer/collections/requirements.yml",
+    "installer/callback_plugins/fwo_role_durations.py",
+    "installer/filter_plugins/fwo_db_upgrades.py",
     "scripts/run-playbook-with-sudo.sh",
     "scripts/install-ansible-from-venv.sh",
     "scripts/re-activate-ui.yml",
@@ -249,6 +250,11 @@ class TestWorkflow:
         step_names = [str(step.get("name", step.get("uses", ""))) for step in workflow_jobs()["test-install"]["steps"]]
         assert step_names[0].startswith("actions/checkout@")
         assert step_names[1] == "Check the version before installing"
+
+    def test_apt_mirror_is_replaced_before_the_installer_environment_uses_apt(self) -> None:
+        step_names = [str(step.get("name", "")) for step in workflow_jobs()["test-install"]["steps"]]
+        mirror_step = step_names.index("Replace the EC2 apt mirror")
+        assert mirror_step < step_names.index("Set up the installer environment")
 
     def test_diagnostics_steps_skip_a_failed_version_check(self) -> None:
         steps = workflow_jobs()["test-install"]["steps"]

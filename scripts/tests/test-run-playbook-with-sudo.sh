@@ -31,17 +31,17 @@ make_stub_bin() {
     return 0
 }
 
-# Fixture repo dir with collections/requirements.yml and optional repository-local
+# Fixture repo dir with installer/collections/requirements.yml and optional repository-local
 # and fallback community.general manifests ("" = no manifest).
 make_fixture() {
     local local_cg_version="$1" fallback_cg_version="$2" dir manifest
     dir="$(mktemp -d)"
-    mkdir -p "$dir/collections" "$dir/fallback"
+    mkdir -p "$dir/installer/collections" "$dir/fallback"
     cat >"$dir/ansible.cfg" <<'INI'
 [defaults]
-collections_path = ./collections:./fallback
+collections_path = ./installer/collections:./fallback
 INI
-    cat >"$dir/collections/requirements.yml" <<'YAML'
+    cat >"$dir/installer/collections/requirements.yml" <<'YAML'
 ---
 collections:
   - name: community.general
@@ -49,7 +49,7 @@ collections:
 YAML
 
     if [[ -n "$local_cg_version" ]]; then
-        manifest="$dir/collections/ansible_collections/community/general"
+        manifest="$dir/installer/collections/ansible_collections/community/general"
         mkdir -p "$manifest"
         printf '{\n  "collection_info": {\n    "version": "%s"\n  }\n}\n' \
             "$local_cg_version" >"$manifest/MANIFEST.json"

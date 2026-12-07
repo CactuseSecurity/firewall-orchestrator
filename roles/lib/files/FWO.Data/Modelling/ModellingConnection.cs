@@ -1,3 +1,4 @@
+using FWO.Data.Labelling;
 using FWO.Basics;
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
@@ -22,6 +23,8 @@ namespace FWO.Data.Modelling
         EmptySvcGrps = 23,
         DocumentationOnly = 24,
         ForeignNonProdObjects = 25,
+        // labels that do not fit the label modelling mode, e.g. after it was changed (see ConnectionLabelRules)
+        LabelsNotFittingMode = 26,
 
         VarianceChecked = 31,
         NotImplemented = 32,
@@ -117,6 +120,18 @@ namespace FWO.Data.Modelling
 
         [JsonProperty("destination_other_groups"), JsonPropertyName("destination_other_groups")]
         public List<ModellingNwGroupWrapper> DestinationOtherGroups { get; set; } = [];
+
+        /// <summary>
+        /// Active labels of the source: the labels of an AND-group (and_group) are ANDed, the groups are ORed.
+        /// </summary>
+        [JsonProperty("connection_source_labels"), JsonPropertyName("connection_source_labels")]
+        public List<ConnectionLabel> SourceLabels { get; set; } = [];
+
+        /// <summary>
+        /// Active labels of the destination: the labels of an AND-group (and_group) are ANDed, the groups are ORed.
+        /// </summary>
+        [JsonProperty("connection_destination_labels"), JsonPropertyName("connection_destination_labels")]
+        public List<ConnectionLabel> DestinationLabels { get; set; } = [];
 
         [JsonProperty("requested_on_fw"), JsonPropertyName("requested_on_fw")]
         public bool RequestedOnFw { get; set; } = false;
@@ -230,6 +245,8 @@ namespace FWO.Data.Modelling
                 DestinationAppRoles = [.. conn.DestinationAppRoles];
                 DestinationAreas = [.. conn.DestinationAreas];
                 DestinationOtherGroups = [.. conn.DestinationOtherGroups];
+                SourceLabels = [.. conn.SourceLabels];
+                DestinationLabels = [.. conn.DestinationLabels];
                 ExtraConfigsFromInterface = conn.ExtraConfigsFromInterface;
             }
         }
@@ -267,6 +284,22 @@ namespace FWO.Data.Modelling
         public string DisplayNameWithOwner(FwoOwner owner)
         {
             return Name + " (" + owner.ExtAppId + ":" + owner.Name + ")";
+        }
+
+        /// <summary>
+        /// True if the source has objects or labels.
+        /// </summary>
+        public bool SourceFilledOrLabelled()
+        {
+            return SourceFilled() || SourceLabels.Count > 0;
+        }
+
+        /// <summary>
+        /// True if the destination has objects or labels.
+        /// </summary>
+        public bool DestinationFilledOrLabelled()
+        {
+            return DestinationFilled() || DestinationLabels.Count > 0;
         }
 
         public bool SourceFilled()
@@ -462,16 +495,15 @@ namespace FWO.Data.Modelling
             => ServiceGroups.Any(_ => _.Content.Services.Count == 0);
 
         public bool IsDocumentationOnly()
-            => ExtraConfigs.Any(_ => _.ExtraConfigType.StartsWith(GlobalConst.kDoku_));
+            => ExtraConfigs.Any(_ => _.IsDocumentationOnly());
 
         public bool IsNat()
-            => ExtraConfigs.Any(_ => _.ExtraConfigType.ToUpper() == GlobalConst.kNAT);
+            => ExtraConfigs.Any(_ => _.IsNat());
 
         public Dictionary<string, bool> GetSpecialUserObjectNames()
         {
             Dictionary<string, bool> userObjectNames = [];
-            foreach (var extraConfig in ExtraConfigs.Where(e => e.ExtraConfigType.ToLower().EndsWith(GlobalConst.k_user)
-                                                            || e.ExtraConfigType.ToLower().EndsWith(GlobalConst.k_user2)))
+            foreach (var extraConfig in ExtraConfigs.Where(e => e.IsSpecialUser()))
             {
                 userObjectNames.Add(extraConfig.ExtraConfigText.ToLower(), false);
             }
@@ -481,7 +513,7 @@ namespace FWO.Data.Modelling
         public Dictionary<string, bool> GetUpdatableObjectNames()
         {
             Dictionary<string, bool> updatableObjectNames = [];
-            foreach (var extraConfig in ExtraConfigs.Where(e => e.ExtraConfigType.ToLower().StartsWith(GlobalConst.kUpdatable)))
+            foreach (var extraConfig in ExtraConfigs.Where(e => e.IsUpdatableObject()))
             {
                 updatableObjectNames.Add(extraConfig.ExtraConfigText.ToLower(), false);
             }

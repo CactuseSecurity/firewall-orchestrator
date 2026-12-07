@@ -26,8 +26,10 @@ namespace FWO.Test
 {
     [TestFixture]
     [NonParallelizable]
-    internal class ActionHandlerTest
+    internal partial class ActionHandlerTest
     {
+        private static readonly int[] kExpectedNotificationIds = [3, 5];
+
         private sealed class ActionHandlerTestApiConn : SimulatedApiConnection
         {
             public List<WfState> States { get; set; } = [];
@@ -38,9 +40,11 @@ namespace FWO.Test
             public Dictionary<long, ModellingAppRole> AppRolesById { get; set; } = [];
             public Dictionary<int, ModellingServiceGroup> ServiceGroupsById { get; set; } = [];
             public List<NetworkZone> MatrixNetworkZones { get; set; } = [];
+            public List<int> MatrixIdsQueried { get; } = [];
             public int UpdateNotificationsLastSentAffectedRows { get; set; }
             public List<int> UpdatedNotificationLastSentIds { get; private set; } = [];
             public bool ThrowOnAddAlert { get; set; }
+            public List<Alert> OpenAlerts { get; set; } = [];
 
             /// <summary>
             /// Lets the record of the executed state change fail the way a transient api error would.
@@ -89,17 +93,6 @@ namespace FWO.Test
                     }
                 ]
             };
-            private readonly CompliancePolicy matrixPolicy = new()
-            {
-                Id = 13,
-                Criteria =
-                [
-                    new ComplianceCriterionWrapper
-                    {
-                        Content = new ComplianceCriterion { Id = 1301, Name = "Matrix", CriterionType = nameof(CriterionType.Matrix) }
-                    }
-                ]
-            };
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -108,7 +101,7 @@ namespace FWO.Test
                 return HandleRequestQueries<T>(query, variables)
                     ?? HandleModellingQueries<T>(query, variables)
                     ?? HandleReferenceQueries<T>(query, variables)
-                    ?? HandleStmQueries<T>(query, variables)
+                    ?? HandleStmQueries<T>(query)
                     ?? throw new AssertionException($"Unexpected query: {query}");
             }
 
@@ -126,6 +119,10 @@ namespace FWO.Test
                     }
                     RecordedStateChangeVariables.Add(variables);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == MonitorQueries.getOpenAlerts)
+                {
+                    return Task.FromResult((T)(object)OpenAlerts);
                 }
                 if (query == MonitorQueries.addAlert)
                 {
@@ -167,7 +164,11 @@ namespace FWO.Test
                 {
                     return Task.FromResult((T)(object)new List<UiUser>());
                 }
-                if (query == RequestQueries.updateTicketState || query == RequestQueries.updateRequestTaskState)
+                if (query == RequestQueries.updateTicketStateIfUnchanged)
+                {
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RequestQueries.updateRequestTaskState)
                 {
                     long id = GetVariable<long>(variables, "id");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = id });
@@ -194,9 +195,10 @@ namespace FWO.Test
                     || query == ModellingQueries.getWorkflowConnectionById)
                 {
                     int id = GetVariable<int>(variables, "id");
-                    return Task.FromResult((T)(object)(ConnectionsById.TryGetValue(id, out ModellingConnection? connection)
-                        ? new List<ModellingConnection> { connection }
-                        : new List<ModellingConnection>()));
+                    List<ModellingConnection> connections = ConnectionsById.TryGetValue(id, out ModellingConnection? connection)
+                        ? [connection]
+                        : [];
+                    return Task.FromResult((T)(object)connections);
                 }
                 if (query == ModellingQueries.getAppRoleById)
                 {
@@ -244,12 +246,11 @@ namespace FWO.Test
                 if (query == ComplianceQueries.getPolicyById)
                 {
                     int policyId = GetVariable<int>(variables, "id");
-                    return Task.FromResult((T)(object)(policyId == compliantPolicy.Id
-                        ? compliantPolicy
-                        : policyId == matrixPolicy.Id ? matrixPolicy : nonCompliantPolicy));
+                    return Task.FromResult((T)(object)(policyId == compliantPolicy.Id ? compliantPolicy : nonCompliantPolicy));
                 }
                 if (query == NetworkZoneQueries.getNetworkZonesForMatrix)
                 {
+                    MatrixIdsQueried.Add(GetVariable<int>(variables, "criterionId"));
                     return Task.FromResult((T)(object)MatrixNetworkZones);
                 }
                 if (query == FlowQueries.getFlowSyncNwObjects)
@@ -279,7 +280,7 @@ namespace FWO.Test
                 return null;
             }
 
-            private static Task<T>? HandleStmQueries<T>(string query, object? variables)
+            private static Task<T>? HandleStmQueries<T>(string query)
             {
                 if (query == StmQueries.getIpProtocols)
                 {
@@ -361,6 +362,18 @@ namespace FWO.Test
             dict.Matrices[taskType] = new StateMatrix();
         }
 
+        /// <summary>
+        /// Sets a matrix for every task type, like the initialized handler. The request tasks following an auto-promoted
+        /// ticket need them.
+        /// </summary>
+        private static void SetAllMatrices(WfHandler handler)
+        {
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
+            {
+                SetMatrix(handler, taskType.ToString());
+            }
+        }
+
         private static TValue GetVariable<TValue>(object? variables, string propertyName)
         {
             PropertyInfo? property = variables?.GetType().GetProperty(propertyName);
@@ -383,6 +396,18 @@ namespace FWO.Test
                 PolicyIds = policyIds.ToList();
                 RequestTaskIds = requestTasks.Select(task => task.Id).ToList();
                 return Task.FromResult(Result);
+            }
+
+            public Task<IReadOnlyDictionary<long, RequestTaskComplianceResult>> CheckRequestTasks(IEnumerable<int> policyIds, IEnumerable<WfReqTask> requestTasks)
+            {
+                if (ThrowOnCheck)
+                {
+                    throw new InvalidOperationException("policy check failed");
+                }
+                PolicyIds = policyIds.ToList();
+                RequestTaskIds = requestTasks.Select(task => task.Id).ToList();
+                return Task.FromResult<IReadOnlyDictionary<long, RequestTaskComplianceResult>>(RequestTaskIds
+                    .ToDictionary(id => id, id => new RequestTaskComplianceResult(id, Result, Result ? kNoCheckReasons : kCheckReasons)));
             }
         }
 
@@ -630,9 +655,7 @@ namespace FWO.Test
             };
             apiConn.FullTicket.Id = 7;
             ActionHandler handler = new(apiConn, new WfHandler { userConfig = new SimulatedUserConfig() });
-            List<WfReqTask> bundledTasks = new();
-            bundledTasks.Add(firstTask);
-            bundledTasks.Add(secondTask);
+            List<WfReqTask> bundledTasks = [firstTask, secondTask];
             SetPrivateProperty(handler, "RequestTaskEmailBundle", bundledTasks);
             EmailActionParams actionParams = new()
             {
@@ -995,7 +1018,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(notifications.Select(notification => notification.Id), Is.EqualTo(new[] { 3, 5 }));
+                Assert.That(notifications.Select(notification => notification.Id), Is.EqualTo(kExpectedNotificationIds));
                 Assert.That(apiConn.Queries, Has.Member(NotificationQueries.getNotifications));
             });
         }
@@ -1050,8 +1073,8 @@ namespace FWO.Test
         {
             ActionHandlerTestApiConn apiConn = new()
             {
-                Notifications = new List<FwoNotification>
-                {
+                Notifications =
+                [
                     new FwoNotification
                     {
                         Id = 42,
@@ -1062,10 +1085,10 @@ namespace FWO.Test
                         EmailBody = "The interface was requested.",
                         Logging = NotificationLoggingMode.LogOnly
                     }
-                },
+                ],
                 UpdateNotificationsLastSentAffectedRows = 1
             };
-            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = [];
             WfHandler wfHandler = new(new SimulatedUserConfig(), apiConn, WorkflowPhases.request, null,
                 displayMessage: (exception, title, message, errorFlag) => messages.Add((exception, title, message, errorFlag)));
             ActionHandler handler = new(apiConn, wfHandler, useInMwServer: true);
@@ -1073,7 +1096,7 @@ namespace FWO.Test
             {
                 ExternalParams = JsonSerializer.Serialize(new EmailActionParams
                 {
-                    NotificationIds = new List<int> { 42 },
+                    NotificationIds = [42],
                     ConfirmSentMail = true,
                     AttachedContent = EmailAttachedContent.RequestedConnections
                 })
@@ -1250,6 +1273,36 @@ namespace FWO.Test
 
             Assert.That(actions, Has.Count.EqualTo(1));
             Assert.That(actions[0].Event, Is.EqualTo(StateActionEvents.OfferButton.ToString()));
+        }
+
+        [Test]
+        public async Task GetOfferedActions_OffersBundleTasksOnlyOnTicketLevel()
+        {
+            ActionHandlerTestApiConn apiConn = new();
+            apiConn.States =
+            [
+                new WfState
+                {
+                    Id = 1,
+                    Actions =
+                    [
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.BundleTasks.ToString(), WfObjectScopes.Ticket.ToString()),
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.BundleTasks.ToString(), WfObjectScopes.RequestTask.ToString()),
+                        CreateAction(StateActionEvents.OfferButton.ToString(), StateActionTypes.DoNothing.ToString(), WfObjectScopes.RequestTask.ToString())
+                    ]
+                }
+            ];
+            ActionHandler handler = new(apiConn, new WfHandler());
+            await handler.Init();
+
+            List<WfStateAction> ticketActions = handler.GetOfferedActions(new WfTicket { StateId = 1 }, WfObjectScopes.Ticket, WorkflowPhases.approval);
+            List<WfStateAction> taskActions = handler.GetOfferedActions(new WfReqTask { StateId = 1 }, WfObjectScopes.RequestTask, WorkflowPhases.approval);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticketActions.Select(action => action.ActionType), Is.EqualTo(new[] { StateActionTypes.BundleTasks.ToString() }));
+                Assert.That(taskActions.Select(action => action.ActionType), Is.EqualTo(new[] { StateActionTypes.DoNothing.ToString() }));
+            });
         }
 
         [Test]
@@ -1825,6 +1878,59 @@ namespace FWO.Test
         }
 
         [Test]
+        public void BuildWorkflowActionParameters_AddsTheCurrentStateChangeComment()
+        {
+            WfHandler wfHandler = new();
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), wfHandler);
+            WfImplTask implTask = new() { Id = 12, TicketId = 42, StateId = 5 };
+            NotificationPlaceholderData placeholderData = new() { InterfaceName = "Interface 1" };
+            using IDisposable commentScope = wfHandler.BeginStateChangeComment("Rejected because the interface is obsolete.");
+
+            WorkflowActionParameters parameters = (WorkflowActionParameters)GetPrivateMethod("BuildWorkflowActionParameters")
+                .Invoke(handler, [implTask, WfObjectScopes.ImplementationTask, null, 0, placeholderData])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(parameters.NotificationPlaceholders!.StateChangeComment, Is.EqualTo("Rejected because the interface is obsolete."));
+                Assert.That(parameters.NotificationPlaceholders.InterfaceName, Is.EqualTo("Interface 1"));
+                Assert.That(placeholderData.StateChangeComment, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void WithStateChangeComment_CreatesValuesWhenTheCallerHasNone()
+        {
+            WfHandler wfHandler = new();
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), wfHandler);
+            using IDisposable commentScope = wfHandler.BeginStateChangeComment("approved with conditions");
+
+            NotificationPlaceholderData? data = handler.WithStateChangeComment(null);
+
+            Assert.That(data?.StateChangeComment, Is.EqualTo("approved with conditions"));
+        }
+
+        [Test]
+        public void WithStateChangeComment_KeepsTheCallersValues()
+        {
+            WfHandler wfHandler = new();
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), wfHandler);
+            NotificationPlaceholderData callerData = new() { StateChangeComment = "caller comment" };
+
+            NotificationPlaceholderData? withoutScope = handler.WithStateChangeComment(callerData);
+            NotificationPlaceholderData? noData = handler.WithStateChangeComment(null);
+            using IDisposable commentScope = wfHandler.BeginStateChangeComment("handler comment");
+            NotificationPlaceholderData? withScope = handler.WithStateChangeComment(callerData);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutScope, Is.SameAs(callerData));
+                Assert.That(noData, Is.Null);
+                Assert.That(withScope, Is.SameAs(callerData));
+                Assert.That(withScope!.StateChangeComment, Is.EqualTo("caller comment"));
+            });
+        }
+
+        [Test]
         public void BuildWorkflowActionParameters_IncludesWorkflowEmailBundleId()
         {
             WfHandler wfHandler = new();
@@ -2206,8 +2312,8 @@ namespace FWO.Test
         [Test]
         public async Task DoStateChangeActions_WithEmailBundleCollector_SendsEmailImmediatelyWhenAttachedContentIsMissing()
         {
-            List<FwoNotification> notifications = new()
-            {
+            List<FwoNotification> notifications =
+            [
                 new()
                 {
                     Id = 7,
@@ -2216,9 +2322,9 @@ namespace FWO.Test
                     EmailBody = "body",
                     RecipientTo = EmailRecipientOption.Requester
                 }
-            };
-            List<WfStateActionDataHelper> actions = new()
-            {
+            ];
+            List<WfStateActionDataHelper> actions =
+            [
                 new()
                 {
                     Action = new WfStateAction
@@ -2229,23 +2335,23 @@ namespace FWO.Test
                         TaskType = WfTaskType.access.ToString(),
                         ExternalParams = JsonSerializer.Serialize(new EmailActionParams
                         {
-                            NotificationIds = new List<int> { 7 },
+                            NotificationIds = [7],
                             RequestTaskBundleMode = EmailRequestTaskBundleMode.SameTaskType
                         })
                     }
                 }
-            };
+            ];
             ActionHandlerTestApiConn apiConn = new()
             {
                 Notifications = notifications,
-                States = new List<WfState>
-                {
+                States =
+                [
                     new WfState
                     {
                         Id = 60,
                         Actions = actions
                     }
-                }
+                ]
             };
             WorkflowEmailBundleCollector collector = new();
             ActionHandler handler = new(apiConn, new WfHandler { userConfig = new SimulatedUserConfig() }) { EmailBundleCollector = collector };
@@ -2305,12 +2411,14 @@ namespace FWO.Test
             : ActionHandler(apiConnection, wfHandler)
         {
             public List<long> AttemptedTaskIds { get; } = [];
+            public List<NotificationPlaceholderData?> AttemptedPlaceholderData { get; } = [];
 
             public override Task<bool> TrySendEmail(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope,
                 FwoOwner? owner, string? userGrpDn = null, NotificationPlaceholderData? placeholderData = null)
             {
                 long taskId = statefulObject is WfReqTask reqTask ? reqTask.Id : 0;
                 AttemptedTaskIds.Add(taskId);
+                AttemptedPlaceholderData.Add(placeholderData);
                 return Task.FromResult(!undeliverableTaskIds.Contains(taskId));
             }
         }
@@ -2799,35 +2907,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_ReturnsConfiguredFixedState()
+        public async Task GetAutoPromoteDecision_ReturnsConfiguredFixedState()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = ["5", new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.EqualTo(5));
+            Assert.That(decision.ToStateId, Is.EqualTo(5));
         }
 
         [Test]
-        public async Task GetAutoPromoteTargetState_MapsAutomaticSentinelToFallback()
+        public async Task GetAutoPromoteDecision_MapsAutomaticSentinelToFallback()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             object[] arguments = [WfStateAction.AutomaticStateId.ToString(), new WfTicket(), WfObjectScopes.Ticket];
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, arguments)!;
-            int? targetState = await task;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, arguments)!;
+            AutoPromoteDecision decision = await task;
 
-            Assert.That(targetState, Is.Null);
+            Assert.That(decision.ToStateId, Is.Null);
         }
 
         [Test]
-        public void GetAutoPromoteTargetState_ThrowsForInvalidExternalParams()
+        public void GetAutoPromoteDecision_ThrowsForInvalidExternalParams()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
-            Task<int?> task = (Task<int?>)GetPrivateMethod("GetAutoPromoteTargetState").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
+            Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
 
             Assert.ThrowsAsync<JsonException>(async () => await task);
         }
@@ -2841,10 +2949,337 @@ namespace FWO.Test
                 ToBeCalled = (ToBeCalled)999
             };
 
-            Task<bool> task = (Task<bool>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
-            bool result = await task;
+            Task<ConditionalCheckResult> task = (Task<ConditionalCheckResult>)GetPrivateMethod("EvaluateConditionalAutoPromote").Invoke(handler, [conditionalParams, new WfTicket(), WfObjectScopes.Ticket])!;
+            ConditionalCheckResult result = await task;
 
-            Assert.That(result, Is.False);
+            Assert.That(result.Passed, Is.False);
+        }
+
+        private static readonly int[] kConditionalPolicyIds = [5, 7, 9];
+        private static readonly long[] kTask31 = [31];
+        private static readonly string[] kCheckReasons = ["reason"];
+        private static readonly string[] kNoCheckReasons = [];
+        private static readonly long[] kTasks42To44 = [42, 43, 44];
+        private static readonly long[] kTasks41To43 = [41, 42, 43];
+        private static readonly long[] kTasks48And49 = [48, 49];
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_UsesPoliciesOfConditionalAutoPromoteActions()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler(), null, true, policyChecker);
+            List<WfState> states =
+            [
+                new WfState
+                {
+                    Id = 1,
+                    Actions =
+                    [
+                        AutoPromoteAction("{\"to_be_called\":\"PolicyCheck\",\"policy_ids\":[5,7],\"if_compliant_state\":2,\"if_not_compliant_state\":3}"),
+                        AutoPromoteAction("{\"to_state_id\":3}")
+                    ]
+                },
+                new WfState
+                {
+                    Id = 2,
+                    Actions = [AutoPromoteAction("{\"to_be_called\":\"PolicyCheck\",\"policy_ids\":[7,9]}")]
+                }
+            ];
+            await handler.Init(states);
+            WfTicket ticket = CreateTicket(CreateEligibleTask(31), new WfReqTask { Id = 32, TaskType = WfTaskType.generic.ToString() });
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.GetConditionalPolicyCheckIds(), Is.EquivalentTo(kConditionalPolicyIds));
+                Assert.That(policyChecker.PolicyIds, Is.EquivalentTo(kConditionalPolicyIds));
+                Assert.That(policyChecker.RequestTaskIds, Is.EqualTo(kTask31));
+                Assert.That(results, Is.Not.Null);
+                Assert.That(results![31].Reasons, Is.EqualTo(kCheckReasons));
+            });
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_ReturnsNullWithoutConditionalPolicyCheck()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler(), null, true, policyChecker);
+            List<WfState> states = [new WfState { Id = 1, Actions = [AutoPromoteAction("{\"to_state_id\":3}")] }];
+            await handler.Init(states);
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(CreateTicket(CreateEligibleTask(33)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results, Is.Null);
+                Assert.That(policyChecker.RequestTaskIds, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_ChecksOnlyTasksWithoutStoredPositiveResult()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
+            ActionHandler handler = await CreateComplianceHandler(policyChecker);
+            WfReqTask storedOk = CreateEligibleTask(41);
+            storedOk.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "true");
+            WfReqTask storedNotOk = CreateEligibleTask(42);
+            storedNotOk.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "false");
+            WfReqTask groupTask = new() { Id = 44, TaskType = WfTaskType.group_create.ToString() };
+            WfTicket ticket = CreateTicket(storedOk, storedNotOk, CreateEligibleTask(43), groupTask);
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(policyChecker.RequestTaskIds, Is.EqualTo(kTasks42To44));
+                Assert.That(results!.Keys, Is.EquivalentTo(kTasks41To43));
+                Assert.That(results[41].IsCompliant, Is.True);
+                Assert.That(results[42].Reasons, Is.EqualTo(kCheckReasons));
+            });
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_WithoutTasksToCheckRunsNoCheck()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
+            ActionHandler handler = await CreateComplianceHandler(policyChecker);
+            WfReqTask storedOk = CreateEligibleTask(45);
+            storedOk.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "true");
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(CreateTicket(storedOk));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(policyChecker.RequestTaskIds, Is.Null);
+                Assert.That(results![45].IsCompliant, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_KeepsTheLastResultUntilTheCheckedContentChanges()
+        {
+            FixedResultPolicyChecker policyChecker = new(new Dictionary<long, RequestTaskComplianceResult> { [46] = new(46, false, kCheckReasons) });
+            ActionHandler handler = await CreateComplianceHandler(policyChecker);
+            WfReqTask task = CreateEligibleTask(46);
+            WfTicket ticket = CreateTicket(task);
+
+            await handler.CheckRequestTaskCompliance(ticket);
+            bool? matchesBeforeChange = handler.MatchesLastComplianceCheck(ticket);
+            await handler.CheckRequestTaskCompliance(ticket);
+            task.Elements.Single(element => element.Field == ElemFieldType.service.ToString()).Port = 8443;
+            bool? matchesAfterChange = handler.MatchesLastComplianceCheck(ticket);
+            await handler.CheckRequestTaskCompliance(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(matchesBeforeChange, Is.True);
+                Assert.That(matchesAfterChange, Is.False);
+                Assert.That(policyChecker.CheckCount, Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task MatchesLastComplianceCheck_IsNullBeforeTheFirstCheck()
+        {
+            ActionHandler handler = await CreateComplianceHandler(new ActionHandlerTestPolicyChecker());
+
+            Assert.That(handler.MatchesLastComplianceCheck(CreateTicket(CreateEligibleTask(47))), Is.Null);
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_RecheckAllChecksStoredResultsAndStoresOnlyChanges()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
+            WfHandler wfHandler = new();
+            ActionHandler handler = await CreateComplianceHandler(policyChecker, wfHandler);
+            WfReqTask storedOk = CreateEligibleTask(48);
+            storedOk.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "true");
+            WfReqTask storedNotOk = CreateEligibleTask(49);
+            storedNotOk.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "false");
+            string storedNotOkInfo = storedNotOk.AdditionalInfo!;
+            wfHandler.ActReqTask = new WfReqTask(storedOk);
+
+            await handler.CheckRequestTaskCompliance(CreateTicket(storedOk, storedNotOk), recheckAll: true, storeResults: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(policyChecker.RequestTaskIds, Is.EqualTo(kTasks48And49));
+                Assert.That(RequestTaskCompliance.StoredResult(storedOk), Is.False);
+                Assert.That(RequestTaskCompliance.StoredResult(wfHandler.ActReqTask), Is.False);
+                Assert.That(storedNotOk.AdditionalInfo, Is.EqualTo(storedNotOkInfo));
+            });
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_StoresNothingByDefault()
+        {
+            ActionHandler handler = await CreateComplianceHandler(new ActionHandlerTestPolicyChecker { Result = true });
+            WfReqTask task = CreateEligibleTask(50);
+
+            await handler.CheckRequestTaskCompliance(CreateTicket(task));
+
+            Assert.That(RequestTaskCompliance.StoredResult(task), Is.Null);
+        }
+
+        [Test]
+        public async Task CheckRequestTaskCompliance_ReturnsNullIfTheCheckFails()
+        {
+            ActionHandler handler = await CreateComplianceHandler(new ActionHandlerTestPolicyChecker { ThrowOnCheck = true });
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(CreateTicket(CreateEligibleTask(51)));
+
+            Assert.That(results, Is.Null);
+        }
+
+        [TestCase(true, null)]
+        [TestCase(false, true)]
+        public async Task CheckRequestTaskCompliance_FailedCheckRemovesStoredResultsOnlyWhenStoring(bool storeResults, bool? expectedStoredResult)
+        {
+            WfHandler wfHandler = new();
+            ActionHandler handler = await CreateComplianceHandler(new ActionHandlerTestPolicyChecker { ThrowOnCheck = true }, wfHandler);
+            WfReqTask task = CreateEligibleTask(56);
+            task.SetAddInfo(AdditionalInfoKeys.ComplianceOk, "true");
+            wfHandler.ActReqTask = new WfReqTask(task);
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult>? results = await handler.CheckRequestTaskCompliance(CreateTicket(task), recheckAll: true, storeResults);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results, Is.Null);
+                Assert.That(RequestTaskCompliance.StoredResult(task), Is.EqualTo(expectedStoredResult));
+                Assert.That(RequestTaskCompliance.StoredResult(wfHandler.ActReqTask), Is.EqualTo(expectedStoredResult));
+            });
+        }
+
+        [Test]
+        public async Task PerformAction_AutoPromoteConditionalPolicyCheck_StoresResultPerAccessTask()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
+            WfStateAction action = ConditionalPolicyCheck("[5]");
+            ActionHandler handler = await CreateAutoPromoteHandler(policyChecker, action);
+            WfReqTask accessTask = CreateEligibleRequestTask(52);
+            WfReqTask groupTask = new() { Id = 53, TaskType = WfTaskType.group_create.ToString() };
+            WfTicket ticket = CreateTicket(accessTask, groupTask);
+
+            await handler.PerformAction(action, ticket, WfObjectScopes.Ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticket.StateId, Is.EqualTo(3));
+                Assert.That(RequestTaskCompliance.StoredResult(accessTask), Is.False);
+                Assert.That(RequestTaskCompliance.StoredResult(groupTask), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task PerformAction_AutoPromoteConditionalPolicyCheck_DoesNotStoreResultOfASubsetOfThePolicies()
+        {
+            ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
+            WfStateAction action = ConditionalPolicyCheck("[5]");
+            ActionHandler handler = await CreateAutoPromoteHandler(policyChecker, action, ConditionalPolicyCheck("[7]"));
+            WfTicket ticket = CreateTicket(CreateEligibleRequestTask(54));
+
+            await handler.PerformAction(action, ticket, WfObjectScopes.Ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticket.StateId, Is.EqualTo(2));
+                Assert.That(RequestTaskCompliance.StoredResult(ticket.Tasks[0]), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task PerformAction_AutoPromoteConditionalPolicyCheck_UsesOverallCheckWithoutPerTaskResults()
+        {
+            BoolOnlyTestPolicyChecker policyChecker = new() { Result = false };
+            WfStateAction action = ConditionalPolicyCheck("[5]");
+            ActionHandler handler = await CreateAutoPromoteHandler(policyChecker, action);
+            WfTicket ticket = CreateTicket(CreateEligibleRequestTask(55));
+
+            await handler.PerformAction(action, ticket, WfObjectScopes.Ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(policyChecker.CheckCount, Is.EqualTo(1));
+                Assert.That(ticket.StateId, Is.EqualTo(3));
+                Assert.That(RequestTaskCompliance.StoredResult(ticket.Tasks[0]), Is.Null);
+            });
+        }
+
+        private static async Task<ActionHandler> CreateComplianceHandler(IRequestedRulePolicyChecker policyChecker, WfHandler? wfHandler = null)
+        {
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), wfHandler ?? new WfHandler(), null, true, policyChecker);
+            List<WfState> states = [new WfState { Id = 1, Actions = [AutoPromoteAction("{\"to_be_called\":\"PolicyCheck\",\"policy_ids\":[5]}")] }];
+            await handler.Init(states);
+            return handler;
+        }
+
+        /// <summary>Creates a handler whose workflow has states 1 to 3, state 1 with the given conditional policy check actions.</summary>
+        private static async Task<ActionHandler> CreateAutoPromoteHandler(IRequestedRulePolicyChecker policyChecker, params WfStateAction[] stateActions)
+        {
+            ActionHandlerTestApiConn apiConn = new();
+            WfHandler wfHandler = new(UserConfig.ForTextOnly(new SimulatedGlobalConfig(), false), apiConn, WorkflowPhases.request, null, policyChecker);
+            ActionHandler handler = new(apiConn, wfHandler, null, true);
+            SetAllMatrices(wfHandler);
+            List<WfState> states =
+            [
+                new WfState { Id = 1, Actions = [.. stateActions.Select(stateAction => new WfStateActionDataHelper { Action = stateAction })] },
+                new WfState { Id = 2 },
+                new WfState { Id = 3 }
+            ];
+            await handler.Init(states);
+            return handler;
+        }
+
+        private static WfStateAction ConditionalPolicyCheck(string policyIds)
+        {
+            return new WfStateAction
+            {
+                ActionType = StateActionTypes.AutoPromote.ToString(),
+                ExternalParams = $"{{\"to_be_called\":\"PolicyCheck\",\"policy_ids\":{policyIds},\"if_compliant_state\":2,\"if_not_compliant_state\":3}}"
+            };
+        }
+
+        /// <summary>A checker that only implements the overall check and relies on the default per-task check.</summary>
+        private sealed class BoolOnlyTestPolicyChecker : IRequestedRulePolicyChecker
+        {
+            public bool Result { get; set; }
+            public int CheckCount { get; private set; }
+
+            public Task<bool> AreRequestTasksCompliant(IEnumerable<int> policyIds, IEnumerable<WfReqTask> requestTasks)
+            {
+                CheckCount++;
+                return Task.FromResult(Result);
+            }
+        }
+
+        private static WfStateActionDataHelper AutoPromoteAction(string externalParams)
+        {
+            return new WfStateActionDataHelper
+            {
+                Action = new WfStateAction
+                {
+                    ActionType = StateActionTypes.AutoPromote.ToString(),
+                    ExternalParams = externalParams
+                }
+            };
+        }
+
+        private static WfReqTask CreateEligibleTask(long id)
+        {
+            return new WfReqTask
+            {
+                Id = id,
+                TaskType = WfTaskType.access.ToString(),
+                Elements =
+                [
+                    new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = "10.0.0.1/32" },
+                    new WfReqElement { Field = ElemFieldType.destination.ToString(), IpString = "10.0.1.1/32" },
+                    new WfReqElement { Field = ElemFieldType.service.ToString(), Port = 443, ProtoId = 6 }
+                ]
+            };
         }
 
         [Test]
@@ -3109,6 +3544,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(11));
@@ -3138,6 +3574,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = false };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(12));
@@ -3161,6 +3598,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(13));
@@ -3183,6 +3621,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(14));
@@ -3205,6 +3644,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             ActionHandlerTestPolicyChecker policyChecker = new() { Result = true };
             WfHandler wfHandler = new((_, _, _, _) => { }, UserConfig.ForTextOnly(globalConfig, false), new System.Security.Claims.ClaimsPrincipal(), apiConn, new MiddlewareClient("http://localhost/"), WorkflowPhases.request, policyChecker);
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfReqTask eligibleTask = CreateEligibleRequestTask(15);
@@ -3256,6 +3696,7 @@ namespace FWO.Test
             apiConn.States = [new WfState { Id = 1 }, new WfState { Id = 2 }, new WfState { Id = 3 }];
             SimulatedGlobalConfig globalConfig = new() { ComplianceCheckRelevantManagements = "1" };
             WfHandler wfHandler = new(UserConfig.ForTextOnly(globalConfig, false), apiConn, WorkflowPhases.request, null, new ActionHandlerTestPolicyChecker() { Result = true });
+            SetAllMatrices(wfHandler);
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = CreateTicket(CreateEligibleRequestTask(17));
@@ -3441,13 +3882,49 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task BundleTasks_WithCleanZones_LoadsPolicyMatrixZonesAndUpdatesBundleIds()
+        public async Task BundleTasks_WithCleanZones_LoadsDesignatedMatrixZonesAndUpdatesBundleIds()
         {
             WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
             WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
             WfReqTask differentZone = CreateBundleRequestTask(3, "10.0.0.1", "10.0.2.1");
             differentZone.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
             WfTicket ticket = CreateTicket(first, second, differentZone);
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new()
+            {
+                MatrixNetworkZones = CreateBundleNetworkZones()
+            };
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
+            // a policy id stored by earlier versions is ignored
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":13}"
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(ComplianceQueries.getPolicyById));
+                Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(apiConn.MatrixIdsQueried, Is.EqualTo(new List<int> { 21 }));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+                Assert.That(differentZone.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_RemovesExistingBundleIds()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            second.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            WfTicket ticket = CreateTicket(first, second);
             ticket.Id = 7;
             ActionHandlerTestApiConn apiConn = new()
             {
@@ -3460,22 +3937,81 @@ namespace FWO.Test
                 ExternalParams = new BundleTasksActionParams
                 {
                     BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 13
+                    CleanZones = true
                 }.ToExternalParams()
             };
 
             await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
 
-            Assert.That(apiConn.Queries, Has.Member(ComplianceQueries.getPolicyById));
-            Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
-            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
-            Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
-            Assert.That(differentZone.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(1));
+            });
         }
 
         [Test]
-        public async Task BundleTasks_WithCleanZonesAndPolicyWithoutMatrix_RemovesExistingBundleIds()
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_RaisesTheAlertOnlyWhileNoneIsOpen()
+        {
+            WfTicket ticket = CreateTicket(CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1"), CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2"));
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new();
+            ActionHandler handler = new(apiConn, new WfHandler());
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":13}"
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+            object? alertVariables = apiConn.Variables[apiConn.Queries.IndexOf(MonitorQueries.addAlert)];
+            string alertTitle = GetVariable<string>(alertVariables, "title");
+            string alertDescription = GetVariable<string>(alertVariables, "description");
+            apiConn.OpenAlerts =
+            [
+                new Alert
+                {
+                    Id = 1,
+                    AlertCode = AlertCode.WorkflowAlert,
+                    Title = alertTitle,
+                    Description = alertDescription
+                }
+            ];
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(alertTitle, Is.EqualTo(ActionHandler.kCleanZonesWithoutMatrixAlertTitle));
+                Assert.That(alertDescription, Does.Contain("'Bundle'").And.Contain("designated zone matrix"));
+                Assert.That(GetVariable<int>(alertVariables, "alertCode"), Is.EqualTo((int)AlertCode.WorkflowAlert));
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.getOpenAlerts), Is.EqualTo(3));
+                Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesWithoutDesignatedMatrix_KeepsBundlingUsableWhenTheAlertFails()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "old-bundle");
+            WfTicket ticket = CreateTicket(first, CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2"));
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new() { ThrowOnAddAlert = true };
+            ActionHandler handler = new(apiConn, new WfHandler());
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = new BundleTasksActionParams { CleanZones = true }.ToExternalParams()
+            };
+
+            Assert.DoesNotThrowAsync(async () => await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null));
+            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+        }
+
+        [Test]
+        public async Task BundleTasks_WithCleanZonesAndEmptyDesignatedMatrix_RemovesExistingBundleIds()
         {
             WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
             WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
@@ -3484,24 +4020,49 @@ namespace FWO.Test
             WfTicket ticket = CreateTicket(first, second);
             ticket.Id = 7;
             ActionHandlerTestApiConn apiConn = new();
-            ActionHandler handler = new(apiConn, new WfHandler());
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
             WfStateAction action = new()
             {
                 Name = "Bundle",
-                ExternalParams = new BundleTasksActionParams
-                {
-                    BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 9
-                }.ToExternalParams()
+                ExternalParams = new BundleTasksActionParams { CleanZones = true }.ToExternalParams()
             };
 
             await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
 
-            Assert.That(apiConn.Queries, Has.Member(ComplianceQueries.getPolicyById));
-            Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
-            Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
-            Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(second.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BundleTasks_WithoutCleanZones_DoesNotLoadZones()
+        {
+            WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
+            WfReqTask second = CreateBundleRequestTask(2, "10.0.0.1", "10.0.1.2");
+            WfTicket ticket = CreateTicket(first, second);
+            ticket.Id = 7;
+            ActionHandlerTestApiConn apiConn = new();
+            WfHandler wfHandler = new();
+            wfHandler.userConfig.DesignatedZoneMatrixId = 21;
+            ActionHandler handler = new(apiConn, wfHandler);
+            WfStateAction action = new()
+            {
+                Name = "Bundle",
+                ExternalParams = new BundleTasksActionParams().ToExternalParams()
+            };
+
+            await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Has.No.Member(NetworkZoneQueries.getNetworkZonesForMatrix));
+                Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.EqualTo("bundle-1-2"));
+            });
         }
 
         [Test]

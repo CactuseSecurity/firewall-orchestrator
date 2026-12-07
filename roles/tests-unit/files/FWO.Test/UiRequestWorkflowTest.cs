@@ -386,6 +386,16 @@ namespace FWO.Test
             WfStateDict states,
             params string[] roles)
         {
+            return RenderDisplayImplementationTaskInPhase(context, handler, states, WorkflowPhases.implementation, roles);
+        }
+
+        internal static IRenderedComponent<DisplayImplementationTask> RenderDisplayImplementationTaskInPhase(
+            BunitContext context,
+            WfHandler handler,
+            WfStateDict states,
+            WorkflowPhases phase,
+            params string[] roles)
+        {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
@@ -397,7 +407,7 @@ namespace FWO.Test
 
             IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
                 .AddChildContent<DisplayImplementationTask>(child => child
-                    .Add(p => p.Phase, WorkflowPhases.implementation)
+                    .Add(p => p.Phase, phase)
                     .Add(p => p.States, states)
                     .Add(p => p.WfHandler, handler)
                     .Add(p => p.ResetParent, DefaultInit.DoNothing)
@@ -597,7 +607,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RequestImplementations_SelectDeviceShowsImplementationTable()
+        public async Task RequestImplementations_SelectViewAndDeviceShowsImplementationTable()
         {
             string taskType = WfTaskType.access.ToString();
             WfImplTask implTask = new()
@@ -623,7 +633,12 @@ namespace FWO.Test
             IRenderedComponent<RequestImplementations> component = RenderWorkflowPage<RequestImplementations>(context, Roles.Implementer);
             SetMember(component.Instance, "wfHandler", handler);
 
-            await component.InvokeAsync(async () => await InvokePrivateTask(component.Instance, "SelectDevice", new Device { Id = 1, Name = "gw-1" }));
+            await component.InvokeAsync(async () =>
+            {
+                await InvokePrivateTask(component.Instance, "SelectView", ImplTaskPageView.ImplementationTasks);
+                GetMember<ImplTaskFilter>(component.Instance, "filter").Gateway = 1;
+                await InvokePrivateTask(component.Instance, "Select");
+            });
 
             Assert.Multiple(() =>
             {
@@ -634,7 +649,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RequestReviews_SelectDeviceShowsImplementationTable()
+        public async Task RequestReviews_SelectViewAndDeviceShowsImplementationTable()
         {
             string taskType = WfTaskType.access.ToString();
             WfImplTask implTask = new()
@@ -660,7 +675,12 @@ namespace FWO.Test
             IRenderedComponent<RequestReviews> component = RenderWorkflowPage<RequestReviews>(context, Roles.Reviewer);
             SetMember(component.Instance, "wfHandler", handler);
 
-            await component.InvokeAsync(async () => await InvokePrivateTask(component.Instance, "SelectDevice", new Device { Id = 1, Name = "gw-1" }));
+            await component.InvokeAsync(async () =>
+            {
+                await InvokePrivateTask(component.Instance, "SelectView", ImplTaskPageView.ImplementationTasks);
+                GetMember<ImplTaskFilter>(component.Instance, "filter").Gateway = 1;
+                await InvokePrivateTask(component.Instance, "Select");
+            });
 
             Assert.Multiple(() =>
             {

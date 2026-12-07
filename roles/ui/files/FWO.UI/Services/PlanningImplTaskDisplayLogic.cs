@@ -65,6 +65,14 @@ namespace FWO.Ui.Services
         public static bool IsGroupTask(WfImplTask implementationTask) => implementationTask.TaskType == WfTaskType.group_create.ToString()
             || implementationTask.TaskType == WfTaskType.group_modify.ToString();
 
+        /// <summary>
+        /// Returns whether the task shows a group name with the members: if it creates, changes or deletes a group. Unlike
+        /// creating or changing, deleting keeps the name, as it identifies the group to delete.
+        /// </summary>
+        /// <param name="implementationTask">The implementation task.</param>
+        public static bool ShowsGroupName(WfImplTask implementationTask) => IsGroupTask(implementationTask)
+            || implementationTask.TaskType == WfTaskType.group_delete.ToString();
+
         /// <summary>Returns whether the task orders a time object.</summary>
         /// <param name="implementationTask">The implementation task.</param>
         public static bool IsTimeObjectTask(WfImplTask implementationTask) => implementationTask.ImplElements
@@ -127,6 +135,13 @@ namespace FWO.Ui.Services
         {
             return implementationTask.ImplElements
                 .FirstOrDefault(element => element.Field == ElemFieldType.rule.ToString())?.RuleUid ?? "";
+        }
+
+        /// <summary>Returns the uids of the rules found in the imported data as implementation of a task, separated by commas.</summary>
+        /// <param name="implementationTask">The implementation task.</param>
+        public static string ImplementedRuleUids(WfImplTask implementationTask)
+        {
+            return string.Join(", ", implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)));
         }
 
         /// <summary>Returns the name of the rule action.</summary>

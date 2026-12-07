@@ -45,6 +45,8 @@ namespace FWO.Test
             public List<int> DeletedNotificationIds { get; } = [];
             public List<string> UpdatedActionExternalParams { get; } = [];
             public bool ReturnNullNewActionIds { get; set; }
+            public TaskCompletionSource? ActionsGate { get; set; }
+            public bool ThrowOnDeleteAction { get; set; }
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -53,7 +55,10 @@ namespace FWO.Test
                 Queries.Add(query);
                 if (query == RequestQueries.getActions)
                 {
-                    return Task.FromResult((T)(object)InitialActions);
+                    return ActionsGate == null
+                        ? Task.FromResult((T)(object)InitialActions)
+                        : ActionsGate.Task.ContinueWith(_ => (T)(object)InitialActions, CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }
                 if (query == RequestQueries.getStates)
                 {
@@ -90,6 +95,10 @@ namespace FWO.Test
                 }
                 if (query == RequestQueries.deleteAction)
                 {
+                    if (ThrowOnDeleteAction)
+                    {
+                        throw new InvalidOperationException("delete failed");
+                    }
                     return Task.FromResult((T)(object)new object());
                 }
                 if (query == NotificationQueries.deleteNotification)
@@ -109,14 +118,13 @@ namespace FWO.Test
             SetMember(component, "ActAction", action);
             SetMember(component, "selectedBundleTaskType", BundleTaskType.TwoOutOfThree);
             SetMember(component, "cleanBundleZones", true);
-            SetMember(component, "selectedBundlePolicy", new CompliancePolicy { Id = 12, Name = "Zone policy" });
 
             await InvokeAsync(component, "UpdateExternalParams");
 
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.BundleType, Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(parameters.CleanZones, Is.True);
-            Assert.That(parameters.PolicyId, Is.EqualTo(12));
+            Assert.That(action.ExternalParams, Does.Not.Contain("policy_id"));
         }
 
         [Test]
@@ -137,19 +145,16 @@ namespace FWO.Test
         public async Task BundleTasks_OnParametersSet_LoadsExternalParams()
         {
             EditActionBundleTasks component = new();
-            List<CompliancePolicy> policies = [new() { Id = 12, Name = "Zone policy" }];
             WfStateAction action = new()
             {
-                ExternalParams = new BundleTasksActionParams { BundleType = BundleTaskType.TwoOutOfThree, CleanZones = true, PolicyId = 12 }.ToExternalParams()
+                ExternalParams = new BundleTasksActionParams { BundleType = BundleTaskType.TwoOutOfThree, CleanZones = true }.ToExternalParams()
             };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", policies);
 
             await InvokeAsync(component, "OnParametersSet");
 
             Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.SameAs(policies[0]));
         }
 
         [Test]
@@ -187,45 +192,54 @@ namespace FWO.Test
             {
                 ExternalParams = ""
             };
-            CompliancePolicy existingPolicy = new() { Id = 9, Name = "Old policy" };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", new List<CompliancePolicy> { existingPolicy });
             SetMember(component, "selectedBundleTaskType", BundleTaskType.TwoOutOfThree);
             SetMember(component, "cleanBundleZones", true);
-            SetMember(component, "selectedBundlePolicy", existingPolicy);
 
             await InvokeAsync(component, "OnParametersSet");
 
             Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.False);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.BundleType, Is.EqualTo(BundleTaskType.TwoOutOfThree));
             Assert.That(parameters.CleanZones, Is.False);
-            Assert.That(parameters.PolicyId, Is.Null);
         }
 
         [Test]
-        public async Task BundleTasks_OnParametersSet_WhenPolicyIsMissing_KeepsSelectionNull()
+        public async Task BundleTasks_OnParametersSet_WithStoredPolicyId_IgnoresItAndDropsItOnSave()
         {
             EditActionBundleTasks component = new();
             WfStateAction action = new()
             {
-                ExternalParams = new BundleTasksActionParams
-                {
-                    BundleType = BundleTaskType.TwoOutOfThree,
-                    CleanZones = true,
-                    PolicyId = 77
-                }.ToExternalParams()
+                ExternalParams = "{\"bundle_type\":\"TwoOutOfThree\",\"clean_zones\":true,\"policy_id\":77}"
             };
             SetMember(component, "ActAction", action);
-            SetMember(component, "Policies", new List<CompliancePolicy> { new() { Id = 12, Name = "Zone policy" } });
 
             await InvokeAsync(component, "OnParametersSet");
+            await InvokeAsync(component, "OnConfirmMessageChanged", new ChangeEventArgs { Value = "true" });
 
-            Assert.That(GetMember<BundleTaskType>(component, "selectedBundleTaskType"), Is.EqualTo(BundleTaskType.TwoOutOfThree));
-            Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
+                Assert.That(action.ExternalParams, Does.Not.Contain("policy_id"));
+                Assert.That(BundleTasksActionParams.FromExternalParams(action.ExternalParams).CleanZones, Is.True);
+            });
+        }
+
+        [TestCase(5, false, true)]
+        [TestCase(0, false, false)]
+        [TestCase(0, true, true)]
+        public void BundleTasks_CleanZonesSelectable_NeedsDesignatedMatrixUnlessAlreadyOn(int matrixId, bool cleanZones, bool expectedSelectable)
+        {
+            EditActionBundleTasks component = new();
+            SetMember(component, "userConfig", new SimulatedUserConfig { DesignatedZoneMatrixId = matrixId });
+            SetMember(component, "cleanBundleZones", cleanZones);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "CleanZonesSelectable"), Is.EqualTo(expectedSelectable));
+                Assert.That(GetMember<bool>(component, "DesignatedZoneMatrixSet"), Is.EqualTo(matrixId > 0));
+            });
         }
 
         [Test]
@@ -254,22 +268,6 @@ namespace FWO.Test
             Assert.That(GetMember<bool>(component, "cleanBundleZones"), Is.True);
             BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
             Assert.That(parameters.CleanZones, Is.True);
-        }
-
-        [Test]
-        public async Task BundleTasks_OnPolicyChanged_NullClearsPolicyAndUpdatesParams()
-        {
-            EditActionBundleTasks component = new();
-            WfStateAction action = new();
-            CompliancePolicy selectedPolicy = new() { Id = 12, Name = "Zone policy" };
-            SetMember(component, "ActAction", action);
-            SetMember(component, "selectedBundlePolicy", selectedPolicy);
-
-            await InvokeAsync(component, "OnPolicyChanged", new object?[] { null });
-
-            Assert.That(GetMember<CompliancePolicy?>(component, "selectedBundlePolicy"), Is.Null);
-            BundleTasksActionParams parameters = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
-            Assert.That(parameters.PolicyId, Is.Null);
         }
 
         [Test]
@@ -1164,6 +1162,134 @@ namespace FWO.Test
                 Assert.That(GetMember<List<WfStateAction>>(component, "actions"), Is.Empty);
                 Assert.That(GetMember<bool>(component, "DeleteActionMode"), Is.False);
             });
+        }
+
+        [Test]
+        public async Task SettingsActions_ShowsTheLoadingIndicatorUntilTheActionsAreLoaded()
+        {
+            SettingsActionsApiConn apiConn = new() { ActionsGate = new TaskCompletionSource() };
+            await using OneShotJsonServer middlewareServer = await OneShotJsonServer.StartAsync("[]");
+            await using BunitContext context = CreateSettingsActionsContext(apiConn, middlewareServer.BaseUrl);
+            context.ComponentFactories.AddStub<Loading>();
+
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<SettingsActions>());
+            bool loading = root.FindComponents<Bunit.TestDoubles.Stub<Loading>>().Count == 1;
+            await root.InvokeAsync(apiConn.ActionsGate.SetResult);
+            root.WaitForAssertion(() =>
+            {
+                Assert.That(GetMember<bool>(root.FindComponent<SettingsActions>().Instance, "InitComplete"), Is.True);
+                Assert.That(root.FindComponents<Bunit.TestDoubles.Stub<Loading>>(), Is.Empty);
+            }, TimeSpan.FromSeconds(10));
+
+            Assert.That(loading, Is.True);
+        }
+
+        [Test]
+        public async Task SettingsActions_ListsTheActionsWithTheirTextsAndLeavesUnsetValuesEmpty()
+        {
+            SettingsActionsApiConn apiConn = new()
+            {
+                InitialActions =
+                [
+                    new WfStateAction
+                    {
+                        Id = 1, Name = "full", ActionType = StateActionTypes.SetAlert.ToString(), Scope = WfObjectScopes.Ticket.ToString(),
+                        TaskType = WfTaskType.access.ToString(), Phase = WorkflowPhases.approval.ToString(), Event = StateActionEvents.OnSet.ToString()
+                    },
+                    new WfStateAction { Id = 2, Name = "empty", ActionType = "", Scope = "", TaskType = "", Phase = "", Event = null }
+                ]
+            };
+            await using OneShotJsonServer middlewareServer = await OneShotJsonServer.StartAsync("[]");
+            await using BunitContext context = CreateSettingsActionsContext(apiConn, middlewareServer.BaseUrl);
+
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<SettingsActions>());
+            List<List<string>> rows = [.. root.FindAll("table tbody tr").Select(row => row.QuerySelectorAll("td").Select(cell => cell.TextContent.Trim()).ToList())];
+            SimulatedUserConfig texts = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(rows[0], Does.Contain(texts.GetText(StateActionTypes.SetAlert.ToString())).And.Contain(texts.GetText(WfObjectScopes.Ticket.ToString()))
+                    .And.Contain(texts.GetText(WorkflowPhases.approval.ToString())).And.Contain(texts.GetText(StateActionEvents.OnSet.ToString())));
+                // id, name, using states and the button texts are set, the other columns stay empty
+                Assert.That(rows[1].Count(cell => cell.Length == 0), Is.GreaterThanOrEqualTo(5));
+            });
+        }
+
+        [Test]
+        public async Task SettingsActions_RefreshActions_OffersTheNamesOfTheIntegrationStatesOnce()
+        {
+            SettingsActionsApiConn apiConn = new();
+            await using OneShotJsonServer middlewareServer = await OneShotJsonServer.StartAsync("[]");
+            await using BunitContext context = CreateSettingsActionsContext(apiConn, middlewareServer.BaseUrl);
+            SimulatedGlobalConfig globalConfig = (SimulatedGlobalConfig)context.Services.GetRequiredService<GlobalConfig>();
+            globalConfig.ModIntegrationStates = "[{\"name\":\"requested\"},{\"name\":\" \"},{\"name\":\"requested\"},{\"name\":\"done\"}]";
+
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<SettingsActions>());
+            SettingsActions component = root.FindComponent<SettingsActions>().Instance;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<string>>(component, "availableModIntegrationStateNames"), Is.EqualTo(new List<string> { "requested", "done" }));
+                Assert.That(GetMember<List<WfTaskType>>(component, "availableTaskTypes"), Is.EqualTo(new List<WfTaskType> { WfTaskType.access, WfTaskType.rule_delete, WfTaskType.rule_modify }));
+            });
+        }
+
+        [Test]
+        public async Task SettingsActions_DeleteAction_WithoutTargetDoesNothing()
+        {
+            SettingsActionsApiConn apiConn = new();
+            SettingsActions component = new();
+            SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "DeleteActionMode", true);
+
+            await InvokeAsync(component, "DeleteAction");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Is.Empty);
+                Assert.That(GetMember<bool>(component, "DeleteActionMode"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task SettingsActions_DeleteAction_ReportsAFailureAndKeepsTheAction()
+        {
+            SettingsActionsApiConn apiConn = new() { ThrowOnDeleteAction = true };
+            WfStateAction action = new() { Id = 92, Name = "Alert", ActionType = StateActionTypes.SetAlert.ToString() };
+            apiConn.InitialActions = [action];
+            await using OneShotJsonServer middlewareServer = await OneShotJsonServer.StartAsync("[]");
+            await using BunitContext context = CreateSettingsActionsContext(apiConn, middlewareServer.BaseUrl);
+            List<string> messages = [];
+            Action<Exception?, string, string, bool> displayMessage = (_, title, _, _) => messages.Add(title);
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(value => value.Value, displayMessage)
+                    .AddChildContent<SettingsActions>()));
+            SettingsActions component = root.FindComponent<SettingsActions>().Instance;
+            SetMember(component, "deleteActionTarget", action);
+            SetMember(component, "DeleteActionMode", true);
+
+            await root.InvokeAsync(() => InvokeAsync(component, "DeleteAction"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.EqualTo(new List<string> { new SimulatedUserConfig().GetText("delete_action") }));
+                Assert.That(GetMember<List<WfStateAction>>(component, "actions"), Does.Contain(action));
+                Assert.That(GetMember<bool>(component, "DeleteActionMode"), Is.False);
+            });
+        }
+
+        [TestCase(nameof(StateActionTypes.SetAlert), "{\"NotificationIds\":[5]}", TestName = "Other action type")]
+        [TestCase(nameof(StateActionTypes.SendEmail), "", TestName = "No parameters")]
+        [TestCase(nameof(StateActionTypes.SendEmail), "{invalid", TestName = "Invalid parameters")]
+        [TestCase(nameof(StateActionTypes.SendEmail), "null", TestName = "Null parameters")]
+        public void SettingsActions_ActionNotificationIds_OnlyOfEmailActionsWithReadableParameters(string actionType, string externalParams)
+        {
+            MethodInfo method = typeof(SettingsActions).GetMethod("ActionNotificationIds", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            List<int> notificationIds = (List<int>)method.Invoke(null, [new WfStateAction { ActionType = actionType, ExternalParams = externalParams }])!;
+
+            Assert.That(notificationIds, Is.Empty);
         }
 
         [Test]
@@ -2529,13 +2655,29 @@ namespace FWO.Test
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
             context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig
             {
-                ReqAvailableTaskTypes = "[\"access\",\"rule_delete\",\"rule_modify\"]"
+                // access, rule_delete, rule_modify
+                ReqAvailableTaskTypes = "[2,3,4]"
             });
-            context.Services.AddSingleton<MiddlewareClient>(new MiddlewareClient(middlewareBaseUrl));
+            context.Services.AddSingleton<MiddlewareClient>(new NoRolesMiddlewareClient(middlewareBaseUrl));
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddLocalization();
             context.Services.AddSingleton<AuthenticationStateProvider>(new StaticAuthStateProvider(Roles.Admin));
             return context;
+        }
+
+        /// <summary>Answers the role lookup of the approvers at once with no roles, so the page initializes synchronously.</summary>
+        private sealed class NoRolesMiddlewareClient(string baseUrl) : MiddlewareClient(baseUrl)
+        {
+            public override Task<RestSharp.RestResponse<List<FWO.Data.Middleware.RoleGetReturnParameters>>> GetAllRoles()
+            {
+                return Task.FromResult(new RestSharp.RestResponse<List<FWO.Data.Middleware.RoleGetReturnParameters>>(new RestSharp.RestRequest())
+                {
+                    Data = [],
+                    StatusCode = HttpStatusCode.OK,
+                    ResponseStatus = RestSharp.ResponseStatus.Completed,
+                    IsSuccessStatusCode = true
+                });
+            }
         }
 
         private sealed class StaticAuthStateProvider : AuthenticationStateProvider

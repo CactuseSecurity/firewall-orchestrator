@@ -98,6 +98,36 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ResolveAddressZonesReadsEveryPageOfTheAddresses()
+        {
+            await using LocalMiddlewareServer server = new();
+            using MiddlewareClient client = new(server.BaseUrl);
+            server.EnqueueResponse("""[{"addressIndex":0,"zoneId":10,"zoneName":"dmz"}]""", hasMore: true);
+            server.EnqueueResponse("""[{"addressIndex":1,"zoneId":20,"zoneName":"backend"}]""", hasMore: false);
+            List<ResolveAddressZonesAddress> addresses =
+            [
+                new() { IpRange = ["10.0.1.1", "10.0.1.1"] },
+                new() { IpRange = ["10.0.0.0", "10.0.0.255"] }
+            ];
+
+            RestResponse<List<AddressZoneResponse>> response = await client.ResolveAddressZones(addresses);
+
+            List<(string PathAndQuery, string Body)> requests = [.. server.ReceivedRequests];
+            using JsonDocument firstBody = JsonDocument.Parse(requests[0].Body);
+            using JsonDocument secondBody = JsonDocument.Parse(requests[1].Body);
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.IsSuccessful, Is.True);
+                Assert.That(response.Data!.Select(assignment => assignment.ZoneName), Is.EqualTo(new List<string> { "dmz", "backend" }));
+                Assert.That(requests[0].PathAndQuery, Is.EqualTo("/api/Compliance/designatedZoneMatrix/resolveAddressZones"));
+                Assert.That(firstBody.RootElement.GetProperty("addresses")[1].GetProperty("ipRange")[1].GetString(), Is.EqualTo("10.0.0.255"));
+                Assert.That(firstBody.RootElement.GetProperty("options").TryGetProperty("offset", out _), Is.False);
+                Assert.That(firstBody.RootElement.GetProperty("options").TryGetProperty("limit", out _), Is.False);
+                Assert.That(secondBody.RootElement.GetProperty("options").GetProperty("offset").GetInt32(), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
         public async Task GetGroupMembersWithCallerPagingReadsOnlyTheRequestedPage()
         {
             await using LocalMiddlewareServer server = new();

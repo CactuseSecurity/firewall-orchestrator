@@ -113,7 +113,8 @@ public class WorkflowTicketController : ControllerBase
     /// <remarks>
     /// <c>options.filter</c> restricts the returned request tasks; the ticket itself is always
     /// returned when it exists. A ticketId that names no ticket answers 404 with the error contract
-    /// of this endpoint.
+    /// of this endpoint. <c>requesterName</c> is the requestor delivered with createTicket ("name (id)"),
+    /// else the user name of the requester; the stored requester is in <c>requesterDn</c>.
     /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getTicket")]

@@ -170,7 +170,7 @@ internal class UiApprovalTaskDisplayLogicTest
             [new RuleAction { Id = 3, Name = "allow" }],
             [new Tracking { Id = 4, Name = "log" }],
             [],
-            [],
+            new ApprovalTaskZoneLookup(),
             false);
 
         Assert.Multiple(() =>
@@ -307,7 +307,7 @@ internal class UiApprovalTaskDisplayLogicTest
             [],
             [],
             [new IpProtocol { Id = 6, Name = "tcp" }],
-            [],
+            new ApprovalTaskZoneLookup(),
             ApprovalTaskElementDisplayMode.Technical);
 
         List<string> values = [.. logic.RuleElementValues([task], ElemFieldType.service)];
@@ -391,9 +391,30 @@ internal class UiApprovalTaskDisplayLogicTest
             {
                 ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectPrecision = precision }.ToConfigValue()
             };
-            ApprovalTaskDisplayLogic logic = new(handler, config, [], [], [], [], false);
+            ApprovalTaskDisplayLogic logic = new(handler, config, [], [], [], new ApprovalTaskZoneLookup(), false);
             Assert.That(logic.TimeObjectDisplay([task], new AccessTaskFieldVisibilityConfig()), Is.EqualTo(expected));
         }
+    }
+
+    [Test]
+    public void TimeObjectDisplay_BuildsTheNameFromTheVisibleDatesOnly()
+    {
+        WfReqTask task = new()
+        {
+            Id = 141,
+            TaskType = WfTaskType.access.ToString(),
+            TargetBeginDate = new DateTime(2027, 1, 1),
+            TargetEndDate = new DateTime(2027, 2, 1)
+        };
+        ApprovalTaskDisplayLogic logic = new(new WfHandler { ActTicket = new WfTicket { Tasks = [task] } }, new SimulatedUserConfig(), [], [], [], new ApprovalTaskZoneLookup(), false);
+
+        Assert.Multiple(() =>
+        {
+            // shown in the planning list next to a named time restriction of another task
+            Assert.That(logic.TimeObjectDisplay([task], new AccessTaskFieldVisibilityConfig { ShowValidFrom = false, ShowValidTo = false }), Is.Empty);
+            Assert.That(logic.TimeObjectDisplay([task], new AccessTaskFieldVisibilityConfig { ShowValidFrom = false, ShowValidTo = true }),
+                Does.Not.Contain("2027-01-01").And.Not.Contain("01.01.2027").And.Contain("2027-02-01"));
+        });
     }
 
     private static List<string> GetValues(WfHandler handler, WfReqTask task, ApprovalTaskElementDisplayMode mode)
@@ -404,7 +425,7 @@ internal class UiApprovalTaskDisplayLogicTest
             [],
             [],
             [],
-            [],
+            new ApprovalTaskZoneLookup(),
             mode);
         return [.. logic.RuleElementValues([task], ElemFieldType.source)];
     }
@@ -438,7 +459,8 @@ internal class UiApprovalTaskDisplayLogicTest
         List<RuleAction> ruleActions = [];
         List<Tracking> trackings = [];
         List<IpProtocol> ipProtocols = [];
-        ApprovalTaskDisplayLogic logic = new(handler, new SimulatedUserConfig(), ruleActions, trackings, ipProtocols, kZones, mode);
+        ApprovalTaskDisplayLogic logic = new(handler, new SimulatedUserConfig(), ruleActions, trackings, ipProtocols,
+            ApprovalTaskZoneLookupTestData.Resolve(kZones, handler.ActTicket.Tasks), mode);
         List<WfReqTask> tasks = [accessTask];
 
         string sourceZones = string.Join(", ", logic.NetworkElementRows(tasks, ElemFieldType.source).Select(row => row.Zone));
@@ -460,5 +482,5 @@ internal class UiApprovalTaskDisplayLogicTest
     ];
 
     private static ApprovalTaskDisplayLogic CreateDisplayLogic(WfHandler handler, SimulatedUserConfig config,
-        ApprovalTaskElementDisplayMode mode) => new(handler, config, [], [], [new IpProtocol { Id = 6, Name = "tcp" }], [], mode);
+        ApprovalTaskElementDisplayMode mode) => new(handler, config, [], [], [new IpProtocol { Id = 6, Name = "tcp" }], new ApprovalTaskZoneLookup(), mode);
 }

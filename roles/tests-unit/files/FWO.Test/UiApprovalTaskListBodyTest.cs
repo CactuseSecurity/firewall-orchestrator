@@ -5,8 +5,10 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
+using FWO.Ui.Services;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 using static FWO.Test.ApprovalComplianceTestHelper;
 using static FWO.Test.UiRequestWorkflowTest;
 
@@ -35,14 +37,14 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
             Assert.That(sourceZonePosition, Is.GreaterThanOrEqualTo(0));
             Assert.That(sourceZonePosition, Is.LessThan(sourcePosition));
             Assert.That(cut.FindAll("button.approval-task-display-toggle"), Has.Count.EqualTo(1));
-            Assert.That(cut.FindAll(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .approval-task-list-header-buttons button.approval-task-display-toggle"),
+            Assert.That(cut.FindAll(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .task-list-header-buttons button.approval-task-display-toggle"),
                 Has.Count.EqualTo(1));
-            Assert.That(cut.FindAll(".approval-task-list[data-table=\"Other\"] .approval-task-list-header-buttons"), Is.Empty);
+            Assert.That(cut.FindAll(".approval-task-list[data-table=\"Other\"] .task-list-header-buttons"), Is.Empty);
             Assert.That(cut.FindAll(".approval-task-list[data-table=\"Access\"]"), Has.Count.EqualTo(1));
             Assert.That(cut.FindAll(".approval-task-list[data-table=\"Other\"]"), Has.Count.EqualTo(1));
             Assert.That(cut.FindAll(".approval-task-list[data-table=\"Address\"]"), Is.Empty);
             Assert.That(cut.FindAll(".approval-task-list[data-table=\"Service\"]"), Is.Empty);
-            Assert.That(cut.Find(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .approval-task-list-title").TextContent,
+            Assert.That(cut.Find(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .task-list-title").TextContent,
                 Is.EqualTo("approval_list_access_tasks"));
         });
     }
@@ -62,9 +64,9 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         SetMember(handler, "stateMatrixDict", matrices);
 
         IRenderedComponent<ApprovalTaskDetailsView> cut = RenderListView(context, handler);
-        Assert.That(cut.FindAll("button.approval-task-list-edit"), Has.Count.EqualTo(1));
+        Assert.That(cut.FindAll("button.task-list-edit"), Has.Count.EqualTo(1));
 
-        cut.Find("button.approval-task-list-edit").Click();
+        cut.Find("button.task-list-edit").Click();
 
         Assert.Multiple(() =>
         {
@@ -100,12 +102,12 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
 
         IRenderedComponent<ApprovalTaskDetailsView> cut = RenderListView(context, handler);
 
-        AngleSharp.Dom.IElement value = cut.Find(".approval-task-list[data-table=\"Address\"] .approval-task-list-badge").ParentElement!;
+        AngleSharp.Dom.IElement value = cut.Find(".approval-task-list[data-table=\"Address\"] .task-list-badge").ParentElement!;
         Assert.Multiple(() =>
         {
             Assert.That(value.Children, Has.Length.EqualTo(2));
             Assert.That(value.Children[0].TextContent, Does.StartWith("removed-member"));
-            Assert.That(value.Children[1].ClassList, Does.Contain("approval-task-list-badge").And.Contain("text-bg-danger"));
+            Assert.That(value.Children[1].ClassList, Does.Contain("task-list-badge").And.Contain("text-bg-danger"));
             Assert.That(value.Children[1].TextContent, Is.EqualTo("remove_member"));
         });
     }
@@ -119,7 +121,7 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
 
         Assert.Multiple(() =>
         {
-            Assert.That(cut.FindAll("button.approval-task-list-edit"), Is.Empty);
+            Assert.That(cut.FindAll("button.task-list-edit"), Is.Empty);
             Assert.That(cut.FindAll("button.btn-warning"), Is.Empty);
         });
     }
@@ -269,7 +271,7 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         cut.WaitForAssertion(() => Assert.That(cut.FindAll("span.approval-task-list-compliance.btn-success"), Has.Count.EqualTo(1)));
         Assert.That(checker.CheckCount, Is.Zero);
 
-        cut.Find(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .approval-task-list-header-buttons button.approval-compliance-recheck").Click();
+        cut.Find(".approval-task-list[data-table=\"Access\"] .fancy-table-topbar .task-list-header-buttons button.approval-compliance-recheck").Click();
 
         cut.WaitForAssertion(() => Assert.That(cut.FindAll("button.approval-task-list-compliance.btn-danger"), Has.Count.EqualTo(1)));
         Assert.Multiple(() =>
@@ -310,7 +312,7 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         cut.WaitForAssertion(() => Assert.That(cut.FindAll(".approval-task-list-compliance"), Has.Count.EqualTo(2)));
         Assert.That(cut.Find("button.approval-compliance-filter").ClassList, Does.Contain("btn-outline-danger"));
 
-        cut.Find(".approval-task-list[data-table=\"Access\"] .approval-task-list-header-buttons button.approval-compliance-filter").Click();
+        cut.Find(".approval-task-list[data-table=\"Access\"] .task-list-header-buttons button.approval-compliance-filter").Click();
 
         Assert.Multiple(() =>
         {
@@ -419,6 +421,46 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         Assert.That(cut.FindAll(".approval-compliance-filter"), Is.Empty);
     }
 
+    [TestCase(false, "approval_compliance_ok", "approval_compliance_not_allowed")]
+    [TestCase(true, "approval_compliance_check_failed", "approval_compliance_check_failed")]
+    public async Task ApprovalTaskDetailsView_ListViewSearchesAndSortsByComplianceText(bool checkFails, string compliantText, string violatingText)
+    {
+        await using BunitContext context = CreateListContext();
+        WfReqTask compliantTask = CheckableAccessTask(8211, "allowed access");
+        WfReqTask violatingTask = CheckableAccessTask(8212, "forbidden access");
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 821, Tasks = [compliantTask, violatingTask] } };
+        Dictionary<long, RequestTaskComplianceResult> results = new()
+        {
+            [compliantTask.Id] = new(compliantTask.Id, true, NoReasons),
+            [violatingTask.Id] = new(violatingTask.Id, false, kViolationReasons)
+        };
+        await AttachPolicyCheck(handler, context.Services.GetRequiredService<ApiConnection>(), new FixedResultPolicyChecker(results) { Fail = checkFails });
+
+        IRenderedComponent<ApprovalTaskDetailsView> cut = RenderListView(context, handler);
+
+        cut.WaitForAssertion(() => Assert.That(ComplianceTexts(cut), Is.EqualTo(new Dictionary<long, string>
+        {
+            [compliantTask.Id] = compliantText,
+            [violatingTask.Id] = violatingText
+        })));
+    }
+
+    /// <summary>Returns the compliance text of every list row, as used to search and sort the compliance column.</summary>
+    private static Dictionary<long, string> ComplianceTexts(IRenderedComponent<ApprovalTaskDetailsView> cut)
+    {
+        MethodInfo complianceText = GetPrivateMethod(typeof(ApprovalTaskListBody), "ComplianceText");
+        Dictionary<long, string> texts = [];
+        foreach (IRenderedComponent<ApprovalTaskListBody> body in cut.FindComponents<ApprovalTaskListBody>())
+        {
+            foreach (ApprovalTaskListRow row in GetMember<IReadOnlyList<ApprovalTaskListRow>>(body.Instance, "rows"))
+            {
+                object?[] arguments = [row];
+                texts[row.Task.Id] = (string)complianceText.Invoke(body.Instance, arguments)!;
+            }
+        }
+        return texts;
+    }
+
     private static async Task<WfHandler> CreateFilterHandler(BunitContext context, long ticketId)
     {
         WfReqTask compliantTask = CheckableAccessTask(ticketId * 10 + 1, "allowed access");
@@ -474,6 +516,85 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
             Assert.That(otherTable, Does.Contain("generic reason"));
             Assert.That(otherTable, Does.Contain("interface reason"));
             Assert.That(otherTable, Does.Not.Contain("time reason"));
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_ListViewShowsRuleTasksInAccessTable()
+    {
+        await using BunitContext context = CreateListContext();
+        WfHandler handler = CreateHandler();
+        handler.ActTicket.Tasks.Add(new WfReqTask
+        {
+            Id = 73,
+            StateId = 2,
+            Title = "list rule delete",
+            TaskType = WfTaskType.rule_delete.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-73" }]
+        });
+        handler.ActTicket.Tasks.Add(new WfReqTask { Id = 74, StateId = 2, Title = "list rule modify", TaskType = WfTaskType.rule_modify.ToString() });
+
+        IRenderedComponent<ApprovalTaskDetailsView> listView = RenderListView(context, handler);
+        string accessTable = listView.Find(".approval-task-list[data-table=\"Access\"]").OuterHtml;
+        string otherTable = listView.Find(".approval-task-list[data-table=\"Other\"]").OuterHtml;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(listView.FindAll(".approval-task-list[data-table=\"Access\"] tbody tr"), Has.Count.EqualTo(3));
+            Assert.That(accessTable, Does.Contain("list rule delete"));
+            Assert.That(accessTable, Does.Contain("list rule modify"));
+            Assert.That(accessTable, Does.Contain("rule-73"));
+            Assert.That(ColumnPosition(accessTable, FWO.Ui.Services.ApprovalTaskListRowBuilder.kRuleUid), Is.GreaterThanOrEqualTo(0));
+            Assert.That(otherTable, Does.Not.Contain("list rule"));
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_CardViewShowsRuleTasksReadOnlyWithRuleUidAndDevice()
+    {
+        await using BunitContext context = CreateListContext();
+        WfReqTask ruleDelete = new()
+        {
+            Id = 81,
+            StateId = 2,
+            Title = "card rule delete",
+            TaskType = WfTaskType.rule_delete.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-81", DeviceId = 5 }]
+        };
+        WfReqTask ruleModify = new()
+        {
+            Id = 82,
+            StateId = 2,
+            Title = "card rule modify",
+            TaskType = WfTaskType.rule_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-82", DeviceId = 6 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "modified-client", IpString = "10.0.0.8" }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 800, Tasks = [ruleDelete, ruleModify] } };
+        handler.Devices.Add(new Device { Id = 5, Name = "fw-five" });
+
+        IRenderedComponent<ApprovalTaskDetailsView> cardView = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.WfHandler, handler)
+            .Add(p => p.States, new WfStateDict { Name = { [2] = "Approval" } }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cardView.Markup, Does.Contain("card rule delete"));
+            Assert.That(cardView.Markup, Does.Contain("card rule modify"));
+            Assert.That(cardView.FindAll(".approval-task-rule-row"), Has.Count.EqualTo(2));
+            Assert.That(cardView.Markup, Does.Contain("rule-81"));
+            Assert.That(cardView.Markup, Does.Contain("rule-82"));
+            // the device name if known, otherwise its id
+            Assert.That(cardView.Markup, Does.Contain("fw-five"));
+            Assert.That(cardView.FindAll(".approval-task-rule-row")[1].TextContent, Does.Contain("6"));
+            // only the rule modify task shows rule content: its source and destination tables
+            Assert.That(cardView.FindAll("table.approval-task-network-table"), Has.Count.EqualTo(2));
+            Assert.That(cardView.Markup, Does.Contain("modified-client"));
+            Assert.That(cardView.FindAll("button.approval-task-display-toggle"), Has.Count.EqualTo(1));
         });
     }
 

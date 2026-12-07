@@ -12,6 +12,9 @@ internal sealed class ApprovalTaskDetailsEditorContext
     internal UserConfig UserConfig { get; private set; } = new();
     internal Func<Task> RefreshUi { get; private set; } = () => Task.CompletedTask;
 
+    /// <summary>Resolves the zones of address ranges added to the ticket since they were last resolved.</summary>
+    internal Func<Task> ResolveMissingZones { get; set; } = () => Task.CompletedTask;
+
     internal void Configure(WfHandler wfHandler, UserConfig userConfig, Func<Task> refreshUi)
     {
         WfHandler = wfHandler;

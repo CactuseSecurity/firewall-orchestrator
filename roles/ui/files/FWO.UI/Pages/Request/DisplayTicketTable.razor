@@ -11,7 +11,7 @@
 }
 
 <div class="m-2 vheight75">
-    <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="WfHandler.TicketList" PageSize="0" ColumnReorder="true">
+    <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="Tickets ?? WfHandler.TicketList" PageSize="0" ColumnReorder="true">
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("actions"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
             <Template>
                 <div class="btn-group">
@@ -41,7 +41,7 @@
             <Template>
                 @if(Phase < WorkflowPhases.implementation)
                 {
-                    @(context.Tasks.Count)
+                    @(TaskBundleHelper.CountDisplayedTasks(context.Tasks, userConfig))
                 }
                 else
                 {
@@ -51,9 +51,9 @@
         </Column>
         @if (TicketFieldVisibility.ShowRequester)
         {
-            <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.Requester)" Sortable="true" Filterable="true" >
+            <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.RequesterDisplayName)" Sortable="true" Filterable="true" >
                 <Template>
-                    @(context.Requester?.Name)
+                    @(context.RequesterDisplayName)
                 </Template>
             </Column>
         }
@@ -123,6 +123,19 @@
     [Parameter]
     public bool Overview { get; set; } = false;
 
+    /// <summary>The tickets to display, e.g. those of a selected owner; the ticket list of the workflow handler if not given.</summary>
+    [Parameter]
+    public List<WfTicket>? Tickets { get; set; }
+
+
+    /// <summary>
+    /// A ticket already opened for editing when the table is created comes from a direct ticket link of the page: like
+    /// "Edit", it is opened in the configured task view of the phase.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        openApprovalTaskDetails = !Overview && UseTaskDetailsView && WfHandler.EditTicketMode;
+    }
 
     private async Task Reset()
     {
@@ -234,7 +247,11 @@
     private bool UseTaskDetailsView => (Phase == WorkflowPhases.approval
         && userConfig.ReqApprovalEditMode != ApprovalEditMode.Classic)
         || (Phase == WorkflowPhases.planning
-        && userConfig.ReqPlannerEditMode == PlannerEditMode.PlanningView);
+        && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic)
+        || (Phase == WorkflowPhases.implementation
+        && userConfig.ReqImplementerEditMode != ImplementerEditMode.Classic)
+        || (Phase == WorkflowPhases.review
+        && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic);
 
     private bool openApprovalTaskDetails;
 }

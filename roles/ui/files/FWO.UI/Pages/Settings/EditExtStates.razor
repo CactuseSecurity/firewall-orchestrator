@@ -262,6 +262,13 @@
                 return;
             }
 
+            // the middleware translates a static external state into exactly one internal state
+            if (editGroup.IsStatic && editGroup.SelectedStates.Count > 1)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("save_ext_states"), userConfig.GetText("static_external_state_one_internal_state"), true);
+                return;
+            }
+
             await PersistEditingGroup();
             CloseSelect();
         }

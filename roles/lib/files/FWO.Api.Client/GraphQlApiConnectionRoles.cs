@@ -21,7 +21,7 @@ namespace FWO.Api.Client
         /// Applies the JWT and its role state to the query and subscription clients.
         /// </summary>
         /// <param name="jwt">The JWT used to authenticate API requests.</param>
-        public override void SetAuthHeader(string jwt)
+        public sealed override void SetAuthHeader(string jwt)
         {
             ObjectDisposedException.ThrowIf(graphQlClient is null, graphQlClient);
             ObjectDisposedException.ThrowIf(graphQlSubscriptionClient is null, graphQlSubscriptionClient);

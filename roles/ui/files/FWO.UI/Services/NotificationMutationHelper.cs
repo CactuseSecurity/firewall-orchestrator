@@ -41,7 +41,7 @@ namespace FWO.Ui.Services
         /// <summary>
         /// Builds GraphQL variables for inserting a notification.
         /// </summary>
-        private static object BuildAddVariables(NotificationClient client, FwoNotification notification)
+        private static AddNotificationMutationVariables BuildAddVariables(NotificationClient client, FwoNotification notification)
         {
             return AddNotificationMutationVariables.FromNotification(client, notification);
         }
@@ -49,7 +49,7 @@ namespace FWO.Ui.Services
         /// <summary>
         /// Builds GraphQL variables for updating a notification.
         /// </summary>
-        private static object BuildUpdateVariables(FwoNotification notification)
+        private static UpdateNotificationMutationVariables BuildUpdateVariables(FwoNotification notification)
         {
             return UpdateNotificationMutationVariables.FromNotification(notification);
         }

@@ -160,6 +160,14 @@
                         </Template>
                     </Column>
                 }
+                @if (Phase == WorkflowPhases.review)
+                {
+                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Template>
+                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
+                        </Template>
+                    </Column>
+                }
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("state"))" Field="@(x => x.StateId)" Sortable="true" Filterable="false" >
                     <Template>
                         @(States.GetName(implTask.StateId))
@@ -252,6 +260,13 @@
     [Parameter]
     public Func<WfImplTask, Task> StartImplPhase { get; set; } = DefaultInit.DoNothing;
 
+    /// <summary>
+    /// Continues the work on a task in the view of the page instead of the classic implementation task dialog, e.g. the
+    /// configured implementation or review view; null for the classic dialog.
+    /// </summary>
+    [Parameter]
+    public Func<WfImplTask, Task>? ContinueImplPhaseInView { get; set; }
+
     static List<string> validRoles = new (){ Roles.Implementer };
     private bool DisplayInfo = false;
     private List<KeyValuePair<string, bool>> deviceCheck = [];
@@ -286,6 +301,11 @@
 
     private bool IsEditable(WfImplTask implTask)
     {
+        if (WfHandler.IsBlockedByFourEyes(implTask))
+        {
+            // the planner of the ticket may not review it
+            return false;
+        }
         if(userConfig.ReqOwnerBased)
         {
             WfTicket? ticket = ResolveTicket(implTask);
@@ -431,6 +451,11 @@
 
     private async Task ContinueImplPhase(WfImplTask implTask)
     {
+        if (ContinueImplPhaseInView != null)
+        {
+            await ContinueImplPhaseInView(implTask);
+            return;
+        }
         await WfHandler.ContinueImplPhase(implTask);
     }
 

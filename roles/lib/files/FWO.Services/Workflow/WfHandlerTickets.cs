@@ -87,14 +87,14 @@ namespace FWO.Services.Workflow
             SetTicketOpt(action);
         }
 
-        private async Task<WfTicket?> ReloadTicket(WfTicket ticket)
+        private async Task<WfTicket?> ReloadTicket(WfTicket ticket, Action? onReadFailure = null)
         {
             if (dbAcc == null)
             {
                 return null;
             }
 
-            WfTicket? refreshedTicket = await dbAcc.FetchTicket(ticket.Id, GetOwnerIdsForFiltering(), GetTicketFilter());
+            WfTicket? refreshedTicket = await dbAcc.FetchTicket(ticket.Id, GetOwnerIdsForFiltering(), GetTicketFilter(), onReadFailure);
             if (refreshedTicket == null)
             {
                 return null;
@@ -108,6 +108,18 @@ namespace FWO.Services.Workflow
             return refreshedTicket;
         }
 
+        /// <summary>The copy of a ticket whose reload failed; its displayed states may be outdated.</summary>
+        private WfTicket? outdatedTicket;
+
+        /// <summary>
+        /// Whether the active ticket is the copy whose reload failed, as it could not be read or is no longer visible to
+        /// the user: its displayed states may be outdated, so no state is changed on it. Bound to that copy, so another
+        /// ticket or a reloaded copy becoming the active ticket, in whatever way, is not affected.
+        /// </summary>
+        public bool ActTicketOutdated => outdatedTicket != null && ReferenceEquals(outdatedTicket, ActTicket);
+
+        /// <summary>Sets the active ticket, e.g. after it was selected or reloaded.</summary>
+        /// <param name="ticket">The ticket.</param>
         public void SetTicketEnv(WfTicket ticket)
         {
             ActTicket = ticket;
@@ -121,26 +133,37 @@ namespace FWO.Services.Workflow
         /// <returns><see langword="true"/> when the ticket was refreshed successfully.</returns>
         public async Task<bool> ReloadActTicket()
         {
+            return await TryReloadActTicket() == TicketReloadResult.Refreshed;
+        }
+
+        /// <summary>
+        /// Reloads the active ticket after an action changed its tasks or metadata and tells why it was not refreshed. A
+        /// ticket that could not be read or is no longer visible stays the active ticket, marked as outdated. A read error
+        /// is reported to the user (by the db access), a ticket no longer visible is not.
+        /// </summary>
+        public async Task<TicketReloadResult> TryReloadActTicket()
+        {
+            if (ActTicket.Id <= 0 || dbAcc == null)
+            {
+                return TicketReloadResult.NotReloadable;
+            }
+            bool readFailed = false;
             try
             {
-                if (ActTicket.Id <= 0 || dbAcc == null)
+                WfTicket? refreshedTicket = await ReloadTicket(ActTicket, () => readFailed = true);
+                if (refreshedTicket != null)
                 {
-                    return false;
+                    SetTicketEnv(refreshedTicket);
+                    return TicketReloadResult.Refreshed;
                 }
-
-                WfTicket? refreshedTicket = await ReloadTicket(ActTicket);
-                if (refreshedTicket == null)
-                {
-                    return false;
-                }
-                SetTicketEnv(refreshedTicket);
-                return true;
             }
             catch (Exception exception)
             {
+                readFailed = true;
                 DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
-                return false;
             }
+            outdatedTicket = ActTicket;
+            return readFailed ? TicketReloadResult.ReadFailed : TicketReloadResult.NotVisible;
         }
 
         public void SetTicketOpt(ObjAction action)
@@ -212,6 +235,9 @@ namespace FWO.Services.Workflow
 
             if (!requestTasksSynchronized)
             {
+                // The ticket and request task actions may have run in the middleware and moved the ticket, its request
+                // tasks and approvals, or added approvals.
+                await TakeOverStoredStatesOfActTicket();
                 await UpdateRequestTasksAndTicket(promotionComment);
             }
 
@@ -260,6 +286,54 @@ namespace FWO.Services.Workflow
                 return;
             }
             TicketList.Add(ActTicket);
+        }
+
+        /// <summary>
+        /// Takes over the stored workflow state of the active ticket: the state of the ticket and of its request tasks, and the
+        /// approvals and implementation tasks of these request tasks, including those added in the meantime.
+        /// </summary>
+        /// <remarks>
+        /// State actions executed in the middleware work on their own copy of the ticket. Without this the following
+        /// synchronization of the request tasks would start from outdated states, move objects back that the actions have moved
+        /// on, and miss approvals the actions have added. Request tasks that are not stored are left as they are.
+        /// </remarks>
+        private async Task TakeOverStoredStatesOfActTicket()
+        {
+            if (dbAcc == null || ActTicket.Id <= 0)
+            {
+                return;
+            }
+            WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ActTicket.Id);
+            if (storedTicket == null)
+            {
+                Log.WriteWarning("Workflow State", $"Ticket {ActTicket.Id} could not be read again; its request tasks follow the states known before the state actions.");
+                return;
+            }
+
+            TakeOverStoredState(ActTicket, storedTicket);
+            ActTicket.CompletionDate = storedTicket.CompletionDate;
+            foreach (WfReqTask reqTask in ActTicket.Tasks)
+            {
+                WfReqTask? storedTask = storedTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
+                if (storedTask != null)
+                {
+                    TakeOverStoredState(reqTask, storedTask);
+                    reqTask.Start = storedTask.Start;
+                    reqTask.Stop = storedTask.Stop;
+                    reqTask.Approvals = [.. storedTask.Approvals];
+                    reqTask.ImplementationTasks = [.. storedTask.ImplementationTasks];
+                }
+            }
+            ResetImplTaskList();
+        }
+
+        private static void TakeOverStoredState(WfStatefulObject statefulObject, WfStatefulObject storedObject)
+        {
+            statefulObject.StateId = storedObject.StateId;
+            statefulObject.ResetStateChanged();
+            statefulObject.CurrentHandler = storedObject.CurrentHandler;
+            statefulObject.RecentHandler = storedObject.RecentHandler;
+            statefulObject.AssignedGroup = storedObject.AssignedGroup;
         }
 
         private async Task UpdateRequestTasksAndTicket(string? approvalComment)
@@ -380,6 +454,36 @@ namespace FWO.Services.Workflow
             }
 
             return ticketVisible || ticket.Tasks.Count > 0;
+        }
+
+        /// <summary>
+        /// Decides whether one of the request tasks of a ticket, or one of their implementation tasks or approvals,
+        /// stands in a state the given visibility groups grant access to. This is the rule the ticket list applies to a
+        /// ticket with request tasks, evaluated without narrowing the ticket.
+        /// </summary>
+        /// <param name="ticket">Fully loaded ticket.</param>
+        /// <param name="userVisibilityGroupIds">Workflow visibility groups of the user to check.</param>
+        /// <returns>True when at least one request task of the ticket is visible to the user.</returns>
+        public bool IsAnyTaskOfTicketVisible(WfTicket ticket, IReadOnlyCollection<int> userVisibilityGroupIds)
+        {
+            HashSet<int> exclusiveVisibilityGroupIds = GetWorkflowExclusiveVisibilityGroupIds();
+            return ticket.Tasks.Any(reqTask => IsTaskVisible(reqTask, userVisibilityGroupIds, exclusiveVisibilityGroupIds));
+        }
+
+        private bool IsTaskVisible(WfReqTask reqTask, IReadOnlyCollection<int> userVisibilityGroupIds, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
+            {
+                return false;
+            }
+
+            bool reqTaskVisible = reqTaskMatrix.CanAccessState(reqTask.StateId, userVisibilityGroupIds, exclusiveVisibilityGroupIds);
+            bool implTaskVisible = reqTask.ImplementationTasks.Any(implTask =>
+                stateMatrixDict.Matrices.TryGetValue(implTask.TaskType, out StateMatrix? implTaskMatrix)
+                && implTaskMatrix.CanAccessState(implTask.StateId, userVisibilityGroupIds, exclusiveVisibilityGroupIds));
+            bool approvalVisible = reqTask.Approvals.Any(approval =>
+                reqTaskMatrix.CanAccessState(approval.StateId, userVisibilityGroupIds, exclusiveVisibilityGroupIds));
+            return reqTaskVisible || implTaskVisible || approvalVisible;
         }
 
         /// <summary>

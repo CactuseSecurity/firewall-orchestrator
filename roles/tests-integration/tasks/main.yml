@@ -143,6 +143,14 @@
 - name: internal service listener testing
   import_tasks: test-internal-service-listeners.yml
 
+- name: ai mcp server testing
+  import_tasks: test-ai-mcp.yml
+  when: ai_server_on_host | bool
+
+- name: ai harness testing
+  import_tasks: test-ai-harness.yml
+  when: ai_server_on_host | bool
+
 - name: log permission testing
   import_tasks: test-log-permissions.yml
   when: "install_syslog | bool"
@@ -194,6 +202,11 @@
 # On the database host because that is the role whose migration files the guard protects.
 - name: Upgrade source version guard testing
   import_tasks: test-upgrade-source-version-guard.yml
+  when: "'databaseserver' in group_names"
+
+# On the database host because that is where the database role runs the upgrade scripts.
+- name: Database upgrade history testing
+  import_tasks: test-db-upgrade-history.yml
   when: "'databaseserver' in group_names"
 
 # On the API host because that is where roles/common runs this guard.

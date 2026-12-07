@@ -189,11 +189,6 @@ h5 {
     margin-left: 13px;
 }
 
-/* add margin 20px */
-.pad-10 {
-    padding: 10px;
-}
-
 .main {
     flex: 1;
 }
@@ -264,6 +259,21 @@ h5 {
     padding: 10px;
     width: 20px;
     height: 30px;
+}
+
+/* The AI chat panel (AiChatPanel.razor) lies over the page content and the right sidebars of the reports,
+    below the navigation bar (z-index 15) and the popups. */
+.sidebar-main.ai-chat-sidebar {
+    z-index: 14;
+}
+
+/* Content of the AI chat panel: a column of header, entries and input, see AiChatPanel.razor.css */
+.ai-chat-content {
+    display: flex;
+    flex-direction: column;
+    max-width: calc(100vw - 10px);
+    background-color: var(--bs-body-bg);
+    box-shadow: var(--bs-box-shadow);
 }
 
 .max {
@@ -415,8 +425,11 @@ thead {
     background-color: rgba(108, 117, 125, 0.18);
 }
 
-.fly-in-animation {
-    animation: fly-in 1s ease-out;
+/* only animate for users who did not ask the system to reduce motion */
+@media (prefers-reduced-motion: no-preference) {
+    .fly-in-animation {
+        animation: fly-in 1s ease-out;
+    }
 }
 
 @keyframes fly-in {
@@ -716,33 +729,33 @@ div.modal-content .sticky-header thead {
     cursor: pointer;
 }
 
-.approval-task-list {
+.task-list {
     overflow-x: auto;
 }
 
-.approval-task-list .approval-task-list-cell {
+.task-list .task-list-cell {
     white-space: nowrap;
     vertical-align: top;
 }
 
-.approval-task-list .approval-task-list-value {
+.task-list .task-list-value {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
 }
 
-.approval-task-list .approval-task-list-badge {
+.task-list .task-list-badge {
     margin-left: 0.75rem;
 }
 
 /* The compliance status fills the whole cell with its color. */
-.approval-task-list td.approval-task-list-compliance-cell {
+.task-list td.approval-task-list-compliance-cell {
     position: relative;
     padding: 0;
     text-align: center;
 }
 
-.approval-task-list .approval-task-list-compliance {
+.task-list .approval-task-list-compliance {
     position: absolute;
     inset: 0;
     display: flex;
@@ -753,7 +766,7 @@ div.modal-content .sticky-header thead {
     white-space: nowrap;
 }
 
-.approval-task-list .approval-compliance-none {
+.task-list .approval-compliance-none {
     display: inline-block;
     padding: 0.5rem;
 }
@@ -768,9 +781,75 @@ div.modal-content .sticky-header thead {
     white-space: nowrap;
 }
 
-.approval-task-list .approval-task-list-edit {
+.task-list .task-list-edit {
     display: block;
     width: 100%;
     color: inherit;
     text-decoration: underline dotted;
+}
+
+/* With all tasks shown, implementation tasks are set off below their request task. */
+.planning-task-list tr.planning-task-list-impl-row > td {
+    background-color: var(--bs-tertiary-bg);
+}
+
+.planning-task-list tr.planning-task-list-impl-row > td:first-child {
+    padding-left: 1.5rem;
+}
+
+/* Label editor of a connection side: the ANDed labels of a group as chips with a picker, the groups separated by "or". */
+.label-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.375rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    background-color: var(--bs-tertiary-bg);
+}
+
+.label-group-new {
+    border-style: dashed;
+    background-color: transparent;
+}
+
+.label-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-weight: normal;
+}
+
+.label-chip-remove {
+    padding: 0;
+    line-height: 1;
+    color: inherit;
+}
+
+.label-connector,
+.label-or-divider {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--bs-secondary-color);
+}
+
+.label-or-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.25rem 0;
+}
+
+.label-or-divider::before,
+.label-or-divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px dashed var(--bs-border-color);
+}
+
+.label-picker {
+    flex: 1 1 10rem;
+    min-width: 10rem;
 }

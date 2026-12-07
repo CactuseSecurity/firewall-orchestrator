@@ -65,6 +65,28 @@ namespace FWO.Test
             Assert.That(handler.EditTicketMode, Is.True);
         }
 
+        [TestCase(true, 3, TestName = "Bundles displayed as one")]
+        [TestCase(false, 4, TestName = "Bundles displayed as single tasks")]
+        public void DisplayTicketTable_CountsABundleAsOneTask(bool displayBundlesAsOne, int expectedCount)
+        {
+            WfReqTask first = new() { Id = 1, StateId = 2, TaskType = WfTaskType.access.ToString() };
+            WfReqTask second = new() { Id = 2, StateId = 2, TaskType = WfTaskType.access.ToString() };
+            // a bundled task in another state is displayed on its own
+            WfReqTask otherState = new() { Id = 3, StateId = 3, TaskType = WfTaskType.access.ToString() };
+            WfReqTask unbundled = new() { Id = 4, StateId = 2, TaskType = WfTaskType.access.ToString() };
+            foreach (WfReqTask task in new List<WfReqTask> { first, second, otherState })
+            {
+                task.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2-3");
+            }
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Requester);
+            userConfig.ReqConsiderBundling = true;
+            userConfig.ReqDisplayBundledTasksAsOne = displayBundlesAsOne;
+
+            int count = FWO.Ui.Services.TaskBundleHelper.CountDisplayedTasks([first, second, otherState, unbundled], userConfig);
+
+            Assert.That(count, Is.EqualTo(expectedCount));
+        }
+
         [Test]
         public void DisplayTicketTable_CanEditTicketInPhase_RespectsStateBounds()
         {

@@ -104,8 +104,8 @@ A pull request changing one of these paths also installs on Ubuntu 22.04:
 | `site.yml`, `ansible.cfg`, `scripts/*.yml` | playbooks and Ansible configuration |
 | `roles/*/tasks/`, `handlers/`, `templates/`, `defaults/`, `vars/`, `meta/` | everything Ansible evaluates in a role |
 | `inventory/` | variables and their templated defaults |
-| `requirements.txt`, `collections/` | the pinned Ansible and collection versions |
-| `callback_plugins/` | runs inside Ansible, on the installer's Python |
+| `requirements.txt`, `installer/collections/` | the pinned Ansible and collection versions |
+| `installer/callback_plugins/`, `installer/filter_plugins/` | run inside Ansible, on the installer's Python |
 | `scripts/*.sh` | the launcher and installer environment scripts |
 | `.github/workflows/test-install.yml`, `scripts/ci/install_plan.py` | this workflow and its plan |
 

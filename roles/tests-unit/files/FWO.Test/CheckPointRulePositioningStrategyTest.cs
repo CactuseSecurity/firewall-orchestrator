@@ -258,6 +258,30 @@ internal class CheckPointRulePositioningStrategyTest
     }
 
     [Test]
+    public async Task CalculateAsync_AppliesEffectiveZoneNameReplacementsBeforeRecipeSelection()
+    {
+        StrategyFixture fixture = new();
+        fixture.ZoneInput = new CreationRuleZoneInput(
+            kCriterionId,
+            [new PositioningZoneReference(1, "source-zone", "CUSTOMER-DC-INTERN", false, false, PositioningZoneKind.Persisted)],
+            [new PositioningZoneReference(2, "destination-zone", "services-DC-CLOUD", false, false, PositioningZoneKind.Persisted)],
+            ZoneCoverage.Complete,
+            ZoneCoverage.Complete);
+        RulePositioningContext context = ValidContext();
+        context.EffectiveSettings.CheckPointLayerGuardZoneNameReplacements = new Dictionary<string, string>
+        {
+            ["DC-INTERN"] = "DCI",
+            ["DC-CLOUD"] = "DCC",
+            ["SERVICES"] = "SVE"
+        };
+
+        RulePositioningResult result = await fixture.Strategy.CalculateAsync(context, CancellationToken.None);
+
+        Assert.That(result, Is.TypeOf<RulePositioningSuccess>());
+        Assert.That(fixture.Catalog.NormalizedSectionName, Is.EqualTo("[CUSTOMER-DCI] -> [SVE-DCC]"));
+    }
+
+    [Test]
     public async Task CalculateAsync_MapsReferencedZoneValueFailureToSafeConfigurationFailure()
     {
         StrategyFixture fixture = new();

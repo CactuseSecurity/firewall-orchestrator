@@ -14,6 +14,50 @@ namespace FWO.Data.Workflow
 
         public bool Editable { get; set; } = true;
 
+        /// <summary>
+        /// Requester to display: the requestor delivered with the ticket creation call ("name (id)", or whichever of
+        /// both is given), else the internal requester of the ticket.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string RequesterDisplayName
+        {
+            get
+            {
+                string requestorName = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorName);
+                string requestorId = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorId);
+                if (!string.IsNullOrWhiteSpace(requestorName) && !string.IsNullOrWhiteSpace(requestorId))
+                {
+                    return $"{requestorName} ({requestorId})";
+                }
+                if (!string.IsNullOrWhiteSpace(requestorName))
+                {
+                    return requestorName;
+                }
+                if (!string.IsNullOrWhiteSpace(requestorId))
+                {
+                    return requestorId;
+                }
+                return Requester?.Name ?? "";
+            }
+        }
+
+        /// <summary>
+        /// Gets an additional-information value of the ticket, or else the first non-empty value of its request tasks.
+        /// </summary>
+        /// <param name="key">The additional-information key to read.</param>
+        /// <returns>The value found, or an empty string.</returns>
+        public string GetTicketOrTaskAdditionalInfoValue(string key)
+        {
+            string value = GetAdditionalInfoValue(key);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+            return Tasks
+                .Select(task => task.GetAddInfoValue(key))
+                .FirstOrDefault(taskValue => !string.IsNullOrWhiteSpace(taskValue)) ?? "";
+        }
+
 
         public WfTicket()
         { }

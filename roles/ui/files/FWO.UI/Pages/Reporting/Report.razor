@@ -237,8 +237,8 @@
                                                  DetailedView="currentReport.ReportData.WorkflowFilter.DetailedView"
                                                  ShowFullTicket="currentReport.ReportData.WorkflowFilter.ShowFullTicket"
                                                  TaskTypes="currentReport.ReportData.WorkflowFilter.TaskTypes"
-                                                 TimeRangeStart="ticketTimeStart"
-                                                 TimeRangeEnd="ticketTimeEnd" />
+                                                 TimeRangeStart="@ticketTimeStart"
+                                                 TimeRangeEnd="@ticketTimeEnd" />
                                 break;
 
                             default:
@@ -274,7 +274,8 @@
 @* ==== POPUPS ==== *@
 <ReportSelectTime @bind-Display="ShowSelectTimeDialog" SelectedReportType="actReportFilters.ReportType" @bind-ActTimeFilter="actReportFilters.TimeFilter"
                   @bind-SavedTimeFilter="actReportFilters.SavedTimeFilter" DisplayTime="actReportFilters.SetDisplayedTimeSelection" />
-<ReportCreateTicket @bind-Display="ShowCreateTicketDialog" SelectedRules="selectedItemsRuleReportTable" />
+<ReportCreateTicket @bind-Display="ShowCreateTicketDialog" SelectedRules="selectedItemsRuleReportTable"
+                    Managements="@(currentReport?.ReportData.ManagementData ?? [])" />
 
 
 @code

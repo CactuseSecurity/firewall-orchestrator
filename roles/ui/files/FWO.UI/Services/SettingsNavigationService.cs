@@ -85,6 +85,7 @@ namespace FWO.Ui.Services
         private static readonly List<SettingsNavEntry> kModellingEntries =
         [
             new("modelling_general_settings", "settings/modelling", Icons.Modelling, kAdminAuditor),
+            new("labels", "settings/labels", Icons.Role, kAdminAuditor),
             new("notifications", "settings/modellingnotifications", Icons.Email, kAdminAuditor),
             new("logging", "settings/logging", Icons.Import, kAdminAuditor)
         ];
@@ -111,6 +112,7 @@ namespace FWO.Ui.Services
         [
             new("standards", "settings/defaults", Icons.Settings, kAdminAuditor),
             new("email_settings", "settings/email", Icons.Email, kAdminAuditor),
+            new("ai_settings", "settings/ai", Icons.AiCheck, kAdminAuditor),
             new("importer_settings", "settings/importer", Icons.Import, kAdminAuditor),
             new("change_trigger", "settings/changetrigger", Icons.Check, kAdminAuditor),
             new("notifications", "settings/notifications", Icons.Email, kAdminAuditor),

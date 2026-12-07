@@ -185,7 +185,7 @@ namespace FWO.Test
             Type? configFileDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic);
             object configData = Activator.CreateInstance(configFileDataType ?? throw new MissingMemberException(configFileType.FullName, "ConfigFileData"))
                 ?? throw new InvalidOperationException("Could not create config file data.");
-            configFileDataType.GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            configFileDataType.GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
                 .SetValue(configData, apiServerUri);
             configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!
                 .SetValue(null, configData);

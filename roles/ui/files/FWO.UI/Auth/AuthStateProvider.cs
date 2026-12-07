@@ -41,6 +41,12 @@ namespace FWO.Ui.Auth
 
         private ClaimsPrincipal user = new(new ClaimsIdentity());
 
+        /// <summary>Dn of the user whose groups were loaded in this session, null if none were loaded.</summary>
+        private string? ownGroupsDn;
+
+        /// <summary>The groups of the user loaded in this session.</summary>
+        private List<string> ownGroups = [];
+
         /// <summary>
         /// Address of the browser of this session for log messages.
         /// </summary>
@@ -225,6 +231,9 @@ namespace FWO.Ui.Auth
         /// </summary>
         private async Task ResetAuthenticationState(string navigationUri, bool forceNavigation)
         {
+            // the groups are loaded again at the next login
+            ownGroupsDn = null;
+            ownGroups = [];
             try
             {
                 if (executionModeStorage != null)
@@ -325,6 +334,7 @@ namespace FWO.Ui.Auth
             userConfig.User.Ownerships = await GetAssignedOwners(jwtString);
             userConfig.User.RecertOwnerships = await GetRecertifiableOwners(jwtString);
             userConfig.User.WorkflowVisibilityGroupIds = await GetWorkflowVisibilityGroupIds(jwtString);
+            userConfig.User.Groups = await GetOwnGroupsOfSession(middlewareClient, userConfig);
 
             Log.WriteDebug("Auth Claims", $"Parsed allowed roles: [{string.Join(", ", userConfig.User.Roles)}]");
             Log.WriteDebug("Auth Claims", $"Parsed editable owners: [{string.Join(", ", userConfig.User.Ownerships)}]");
@@ -506,6 +516,56 @@ namespace FWO.Ui.Auth
         private static async Task<List<int>> GetWorkflowVisibilityGroupIds(string jwtString)
         {
             return await GetIntClaimList(jwtString, "x-hasura-workflow-visibility-groups");
+        }
+
+        /// <summary>
+        /// Returns the groups of the user, loaded once per login: the token is applied again on each refresh, but the group
+        /// lookup in the ldaps is expensive and rate limited. If the groups could not be loaded, they are empty until the next
+        /// apply of the token tries again; then only tasks assigned to the user personally count as assigned.
+        /// </summary>
+        /// <param name="middlewareClient">Middleware client holding the token of the user.</param>
+        /// <param name="userConfig">Configuration of the user.</param>
+        private async Task<List<string>> GetOwnGroupsOfSession(MiddlewareClient middlewareClient, UserConfig userConfig)
+        {
+            if (ownGroupsDn != null && DistName.DnEquals(ownGroupsDn, userConfig.User.Dn))
+            {
+                return [.. ownGroups];
+            }
+            List<string>? groups = await GetOwnGroups(middlewareClient, userConfig);
+            if (groups == null)
+            {
+                return [];
+            }
+            ownGroupsDn = userConfig.User.Dn;
+            ownGroups = groups;
+            return [.. groups];
+        }
+
+        /// <summary>
+        /// Loads the groups of the user, which are not part of the token as they would make it too long. They decide on the
+        /// workflow tasks assigned to a group of the user, so they are only loaded for workflow users.
+        /// </summary>
+        /// <returns>The groups, or null if they could not be loaded.</returns>
+        private static async Task<List<string>?> GetOwnGroups(MiddlewareClient middlewareClient, UserConfig userConfig)
+        {
+            if (!userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer))
+            {
+                return [];
+            }
+            try
+            {
+                RestResponse<List<string>> response = await middlewareClient.GetOwnGroupMemberships();
+                if (response.IsSuccessful && response.Data != null)
+                {
+                    return response.Data;
+                }
+                Log.WriteWarning("Auth", $"Could not load the groups of the user: {response.StatusCode} {response.ErrorMessage}");
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError("Auth", "Could not load the groups of the user.", exception);
+            }
+            return null;
         }
 
         private static async Task<List<string>> GetClaimList(string jwtString, string claimType)

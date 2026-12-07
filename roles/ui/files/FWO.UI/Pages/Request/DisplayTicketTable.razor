@@ -10,6 +10,12 @@
     <button type="button" class="btn btn-success m-2" @onclick="AddTicket">@(DisplayService.DisplayButton(userConfig, "add_new_request", Icons.Add))</button>
 }
 
+@if (TicketsLoading)
+{
+    <div class="m-2"><Loading/></div>
+}
+else
+{
 <div class="m-2 vheight75">
     <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="Tickets ?? WfHandler.TicketList" PageSize="0" ColumnReorder="true">
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("actions"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
@@ -89,6 +95,7 @@
         }
     </Table>
 </div>
+}
 
 <DisplayTicket Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" OpenApprovalTaskDetails="openApprovalTaskDetails"
     StartPhase="StartPhase" StartImplPhase="StartImplPhase"/>
@@ -126,6 +133,12 @@
     /// <summary>The tickets to display, e.g. those of a selected owner; the ticket list of the workflow handler if not given.</summary>
     [Parameter]
     public List<WfTicket>? Tickets { get; set; }
+
+    /// <summary>
+    /// True while the page loads the tickets: a spinner is shown instead of the table, adding a ticket is already possible.
+    /// </summary>
+    [Parameter]
+    public bool TicketsLoading { get; set; } = false;
 
 
     /// <summary>

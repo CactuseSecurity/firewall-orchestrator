@@ -17,7 +17,11 @@
     <ImplOptSelection Views="views" View="view" SelectView="SelectView" Filter="filter" FilterChanged="Select"
         Owners="Owners" WfHandler="wfHandler" />
 
-    @if(DisplayTickets)
+    @if (TicketsLoading)
+    {
+        <div class="m-2"><Loading/></div>
+    }
+    else if(DisplayTickets)
     {
         <DisplayTicketTable Phase="WorkflowPhases.review" States="states" WfHandler="wfHandler" Tickets="wfHandler.GetSelectedTickets()"
             ResetParent="ResetAndSelect" StartImplPhase="StartReviewTask"/>
@@ -56,6 +60,7 @@ else
     private readonly WfStateDict states = new ();
     private List<FwoOwner> Owners = new();
     private bool InitComplete = false;
+    private bool TicketsLoading = false;
     private bool WorkInProgress = false;
 
     private IReadOnlyList<ImplTaskPageView> views = [ImplTaskPageView.Tickets];
@@ -75,29 +80,46 @@ else
     {
         try
         {
-            await states.Init(apiConnection);
-
             if(userConfig.ReqOwnerBased)
             {
                 Owners = await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi);
             }
             wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.review, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient));
-            await Reset();
+            if (!await InitHandler(false))
+            {
+                return;
+            }
+            states.Init(wfHandler.States);
             // the promotion mode of the phase is known after the initialization
             views = ImplTaskViewOptions.OfferedViews(userConfig, wfHandler);
             view = views[0];
-            await HandleTicketId();
+            if (await HandleTicketId())
+            {
+                return;
+            }
             wfHandler.SetContinueEnv(ObjAction.review);
-            await Select();
+
+            // the page is displayed before the tickets, which may take a while to load; the task tables follow with
+            // them, as they look at the ticket of a direct link when they are created
+            TicketsLoading = true;
             InitComplete = true;
+            StateHasChanged();
+            await wfHandler.LoadTicketList();
+            await Select();
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
         }
+        finally
+        {
+            TicketsLoading = false;
+        }
     }
 
-    private async Task HandleTicketId()
+    /// <summary>Opens the ticket of a direct link, or navigates to the phase it is in.</summary>
+    /// <returns>True if the page navigates to another phase.</returns>
+    private async Task<bool> HandleTicketId()
     {
         if(long.TryParse(TicketId, out long ticketId))
         {
@@ -105,12 +127,14 @@ else
             if(newPhase != "")
             {
                 NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{TicketId}");
+                return true;
             }
             else
             {
                 await OpenLinkedTicketInReviewView();
             }
         }
+        return false;
     }
 
     /// <summary>
@@ -161,16 +185,25 @@ else
         await Select();
     }
 
+    /// <summary>Reloads the workflow data and the tickets.</summary>
     private async Task Reset()
+    {
+        await InitHandler(true);
+    }
+
+    /// <summary>Initializes the workflow handler, with or without the tickets.</summary>
+    /// <returns>True if the initialization succeeded.</returns>
+    private async Task<bool> InitHandler(bool fetchTickets)
     {
         try
         {
             wfHandler.ReadOnlyMode = !userConfig.CanUseAnyRole(Roles.Reviewer, Roles.Admin);
-            await wfHandler.Init(true, userConfig.ReqOwnerBased ? Owners.ConvertAll(x => x.Id) : null, false, true);
+            return await wfHandler.Init(fetchTickets, userConfig.ReqOwnerBased ? Owners.ConvertAll(x => x.Id) : null, false, true);
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("init_environment"), "", true);
+            return false;
         }
     }
     

@@ -54,6 +54,10 @@ namespace FWO.Test
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
+                if (query == FWO.Api.Client.Queries.RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+                {
+                    return StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<T>(this);
+                }
                 Queries.Add(query);
                 Variables.Add(variables);
                 if (query == RequestQueries.getStates)

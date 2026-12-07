@@ -67,6 +67,14 @@ namespace FWO.Services.Workflow
         public int? ChangerId { get; set; }
 
         public bool InitDone = false;
+
+        /// <summary>The workflow states, loaded by the initialization.</summary>
+        public List<WfState> States { get; private set; } = [];
+
+        private bool ticketListAllStates = false;
+        private bool ticketListFullTickets = false;
+        /// <summary>Counts the ticket list loads, so that a load overtaken by a later one does not overwrite its result.</summary>
+        private int ticketListLoadCount = 0;
         private Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
         public UserConfig userConfig;
         public System.Security.Claims.ClaimsPrincipal? AuthUser;
@@ -142,19 +150,7 @@ namespace FWO.Services.Workflow
                 {
                     Log.WriteDebug("Init start:  ", $"{DateTime.Now:hh:mm:ss,fff}");
                     InitOngoing = true;
-                    if (usedInMwServer)
-                    {
-                        await apiConnection.RunWithRole(Roles.MiddlewareServer, async () => await LoadInitialData(apiConnection, fetchData, ownerIds, allStates, fullTickets));
-                    }
-                    else if (AuthUser != null)
-                    {
-                        await apiConnection.RunWithBestRole(AuthUser, [Roles.Admin, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer, Roles.Modeller, Roles.Auditor],
-                            async () => await LoadInitialData(apiConnection, fetchData, ownerIds, allStates, fullTickets));
-                    }
-                    else
-                    {
-                        throw new AuthenticationException("No AuthUser set");
-                    }
+                    await RunWithWorkflowRole(apiConnection, async () => await LoadInitialData(apiConnection, fetchData, ownerIds, allStates, fullTickets));
                     Log.WriteDebug("Init stop:   ", $"{DateTime.Now:hh:mm:ss,fff}");
                     InitDone = true;
                     return true;
@@ -184,6 +180,7 @@ namespace FWO.Services.Workflow
                         await apiConnection.RunWithRole(Roles.MiddlewareServer, async () =>
                         {
                             List<WfState> states = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
+                            States = states;
                             ActionHandler = new(apiConnection, this, UserGroups, usedInMwServer, RequestedRulePolicyChecker, WorkflowRecipientResolver);
                             await ActionHandler.Init(states);
                             dbAcc = new WfDbAccess(DisplayMessageInUi, userConfig, apiConnection, ActionHandler, true, Phase, false) { ChangerId = ChangerId };
@@ -211,9 +208,103 @@ namespace FWO.Services.Workflow
             return false;
         }
 
+        /// <summary>
+        /// Loads the ticket list with the owners and options of the last <see cref="Init"/>. Pages initialize without the
+        /// tickets and load them with this afterwards, so that they are displayed before the ticket list arrives. Tickets
+        /// opened or added in the meantime are kept, see <see cref="KeepTicketsInUse"/>.
+        /// </summary>
+        /// <returns>True if the ticket list was loaded, false if it failed or a reload overtook it.</returns>
+        public async Task<bool> LoadTicketList()
+        {
+            if (!InitDone || InitOngoing || apiConnection == null)
+            {
+                return false;
+            }
+            try
+            {
+                int loadCount = ++ticketListLoadCount;
+                // a copy, as tickets added while loading go into the list itself (see AddTicket)
+                List<WfTicket> ticketsBeforeLoad = [.. TicketList];
+                List<WfTicket> tickets = [];
+                await RunWithWorkflowRole(apiConnection, async () => tickets = await FetchTicketList(ticketListAllStates, ticketListFullTickets));
+                if (loadCount != ticketListLoadCount)
+                {
+                    return false;
+                }
+                TicketList = KeepTicketsInUse(tickets,
+                    [.. TicketList.Where(ticket => !ticketsBeforeLoad.Any(ticketBefore => ReferenceEquals(ticketBefore, ticket)))]);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Puts the tickets the user worked with while the list was loading into the loaded list: the active ticket, e.g. of
+        /// a direct ticket link, replaces its loaded copy, as a reload of a single ticket does, and tickets added to the list
+        /// in the meantime stay in it.
+        /// </summary>
+        /// <param name="loadedTickets">The loaded ticket list.</param>
+        /// <param name="addedTickets">The tickets added to the list while it was loading.</param>
+        private List<WfTicket> KeepTicketsInUse(List<WfTicket> loadedTickets, List<WfTicket> addedTickets)
+        {
+            int activeIndex = loadedTickets.FindIndex(ticket => ticket.Id == ActTicket.Id);
+            if (ActTicket.Id > 0 && activeIndex >= 0)
+            {
+                loadedTickets[activeIndex] = ActTicket;
+            }
+            foreach (WfTicket addedTicket in addedTickets)
+            {
+                int index = loadedTickets.FindIndex(ticket => ticket.Id == addedTicket.Id);
+                if (index >= 0)
+                {
+                    loadedTickets[index] = addedTicket;
+                }
+                else
+                {
+                    loadedTickets.Add(addedTicket);
+                }
+            }
+            return loadedTickets;
+        }
+
+        /// <summary>
+        /// Runs a database access with the middleware server role in the middleware, otherwise with the best workflow role of the user.
+        /// </summary>
+        private async Task RunWithWorkflowRole(ApiConnection activeApiConnection, Func<Task> action)
+        {
+            if (usedInMwServer)
+            {
+                await activeApiConnection.RunWithRole(Roles.MiddlewareServer, action);
+            }
+            else if (AuthUser != null)
+            {
+                await activeApiConnection.RunWithBestRole(AuthUser, [Roles.Admin, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer, Roles.Modeller, Roles.Auditor],
+                    action);
+            }
+            else
+            {
+                throw new AuthenticationException("No AuthUser set");
+            }
+        }
+
+        private async Task FetchAndSetTicketList()
+        {
+            int loadCount = ++ticketListLoadCount;
+            List<WfTicket> tickets = await FetchTicketList(ticketListAllStates, ticketListFullTickets);
+            if (loadCount == ticketListLoadCount)
+            {
+                TicketList = tickets;
+            }
+        }
+
         private async Task LoadInitialData(ApiConnection activeApiConnection, bool fetchData, List<int>? ownerIds, bool allStates, bool fullTickets)
         {
             List<WfState> states = await activeApiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
+            States = states;
             ActionHandler = new(activeApiConnection, this, UserGroups, usedInMwServer, RequestedRulePolicyChecker, WorkflowRecipientResolver);
             await ActionHandler.Init(states);
             // Init() also runs this path in the middleware server, so the UI context has to follow
@@ -230,9 +321,11 @@ namespace FWO.Services.Workflow
             await stateMatrixDict.Init(Phase, activeApiConnection, states);
             MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];
             await LoadOwnerScope(activeApiConnection, ownerIds);
+            ticketListAllStates = allStates;
+            ticketListFullTickets = fullTickets;
             if (fetchData)
             {
-                TicketList = await FetchTicketList(ownerIds, allStates, fullTickets);
+                await FetchAndSetTicketList();
             }
             ReloadTasks = !fullTickets;
             PrioList = System.Text.Json.JsonSerializer.Deserialize<List<WfPriority>>(userConfig.ReqPriorities) ?? throw new JsonException("Config data could not be parsed.");

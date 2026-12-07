@@ -19,12 +19,42 @@ namespace FWO.Services.Workflow
                 : RequestQueries.getStateMatrixConfigurationByName;
 
             List<WorkflowConfiguration> configurations = await apiConnection.SendQueryAsync<List<WorkflowConfiguration>>(query, variables);
+            return BuildSnapshot(GetSingleConfiguration(configurations, configurationName == null ? "active" : $"named '{configurationName}'"));
+        }
+
+        /// <summary>
+        /// Loads the active workflow configuration of all task types with one query. Each task type gets the same snapshot
+        /// as <see cref="Load"/> would build for it, a task type without phases one with inactive phases.
+        /// </summary>
+        public static async Task<Dictionary<WfTaskType, StateMatrixConfigurationSnapshot>> LoadActiveForAllTaskTypes(ApiConnection apiConnection)
+        {
+            List<WorkflowConfiguration> configurations = await apiConnection.SendQueryAsync<List<WorkflowConfiguration>>(
+                RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes);
+            WorkflowConfiguration configuration = GetSingleConfiguration(configurations, "active");
+            Dictionary<WfTaskType, StateMatrixConfigurationSnapshot> snapshots = [];
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
+            {
+                string taskTypeName = taskType.ToString();
+                WorkflowConfiguration taskTypeConfiguration = new()
+                {
+                    Id = configuration.Id,
+                    Name = configuration.Name,
+                    Description = configuration.Description,
+                    IsActive = configuration.IsActive,
+                    Phases = [.. configuration.Phases.Where(phase => phase.TaskType == taskTypeName)]
+                };
+                snapshots.Add(taskType, BuildSnapshot(taskTypeConfiguration));
+            }
+            return snapshots;
+        }
+
+        private static WorkflowConfiguration GetSingleConfiguration(List<WorkflowConfiguration> configurations, string selector)
+        {
             if (configurations.Count != 1)
             {
-                string selector = configurationName == null ? "active" : $"named '{configurationName}'";
                 throw new InvalidOperationException($"Expected exactly one {selector} workflow configuration, found {configurations.Count}.");
             }
-            return BuildSnapshot(configurations[0]);
+            return configurations[0];
         }
 
         /// <summary>

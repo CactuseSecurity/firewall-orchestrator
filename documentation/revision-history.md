@@ -1,5 +1,12 @@
 # Firewall Orchestrator Revision History
 
+## 10.1.1 - 07.12.2026
+- flow integration: new setting "Time object bounds" (`time_object_bounds` in `reqFlowIntegration`) for firewalls that do not support a start time; `start_and_end` (default) keeps the behaviour, `end_only` defines flow time objects by their end date only
+  - the start date is neither asked for in the request and approval dialogs nor taken over into the Flow DB; picking a time object takes over only its end date
+  - existing time objects with a start date stay valid and selectable; only their end date applies, so the restriction is effective from the implementation on, and the flow creation stores a new end-only time object for it
+  - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
+  - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
+
 ## 10.1.0 - 04.12.2026
 - new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
 - new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation

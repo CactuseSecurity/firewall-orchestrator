@@ -475,9 +475,7 @@
 
     private int GetBundledTaskCount()
     {
-        if (Phase == WorkflowPhases.request
-            || !userConfig.ReqDisplayBundledTasksAsOne
-            || !userConfig.ReqConsiderBundling)
+        if (!TaskBundleHelper.DisplaysBundlesAsOne(Phase, WfHandler, userConfig))
         {
             return 0;
         }

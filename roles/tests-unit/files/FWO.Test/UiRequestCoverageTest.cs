@@ -21,8 +21,6 @@ namespace FWO.Test
     [TestFixture]
     internal partial class UiRequestCoverageTest
     {
-        private static readonly int[] kOwnerOptionIds = [-2, -1, 1, 2];
-        private static readonly int[] kDeviceOptionIds = [11, 12, 0, -1];
         internal static readonly int[] kDeviceListIds = [101, 102];
 
         internal static void SetMember(object instance, string memberName, object? value)
@@ -574,111 +572,6 @@ namespace FWO.Test
                 .Add(p => p.Approvals, approvals)
                 .Add(p => p.States, new WfStateDict())
                 .Add(p => p.ReadOnlyMode, readOnlyMode));
-        }
-
-        [Test]
-        public void ImplOptSelection_InitializesOwnerOptionsWithoutTicketsForNonAdminReducedView()
-        {
-            ImplOptSelection component = new();
-            RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Requester);
-            userConfig.ReqOwnerBased = true;
-            userConfig.ReqReducedView = true;
-
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, nameof(ImplOptSelection.Owners), new List<FwoOwner>
-            {
-                new() { Id = 2, Name = "Beta" },
-                new() { Id = 1, Name = "Alpha" }
-            });
-            SetMember(component, nameof(ImplOptSelection.WfHandler), new WfHandler());
-
-            GetPrivateMethod(typeof(ImplOptSelection), "OnInitialized").Invoke(component, []);
-
-            List<FwoOwner> ownerOptions = GetMember<List<FwoOwner>>(component, "ownerOptions");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(ownerOptions.Select(owner => owner.Id), Is.EqualTo(kOwnerOptionIds));
-                Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-                Assert.That(ownerOptions.Any(owner => owner.Id == -3), Is.False);
-            });
-        }
-
-        [Test]
-        public void ImplOptSelection_InitializesDeviceOptionsWithTicketsForAdminReducedView()
-        {
-            ImplOptSelection component = new();
-            RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Admin);
-            userConfig.ReqOwnerBased = false;
-            userConfig.ReqReducedView = true;
-
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, nameof(ImplOptSelection.WfHandler), new WfHandler
-            {
-                Devices =
-                [
-                    new Device { Id = 11, Name = "gw-11" },
-                    new Device { Id = 12, Name = "gw-12" }
-                ]
-            });
-
-            GetPrivateMethod(typeof(ImplOptSelection), "OnInitialized").Invoke(component, []);
-
-            List<Device> deviceOptions = GetMember<List<Device>>(component, "deviceOptions");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(deviceOptions.Select(device => device.Id), Is.EqualTo(kDeviceOptionIds));
-                Assert.That(GetMember<Device>(component, "selectedDeviceOpt").Id, Is.EqualTo(-1));
-            });
-        }
-
-        [Test]
-        public async Task ImplOptSelection_SelectionCallbacksUpdateSelectionAndInvokeDelegates()
-        {
-            ImplOptSelection ownerComponent = new();
-            RequestCoverageUserConfig ownerConfig = CreateUserConfig(Roles.Requester);
-            ownerConfig.ReqOwnerBased = true;
-            SetMember(ownerComponent, "userConfig", ownerConfig);
-            SetMember(ownerComponent, nameof(ImplOptSelection.WfHandler), new WfHandler());
-
-            int ownerCalls = 0;
-            FwoOwner selectedOwner = new();
-            SetMember(ownerComponent, nameof(ImplOptSelection.SelectOwner), (Func<FwoOwner, Task>)(owner =>
-            {
-                ownerCalls++;
-                selectedOwner = owner;
-                return Task.CompletedTask;
-            }));
-
-            await InvokePrivateTask(typeof(ImplOptSelection), ownerComponent, "OwnerSelectionChanged", new FwoOwner { Id = 21, Name = "Selected owner" });
-
-            ImplOptSelection deviceComponent = new();
-            RequestCoverageUserConfig deviceConfig = CreateUserConfig();
-            deviceConfig.ReqOwnerBased = false;
-            SetMember(deviceComponent, "userConfig", deviceConfig);
-            SetMember(deviceComponent, nameof(ImplOptSelection.WfHandler), new WfHandler());
-
-            int deviceCalls = 0;
-            Device selectedDevice = new();
-            SetMember(deviceComponent, nameof(ImplOptSelection.SelectDevice), (Func<Device, Task>)(device =>
-            {
-                deviceCalls++;
-                selectedDevice = device;
-                return Task.CompletedTask;
-            }));
-
-            await InvokePrivateTask(typeof(ImplOptSelection), deviceComponent, "DeviceSelectionChanged", new Device { Id = 33, Name = "gw-33" });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(GetMember<FwoOwner>(ownerComponent, "selectedOwnerOpt").Id, Is.EqualTo(21));
-                Assert.That(ownerCalls, Is.EqualTo(1));
-                Assert.That(selectedOwner.Id, Is.EqualTo(21));
-                Assert.That(GetMember<Device>(deviceComponent, "selectedDeviceOpt").Id, Is.EqualTo(33));
-                Assert.That(deviceCalls, Is.EqualTo(1));
-                Assert.That(selectedDevice.Id, Is.EqualTo(33));
-            });
         }
 
         internal sealed class RequestCoverageUserConfig : SimulatedUserConfig

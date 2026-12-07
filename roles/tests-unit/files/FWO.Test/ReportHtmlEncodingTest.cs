@@ -46,6 +46,33 @@ namespace FWO.Test
         }
 
         [Test]
+        public void TicketReport_ShowsAndEncodesTheRequestorDeliveredWithCreateTicket()
+        {
+            ReportTickets report = new(new DynGraphqlQuery(""), new SimulatedUserConfig(), ReportType.TicketReport, new WorkflowFilter());
+            report.ReportData.WorkflowFilter = new WorkflowFilter();
+            report.ReportData.Tickets.Add(new WfTicket
+            {
+                Id = 1,
+                Title = "ticket",
+                StateId = 1,
+                Requester = new UiUser { Name = "api-user" },
+                AdditionalInfo = JsonSerializer.Serialize(new Dictionary<string, string> { [AdditionalInfoKeys.RequestorName] = kPayload })
+            });
+
+            string html = report.ExportToHtml();
+            string csv = report.ExportToCsv();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(html, Does.Not.Contain("<b>x</b>"));
+                Assert.That(html, Does.Contain($"<td>{kEncodedPayload}</td>"));
+                Assert.That(html, Does.Not.Contain("api-user"));
+                Assert.That(csv, Does.Contain("<b>x</b>"));
+                Assert.That(csv, Does.Not.Contain("api-user"));
+            });
+        }
+
+        [Test]
         public void StatisticsReport_EncodesDeviceName()
         {
             ReportStatistics report = new(new DynGraphqlQuery(""), new SimulatedUserConfig(), ReportType.Statistics);

@@ -466,6 +466,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ReplaceWorkflowPlaceholdersUsesTheRequestorDeliveredWithCreateTicket()
+        {
+            WfTicket ticket = new()
+            {
+                Requester = new() { Name = "api-user" },
+                AdditionalInfo = "{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}"
+            };
+
+            string text = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(Placeholder.REQUESTER, ticket, null);
+
+            Assert.That(text, Is.EqualTo("Jane Doe (jd42)"));
+        }
+
+        [Test]
         public void ReplaceWorkflowPlaceholdersUsesRequesterDnWhenRequesterNameIsMissing()
         {
             WfTicket ticket = new()

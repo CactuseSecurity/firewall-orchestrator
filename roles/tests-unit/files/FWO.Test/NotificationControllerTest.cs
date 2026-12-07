@@ -8,6 +8,7 @@ using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Controllers;
+using FWO.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,28 @@ internal class NotificationControllerTest
     {
         Assert.That(GetRoles(nameof(NotificationController.SendInterfaceDecommission)),
             Is.EqualTo($"{Roles.Admin}, {Roles.Modeller}"));
+    }
+
+    [TestCase("{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}", "Jane Doe (jd42)")]
+    [TestCase(null, "api-user")]
+    public void InterfaceRequestPlaceholders_PreferTheRequestorDeliveredWithCreateTicket(string? additionalInfo, string expectedRequester)
+    {
+        NotificationController controller = new(new ControllerApiConnection(), new SimulatedGlobalConfig());
+        MethodInfo buildValues = typeof(NotificationController).GetMethod("BuildInterfaceRequestPlaceholderValues", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("BuildInterfaceRequestPlaceholderValues method not found.");
+        WfTicket ticket = new() { Requester = new UiUser { Name = "api-user" }, AdditionalInfo = additionalInfo };
+        WfReqTask requestTask = new() { Title = "Interface" };
+        FwoOwner owner = new() { Name = "Owner A", ExtAppId = "APP-42" };
+
+        NotificationPlaceholderResolver.NotificationPlaceholderValues values = (NotificationPlaceholderResolver.NotificationPlaceholderValues)
+            (buildValues.Invoke(controller, [new ModellingConnection { Id = 10 }, ticket, requestTask, owner, null, null])
+                ?? throw new InvalidOperationException("BuildInterfaceRequestPlaceholderValues returned null."));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(values.RequesterName, Is.EqualTo(expectedRequester));
+            Assert.That(values.UserName, Is.EqualTo("api-user"));
+        });
     }
 
     [Test]
@@ -451,6 +474,232 @@ internal class NotificationControllerTest
         Assert.That(result, Is.EqualTo(NotificationDeliveryResult.Failed));
     }
 
+    [Test]
+    public async Task SendInterfaceRequest_ReturnsServerErrorWhenLoadingFails()
+    {
+        NotificationController controller = CreateController(new ThrowingApiConnection(), new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceRequest(
+            new InterfaceRequestNotificationParameters { ConnectionId = 10 });
+
+        Assert.That(result.Result, Is.TypeOf<ObjectResult>());
+        Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+    }
+
+    [Test]
+    public async Task SendInterfaceDecommission_ReturnsServerErrorWhenLoadingFails()
+    {
+        NotificationController controller = CreateController(new ThrowingApiConnection(), new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceDecommission(
+            new InterfaceDecommissionNotificationParameters { ConnectionId = 10, Reason = "reason" });
+
+        Assert.That(result.Result, Is.TypeOf<ObjectResult>());
+        Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+    }
+
+    [Test]
+    public async Task SendInterfaceRequest_ForbidsWhenTheLoadedTicketHasAnotherRequester()
+    {
+        ControllerApiConnection apiConnection = new()
+        {
+            Connection = RequestedConnection(),
+            RequesterIdTicket = new WfTicket { Requester = new UiUser { DbId = 4 } },
+            Ticket = new WfTicket { Requester = new UiUser { DbId = 5 } }
+        };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig(), Roles.Modeller, userId: "4");
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceRequest(
+            new InterfaceRequestNotificationParameters { ConnectionId = 10 });
+
+        Assert.That(result.Result, Is.TypeOf<ForbidResult>());
+    }
+
+    [Test]
+    public async Task SendInterfaceRequest_ForbidsModellerOutsideScopeForAConnectionWithoutRequest()
+    {
+        ControllerApiConnection apiConnection = new()
+        {
+            Connection = new ModellingConnection { Id = 10, IsInterface = true, AppId = 8 }
+        };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig(), Roles.Modeller, "{ 7 }");
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceRequest(
+            new InterfaceRequestNotificationParameters { ConnectionId = 10 });
+
+        Assert.That(result.Result, Is.TypeOf<ForbidResult>());
+    }
+
+    [Test]
+    public async Task SendInterfaceRequest_SuppressesIncompleteRequestOfAnActiveOwner()
+    {
+        ControllerApiConnection apiConnection = new()
+        {
+            InsertedId = 9,
+            Logging = NotificationLoggingMode.SendAndLog,
+            Owner = new FwoOwner { Id = 8, Name = "Owner", Active = true },
+            Connection = RequestedConnection(),
+            Ticket = new WfTicket
+            {
+                RequesterDn = "cn=requester",
+                Tasks = [new WfReqTask { TaskType = WfTaskType.new_interface.ToString() }]
+            }
+        };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceRequest(
+            new InterfaceRequestNotificationParameters { ConnectionId = 10 });
+
+        Assert.That(GetResult(result), Is.EqualTo(NotificationDeliveryResult.Suppressed));
+        Assert.That(apiConnection.InsertCount, Is.EqualTo(1));
+        Assert.That(apiConnection.LastSentUpdateCount, Is.Zero);
+    }
+
+    [Test]
+    public async Task SendInterfaceDecommission_ForbidsCallerWithoutModellingRole()
+    {
+        ControllerApiConnection apiConnection = new() { Connection = DecommissionedConnection() };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig(), Roles.Requester);
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceDecommission(
+            new InterfaceDecommissionNotificationParameters { ConnectionId = 10, Reason = "reason" });
+
+        Assert.That(result.Result, Is.TypeOf<ForbidResult>());
+    }
+
+    [Test]
+    public async Task SendInterfaceDecommission_RejectsTheDecommissionedInterfaceAsItsOwnReplacement()
+    {
+        ControllerApiConnection apiConnection = new() { Connection = DecommissionedConnection() };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceDecommission(
+            new InterfaceDecommissionNotificationParameters { ConnectionId = 10, ReplacementConnectionId = 99, Reason = "reason" });
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+    }
+
+    [Test]
+    public async Task SendInterfaceDecommission_NotifiesUsingOwnersAboutAnEligibleReplacement()
+    {
+        ControllerApiConnection apiConnection = new()
+        {
+            InsertedId = 9,
+            Logging = NotificationLoggingMode.SendAndLog,
+            RecipientTo = EmailRecipientOption.None,
+            Connection = DecommissionedConnection(),
+            ReplacementConnection = new ModellingConnection
+            {
+                Id = 11,
+                Name = "New interface",
+                IsInterface = true,
+                IsPublished = true,
+                InterfacePermission = "Public",
+                App = new FwoOwner { Id = 8, ExtAppId = "APP-8" }
+            },
+            InterfaceUsers =
+            [
+                new ModellingConnection { Id = 12, AppId = 9, App = new FwoOwner { Id = 9, ExtAppId = "APP-9" }, Name = "Using connection" },
+                new ModellingConnection { Id = 13, AppId = 8, Name = "Own connection" }
+            ],
+            Owner = new FwoOwner { Id = 9, Name = "Using owner" }
+        };
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceDecommission(
+            new InterfaceDecommissionNotificationParameters { ConnectionId = 10, ReplacementConnectionId = 11, Reason = "reason" });
+
+        Assert.That(GetResult(result), Is.EqualTo(NotificationDeliveryResult.NoRecipients));
+        Assert.That(apiConnection.OwnerQueryCount, Is.EqualTo(1), "the owner of the decommissioned interface is not notified");
+    }
+
+    [TestCase(true, false, false, NotificationDeliveryResult.Delivered)]
+    [TestCase(false, false, true, NotificationDeliveryResult.NoRecipients)]
+    [TestCase(false, false, false, NotificationDeliveryResult.Suppressed)]
+    public void CombineDeliveryResults_ReturnsTheMostRelevantResult(bool delivered, bool failed, bool noRecipients,
+        NotificationDeliveryResult expected)
+    {
+        MethodInfo method = typeof(NotificationController).GetMethod(
+            "CombineDeliveryResults", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(typeof(NotificationController).FullName, "CombineDeliveryResults");
+        object?[] arguments = [delivered, failed, noRecipients];
+
+        NotificationDeliveryResult result = (NotificationDeliveryResult)method.Invoke(null, arguments)!;
+
+        Assert.That(result, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task SendNotifications_ReturnsSuppressedWithoutNotifications()
+    {
+        MethodInfo method = typeof(NotificationController).GetMethod(
+            "SendNotifications", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(typeof(NotificationController).FullName, "SendNotifications");
+        object?[] arguments = [null, new List<FwoNotification>(), new FwoOwner(), new NotificationPlaceholderResolver.NotificationPlaceholderValues()];
+
+        NotificationDeliveryResult result = await (Task<NotificationDeliveryResult>)method.Invoke(null, arguments)!;
+
+        Assert.That(result, Is.EqualTo(NotificationDeliveryResult.Suppressed));
+    }
+
+    [TestCase("cn=user", "cn=ticket", "cn=user")]
+    [TestCase("", "cn=ticket", "cn=ticket")]
+    [TestCase(null, null, "")]
+    public void CreateRequesterContext_PrefersTheDnOfTheRequesterUser(string? userDn, string? ticketDn, string expectedDn)
+    {
+        WfTicket ticket = new() { Requester = new UiUser { Name = "alice", Dn = userDn! }, RequesterDn = ticketDn };
+
+        UiUser? requester = InvokeCreateRequesterContext(ticket);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requester?.Name, Is.EqualTo("alice"));
+            Assert.That(requester?.Dn, Is.EqualTo(expectedDn));
+        });
+    }
+
+    [Test]
+    public void CreateRequesterContext_UsesTheTicketDnWithoutRequesterUser()
+    {
+        UiUser? requester = InvokeCreateRequesterContext(new WfTicket { RequesterDn = "cn=ticket" });
+        UiUser? missing = InvokeCreateRequesterContext(null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requester?.Dn, Is.EqualTo("cn=ticket"));
+            Assert.That(missing, Is.Null);
+        });
+    }
+
+    [Test]
+    public void InterfaceRequestPlaceholders_FallBackToConnectionValuesWithoutTicket()
+    {
+        NotificationController controller = new(new ControllerApiConnection(), new SimulatedGlobalConfig());
+        MethodInfo buildValues = typeof(NotificationController).GetMethod("BuildInterfaceRequestPlaceholderValues", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("BuildInterfaceRequestPlaceholderValues method not found.");
+        ModellingConnection connection = new() { Id = 10, Name = "Connection name", Reason = "Connection reason" };
+
+        NotificationPlaceholderResolver.NotificationPlaceholderValues values = (NotificationPlaceholderResolver.NotificationPlaceholderValues)
+            (buildValues.Invoke(controller, [connection, null, null, new FwoOwner { ExtAppId = "APP-42" }, null, null])
+                ?? throw new InvalidOperationException("BuildInterfaceRequestPlaceholderValues returned null."));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(values.InterfaceName, Is.EqualTo("Connection name"));
+            Assert.That(values.Reason, Is.EqualTo("Connection reason"));
+            Assert.That(values.RequesterName, Is.Empty);
+            Assert.That(values.RequestDate, Is.Empty);
+        });
+    }
+
+    private static UiUser? InvokeCreateRequesterContext(WfTicket? ticket)
+    {
+        MethodInfo method = typeof(NotificationController).GetMethod("CreateRequesterContext", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(typeof(NotificationController).FullName, "CreateRequesterContext");
+        object?[] arguments = [ticket];
+        return (UiUser?)method.Invoke(null, arguments);
+    }
+
     private static string? GetRoles(string methodName)
     {
         MethodInfo method = typeof(NotificationController).GetMethod(methodName)!;
@@ -462,13 +711,17 @@ internal class NotificationControllerTest
         return (NotificationDeliveryResult)((OkObjectResult)result.Result!).Value!;
     }
 
-    private static NotificationController CreateController(ControllerApiConnection apiConnection, GlobalConfig globalConfig,
-        string role = Roles.Admin, string? editableOwners = null)
+    private static NotificationController CreateController(ApiConnection apiConnection, GlobalConfig globalConfig,
+        string role = Roles.Admin, string? editableOwners = null, string? userId = null)
     {
         List<Claim> claims = [new Claim(ClaimTypes.Role, role)];
         if (editableOwners != null)
         {
             claims.Add(new Claim("x-hasura-editable-owners", editableOwners));
+        }
+        if (userId != null)
+        {
+            claims.Add(new Claim("x-hasura-user-id", userId));
         }
         return new NotificationController(apiConnection, globalConfig)
         {
@@ -533,6 +786,15 @@ internal class NotificationControllerTest
         };
     }
 
+    private sealed class ThrowingApiConnection : SimulatedApiConnection
+    {
+        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
+            string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            throw new InvalidOperationException("API not reachable");
+        }
+    }
+
     private sealed class ControllerApiConnection : SimulatedApiConnection
     {
         public int InsertedId { get; init; }
@@ -546,6 +808,7 @@ internal class NotificationControllerTest
         public ModellingConnection? ReplacementConnection { get; init; }
         public List<ModellingConnection> InterfaceUsers { get; set; } = [];
         public WfTicket? Ticket { get; init; }
+        public WfTicket? RequesterIdTicket { get; init; }
         public FwoOwner? Owner { get; init; }
         public bool ReturnNullOwner { get; init; }
         public int OwnerQueryCount { get; private set; }
@@ -575,10 +838,10 @@ internal class NotificationControllerTest
             }
             if (typeof(QueryResponseType) == typeof(WfTicket) && query == RequestQueries.getTicketRequesterId)
             {
-                return Task.FromResult((QueryResponseType)(object)new WfTicket
+                return Task.FromResult((QueryResponseType)(object)(RequesterIdTicket ?? new WfTicket
                 {
                     Requester = Ticket?.Requester
-                });
+                }));
             }
             if (typeof(QueryResponseType) == typeof(FwoOwner)
                 && (query == OwnerQueries.getOwnerById || query == OwnerQueries.getOwnerForNotification))

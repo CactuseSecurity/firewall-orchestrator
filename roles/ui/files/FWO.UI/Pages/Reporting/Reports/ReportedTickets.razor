@@ -2,6 +2,7 @@
 @using FWO.Data.Workflow
 @using FWO.Basics
 @using FWO.Report
+@using FWO.Services.Workflow
 @inject UserConfig userConfig
 
 @if (Tickets.Count > 0)
@@ -19,12 +20,12 @@
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("name"))" Field="@(x => x.Title)" Sortable="true" Filterable="true" />
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("tasks"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
             <Template>
-                @(context.Tasks.Count)
+                @(BundledTaskDisplay.CountDisplayedTasks(context.Tasks, userConfig))
             </Template>
         </Column>
-        <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.Requester)" Sortable="true" Filterable="true">
+        <Column TableItem="WfTicket" Title="@(userConfig.GetText("requester"))" Field="@(x => x.RequesterDisplayName)" Sortable="true" Filterable="true">
             <Template>
-                @(context.Requester?.Name)
+                @(context.RequesterDisplayName)
             </Template>
         </Column>
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("state"))" Field="@(x => x.StateId)" Sortable="true" Filterable="true">

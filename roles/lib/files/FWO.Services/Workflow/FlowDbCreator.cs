@@ -614,9 +614,9 @@ namespace FWO.Services.Workflow
             return inserted;
         }
 
-        private static IEnumerable<TimeRef> BuildTimeRefs(FlowTimeObject? timeObject)
+        private static TimeRef[] BuildTimeRefs(FlowTimeObject? timeObject)
         {
-            return timeObject == null ? Array.Empty<TimeRef>() : new[] { new TimeRef { TimeObjId = timeObject.Id } };
+            return timeObject == null ? [] : [new TimeRef { TimeObjId = timeObject.Id }];
         }
 
         private async Task UpdateNetworkElementFlowIds(List<FlowObjectSnapshot> snapshots, List<FlowNetworkReference> references, long? parentGroupId = null)

@@ -31,8 +31,7 @@ namespace FWO.Test
             DisplayImplTaskTable component = CreateComponent();
             SetPrivateField(component, "reqTasksById", new Dictionary<long, WfReqTask>
             {
-                { 12, new WfReqTask { Id = 12, Owners = new List<FwoOwnerDataHelper>
-                    { new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 7, Name = "Application A" } } } } }
+                { 12, new WfReqTask { Id = 12, Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 7, Name = "Application A" } }] } }
             });
 
             WfImplTask implementationTask = new() { ReqTaskId = 12 };
@@ -59,7 +58,7 @@ namespace FWO.Test
         public void GetDeviceName_UsesConfiguredDeviceName()
         {
             DisplayImplTaskTable component = CreateComponent();
-            component.WfHandler.Devices = new List<Device> { new Device { Id = 4, Name = "Gateway A" } };
+            component.WfHandler.Devices = [new Device { Id = 4, Name = "Gateway A" }];
 
             Assert.That(InvokePrivate<string>(component, "GetDeviceName", new WfImplTask { DeviceId = 4 }), Is.EqualTo("Gateway A"));
         }
@@ -74,7 +73,7 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = new();
             SetPrivateField(component, "userConfig", userConfig);
             WfReqTask requestTask = new() { Id = 12, TaskType = WfTaskType.access.ToString() };
-            requestTask.SetDeviceList(new List<int> { WfReqTaskBase.kAllDevicesId });
+            requestTask.SetDeviceList([WfReqTaskBase.kAllDevicesId]);
             SetPrivateField(component, "reqTasksById", new Dictionary<long, WfReqTask> { { 12, requestTask } });
 
             WfImplTask implementationTask = new() { ReqTaskId = 12, TaskType = WfTaskType.access.ToString() };
@@ -138,7 +137,7 @@ namespace FWO.Test
             DisplayImplTaskTable component = CreateComponent();
             SimulatedUserConfig userConfig = new() { ReqOwnerBased = true };
             WfReqTask requestTask = new() { Id = 20 };
-            WfTicket ticket = new() { Id = 10, Editable = false, Tasks = new List<WfReqTask> { requestTask } };
+            WfTicket ticket = new() { Id = 10, Editable = false, Tasks = [requestTask] };
             SetPrivateField(component, "userConfig", userConfig);
             SetPrivateField(component, nameof(DisplayImplTaskTable.WfHandler), new WfHandler());
             SetPrivateField(component, "ticketsById", new Dictionary<long, WfTicket> { { ticket.Id, ticket } });
@@ -308,6 +307,45 @@ namespace FWO.Test
                 Assert.That(handler.ActImplTask.Id, Is.EqualTo(2));
                 Assert.That(handler.ActImplTask.StateId, Is.EqualTo(2));
                 Assert.That(handler.ActImplTask.CurrentHandler, Is.Null);
+            });
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task DisplayImplTaskTable_OffersThePlannerNoReviewWithFourEyes(bool planner, bool expectedReview)
+        {
+            await using BunitContext context = CreateReadOnlyContext(out RequestCoverageUserConfig userConfig);
+            userConfig.ReqReviewFourEyes = true;
+            WfHandler handler = CreateReadOnlyHandler(userConfig, WorkflowPhases.review, out List<WfImplTask> implTasks);
+            handler.ReadOnlyMode = false;
+            handler.MasterStateMatrix.PhaseActive[WorkflowPhases.planning] = true;
+            userConfig.User.Dn = "uid=reviewer,ou=users,dc=fworch,dc=internal";
+            handler.ActTicket.Tasks[0].SetAddInfo(AdditionalInfoKeys.Planner, planner ? userConfig.User.Dn : "uid=planner,ou=users,dc=fworch,dc=internal");
+
+            IRenderedComponent<DisplayImplTaskTable> rendered = RenderImplTaskTable(context, handler, WorkflowPhases.review, implTasks);
+
+            bool reviewOffered = rendered.Markup.Contains(userConfig.GetText("start_review")) || rendered.Markup.Contains(userConfig.GetText("continue_review"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(reviewOffered, Is.EqualTo(expectedReview));
+                Assert.That(FindButtons(rendered, userConfig.GetText("details")), Has.Count.EqualTo(2));
+            });
+        }
+
+        [TestCase(WorkflowPhases.review, true)]
+        [TestCase(WorkflowPhases.implementation, false)]
+        public async Task DisplayImplTaskTable_ShowsImplementedRuleUidsOnlyInReview(WorkflowPhases phase, bool expected)
+        {
+            await using BunitContext context = CreateReadOnlyContext(out RequestCoverageUserConfig userConfig);
+            WfHandler handler = CreateReadOnlyHandler(userConfig, phase, out List<WfImplTask> implTasks);
+            implTasks[0].ImplementedRuleUids = ["uid-1", "uid-2"];
+
+            IRenderedComponent<DisplayImplTaskTable> rendered = RenderImplTaskTable(context, handler, phase, implTasks);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(rendered.FindAll("th").Any(header => header.TextContent.Contains(userConfig.GetText("implemented_rule_uids"))), Is.EqualTo(expected));
+                Assert.That(rendered.Markup.Contains("uid-1, uid-2"), Is.EqualTo(expected));
             });
         }
 
@@ -780,6 +818,31 @@ namespace FWO.Test
             await InvokePrivateTask(component, "ContinueImplPhase", implTask);
 
             Assert.That(handler.ActImplTask.CurrentHandler?.DbId, Is.EqualTo(userConfig.User.DbId));
+        }
+
+        [Test]
+        public async Task DisplayImplTaskTable_ContinueImplPhase_UsesTheViewOfThePageIfGiven()
+        {
+            DisplayImplTaskTable component = new();
+            UiUser otherHandler = new() { DbId = 11, Name = "Other" };
+            WfImplTask implTask = new() { Id = 99, TaskType = WfTaskType.access.ToString(), CurrentHandler = otherHandler };
+            WfHandler handler = new() { ActImplTask = implTask };
+            WfImplTask? continuedTask = null;
+            SetMember(component, nameof(DisplayImplTaskTable.WfHandler), handler);
+            SetMember(component, nameof(DisplayImplTaskTable.ContinueImplPhaseInView), (Func<WfImplTask, Task>)(task =>
+            {
+                continuedTask = task;
+                return Task.CompletedTask;
+            }));
+
+            await InvokePrivateTask(component, "ContinueImplPhase", implTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(continuedTask, Is.SameAs(implTask));
+                Assert.That(handler.ActImplTask.CurrentHandler, Is.SameAs(otherHandler));
+                Assert.That(handler.DisplayImplTaskMode, Is.False);
+            });
         }
 
         [Test]

@@ -5,6 +5,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
+using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Recert;
 using FWO.Services.RuleTreeBuilder;
@@ -100,7 +101,7 @@ namespace FWO.Test
         public void CanWriteSelectedOwner_RespectsAdminAndOwnerAssignments()
         {
             SimulatedUserConfig adminUserConfig = new();
-            adminUserConfig.User.Roles = new List<string> { Roles.Admin };
+            adminUserConfig.User.Roles = [Roles.Admin];
             Certification adminComponent = CreateComponent(adminUserConfig);
             SetMember(adminComponent, "selectedOwner", new FwoOwner { Id = 7, Name = "Owner A" });
             SetMember(adminComponent, "recertifiableOwnerIds", new HashSet<int>());
@@ -108,7 +109,7 @@ namespace FWO.Test
             bool adminCanWrite = (bool)InvokePrivate(adminComponent, "CanWriteSelectedOwner")!;
 
             SimulatedUserConfig recertifierUserConfig = new();
-            recertifierUserConfig.User.Roles = new List<string> { Roles.Recertifier };
+            recertifierUserConfig.User.Roles = [Roles.Recertifier];
             Certification recertifierComponent = CreateComponent(recertifierUserConfig);
             SetMember(recertifierComponent, "selectedOwner", new FwoOwner { Id = 7, Name = "Owner A" });
             SetMember(recertifierComponent, "recertifiableOwnerIds", new HashSet<int> { 8 });
@@ -126,7 +127,7 @@ namespace FWO.Test
         public void ShowNoRecertifiableOwnersHint_OnlyShowsForRecertifierWithoutAssignments()
         {
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Recertifier };
+            userConfig.User.Roles = [Roles.Recertifier];
             Certification component = CreateComponent(userConfig);
             SetMember(component, "collectedOwnerships", new List<FwoOwner> { new() { Id = 1, Name = "Owner A" } });
             SetMember(component, "recertifiableOwnerIds", new HashSet<int>());
@@ -240,6 +241,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public void PostProcessReport_SkipsRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() },
+                new() { Id = 12, Rulebases = CreateRulebases(CreateRule(2, recert: false)) }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.True);
+        }
+
+        [Test]
+        public void PostProcessReport_LeavesRulesFoundFalseForRulebasesWithoutRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            SetMember(component, "rulesFound", true);
+            SetMember(component, "managementsReport", new List<ManagementReport>
+            {
+                new() { Id = 11, Rulebases = CreateRulebases() }
+            });
+
+            InvokePrivate(component, "postProcessReport");
+
+            Assert.That(GetMember<bool>(component, "rulesFound"), Is.False);
+        }
+
+        [Test]
+        public void Dispose_CancelsRunningGenerationAndCanBeCalledTwice()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationToken token = GetMember<CancellationTokenSource>(component, "tokenSource").Token;
+
+            component.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(component.Dispose, Throws.Nothing);
+            });
+        }
+
+        [Test]
         public async Task GenerateRecertificationReport_ShowsWarningWhenNoDeviceIsSelected()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
@@ -265,17 +311,17 @@ namespace FWO.Test
         public async Task OnInitializedAsync_LoadsOwnersDevicesAndDisplayPeriod()
         {
             RecordingCertificationApiConnection apiConnection = new();
-            apiConnection.Owners = new List<FwoOwner>
-            {
+            apiConnection.Owners =
+            [
                 new() { Id = 1, Name = "Owner A" }
-            };
-            apiConnection.DeviceManagements = new List<ManagementSelect>
-            {
+            ];
+            apiConnection.DeviceManagements =
+            [
                 new() { Id = 4, Name = "Mgmt A" }
-            };
+            ];
 
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Admin };
+            userConfig.User.Roles = [Roles.Admin];
             userConfig.RecertificationDisplayPeriod = 17;
             await using BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -333,14 +379,14 @@ namespace FWO.Test
         public async Task CollectOwnerships_AdminUsesAllOwnersAndSelectsFirst()
         {
             RecordingCertificationApiConnection apiConnection = new();
-            apiConnection.Owners = new List<FwoOwner>
-            {
+            apiConnection.Owners =
+            [
                 new() { Id = 7, Name = "Owner A" },
                 new() { Id = 9, Name = "Owner B" }
-            };
+            ];
 
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Admin };
+            userConfig.User.Roles = [Roles.Admin];
             Certification component = CreateComponent(userConfig, apiConnection, CreateAuthenticationTask(Roles.Admin));
 
             await InvokePrivateTask(component, "CollectOwnerships");
@@ -358,16 +404,16 @@ namespace FWO.Test
         public async Task CollectOwnerships_ResolvesClaimBasedOwnersForRecertifier()
         {
             RecordingCertificationApiConnection apiConnection = new();
-            apiConnection.EditableOwners = new List<FwoOwner>
-            {
+            apiConnection.EditableOwners =
+            [
                 new() { Id = 7, Name = "Owner A" },
                 new() { Id = 8, Name = "Owner B" }
-            };
+            ];
 
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Recertifier };
-            userConfig.User.Ownerships = new List<int>();
-            userConfig.User.RecertOwnerships = new List<int>();
+            userConfig.User.Roles = [Roles.Recertifier];
+            userConfig.User.Ownerships = [];
+            userConfig.User.RecertOwnerships = [];
             Certification component = CreateComponent(userConfig, apiConnection, CreateAuthenticationTaskWithClaims(
                 new Claim("x-hasura-editable-owners", "{7,8}"),
                 new Claim("x-hasura-recertifiable-owners", "{8}")));
@@ -388,9 +434,9 @@ namespace FWO.Test
         {
             RecordingCertificationApiConnection apiConnection = new();
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Recertifier };
-            userConfig.User.Ownerships = new List<int>();
-            userConfig.User.RecertOwnerships = new List<int>();
+            userConfig.User.Roles = [Roles.Recertifier];
+            userConfig.User.Ownerships = [];
+            userConfig.User.RecertOwnerships = [];
             Certification component = CreateComponent(userConfig, apiConnection, CreateAuthenticationTask(Roles.Recertifier));
 
             await InvokePrivateTask(component, "CollectOwnerships");
@@ -400,6 +446,103 @@ namespace FWO.Test
                 Assert.That(apiConnection.CountQuery(OwnerQueries.getEditableOwners), Is.EqualTo(0));
                 Assert.That(GetMember<List<FwoOwner>>(component, "collectedOwnerships"), Is.Empty);
                 Assert.That(GetMember<FwoOwner?>(component, "selectedOwner"), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_ReplacesTheTokenSourceOfThePreviousGeneration()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            DeviceFilter deviceFilter = new() { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] };
+            SetMember(component, "deviceFilter", deviceFilter);
+            CancellationTokenSource previousTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            CancellationTokenSource currentTokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            Assert.Multiple(() =>
+            {
+                Assert.That(currentTokenSource, Is.Not.SameAs(previousTokenSource));
+                Assert.That(currentTokenSource.IsCancellationRequested, Is.False);
+                Assert.That(() => previousTokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_LeavingThePageDuringGenerationChangesNothing()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = component.Dispose;
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.SameAs(shownManagements));
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_StoppedGenerationShowsThePartialReport()
+        {
+            // the "no rules found" decision is covered by ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration;
+            // without a render handle this test never reaches the point where the warning is shown
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            List<ManagementReport> shownManagements = GetMember<List<ManagementReport>>(component, "managementsReport");
+            apiConnection.OnQuery = () => InvokePrivate(component, "CancelGeneration");
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages.Select(message => message.Message), Does.Contain("Canceled"));
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Not.SameAs(shownManagements));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(true, true, false)]
+        public void ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration(bool cancelled, bool hasRules, bool expectedWarning)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            Rule[] rules = hasRules ? [CreateRule(1, recert: true)] : [];
+            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(rules) } });
+            SetMember(component, "processing", true);
+
+            bool showWarning = (bool)InvokePrivate(component, "ApplyGeneratedReport", new CancellationToken(cancelled))!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(showWarning, Is.EqualTo(expectedWarning));
+                Assert.That(GetMember<bool>(component, "rulesFound"), Is.EqualTo(hasRules));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public void Dispose_LogsAFailingCancellationAndStillReleasesTheTokenSource()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            CancellationTokenSource tokenSource = GetMember<CancellationTokenSource>(component, "tokenSource");
+            tokenSource.Token.Register(() => throw new InvalidOperationException("cancellation callback failed"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Dispose, Throws.Nothing);
+                Assert.That(tokenSource.IsCancellationRequested, Is.True);
+                Assert.That(() => tokenSource.Token, Throws.TypeOf<ObjectDisposedException>());
             });
         }
 
@@ -530,7 +673,7 @@ namespace FWO.Test
         public async Task RecertifyRuleAndCollectDeletion_LeavesDeleteListEmptyWhenRecertsRemainOpen()
         {
             RecordingCertificationApiConnection apiConnection = new();
-            apiConnection.OpenRecertsByRuleId[2] = new List<Recertification> { new() };
+            apiConnection.OpenRecertsByRuleId[2] = [new()];
             Certification component = CreateExecutableComponent(out _, out _, apiConnection);
             SetMember(component, "actComment", "needs action");
             SetMember(component, "deleteList", new Dictionary<int, List<string>>());
@@ -574,20 +717,13 @@ namespace FWO.Test
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             RecordingCertificationApiConnection apiConnection = new();
-            apiConnection.OpenRecertsByRuleId[2] = new List<Recertification>();
+            apiConnection.OpenRecertsByRuleId[2] = [];
             Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
             userConfig.CommentRequired = false;
             SetMember(component, "actComment", "needs\"sanitizing\"");
-            SetMember(component, "managementsReport", new List<ManagementReport>
-            {
-                new()
-                {
-                    Id = 11,
-                    Rulebases = CreateRulebases(
-                        CreateRule(1, recert: true),
-                        CreateRule(2, recert: false, toBeRemoved: true))
-                }
-            });
+            SetMember(component, "managementsReport", ManagementWithLinkedRulebase(
+                CreateRule(1, recert: true),
+                CreateRule(2, recert: false, toBeRemoved: true)));
 
             await InvokePrivateTask(component, "ExecuteSelected");
 
@@ -600,9 +736,120 @@ namespace FWO.Test
                 Assert.That(apiConnection.CountQuery(RecertQueries.recertify), Is.EqualTo(2));
                 Assert.That(apiConnection.CountQuery(RecertQueries.prepareNextRecertification), Is.EqualTo(1));
                 Assert.That(apiConnection.CountQuery(RecertQueries.getOpenRecertsForRule), Is.EqualTo(1));
-                Assert.That(deleteList, Has.Count.EqualTo(1));
+                // the deletion is collected for the gateway using the rulebase, not for the rulebase
+                Assert.That(deleteList.Keys, Is.EqualTo(new List<int> { kGatewayId }));
                 Assert.That(deleteList.Values.Single(), Is.EqualTo(new List<string> { "rule-2" }));
             });
+        }
+
+        [Test]
+        public async Task ExecuteSelected_CreatesTheDecertificationDeleteTicketForTheGatewayOfTheRule()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            DecertTicketApiConnection apiConnection = new();
+            Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
+            userConfig.RecAutoCreateDeleteTicket = true;
+            userConfig.RecDeleteRuleTicketTitle = "Delete ticket";
+            SetMember(component, "managementsReport", ManagementWithLinkedRulebase(CreateRule(2, recert: false, toBeRemoved: true)));
+
+            await InvokePrivateTask(component, "ExecuteSelected");
+
+            object ticketVariables = apiConnection.Variables[apiConnection.Queries.IndexOf(RequestQueries.newTicket)]!;
+            WfTicketWriter ticket = (WfTicketWriter)ReadVariable(ticketVariables, "requestTasks")!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries.Count(query => query == RequestQueries.newTicket), Is.EqualTo(1));
+                Assert.That((string)ReadVariable(ticketVariables, "title")!, Is.EqualTo("Delete ticket FW1"));
+                Assert.That(ticket.Tasks.SelectMany(task => task.Elements.WfElementList).Select(element => (element.DeviceId, element.RuleUid)),
+                    Is.EqualTo(new List<(int?, string?)> { (kGatewayId, "rule-2") }));
+            });
+        }
+
+        [Test]
+        public async Task ExecuteSelected_CreatesNoDeleteTicketForARuleActiveOnNoGateway()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            DecertTicketApiConnection apiConnection = new();
+            Certification component = CreateExecutableComponent(out SimulatedUserConfig userConfig, out _, apiConnection, messages);
+            userConfig.RecAutoCreateDeleteTicket = true;
+            List<ManagementReport> managements = ManagementWithLinkedRulebase(CreateRule(2, recert: false, toBeRemoved: true));
+            managements[0].Devices = [];
+            SetMember(component, "managementsReport", managements);
+
+            await InvokePrivateTask(component, "ExecuteSelected");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.newTicket));
+                Assert.That(messages.Select(entry => entry.Message), Does.Contain(userConfig.GetText("E4005") + "rule-2"));
+            });
+        }
+
+        /// <summary>
+        /// Reads a query variable, whether the variables were passed as dictionary or as anonymous object.
+        /// </summary>
+        private static object? ReadVariable(object variables, string name)
+        {
+            return variables is IDictionary<string, object?> dictionary
+                ? dictionary[name]
+                : variables.GetType().GetProperty(name)?.GetValue(variables);
+        }
+
+        private const int kGatewayId = 5;
+        private const int kDecertRulebaseId = 101;
+
+        /// <summary>
+        /// A management whose gateway 5 ("FW1" in the ticket test harness) uses the rulebase holding the given rules.
+        /// Gateway and rulebase ids differ on purpose, as they come from separate id sequences.
+        /// </summary>
+        private static List<ManagementReport> ManagementWithLinkedRulebase(params Rule[] rules)
+        {
+            return
+            [
+                new ManagementReport
+                {
+                    Id = 11,
+                    Rulebases = [new RulebaseReport { Id = kDecertRulebaseId, Rules = rules }],
+                    Devices =
+                    [
+                        new DeviceReport
+                        {
+                            Id = kGatewayId,
+                            Name = "FW1",
+                            RulebaseLinks = [new RulebaseLink { GatewayId = kGatewayId, NextRulebaseId = kDecertRulebaseId, IsInitial = true }]
+                        }
+                    ]
+                }
+            ];
+        }
+
+        /// <summary>
+        /// Ticket test harness that also answers the recertification queries of the certification page.
+        /// </summary>
+        private sealed class DecertTicketApiConnection : TicketCreatorTest.TicketCreatorTestApiConn
+        {
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RecertQueries.recertify)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == RecertQueries.prepareNextRecertification)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult(default(T)!);
+                }
+                if (query == RecertQueries.getOpenRecertsForRule)
+                {
+                    Queries.Add(query);
+                    Variables.Add(variables);
+                    return Task.FromResult((T)(object)new List<Recertification>());
+                }
+                return base.SendQueryAsync<T>(query, variables, operationName, chunkingOptions);
+            }
         }
 
         private static Task<AuthenticationState> CreateAuthenticationTask(params string[] roles)
@@ -635,7 +882,7 @@ namespace FWO.Test
             {
                 CommentRequired = false
             };
-            userConfig.User.Roles = new List<string> { Roles.Recertifier };
+            userConfig.User.Roles = [Roles.Recertifier];
             selectedOwner = new FwoOwner
             {
                 Id = 7,
@@ -690,6 +937,40 @@ namespace FWO.Test
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 throw new InvalidOperationException($"Unexpected query: {query}");
+            }
+
+            public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)
+            {
+                throw new InvalidOperationException("Unexpected subscription request");
+            }
+        }
+
+        private static Certification CreateGeneratingComponent(
+            SimulatedApiConnection apiConnection,
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig(), apiConnection);
+            SetMember(component, "deviceFilter", new DeviceFilter { Managements = [new ManagementSelect { Devices = [new DeviceSelect { Selected = true }] }] });
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
+            {
+                messages.Add((exception, title, message, isError));
+            }));
+            return component;
+        }
+
+        /// <summary>
+        /// Simulates the user stopping the generation or leaving the page while the report data is fetched.
+        /// </summary>
+        private sealed class CancellingCertificationApiConnection : SimulatedApiConnection
+        {
+            public Action OnQuery { get; set; } = () => { };
+            public int QueryCount { get; private set; }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                QueryCount++;
+                OnQuery();
+                throw new OperationCanceledException();
             }
 
             public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)

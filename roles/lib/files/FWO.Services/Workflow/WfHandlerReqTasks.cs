@@ -1,5 +1,6 @@
 using FWO.Services.PathAnalysis;
 using FWO.Data.Workflow;
+using FWO.Logging;
 using System.Text.Json;
 
 namespace FWO.Services.Workflow
@@ -258,6 +259,7 @@ namespace FWO.Services.Workflow
             await UpdateActReqTaskState();
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
             await UpdateActTicketStateFromReqTasks();
+            await RecordPlanner(ActReqTask);
             SetReqTaskMode(action);
         }
 
@@ -269,6 +271,32 @@ namespace FWO.Services.Workflow
                 ActReqTask.CurrentHandler = userConfig.User;
                 await UpdateActReqTaskState();
             }
+            await RecordPlanner(ActReqTask);
+        }
+
+        /// <summary>
+        /// Returns whether working on a request task makes the user its handler: not in the request phase, where the requester
+        /// prepares the ticket before anyone handles it, not for the engine acting on its own behalf and not for read-only users.
+        /// </summary>
+        private bool WorkMakesUserHandler => Phase != WorkflowPhases.request && !SystemContext && !ReadOnlyMode;
+
+        /// <summary>
+        /// Makes the user the handler of a stored request task they work on without having started or continued it, e.g. in the
+        /// card and list views, and saves the handler without triggering state actions, as the state does not change.
+        /// </summary>
+        /// <param name="reqTask">The request task worked on.</param>
+        private async Task TakeOverReqTask(WfReqTask reqTask)
+        {
+            if (!WorkMakesUserHandler || reqTask.Id <= 0 || IsAssignedToCurrentUser(reqTask.CurrentHandler))
+            {
+                return;
+            }
+            reqTask.CurrentHandler = userConfig.User;
+            if (dbAcc != null)
+            {
+                await dbAcc.UpdateReqTaskStateInDb(reqTask, false);
+            }
+            SyncActTicketFromReqTask(reqTask);
         }
 
         /// <summary>
@@ -321,6 +349,7 @@ namespace FWO.Services.Workflow
                 await AddApproval();
             }
 
+            string complianceFingerprint = RequestTaskCompliance.Fingerprint(ActTicket);
             if (ActTicket.Id > 0) // ticket already created -> write directly to db
             {
                 ActReqTask.TicketId = ActTicket.Id;
@@ -338,10 +367,12 @@ namespace FWO.Services.Workflow
                     {
                         ActTicket.Tasks.Add(ActReqTask);
                     }
+                    await UpdateStoredComplianceResults(complianceFingerprint);
                     return;
                 }
             }
             ActTicket.Tasks.Add(ActReqTask);
+            await UpdateStoredComplianceResults(complianceFingerprint);
         }
 
         /// <summary>
@@ -356,11 +387,14 @@ namespace FWO.Services.Workflow
                 return;
             }
 
+            string complianceFingerprint = RequestTaskCompliance.Fingerprint(ActTicket);
             if (ActReqTask.Id > 0 && dbAcc != null)
             {
                 await dbAcc.UpdateReqTaskInDb(ActReqTask, allowLockedApprovalUpdate);
             }
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
+            await TakeOverReqTask(ActReqTask);
+            await UpdateStoredComplianceResults(complianceFingerprint);
         }
 
         public async Task ChangeOwner()
@@ -375,6 +409,7 @@ namespace FWO.Services.Workflow
                 await dbAcc.UpdateOwnersInDb(ActReqTask);
             }
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
+            await TakeOverReqTask(ActReqTask);
         }
 
         /// <summary>
@@ -398,6 +433,7 @@ namespace FWO.Services.Workflow
                 return;
             }
 
+            string complianceFingerprint = RequestTaskCompliance.Fingerprint(ActTicket);
             if (ActReqTask.Id > 0 && dbAcc != null)
             {
                 await dbAcc.DeleteReqTaskFromDb(ActReqTask);
@@ -406,6 +442,40 @@ namespace FWO.Services.Workflow
             ActTicket.Tasks.RemoveAll(x => x.Id == ActReqTask.Id);
             // todo: adapt TaskNumbers of following tasks?
             DisplayDeleteReqTaskMode = false;
+            await UpdateStoredComplianceResults(complianceFingerprint);
+        }
+
+        /// <summary>
+        /// Keeps the stored compliance results of the ticket's access tasks up to date after a change of the ticket's tasks:
+        /// if the checked content changed and the ticket already has stored results, all access tasks are checked again,
+        /// as a changed object or group task can affect other tasks, and the results that changed are stored.
+        /// Tickets without stored results are checked when displayed.
+        /// </summary>
+        /// <param name="fingerprintBefore">The compliance fingerprint of the ticket before the change.</param>
+        /// <remarks>
+        /// Some editors change the elements of the ticket's tasks in place before saving, so the fingerprint before the change
+        /// can already contain the change; therefore the content is also compared with the content of the last check.
+        /// Without a last check there is nothing to compare with, so the tasks are checked again.
+        /// If the check fails, the stored results are removed, so the tasks are checked when displayed.
+        /// </remarks>
+        private async Task UpdateStoredComplianceResults(string fingerprintBefore)
+        {
+            try
+            {
+                if (ActionHandler == null
+                    || ActTicket.Id <= 0
+                    || !ActTicket.Tasks.Any(task => RequestTaskCompliance.StoredResult(task) != null)
+                    || (RequestTaskCompliance.Fingerprint(ActTicket) == fingerprintBefore
+                        && ActionHandler.MatchesLastComplianceCheck(ActTicket) == true))
+                {
+                    return;
+                }
+                await ActionHandler.CheckRequestTaskCompliance(ActTicket, recheckAll: true, storeResults: true);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError("Policy Check", "Stored compliance results could not be updated.", exception);
+            }
         }
 
         public async Task ConfAddCommentToReqTask(string commentText)

@@ -1,6 +1,27 @@
 # creating SBOM
 we are using CycloneDX JSON as the internal SBOM format.
 
+## where to get the SBOM of a release
+
+The repository does not contain SBOM files. The official SBOMs of every stable
+release are attached as assets to its
+[GitHub release](https://github.com/CactuseSecurity/firewall-orchestrator/releases):
+
+- `fwo-combined.cdx.json`: all components of the release in one file
+- `fwo-dotnet.cdx.json`, `fwo-python-importer.cdx.json`, `fwo-python-scripts.cdx.json`
+  and `fwo-ansible.cdx.json`: the individual layers
+
+They are generated from the release tag, so they always match the released code
+(see [release SBOMs](#source-sboms-in-the-repository) below). To download and list
+the components of a release, e.g. v9.9.3:
+
+```bash
+gh release download v9.9.3 --repo CactuseSecurity/firewall-orchestrator --pattern 'fwo-combined.cdx.json'
+scripts/show-sbom.sh fwo-combined.cdx.json
+```
+
+To get the SBOM of an unreleased branch, generate it as described below.
+
 ## automated generation
 
 The primary reference platform for exact installed SBOMs is Debian testing/Trixie.
@@ -27,7 +48,7 @@ This creates layered source SBOMs for:
 
 - .NET package references from `roles/**/*.csproj`
 - Python requirements from importer and script requirements files
-- Ansible collections from `collections/requirements.yml`
+- Ansible collections from `installer/collections/requirements.yml`
 - a merged `fwo-combined.cdx.json`
 
 Every component carries its origin in the `fwo:source` property as a path relative

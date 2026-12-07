@@ -22,7 +22,7 @@ namespace FWO.Ui.Auth
     /// <summary>
     /// Manages the authenticated UI user state based on JWT access and refresh tokens.
     /// </summary>
-    public class AuthStateProvider(TokenService tokenService, IEventMediator eventMediator, NavigationManager navigationManager, ExecutionModeStorage? executionModeStorage = null) : AuthenticationStateProvider
+    public class AuthStateProvider(TokenService tokenService, IEventMediator eventMediator, NavigationManager navigationManager, ExecutionModeStorage? executionModeStorage = null, UiClientAddress? clientAddress = null) : AuthenticationStateProvider
     {
         private enum JwtApplyStatus
         {
@@ -40,6 +40,34 @@ namespace FWO.Ui.Auth
         }
 
         private ClaimsPrincipal user = new(new ClaimsIdentity());
+
+        /// <summary>Dn of the user whose groups were loaded in this session, null if none were loaded.</summary>
+        private string? ownGroupsDn;
+
+        /// <summary>The groups of the user loaded in this session.</summary>
+        private List<string> ownGroups = [];
+
+        /// <summary>
+        /// Address of the browser of this session for log messages.
+        /// </summary>
+        private string ClientDescription => clientAddress?.Description ?? ClientAddressFormat.kUnknown;
+
+        /// <summary>
+        /// Builds the login request. The address of the browser is passed on, so that the middleware limits and
+        /// logs the login by it instead of by the address of this UI server.
+        /// </summary>
+        /// <param name="username">Login name supplied by the user.</param>
+        /// <param name="password">Password supplied by the user.</param>
+        /// <returns>The parameters of the login request.</returns>
+        internal AuthenticationTokenGetParameters BuildLoginParameters(string username, string password)
+        {
+            return new AuthenticationTokenGetParameters
+            {
+                Username = username,
+                Password = password,
+                Options = new AuthenticationTokenGetOptions { ClientAddress = clientAddress?.LoginOption }
+            };
+        }
 
         /// <summary>
         /// Returns the current UI authentication state.
@@ -61,7 +89,7 @@ namespace FWO.Ui.Auth
         public async Task<RestResponse<TokenPair>> Authenticate(string username, string password, ApiConnection apiConnection, MiddlewareClient middlewareClient, UserConfig userConfig)
         {
             // There is no jwt in session storage. Get one from auth module.
-            AuthenticationTokenGetParameters authenticationParameters = new() { Username = username, Password = password };
+            AuthenticationTokenGetParameters authenticationParameters = BuildLoginParameters(username, password);
             RestResponse<TokenPair> apiAuthResponse = await middlewareClient.AuthenticateUser(authenticationParameters);
 
             if (apiAuthResponse.StatusCode == HttpStatusCode.OK)
@@ -79,12 +107,36 @@ namespace FWO.Ui.Auth
                     throw new ArgumentException("no refresh token in response");
                 }
 
-                await ApplyTokenPair(tokenPair, apiConnection, middlewareClient, userConfig);
+                await ApplyLoginTokenPair(username, tokenPair, apiConnection, middlewareClient, userConfig);
 
-                Log.WriteAudit(nameof(Authenticate), $"User \"{username}\" with DN: \"{userConfig.User.Dn}\" successfully authenticated.");
+                Log.WriteAudit(nameof(Authenticate), $"User \"{username}\" with DN: \"{userConfig.User.Dn}\" successfully authenticated from client address {ClientDescription}.");
             }
 
             return apiAuthResponse;
+        }
+
+        /// <summary>
+        /// Applies the token pair of a login the middleware accepted. If the UI rejects the token (e.g. unauthorized role,
+        /// invalid or expired), the login failed after all; this is logged with the address of the browser.
+        /// </summary>
+        /// <param name="username">Login name supplied by the user.</param>
+        /// <param name="tokenPair">Token pair returned from the middleware login endpoint.</param>
+        /// <param name="apiConnection">API connection that should receive the JWT.</param>
+        /// <param name="middlewareClient">Middleware client that should receive the JWT.</param>
+        /// <param name="userConfig">Current user configuration to rebuild from the JWT claims.</param>
+        /// <returns>A task that represents the asynchronous operation.</returns>
+        /// <exception cref="AuthenticationException">Thrown if the token was rejected; the message is the text key of the reason.</exception>
+        internal async Task ApplyLoginTokenPair(string username, TokenPair tokenPair, ApiConnection apiConnection, MiddlewareClient middlewareClient, UserConfig userConfig)
+        {
+            try
+            {
+                await ApplyTokenPair(tokenPair, apiConnection, middlewareClient, userConfig);
+            }
+            catch (AuthenticationException exception)
+            {
+                Log.WriteInfo("Login", $"Login of user {username} from client address {ClientDescription} failed: {userConfig.GetText(exception.Message)}");
+                throw;
+            }
         }
 
         /// <summary>
@@ -160,7 +212,7 @@ namespace FWO.Ui.Auth
         public async Task EndRevokedSession()
         {
             string userDn = user.FindFirstValue("x-hasura-uuid") ?? "";
-            Log.WriteAudit("Session Revocation", $"Ended the revoked session of user with DN: \"{userDn}\".");
+            Log.WriteAudit("Session Revocation", $"Ended the revoked session of user with DN: \"{userDn}\" from client address {ClientDescription}.");
 
             try
             {
@@ -179,6 +231,9 @@ namespace FWO.Ui.Auth
         /// </summary>
         private async Task ResetAuthenticationState(string navigationUri, bool forceNavigation)
         {
+            // the groups are loaded again at the next login
+            ownGroupsDn = null;
+            ownGroups = [];
             try
             {
                 if (executionModeStorage != null)
@@ -279,6 +334,7 @@ namespace FWO.Ui.Auth
             userConfig.User.Ownerships = await GetAssignedOwners(jwtString);
             userConfig.User.RecertOwnerships = await GetRecertifiableOwners(jwtString);
             userConfig.User.WorkflowVisibilityGroupIds = await GetWorkflowVisibilityGroupIds(jwtString);
+            userConfig.User.Groups = await GetOwnGroupsOfSession(middlewareClient, userConfig);
 
             Log.WriteDebug("Auth Claims", $"Parsed allowed roles: [{string.Join(", ", userConfig.User.Roles)}]");
             Log.WriteDebug("Auth Claims", $"Parsed editable owners: [{string.Join(", ", userConfig.User.Ownerships)}]");
@@ -460,6 +516,56 @@ namespace FWO.Ui.Auth
         private static async Task<List<int>> GetWorkflowVisibilityGroupIds(string jwtString)
         {
             return await GetIntClaimList(jwtString, "x-hasura-workflow-visibility-groups");
+        }
+
+        /// <summary>
+        /// Returns the groups of the user, loaded once per login: the token is applied again on each refresh, but the group
+        /// lookup in the ldaps is expensive and rate limited. If the groups could not be loaded, they are empty until the next
+        /// apply of the token tries again; then only tasks assigned to the user personally count as assigned.
+        /// </summary>
+        /// <param name="middlewareClient">Middleware client holding the token of the user.</param>
+        /// <param name="userConfig">Configuration of the user.</param>
+        private async Task<List<string>> GetOwnGroupsOfSession(MiddlewareClient middlewareClient, UserConfig userConfig)
+        {
+            if (ownGroupsDn != null && DistName.DnEquals(ownGroupsDn, userConfig.User.Dn))
+            {
+                return [.. ownGroups];
+            }
+            List<string>? groups = await GetOwnGroups(middlewareClient, userConfig);
+            if (groups == null)
+            {
+                return [];
+            }
+            ownGroupsDn = userConfig.User.Dn;
+            ownGroups = groups;
+            return [.. groups];
+        }
+
+        /// <summary>
+        /// Loads the groups of the user, which are not part of the token as they would make it too long. They decide on the
+        /// workflow tasks assigned to a group of the user, so they are only loaded for workflow users.
+        /// </summary>
+        /// <returns>The groups, or null if they could not be loaded.</returns>
+        private static async Task<List<string>?> GetOwnGroups(MiddlewareClient middlewareClient, UserConfig userConfig)
+        {
+            if (!userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor, Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer))
+            {
+                return [];
+            }
+            try
+            {
+                RestResponse<List<string>> response = await middlewareClient.GetOwnGroupMemberships();
+                if (response.IsSuccessful && response.Data != null)
+                {
+                    return response.Data;
+                }
+                Log.WriteWarning("Auth", $"Could not load the groups of the user: {response.StatusCode} {response.ErrorMessage}");
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError("Auth", "Could not load the groups of the user.", exception);
+            }
+            return null;
         }
 
         private static async Task<List<string>> GetClaimList(string jwtString, string claimType)

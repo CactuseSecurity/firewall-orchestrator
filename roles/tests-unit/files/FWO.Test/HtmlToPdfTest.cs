@@ -110,7 +110,7 @@ namespace FWO.Test
             catch (Exception)
             {
                 Log.WriteAlert("Test Log", $"Couldn't start {wantedBrowser} instance!");
-                throw new Exception($"Couldn't start {wantedBrowser} instance!");
+                throw new InvalidOperationException($"Couldn't start {wantedBrowser} instance!");
             }
 
             await TryCreatePDF(browser, PuppeteerSharp.Media.PaperFormat.A0);
@@ -133,7 +133,7 @@ namespace FWO.Test
             }
             catch (Exception)
             {
-                throw new Exception("Couldn't close browser instance!");
+                throw new InvalidOperationException("Couldn't close browser instance!");
             }
         }
 
@@ -145,9 +145,9 @@ namespace FWO.Test
 
             List<ToCHeader>? tocContent = ReportBase.CreateTOCContent(GlobalConst.TestPDFHtmlTemplate);
 
-            ClassicAssert.AreEqual(tocContent.Count, 2);
-            ClassicAssert.AreEqual(tocContent[0].Title, "test");
-            ClassicAssert.AreEqual(tocContent[1].Title, "test mit puppteer");
+            Assert.That(tocContent, Has.Count.EqualTo(2));
+            Assert.That(tocContent[0].Title, Is.EqualTo("test"));
+            Assert.That(tocContent[1].Title, Is.EqualTo("test mit puppteer"));
         }
 
         [TestCase("true", true)]
@@ -159,7 +159,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(expected, IsGitHubActions(value));
         }
 
-        private async Task TryCreatePDF(IBrowser browser, PuppeteerSharp.Media.PaperFormat paperFormat)
+        private static async Task TryCreatePDF(IBrowser browser, PuppeteerSharp.Media.PaperFormat paperFormat)
         {
             if (browser.IsClosed || !browser.IsConnected || browser.Process == null)
             {

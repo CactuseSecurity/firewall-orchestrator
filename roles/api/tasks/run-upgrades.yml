@@ -25,4 +25,4 @@
 
 - name: install upgrades
   include_tasks: upgrade/{{ item }}.yml
-  loop: "{{ upgrade_files | sort }}"
+  loop: "{{ upgrade_files | community.general.version_sort }}"

@@ -6,7 +6,7 @@
 @if(ruleDisplay != null)
 {
     <Table SelectedItems="SelectedRules" TableItem="Rule" Items="Rules" ShowSearchBar="false" style="font-size:small"
-            RowClickAction="@(async r => { if (!SelectedRules.Remove(r)) SelectedRules.Add(r); await SelectedRulesChanged.InvokeAsync(SelectedRules); })"
+            RowClickAction="@(async r => { if (!SelectedRules.Remove(r)) { SelectedRules.Add(r); } await SelectedRulesChanged.InvokeAsync(SelectedRules); })"
             TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header popover-transform" 
             PageSize="RulesPerPage" ColumnReorder="true" TableRowClass="@(r => getTableRowClasses(r))" @ref="reportTable">
 
@@ -215,7 +215,8 @@
     private string getTableRowClasses(Rule rule)
     {
         string classes = "";
-        if(rule.SectionHeader != null)
+        // same check as the section header row below: an empty header is a regular rule, whose cells must stay visible
+        if(!string.IsNullOrEmpty(rule.SectionHeader))
         {
             classes = "hide-all-but-second-child second-child-full-width ";
         }
@@ -227,10 +228,4 @@
         return Recertification ? OutputLocation.certification : OutputLocation.report;
     }
 
-    private string getHistoryString(Recertification recert)
-    {
-        string username = new DistName(recert.UserDn).UserName;
-        return $"{userConfig.GetText(recert.Recertified ? "recertified_by" : "decertified_by")} {username} " +
-            $"{userConfig.GetText("as_owner")} {recert.FwoOwner?.Name} {userConfig.GetText("comment")}: {recert.Comment}";
-    }
 }

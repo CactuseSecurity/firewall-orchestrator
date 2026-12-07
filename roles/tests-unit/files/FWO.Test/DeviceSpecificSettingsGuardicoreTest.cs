@@ -2,6 +2,9 @@ using FWO.Config.Api;
 using FWO.Config.Api.DeviceSpecificSettings;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Modelling;
+using FWO.ExternalSystems.FirewallWrite;
+using FWO.Services.DeviceSpecificSettings;
 using FWO.Ui.Pages.Settings;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -24,24 +27,25 @@ internal class DeviceSpecificSettingsGuardicoreTest
     ];
     private static readonly List<string> kExpectedKeys =
     [
-        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "ruleLoggingOverride",
+        "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "rulesetNameFormat", "commonServiceRulesetNameFormat",
+        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
-        "implementationMode", "implementationModeForRules", "rerouteToExternalTicketSystem",
+        "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",
         "scUrl", "scCredential", "scLookupRequesterId",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "autoPlanImplementation", "autoPlanImplementationForRules", "modellingCreateAppZones",
+        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "templates",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),
         .. kSecureChangeTemplateKeys
     ];
     private static readonly HashSet<string> kManagerConfigKeys =
     [
         "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate",
+        "rulesetNameFormat", "commonServiceRulesetNameFormat", "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "scUrl", "scCredential", "scLookupRequesterId"
     ];
@@ -51,6 +55,9 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride", "securityProfiles",
         "implementationMode", "rerouteToExternalTicketSystem"
     ];
+    private static readonly List<string> kValidObjectTypes = ["AppRole", "AppZone", "NetworkArea", "ServiceGroup"];
+    private static readonly List<string> kInvalidObjectTypes = ["AppRole", "approle", "AppServer", "Network", "Service", "Connection"];
+    private static readonly List<string> kNotExcludableObjectTypes = ["AppServer", "Network", "Service", "AppRole"];
     private static readonly List<DeviceSpecificScopeType> kAllLevels =
         [DeviceSpecificScopeType.Global, DeviceSpecificScopeType.DeviceType, DeviceSpecificScopeType.Management, DeviceSpecificScopeType.Gateway];
     private static readonly List<DeviceSpecificScopeType> kManagerLevels =
@@ -181,11 +188,14 @@ internal class DeviceSpecificSettingsGuardicoreTest
         long nodeId = scope == DeviceSpecificScopeType.Global ? 1 : 2;
         string editorValue = field.Kind switch
         {
-            DeviceSpecificFieldKind.SingleSelect => field.Options.Last().Value,
+            DeviceSpecificFieldKind.SingleSelect => field.Options[^1].Value,
             DeviceSpecificFieldKind.Credential => "7",
-            DeviceSpecificFieldKind.StringList => "profile1,profile2",
+            DeviceSpecificFieldKind.StringList => field.Key == DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes ? "AppRole,NetworkArea" : "profile1,profile2",
+            DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements =>
+                "[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"}]",
             DeviceSpecificFieldKind.FirewallEndpoint => "POST custom-endpoint",
             DeviceSpecificFieldKind.Number => "42",
+            DeviceSpecificFieldKind.Text when DeviceSpecificSettingValueRules.RulesetNameFormatKeys.Contains(field.Key) => "custom {name} ({id})",
             _ => "custom value"
         };
         DeviceSpecificSettingsChangeSet changes = new(new DeviceSpecificSettingsScope
@@ -317,6 +327,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     [TestCase("positioningAlgorithm", "AllowCategoryEndOfAppSectionDistinguishCommonServices", "allowCategoryEndOfAppSectionDistinguishCommonServices")]
     [TestCase("implementationMode", "RerouteToExternalTicketSystem", "reroute_to_external_ticket_system")]
     [TestCase("implementationModeForRules", "RerouteToExternalTicketSystem", "rerouteToExternalTicketSystem")]
+    [TestCase("implementationModeForNewRules", "Manual", "Manual")]
     [TestCase("rerouteToExternalTicketSystem", "TufinSecureChange", "tufinSecureChange")]
     [TestCase("implementationMode", "Automatic", "Automatic")]
     [TestCase("modellingConnectionIdField", "CustomField", "CustomField")]
@@ -336,5 +347,71 @@ internal class DeviceSpecificSettingsGuardicoreTest
             DeviceSpecificSettingKeys.ServiceObjectCreation, ProvisioningObjectCreationMode.Ignore));
         Assert.Throws<InvalidOperationException>(() => DeviceSpecificSettingValueSerializer.Deserialize(
             DeviceSpecificSettingKeys.AddressObjectCreation, new JValue("ignore")));
+    }
+
+    /// <summary>Only the group types the variance analysis requests can be excluded; other entries are refused.</summary>
+    [Test]
+    public void ExcludedObjectTypes_MustBeExcludableGroupTypes()
+    {
+        Assert.That(DeviceSpecificSettingsData.ValidateObjectTypeNames(kValidObjectTypes), Is.EqualTo(kValidObjectTypes));
+        ArgumentException? exception = Assert.Throws<ArgumentException>(() => DeviceSpecificSettingsData.ValidateObjectTypeNames(kInvalidObjectTypes));
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception!.Message, Does.Contain("approle, AppServer, Network, Service, Connection"));
+            Assert.That(exception.Message, Does.Contain("Allowed: AppRole, AppZone, NetworkArea, ServiceGroup"));
+        });
+    }
+
+    /// <summary>Stored entries of types that cannot be excluded, e.g. from an earlier version, have no effect.</summary>
+    [Test]
+    public void ExcludedObjectTypes_IgnoreTypesThatCannotBeExcluded()
+    {
+        GlobalDeviceSpecificSettings settings = new() { ProvisioningExcludedObjectTypes = kNotExcludableObjectTypes };
+        Assert.Multiple(() =>
+        {
+            Assert.That(settings.IsExcludedFromProvisioning(ModellingTypes.ModObjectType.AppServer), Is.False);
+            Assert.That(settings.IsExcludedFromProvisioning(ModellingTypes.ModObjectType.Network), Is.False);
+            Assert.That(settings.IsExcludedFromProvisioning(ModellingTypes.ModObjectType.Service), Is.False);
+            Assert.That(settings.IsExcludedFromProvisioning(ModellingTypes.ModObjectType.AppRole), Is.True);
+        });
+    }
+
+    /// <summary>
+    /// Guardicore knows no service groups, so resolving them cannot be switched off there: the field is offered from Global
+    /// down to the management, but not at or below a device type that writes labels.
+    /// </summary>
+    [Test]
+    public void ResolveServiceGroups_IsNotOfferedForManagementsThatWriteLabels()
+    {
+        static Management Management(int id, int deviceTypeId) => new()
+        {
+            Id = id,
+            Name = $"m{id}",
+            DeviceType = new DeviceType { Id = deviceTypeId, Name = $"t{deviceTypeId}", Manufacturer = "x" },
+            Devices = [new Device { Id = id * 10, Name = $"g{id}" }]
+        };
+        DeviceSpecificNode root = DeviceSpecificSettingsData.BuildHierarchy(
+            [Management(1, FirewallVendors.kGuardicoreManagement), Management(2, FirewallVendors.kCheckPointR8x)], []);
+        DeviceSpecificNode Node(DeviceSpecificScopeType level, int deviceTypeId) =>
+            root.SelfAndDescendants().First(node => node.Level == level && node.DeviceTypeId == deviceTypeId);
+        DeviceSpecificFieldDefinition field = DeviceSpecificSettingsData.FindField(DeviceSpecificSettingKeys.ResolveServiceGroups)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(field.AppliesTo(root), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kCheckPointR8x)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kCheckPointR8x)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kCheckPointR8x)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement).WritesLabels, Is.True);
+            Assert.That(root.WritesLabels, Is.False);
+        });
+    }
+
+    [Test]
+    public void ResolveServiceGroups_IsOnByDefault()
+    {
+        Assert.That(new GlobalDeviceSpecificSettings().ResolveServiceGroups, Is.True);
     }
 }

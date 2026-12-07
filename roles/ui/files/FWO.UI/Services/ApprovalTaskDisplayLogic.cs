@@ -36,7 +36,7 @@ namespace FWO.Ui.Services
         private readonly List<RuleAction> ruleActions;
         private readonly List<Tracking> trackings;
         private readonly List<IpProtocol> ipProtocols;
-        private readonly List<NetworkZone> networkZones;
+        private readonly ApprovalTaskZoneLookup zoneLookup;
         private readonly ApprovalTaskElementDisplayMode displayMode;
 
         /// <summary>Initializes display logic using the legacy technical/resolved switch.</summary>
@@ -45,12 +45,12 @@ namespace FWO.Ui.Services
         /// <param name="ruleActions">The configured rule actions.</param>
         /// <param name="trackings">The configured tracking options.</param>
         /// <param name="ipProtocols">The configured IP protocols.</param>
-        /// <param name="networkZones">The configured compliance zones.</param>
+        /// <param name="zoneLookup">The zones of the designated zone matrix of the ticket's address ranges.</param>
         /// <param name="technicalRuleView">Whether technical values should be shown.</param>
         public ApprovalTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig,
             List<RuleAction> ruleActions, List<Tracking> trackings, List<IpProtocol> ipProtocols,
-            List<NetworkZone> networkZones, bool technicalRuleView)
-            : this(wfHandler, userConfig, ruleActions, trackings, ipProtocols, networkZones,
+            ApprovalTaskZoneLookup zoneLookup, bool technicalRuleView)
+            : this(wfHandler, userConfig, ruleActions, trackings, ipProtocols, zoneLookup,
                 GetDisplayMode(technicalRuleView))
         {
         }
@@ -61,18 +61,18 @@ namespace FWO.Ui.Services
         /// <param name="ruleActions">The configured rule actions.</param>
         /// <param name="trackings">The configured tracking options.</param>
         /// <param name="ipProtocols">The configured IP protocols.</param>
-        /// <param name="networkZones">The configured compliance zones.</param>
+        /// <param name="zoneLookup">The zones of the designated zone matrix of the ticket's address ranges.</param>
         /// <param name="displayMode">The element display mode.</param>
         public ApprovalTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig,
             List<RuleAction> ruleActions, List<Tracking> trackings, List<IpProtocol> ipProtocols,
-            List<NetworkZone> networkZones, ApprovalTaskElementDisplayMode displayMode)
+            ApprovalTaskZoneLookup zoneLookup, ApprovalTaskElementDisplayMode displayMode)
         {
             this.wfHandler = wfHandler;
             this.userConfig = userConfig;
             this.ruleActions = ruleActions;
             this.trackings = trackings;
             this.ipProtocols = ipProtocols;
-            this.networkZones = networkZones;
+            this.zoneLookup = zoneLookup;
             this.displayMode = displayMode;
         }
 
@@ -104,6 +104,14 @@ namespace FWO.Ui.Services
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct());
 
+        /// <summary>Returns the distinct names of the devices holding the rules changed or deleted by the tasks; the id if the device is unknown.</summary>
+        public string RuleDevices(IEnumerable<WfReqTask> tasks) => string.Join(", ", tasks
+            .SelectMany(task => task.Elements)
+            .Where(element => element.Field == ElemFieldType.rule.ToString() && element.DeviceId is > 0)
+            .Select(element => wfHandler.Devices.FirstOrDefault(device => device.Id == element.DeviceId)?.Name ?? element.DeviceId.ToString())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct());
+
         /// <summary>Returns distinct owner names.</summary>
         public string Owners(IEnumerable<WfReqTask> tasks) => string.Join(", ", tasks
             .SelectMany(task => task.Owners)
@@ -127,11 +135,16 @@ namespace FWO.Ui.Services
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct());
 
-        /// <summary>Formats time-object names and the visible validity interval.</summary>
+        /// <summary>
+        /// Formats time-object names and the visible validity interval; a name built from the dates leaves out the dates
+        /// hidden by the visibility.
+        /// </summary>
+        /// <param name="tasks">The request tasks.</param>
+        /// <param name="visibility">The configured field visibility of access tasks, defining whether begin and end are shown.</param>
         public string TimeObjectDisplay(IEnumerable<WfReqTask> tasks, AccessTaskFieldVisibilityConfig visibility)
         {
             string name = string.Join("; ", tasks
-                .Select(GetTimeObjectName)
+                .Select(task => GetTimeObjectName(task, visibility))
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct());
             string begin = "";
@@ -184,20 +197,49 @@ namespace FWO.Ui.Services
 
         /// <summary>Builds the network-object columns for an access-task field.</summary>
         public IEnumerable<ApprovalTaskNetworkElementRow> NetworkElementRows(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
-            DisplayElements(tasks, field).Select(BuildNetworkElementRow);
+            DisplayElements(tasks, field).Select(element => BuildNetworkElementRow(element, field));
+
+        /// <summary>Returns the zones of the designated zone matrix the ip range of an element lies in.</summary>
+        /// <param name="element">The network element.</param>
+        public string ZonesOf(WfReqElement element) => Zones(element);
+
+        /// <summary>Returns the technical content (protocol and ports) of a service element.</summary>
+        /// <param name="element">The service element.</param>
+        public string ServiceContent(WfReqElement element) => DisplayBase.DisplayService(ToServiceElement(element), ipProtocols);
 
         /// <summary>Builds the service columns for an access-task field.</summary>
         public IEnumerable<ApprovalTaskServiceElementRow> ServiceElementRows(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
             DisplayElements(tasks, field).Select(BuildServiceElementRow);
 
-        private ApprovalTaskNetworkElementRow BuildNetworkElementRow(WfReqElement element)
+        private ApprovalTaskNetworkElementRow BuildNetworkElementRow(WfReqElement element, ElemFieldType field)
         {
             string name = displayMode == ApprovalTaskElementDisplayMode.Technical ? "" : ElementDisplayName(element);
             string ip = displayMode == ApprovalTaskElementDisplayMode.UnresolvedGroups
                 ? ""
                 : NwObjDisplay.DisplayIp(element.IpString, element.IpEnd);
-            string zone = displayMode == ApprovalTaskElementDisplayMode.UnresolvedGroups ? "" : Zones(element);
-            return new ApprovalTaskNetworkElementRow(name, ip, zone);
+            return new ApprovalTaskNetworkElementRow(name, ip, ElementZones(element, field));
+        }
+
+        /// <summary>
+        /// Returns the zones of an element. An unresolved group shows the zones of its members.
+        /// </summary>
+        private string ElementZones(WfReqElement element, ElemFieldType field)
+        {
+            if (displayMode != ApprovalTaskElementDisplayMode.UnresolvedGroups || !IsGroupElement(element, field))
+            {
+                return Zones(element);
+            }
+
+            List<WfReqElement> members = [.. ExpandTicketGroup(element, field)
+                .Where(member => !ReferenceEquals(member, element) && !IsRemovedMember(member))];
+            if (members.Count == 0)
+            {
+                return Zones(element);
+            }
+
+            IEnumerable<string> memberZones = members
+                .SelectMany(member => Zones(member).Split(", ", StringSplitOptions.RemoveEmptyEntries));
+            return string.Join(", ", memberZones.Distinct());
         }
 
         private ApprovalTaskServiceElementRow BuildServiceElementRow(WfReqElement element)
@@ -249,22 +291,22 @@ namespace FWO.Ui.Services
             return isEndDate ? task.TargetEndDate : task.TargetBeginDate;
         }
 
-        private string GetTimeObjectName(WfReqTask task)
+        /// <summary>
+        /// Returns the name of the time object of the task (see <see cref="TimeObjectReferenceResolver.TimeObjectName"/>);
+        /// without one, a name built from the visible dates only.
+        /// </summary>
+        /// <param name="task">The request task.</param>
+        /// <param name="visibility">The configured field visibility of access tasks, defining whether begin and end are shown.</param>
+        private string GetTimeObjectName(WfReqTask task, AccessTaskFieldVisibilityConfig visibility)
         {
-            WfReqElement? timeElement = TimeObjectElementHelper.Find(task.Elements);
-            WfReqElement? effectiveTimeElement = TimeObjectReferenceResolver.FindParallelTimeElement(
-                wfHandler.ActTicket.Tasks, task, null, null) ?? timeElement;
-            string name = effectiveTimeElement?.Name ?? "";
-            if (string.IsNullOrWhiteSpace(name))
+            string name = TimeObjectReferenceResolver.TimeObjectName(wfHandler.ActTicket.Tasks, task);
+            if (!string.IsNullOrWhiteSpace(name))
             {
-                long? timeObjectId = TimeObjectElementHelper.GetSelectorId(timeElement);
-                WfReqElement? parallelTimeElement = TimeObjectReferenceResolver.FindParallelTimeElement(
-                    wfHandler.ActTicket.Tasks, task, timeObjectId, null);
-                name = parallelTimeElement?.Name ?? TimeObjectNamingHelper.BuildDateBasedName(
-                    task.TargetBeginDate, task.TargetEndDate, FlowIntegration.TimeObjectPrecision);
+                return name;
             }
-
-            return name;
+            DateTime? begin = visibility.ShowValidFrom ? task.TargetBeginDate : null;
+            DateTime? end = visibility.ShowValidTo ? task.TargetEndDate : null;
+            return TimeObjectNamingHelper.BuildDateBasedName(begin, end, FlowIntegration.TimeObjectPrecision);
         }
 
         private static string BuildValidity(string begin, string end)
@@ -558,19 +600,12 @@ namespace FWO.Ui.Services
             return string.IsNullOrWhiteSpace(zones) ? value : $"{value} ({userConfig.GetText("zone")}: {zones})";
         }
 
+        /// <summary>
+        /// Returns the zones of an element, including those of the object or group it stands for without an address of its own.
+        /// </summary>
         private string Zones(WfReqElement element)
         {
-            var range = element.GetIpRange();
-            if (range == null)
-            {
-                return "";
-            }
-
-            return string.Join(", ", networkZones
-                .Where(zone => zone.IPRanges.Any(zoneRange => IpOperations.RangeOverlapExists(zoneRange, range)))
-                .Select(zone => zone.Name)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct());
+            return string.Join(", ", zoneLookup.ZoneNames(element, wfHandler.ActTicket.Tasks));
         }
 
         private string FormatDate(DateTime date, bool isEndDate)

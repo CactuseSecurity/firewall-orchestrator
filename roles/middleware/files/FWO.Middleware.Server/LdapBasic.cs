@@ -501,7 +501,7 @@ namespace FWO.Middleware.Server
             return entry.GetAttributeSet().ContainsKey(attributeName);
         }
 
-        private static IEnumerable<string> GetAttributeValues(LdapEntry entry, string attributeName)
+        private static string[] GetAttributeValues(LdapEntry entry, string attributeName)
         {
             if (entry.GetAttributeSet().ContainsKey(attributeName))
             {
@@ -533,7 +533,7 @@ namespace FWO.Middleware.Server
             List<string> groups = [];
             foreach (var attribute in user.GetAttributeSet())
             {
-                if (attribute.Name.ToLower() == MemberOfLowerCase)
+                if (string.Equals(attribute.Name, MemberOfLowerCase, StringComparison.OrdinalIgnoreCase))
                 {
                     groups.AddRange(attribute.StringValueArray.Where(membership =>
                         (!string.IsNullOrWhiteSpace(GroupSearchPath) && membership.EndsWith(GroupSearchPath))
@@ -656,15 +656,15 @@ namespace FWO.Middleware.Server
                 using ILdapClient connection = await GetBoundConnection(WriteUser, WriteUserPwd);
 
                 string userName = new DistName(userDn).UserName;
-                LdapAttributeSet attributeSet = new()
-                {
+                LdapAttributeSet attributeSet =
+                [
                     new LdapAttribute("objectclass", "inetOrgPerson"),
                     new LdapAttribute("sn", userName),
                     new LdapAttribute("cn", userName),
                     new LdapAttribute("uid", userName),
                     new LdapAttribute("userPassword", password),
                     new LdapAttribute("mail", email)
-                };
+                ];
 
                 LdapEntry newEntry = new(userDn, attributeSet);
 

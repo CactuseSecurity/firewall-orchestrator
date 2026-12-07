@@ -1,8 +1,11 @@
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Modelling;
 using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using FWO.Services.Workflow;
 using NUnit.Framework;
 using System.Reflection;
@@ -38,7 +41,7 @@ namespace FWO.Test
         private const int kEndStateId = 249;
         private const string kBundleId = "bundle-1";
 
-        private static readonly List<ProvisioningWay> kFirewallWriteThenExternal = [ProvisioningWay.FirewallWrite, ProvisioningWay.ExternalTicketSystem];
+        private static readonly List<ProvisioningWay> kWriteExternalThenWait = [ProvisioningWay.FirewallWrite, ProvisioningWay.ExternalTicketSystem, ProvisioningWay.WaitForPerson];
         private static readonly List<long> kBundleReqTaskIds = [1, 2];
         private static readonly List<long> kSecondReqTaskId = [2];
         private static readonly List<long?> kAutomaticGatewayImplTask = [kAutomaticGatewayId * 100];
@@ -157,6 +160,12 @@ namespace FWO.Test
             return new WfTicket { Id = kTicketId, Tasks = reqTasks.ToList() };
         }
 
+        /// <summary>The entries the work list writes to the firewall, without those a person implements.</summary>
+        private static List<ProvisioningWorkItem> WrittenEntries(ProvisioningWorkList workList)
+        {
+            return [.. workList.Items.Where(item => item.Way == ProvisioningWay.FirewallWrite)];
+        }
+
         private static List<string> AlertDescriptions(InMemoryDeviceSpecificSettingsApiConnection api)
         {
             return [.. api.Calls.Where(call => call.Query == MonitorQueries.addAlert)
@@ -174,7 +183,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kFirewallWriteThenExternal));
+                Assert.That(workList.Items.Select(item => item.Way), Is.EqualTo(kWriteExternalThenWait));
+                Assert.That(workList.Items[2].ImplTask?.Id, Is.EqualTo(30));
                 Assert.That(workList.Items[0].ImplTask?.Id, Is.EqualTo(10));
                 Assert.That(workList.Items[1].ExternalTicketSystem, Is.EqualTo(ExternalTicketSystemKind.TufinSecureChange));
                 Assert.That(AlertDescriptions(api), Is.Empty);
@@ -192,7 +202,7 @@ namespace FWO.Test
 
             ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
 
-            Assert.That(workList.Items, Is.Empty);
+            Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
         }
 
         [Test]
@@ -208,7 +218,7 @@ namespace FWO.Test
             List<string> descriptions = AlertDescriptions(api);
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(descriptions, Has.Count.EqualTo(1));
                 Assert.That(descriptions[0], Does.Contain($"Ticket {kTicketId}, request task 1, implementation task 10: not provisioned"));
             });
@@ -224,7 +234,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
                 Assert.That(workList.Gaps, Is.Empty);
             });
         }
@@ -239,7 +249,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(workList.Items, Is.Empty);
+                Assert.That(WrittenEntries(workList), Is.Empty);
                 Assert.That(AlertDescriptions(api), Has.Some.Contains("rules are not written to the vendor of gateway 3"));
             });
         }
@@ -281,9 +291,80 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(written.Items.Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
-                Assert.That(leftToAPerson.Items, Is.Empty);
+                Assert.That(WrittenEntries(leftToAPerson), Is.Empty);
                 Assert.That(AlertDescriptions(api), Has.Some.Contains($"the rule also takes effect on gateway {kManualGatewayId}, which is set to manual"));
             });
+        }
+
+        private const int kSecondAutomaticGatewayId = 4;
+
+        /// <summary>
+        /// A new rule on two automatic gateways of the same layer, the task on the first gateway finished; the api returns
+        /// the given finished writes of the ticket.
+        /// </summary>
+        private static (WfHandler Handler, WfTicket Ticket) SharedRuleWithFinishedFirstTask(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            WfHandler handler = CreateRuleHandler(api);
+            handler.Devices.Add(new Device { Id = kSecondAutomaticGatewayId, Name = "gw-automatic-2", Management = handler.Devices[1].Management });
+            WfReqTask reqTask = AccessTask(kAutomaticGatewayId, kSecondAutomaticGatewayId);
+            reqTask.ImplementationTasks[0].StateId = kEndStateId;
+            return (handler, Ticket(reqTask));
+        }
+
+        private static ExternalRequest SharedRuleWrite(string state, string extQueryVariables = "{\"ManagementId\":[20],\"CoveredTasks\":[2]}") => new()
+        {
+            Id = 1,
+            TicketId = kTicketId,
+            ImplTaskId = kAutomaticGatewayId * 100,
+            ExtRequestState = state,
+            ExtQueryVariables = extQueryVariables
+        };
+
+        [Test]
+        public async Task BuildProvisioningWorkList_TaskThatWroteASharedRule_IsTheWriterOfTheOthers()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(ExtStates.ExtReqAcknowledged.ToString()));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule?.WriterTaskNumber), Is.All.EqualTo(1));
+        }
+
+        [TestCase(nameof(ExtStates.ExtReqDiscarded), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAckRejected), "{\"CoveredTasks\":[2]}")]
+        [TestCase(nameof(ExtStates.ExtReqAcknowledged), "{\"CoveredTasks\":[]}")]
+        public async Task BuildProvisioningWorkList_FinishedTaskWithoutWrittenSharedRule_DropsOut(string state, string extQueryVariables)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(state, extQueryVariables));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.That(workList.Items.Select(item => item.Rule), Is.All.Null, "the open task writes its rule alone");
+        }
+
+        [Test]
+        public void BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.FailingQuery = ExtRequestQueries.getSharedRuleWritesOfTicket;
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(ticket));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_NoFinishedNewRule_LoadsNoWrites()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateRuleHandler(api);
+
+            await handler.BuildProvisioningWorkList(Ticket(AccessTask(kAutomaticGatewayId)));
+
+            Assert.That(api.Calls.Select(call => call.Query), Has.None.EqualTo(ExtRequestQueries.getSharedRuleWritesOfTicket));
         }
 
         [Test]
@@ -340,6 +421,222 @@ namespace FWO.Test
             ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket, scopeTask);
 
             Assert.That(workList.Items, Is.Empty);
+        }
+
+        private const int kOwnerId = 77;
+        private const int kConnectionId = 300;
+        private const int kInterfaceId = 301;
+        private const int kUserAreaId = 5;
+        private const int kSuperManagerId = 10;
+        private const string kUserAreaName = "NA_Users";
+        private static readonly List<string> kAccessRoles = ["a_testUser", "AR_Sales"];
+        private static readonly List<string> kRequestedAccessRole = ["a_testUser"];
+
+        /// <summary>
+        /// A handler for a Check Point gateway writing rules, whose settings name one placeholder area for users, allowed
+        /// in the source; the api knows that area, the connection of the owner with the given extra configurations, and
+        /// the access roles imported from the management of the gateway.
+        /// </summary>
+        private static (WfHandler Handler, InMemoryDeviceSpecificSettingsApiConnection Api) CreatePlaceholderHandler(params ModellingExtraConfig[] extraConfigs)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.NetworkAreas.Add(new ModellingNetworkArea { Id = kUserAreaId, IdString = kUserAreaName, Name = "Users" });
+            api.Connections.Add(new ModellingConnection { Id = kConnectionId, AppId = kOwnerId, ExtraConfigs = extraConfigs.ToList() });
+            foreach (string accessRole in kAccessRoles)
+            {
+                api.ImportedObjects.Add((kAutomaticManagementId, ImportedObject(accessRole, ObjectType.AccessRole)));
+            }
+            WfHandler handler = CreateRuleHandler(api);
+            handler.userConfig.ModSpecUserAreas = $"[{{\"area_id\":{kUserAreaId},\"use_in_src\":true,\"use_in_dst\":false}}]";
+            return (handler, api);
+        }
+
+        private static NetworkObject ImportedObject(string name, string type) => new() { Name = name, Type = new NetworkObjectType { Name = type } };
+
+        /// <summary>
+        /// An access request task of the owner for the connection, whose rule has the user placeholder in its source, with
+        /// the extra configurations the connection has in the api saved as requested; none saved if requested is false.
+        /// </summary>
+        private static WfReqTask PlaceholderAccessTask(InMemoryDeviceSpecificSettingsApiConnection api, int ownerId = kOwnerId, bool requested = true)
+        {
+            WfReqTask reqTask = AccessTask(kAutomaticGatewayId);
+            ModellingConnection connection = api.Connections.Single(c => c.Id == kConnectionId);
+            Dictionary<string, string> addInfo = requested
+                ? ModellingRequestExtraConfigs.AdditionalInfo(connection)
+                : new() { { AdditionalInfoKeys.ConnId, kConnectionId.ToString() } };
+            reqTask.AdditionalInfo = JsonSerializer.Serialize(addInfo);
+            reqTask.Owners.Add(new FwoOwnerDataHelper { Owner = new FwoOwner { Id = ownerId } });
+            reqTask.ImplementationTasks[0].ImplElements.Add(new WfImplElement { GroupName = kUserAreaName, Field = ElemFieldType.source.ToString() });
+            reqTask.ImplementationTasks[0].ImplElements.Add(new WfImplElement { GroupName = "NA_Server", Field = ElemFieldType.destination.ToString() });
+            return reqTask;
+        }
+
+        /// <summary>An access request task of the owner for the connection without saved extra configurations and without placeholder.</summary>
+        private static WfReqTask AccessTaskWithoutPlaceholderOrSavedExtraConfigs(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            WfReqTask reqTask = PlaceholderAccessTask(api, requested: false);
+            reqTask.ImplementationTasks[0].ImplElements.RemoveAll(element => element.GroupName == kUserAreaName);
+            return reqTask;
+        }
+
+        private static ModellingExtraConfig UserConfig(string name) => new() { ExtraConfigType = "IDA-User", ExtraConfigText = name };
+
+        private static ModellingExtraConfig Nat() => new() { ExtraConfigType = "NAT" };
+
+        private static List<string?> SourceNames(ModellingPlaceholderResult result) =>
+            [.. result.ImplTask.ImplElements.Where(e => e.Field == ElemFieldType.source.ToString()).Select(e => e.GroupName)];
+
+        [Test]
+        public async Task BuildProvisioningWorkList_SubstitutablePlaceholder_IsWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"), UserConfig("AR_Sales"));
+            WfReqTask reqTask = PlaceholderAccessTask(api);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+            ModellingPlaceholderResult result = await handler.SubstituteModellingPlaceholders(reqTask, reqTask.ImplementationTasks[0]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(AlertDescriptions(api), Is.Empty);
+                Assert.That(SourceNames(result), Is.EqualTo(kAccessRoles));
+                Assert.That(result.Note, Does.Contain("NA_Users by a_testUser, AR_Sales"));
+            }
+        }
+
+        [Test]
+        public async Task SubstituteModellingPlaceholders_ConnectionChangedAfterTheRequest_WritesTheRequestedObjects()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"));
+            WfReqTask reqTask = PlaceholderAccessTask(api);
+            api.Connections[0].ExtraConfigs = [UserConfig("AR_Sales")];
+
+            ModellingPlaceholderResult result = await handler.SubstituteModellingPlaceholders(reqTask, reqTask.ImplementationTasks[0]);
+
+            Assert.That(SourceNames(result), Is.EqualTo(kRequestedAccessRole));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_NatRemovedAfterTheRequest_IsStillReported()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"), Nat());
+            WfReqTask reqTask = PlaceholderAccessTask(api);
+            api.Connections[0].ExtraConfigs = [UserConfig("a_testUser")];
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain("'NAT'"));
+            }
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_ObjectNotImportedAsAccessRole_IsReportedAndNotWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"), UserConfig("Any"));
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain($"'Any' is no access role imported from management {kAutomaticManagementId}"));
+            }
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_AccessRoleOfTheSuperManager_IsWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("AR_Global"));
+            api.Managements.Single(management => management.Id == kAutomaticManagementId).SuperManagerId = kSuperManagerId;
+            api.ImportedObjects.Add((kSuperManagerId, ImportedObject("AR_Global", ObjectType.AccessRole)));
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList).Select(item => item.ImplTask?.Id), Is.EqualTo(kAutomaticGatewayImplTask));
+                Assert.That(api.ImportedObjectManagementIds.Single(), Does.Contain(kSuperManagerId));
+            }
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_RequestTaskWithoutSavedExtraConfigs_IsReportedAndNotWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"));
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api, requested: false)));
+
+            Assert.That(workList.Gaps.Single().Reason, Does.Contain("created before the extra configurations were saved"));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_RequestTaskWithoutSavedExtraConfigs_ConnectionOfAnotherOwnerIsNotUsed()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"));
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api, kOwnerId + 1, requested: false)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain("no modelled connection"));
+                Assert.That(AlertDescriptions(api).Single(), Does.Contain("NA_Users"));
+            }
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_RequestTaskWithoutSavedExtraConfigs_IsStoppedByTheInterfaceAsItIsNow()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler();
+            api.Connections[0].UsedInterfaceId = kInterfaceId;
+            api.Connections.Add(new ModellingConnection { Id = kInterfaceId, AppId = kOwnerId + 1, ExtraConfigs = [Nat()] });
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(AccessTaskWithoutPlaceholderOrSavedExtraConfigs(api)));
+
+            Assert.That(workList.Gaps.Single().Reason, Does.Contain("interface"));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_ConnectionWithNat_IsReportedAndNotWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"), Nat());
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain("'NAT'"));
+            }
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_ExtraConfigOfTheUsedInterface_IsReportedAndNotWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"));
+            api.Connections[0].ExtraConfigsFromInterface = [UserConfig("AR_Interface")];
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api)));
+
+            Assert.That(workList.Gaps.Single().Reason, Does.Contain("interface"));
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_ImportedObjectsCannotBeLoaded_IsReportedAndNotWritten()
+        {
+            (WfHandler handler, InMemoryDeviceSpecificSettingsApiConnection api) = CreatePlaceholderHandler(UserConfig("a_testUser"));
+            api.FailingQuery = ObjectQueries.getImportedObjectsOfTypes;
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(PlaceholderAccessTask(api)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain("could not be loaded"));
+            }
         }
     }
 }

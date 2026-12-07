@@ -9,8 +9,8 @@ namespace FWO.Test
     [Parallelizable]
     internal class ManagedIdStringTest
     {
-        ModellingManagedIdString IdString1 = new();
-        ModellingManagedIdString IdString2 = new("AR5001234-123");
+        readonly ModellingManagedIdString IdString1 = new();
+        readonly ModellingManagedIdString IdString2 = new("AR5001234-123");
 
         static readonly ModellingNamingConvention NamingConvention1 = new()
         {
@@ -30,7 +30,7 @@ namespace FWO.Test
             NetworkAreaPattern = "NA",
             AppRolePattern = "AR"
         };
-        ModellingNamingConvention NamingConvention3 = new()
+        readonly ModellingNamingConvention NamingConvention3 = new()
         {
             NetworkAreaRequired = true,
             UseAppPart = true,
@@ -40,6 +40,32 @@ namespace FWO.Test
             AppRolePattern = "A"
         };
 
+
+        [TestCase("APP-0815", "AZ00815")]
+        [TestCase("COM-4711", "AZ14711")]
+        [TestCase("XYZ-0815", "AZ?0815")]
+        [TestCase("APP0815", "AZ0")]
+        public void SetAppPartFromExtIdAZ_BuildsAppZoneIdString(string extAppId, string expected)
+        {
+            ModellingManagedIdString idString = new()
+            {
+                NamingConvention = new ModellingNamingConvention { UseAppPart = true, FixedPartLength = 4, FreePartLength = 3, AppZone = "AZ" }
+            };
+
+            idString.SetAppPartFromExtIdAZ(extAppId);
+
+            Assert.That(idString.Whole, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void SetAppPartFromExtId_UsesQuestionMarkForUnknownPrefix()
+        {
+            ModellingManagedIdString idString = new("AR5001234-123") { NamingConvention = NamingConvention2 };
+
+            idString.SetAppPartFromExtId("XYZ-77");
+
+            Assert.That(idString.AppPart, Is.EqualTo("?77-"));
+        }
 
         [Test]
         public void TestManagedIdStringStartEmpty()

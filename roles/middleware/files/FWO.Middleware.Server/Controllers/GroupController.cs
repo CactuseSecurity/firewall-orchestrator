@@ -336,12 +336,53 @@ namespace FWO.Middleware.Server.Controllers
                 return pagingError!;
             }
 
-            HashSet<string> memberships = new(DistName.DnComparer);
             if (string.IsNullOrWhiteSpace(parameters.UserDn) && string.IsNullOrWhiteSpace(parameters.UserName))
             {
                 return new List<string>();
             }
 
+            HashSet<string> memberships = await CollectMemberships(parameters);
+            return ListPaging.TakePage(HttpContext, OrderDns(memberships), parameters, maxLimit);
+        }
+
+        /// <summary>
+        /// Get the group memberships of the caller across connected ldaps, e.g. to find the workflow tasks assigned to a group
+        /// of the caller. Group memberships are not part of the token, as they would make it too long.
+        /// </summary>
+        /// <remarks>
+        /// Results are ordered by group dn, so <c>limit</c> and <c>offset</c> page them deterministically. Without a limit a
+        /// page of at most the configured <c>maxRestResponseObjectLimit</c> groups (default 10000) is returned, and the
+        /// <c>X-Has-More</c> response header tells whether further groups follow.
+        /// </remarks>
+        /// <param name="paging">Optional query parameters <c>limit</c> and <c>offset</c>.</param>
+        /// <returns>List of group dns, ordered by dn</returns>
+        [HttpGet("OwnMemberships")]
+        [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.WorkflowRolesList}")]
+        [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+        [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
+        [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<List<string>>> GetOwnMemberships([FromQuery] PagingParameters paging)
+        {
+            int maxLimit = MaxLimit;
+            if (!ListPaging.TryValidate(paging, maxLimit, out ActionResult? pagingError))
+            {
+                return pagingError!;
+            }
+
+            string callerDn = User.FindFirst("x-hasura-uuid")?.Value ?? "";
+            if (string.IsNullOrWhiteSpace(callerDn))
+            {
+                return new List<string>();
+            }
+            HashSet<string> memberships = await CollectMemberships(new GroupMembershipGetParameters { UserDn = callerDn });
+            return ListPaging.TakePage(HttpContext, OrderDns(memberships), paging, maxLimit);
+        }
+
+        /// <summary>Collects the group memberships of a user from all ldaps with group handling.</summary>
+        /// <param name="parameters">The dn or name of the user.</param>
+        private async Task<HashSet<string>> CollectMemberships(GroupMembershipGetParameters parameters)
+        {
+            HashSet<string> memberships = new(DistName.DnComparer);
             object membershipsLock = new();
             List<Task> ldapRequests = [];
 
@@ -374,7 +415,7 @@ namespace FWO.Middleware.Server.Controllers
             }
 
             await Task.WhenAll(ldapRequests);
-            return ListPaging.TakePage(HttpContext, OrderDns(memberships), parameters, maxLimit);
+            return memberships;
         }
 
         /// <summary>
@@ -481,7 +522,7 @@ namespace FWO.Middleware.Server.Controllers
             }
         }
 
-        private async Task<List<string>> GetMembershipsFromLdap(Ldap currentLdap, GroupMembershipGetParameters parameters)
+        private static async Task<List<string>> GetMembershipsFromLdap(Ldap currentLdap, GroupMembershipGetParameters parameters)
         {
             List<string> memberships = [];
             UiUser userToSearch = new() { Dn = parameters.UserDn, Name = parameters.UserName };
@@ -515,7 +556,7 @@ namespace FWO.Middleware.Server.Controllers
             return memberships;
         }
 
-        private async Task<List<string>> GetMembershipsByMemberDn(Ldap currentLdap, string userDn)
+        private static async Task<List<string>> GetMembershipsByMemberDn(Ldap currentLdap, string userDn)
         {
             List<string> memberships = [];
             string? groupPath = !string.IsNullOrWhiteSpace(currentLdap.GroupSearchPath)
@@ -595,7 +636,7 @@ namespace FWO.Middleware.Server.Controllers
             bool userRemoved = false;
             List<Task> workers = [];
             // the dn may name a nested group, whose members leave the group as well
-            List<string> removedDns = new() { parameters.UserDn };
+            List<string> removedDns = [parameters.UserDn];
             List<int> affectedUserIds = await sessionRevocation.ResolveLocalUserIds(removedDns);
 
             foreach (Ldap currentLdap in ldaps)

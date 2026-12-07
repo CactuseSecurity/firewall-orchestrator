@@ -16,6 +16,7 @@ public class CheckPointStructuralBlocksTest
     private const int kGatewayId = 20;
     private const ProvisioningPositioningAlgorithm kAlgorithm =
         ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection;
+    private static readonly string[] kExpectedScopeRole = ["check-point.scope"];
 
     [TestCase(CheckPointLayerSelectionMode.InitialLayer, null, "layer-initial")]
     [TestCase(CheckPointLayerSelectionMode.ExactName, "Inline", "layer-inline")]
@@ -162,6 +163,114 @@ public class CheckPointStructuralBlocksTest
         CheckPointRulePosition position = await ExecutePosition(root, StandardContext());
 
         AssertPosition(position, "layer-initial", expectedKind, expectedRuleUid);
+    }
+
+    [TestCase("", CheckPointPositionAnchorKind.Bottom, null)]
+    [TestCase("accept", CheckPointPositionAnchorKind.Below, "rule-1")]
+    [TestCase("accept,drop,accept", CheckPointPositionAnchorKind.Below, "rule-3")]
+    [TestCase("accept,drop", CheckPointPositionAnchorKind.Above, "rule-2")]
+    [TestCase("accept,drop,deny,reject", CheckPointPositionAnchorKind.Above, "rule-2")]
+    [TestCase("drop,deny,reject", CheckPointPositionAnchorKind.Above, "rule-1")]
+    public async Task EndAvoidingTrailingDrops_UsesFirstRuleOfBlockingSuffix(
+        string actions,
+        CheckPointPositionAnchorKind expectedKind,
+        string? expectedRuleUid)
+    {
+        Rulebase layer = StructuralRulebase(1, "layer", "Layer", RulesWithActions(actions));
+        CheckPointPositioningContext context = Context(Snapshot(
+            [layer],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true)]));
+
+        CheckPointRulePosition position = await ExecutePosition(
+            new EndOfBlockAvoidingTrailingDropRules(InitialLayer()),
+            context);
+
+        AssertPosition(position, "layer", expectedKind, expectedRuleUid);
+    }
+
+    [TestCase("", CheckPointPositionAnchorKind.Bottom, null, true)]
+    [TestCase("accept,drop,accept", CheckPointPositionAnchorKind.Bottom, null, true)]
+    [TestCase("accept,drop,deny", CheckPointPositionAnchorKind.Above, "rule-2", false)]
+    public async Task EndAvoidingTrailingDrops_HandlesSectionBoundaries(
+        string actions,
+        CheckPointPositionAnchorKind expectedKind,
+        string? expectedRuleUid,
+        bool expectsSectionIdentity)
+    {
+        Rulebase layer = StructuralRulebase(1, "layer", "Layer");
+        Rulebase sectionRulebase = StructuralRulebase(
+            2,
+            "section",
+            "Section",
+            RulesWithActions(actions));
+        CheckPointPositioningContext context = Context(Snapshot(
+            [layer, sectionRulebase],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true),
+                SectionLink(1, 2)
+            ]));
+        CheckPointSectionScopeBlock section = new(
+            InitialLayer(),
+            CheckPointSectionSelector.ByUid("section"));
+
+        CheckPointRulePosition position = await ExecutePosition(
+            new EndOfBlockAvoidingTrailingDropRules(section),
+            context);
+
+        AssertPosition(
+            position,
+            "layer",
+            expectedKind,
+            expectedRuleUid,
+            expectsSectionIdentity ? "section" : null,
+            expectsSectionIdentity ? "Section" : null);
+    }
+
+    [Test]
+    public void EndAvoidingTrailingDrops_ExposesBoundaryBlockContract()
+    {
+        CheckPointLayerScopeBlock scope = InitialLayer();
+        EndOfBlockAvoidingTrailingDropRules block = new(scope);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(block.Kind, Is.EqualTo(EndOfBlockAvoidingTrailingDropRules.kKind));
+            Assert.That(block.OutputRole.Name, Is.EqualTo("check-point.position"));
+            Assert.That(block.Children, Is.EqualTo(new[] { scope }));
+            Assert.That(block.RequiredChildRoles.Select(role => role.Name),
+                Is.EqualTo(kExpectedScopeRole));
+        });
+    }
+
+    [Test]
+    public async Task EndAvoidingTrailingDrops_RejectsForeignScope()
+    {
+        Rulebase foreignLayer = StructuralRulebase(100, "foreign", "Foreign");
+        RulebaseGraphSnapshot foreignSnapshot = Snapshot(
+            [foreignLayer],
+            [Link(null, null, 100, RulebaseLinkTypes.Ordered, isInitial: true)]);
+        StaticScopeBlock malformedScope = new(new CheckPointScopeValue(foreignSnapshot.Rulebases[0]));
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(
+            new EndOfBlockAvoidingTrailingDropRules(malformedScope),
+            StandardContext());
+
+        AssertFailure(
+            result,
+            PositioningBlockFailureCategory.NoInsertionPoint,
+            EndOfBlockAvoidingTrailingDropRules.kKind);
+    }
+
+    [Test]
+    public void EndAvoidingTrailingDrops_PropagatesCancellation()
+    {
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        Assert.ThrowsAsync<OperationCanceledException>(() => Execute(
+            new EndOfBlockAvoidingTrailingDropRules(InitialLayer()),
+            StandardContext(),
+            cancellation.Token));
     }
 
     [TestCase(true, CheckPointPositionAnchorKind.Top)]
@@ -433,12 +542,14 @@ public class CheckPointStructuralBlocksTest
     /// </summary>
     private static Task<PositioningBlockResult<CheckPointBlockValue>> Execute(
         IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue> root,
-        CheckPointPositioningContext context)
+        CheckPointPositioningContext context,
+        CancellationToken cancellationToken = default)
     {
         return new PositioningRecipeExecutor<CheckPointPositioningContext, CheckPointBlockValue>()
             .ExecuteAsync(
                 new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(root),
-                context);
+                context,
+                cancellationToken);
     }
 
     /// <summary>
@@ -633,8 +744,15 @@ public class CheckPointStructuralBlocksTest
         };
     }
 
-    private static Rule StructuralRule(int id, string uid, double order) =>
-        new() { Id = id, Uid = uid, RuleNumNumeric = order };
+    private static Rule StructuralRule(int id, string uid, double order, string action = "") =>
+        new() { Id = id, Uid = uid, RuleNumNumeric = order, Action = action };
+
+    private static Rule[] RulesWithActions(string actions)
+    {
+        return actions.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select((action, index) => StructuralRule(index + 1, $"rule-{index + 1}", index + 1, action))
+            .ToArray();
+    }
 
     private static RulebaseLink SectionLink(int sourceRulebaseId, int targetRulebaseId) =>
         Link(sourceRulebaseId, null, targetRulebaseId, RulebaseLinkTypes.Concatenated, isSection: true);

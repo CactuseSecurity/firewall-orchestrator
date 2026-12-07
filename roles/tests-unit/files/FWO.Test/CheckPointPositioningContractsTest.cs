@@ -17,6 +17,7 @@ public class CheckPointPositioningContractsTest
         ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection;
     private static readonly string[] kExpectedRulebaseUids = ["layer-1", "section-1", "inline-1"];
     private static readonly string[] kExpectedRuleUids = ["earlier", "later"];
+    private static readonly string[] kExpectedRuleActions = ["accept", "drop"];
     private static readonly int[] kExpectedNativeOrder = [1, 2];
     private static readonly long[] kExpectedTargetRulebaseIds = [1, 2, 3];
 
@@ -25,6 +26,8 @@ public class CheckPointPositioningContractsTest
     {
         Rule laterRule = StructuralRule(101, "later", 2);
         Rule earlierRule = StructuralRule(100, "earlier", 1);
+        laterRule.Action = "drop";
+        earlierRule.Action = "accept";
         Rulebase layer = StructuralRulebase(1, "layer-1", "Network", laterRule, earlierRule);
         Rulebase section = StructuralRulebase(2, "section-1", "Applications", StructuralRule(200, "section-rule", 1));
         Rulebase inline = StructuralRulebase(3, "inline-1", "Inline", StructuralRule(300, "inline-rule", 1));
@@ -38,6 +41,7 @@ public class CheckPointPositioningContractsTest
         RulebaseGraphSnapshot snapshot = new(kManagementId, kGatewayId, rulebases, links);
 
         laterRule.Uid = "changed-rule";
+        laterRule.Action = "accept";
         earlierRule.RuleNumNumeric = 99;
         layer.Uid = "changed-layer";
         layer.Name = "Changed";
@@ -58,6 +62,8 @@ public class CheckPointPositioningContractsTest
                 Is.EqualTo(kExpectedRuleUids));
             Assert.That(snapshot.Rulebases[0].Rules.Select(rule => rule.NativeOrder),
                 Is.EqualTo(kExpectedNativeOrder));
+            Assert.That(snapshot.Rulebases[0].Rules.Select(rule => rule.Action),
+                Is.EqualTo(kExpectedRuleActions));
             Assert.That(snapshot.Links.Select(link => link.TargetRulebaseId),
                 Is.EqualTo(kExpectedTargetRulebaseIds));
             Assert.That(snapshot.Links[0].LinkType, Is.EqualTo(RulebaseLinkTypes.Ordered));

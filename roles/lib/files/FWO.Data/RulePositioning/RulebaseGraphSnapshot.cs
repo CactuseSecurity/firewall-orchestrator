@@ -118,7 +118,7 @@ public sealed class RulebaseGraphSnapshot
             throw new ArgumentOutOfRangeException(nameof(rule), "A rule native order must be finite and non-negative.");
         }
         string uid = RequireIdentity(rule.Uid, "rule UID", nameof(rule));
-        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric);
+        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric, rule.Action ?? "");
     }
 
     /// <summary>
@@ -267,13 +267,16 @@ public sealed class RulebaseGraphRule
     public string Uid { get; }
     /// <summary>Gets the imported native rule order.</summary>
     public double NativeOrder { get; }
+    /// <summary>Gets the normalized rule action.</summary>
+    public string Action { get; }
 
     /// <summary>Creates an immutable structural rule identity.</summary>
-    internal RulebaseGraphRule(long id, string uid, double nativeOrder)
+    internal RulebaseGraphRule(long id, string uid, double nativeOrder, string action)
     {
         Id = id;
         Uid = uid;
         NativeOrder = nativeOrder;
+        Action = action;
     }
 }
 

@@ -499,7 +499,8 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
                 Uid = wireRule.Uid,
                 MgmtId = managementId,
                 RulebaseId = wireRule.RulebaseId!.Value,
-                RuleNumNumeric = wireRule.NativeOrder.Value
+                RuleNumNumeric = wireRule.NativeOrder.Value,
+                Action = wireRule.Action ?? ""
             });
         }
         return true;
@@ -690,6 +691,10 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         [JsonProperty("rule_num_numeric")]
         /// <summary>Gets or sets the native rule order.</summary>
         public double? NativeOrder { get; set; }
+
+        [JsonProperty("rule_action")]
+        /// <summary>Gets or sets the normalized rule action.</summary>
+        public string? Action { get; set; }
 
         [JsonProperty("rule_create")]
         /// <summary>Gets or sets the first import containing this rule.</summary>

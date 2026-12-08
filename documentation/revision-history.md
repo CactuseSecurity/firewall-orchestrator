@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
 ## 10.3.0 - 08.12.2026
+## 10.1.0 - 08.12.2026
+- request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
+  - when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
+  - installation and upgrade provide the action but do not attach it to a state or alter existing workflow assignments
 - new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
 - new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation
 - both AI servers are installed by default on the middleware host; skip them with `install_ai_server=no`

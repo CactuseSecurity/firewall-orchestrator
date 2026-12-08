@@ -33,3 +33,8 @@ insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufac
     VALUES (35,'Illumio Management','REST','Illumio','',false,true,false) ON CONFLICT DO NOTHING;
 insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
     VALUES (36,'Illumio Gateway','REST','Illumio','',false,false,false) ON CONFLICT DO NOTHING;
+-- Ticket-local request snapshots are refreshed by their own state action. It is provided once, but not attached to a
+-- state: an administrator decides where it runs, before implementation tasks are created when both actions are used.
+INSERT INTO request.action (name, action_type, scope, task_type, phase, event, button_text, external_parameters)
+SELECT 'Refresh request snapshots', 'RefreshRequestSnapshots', 'Ticket', '', '', 'OnSet', '', ''
+WHERE NOT EXISTS (SELECT 1 FROM request.action WHERE action_type = 'RefreshRequestSnapshots');

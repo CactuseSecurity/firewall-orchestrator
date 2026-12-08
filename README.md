@@ -15,7 +15,7 @@
 - Use the built-in API to integrate with your existing infrastructure (Directory Service, ITSM, IPAM, ...)
 
 <b>Reporting Demo:</b>
-![fwo-demo-reporting-vsmall](https://github.com/CactuseSecurity/firewall-orchestrator/assets/19877770/f9ffe37f-b059-44cf-b056-30a8f3e008a6)
+![FWO reporting demo](https://github.com/user-attachments/assets/6de6e5c8-ea10-4d11-a4e4-4a3c32734df0)
 
 <b>Further Demo:</b> if you want to see what it looks like in advance, visit <https://fwodemo.cactus.de>.
 

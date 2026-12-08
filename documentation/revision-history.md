@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - 06.12.2026
+## 10.5.0 - 08.12.2026
 - recertification of generic (non-firewall) config items such as proxy rules (#5786)
   - new database schema `generic`: per device type key configuration, versioned config items, item and owner recertification
   - config items have the same core fields for all device types (uid, name, scope, enabled, match, action, description, owner, last use), vendor-specific values in `attributes` and the original object in `raw`

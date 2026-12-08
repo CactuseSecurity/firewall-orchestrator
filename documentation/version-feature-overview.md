@@ -14,7 +14,7 @@ For a feature-centric, thematically grouped view see
 
 ---
 
-### 10.2.0 - 06.12.2026
+### 10.5.0 - 08.12.2026
 - Recertification of generic (non-firewall) config items such as proxy rules: items are imported with versions, reported (items, recertification, unused items) and recertified one by one or per owner, limited to the device types assigned to the owner responsible type. Generic device types use ids above 1000; the first one is Skyhigh Web Gateway.
 
 ### 10.1.0 - 04.12.2026

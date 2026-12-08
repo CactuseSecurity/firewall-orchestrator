@@ -157,13 +157,13 @@
   become_user: postgres
 
 # the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
-- name: test the generic schema of the 10.2.0 database upgrade
+- name: test the generic schema of the 10.5.0 database upgrade
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
   args:
     stdin: >-
-      {{ lookup('file', 'database/test-upgrade-10.2.0-generic.sql')
-         | replace('-- @run-upgrade-10.2.0', lookup('file', role_path + '/../database/files/upgrade/10.2.0.sql')) }}
-  register: test_upgrade_10_2_0_generic
+      {{ lookup('file', 'database/test-upgrade-10.5.0-generic.sql')
+         | replace('-- @run-upgrade-10.5.0', lookup('file', role_path + '/../database/files/upgrade/10.5.0.sql')) }}
+  register: test_upgrade_10_5_0_generic
   changed_when: false
   become: true
   become_user: postgres

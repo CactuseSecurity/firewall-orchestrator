@@ -1,6 +1,6 @@
 # Generic (non-firewall) config items
 
-Since 10.2.0 Firewall Orchestrator imports and recertifies rule-like config items of devices that are not firewalls,
+Since 10.5.0 Firewall Orchestrator imports and recertifies rule-like config items of devices that are not firewalls,
 for example proxy or load balancer rules (#5786). This page explains the data model and how to add a new device type.
 
 ## Config item
@@ -150,7 +150,7 @@ settings > Available Modules). Without it:
 - the daily recertification check adds no generic items to its notifications,
 - Settings > Responsibles neither shows nor changes the generic device types of the responsible types.
 
-Fresh installations offer the module. The upgrade to 10.2.0 leaves an existing module list unchanged, so the module
+Fresh installations offer the module. The upgrade to 10.5.0 leaves an existing module list unchanged, so the module
 stays off until an admin enables it; a missing or empty list (meaning "all modules") is pinned to the modules 1-6.
 Import and storage of the items, and their GraphQL permissions, do not depend on the module: it only hides the feature.
 

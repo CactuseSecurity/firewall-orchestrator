@@ -642,6 +642,67 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ConfirmManagement_TwoDisplayedManagementsWithSameId_ReleaseTheirOwnGateways()
+        {
+            Harness h = new();
+            h.SetExistingManagements(new Management { Id = 4, Name = "n", ConfigPath = "p", ImportDisabled = false });
+            ActionItem firstAddGateway = Action(ActionCode.AddGatewayToNewManagement, 2);
+            ActionItem secondAddGateway = Action(ActionCode.AddGatewayToNewManagement, 4);
+            h.SetActions(Action(ActionCode.AddManagement, 1), firstAddGateway, Action(ActionCode.AddManagement, 3), secondAddGateway);
+            Device firstGateway = new() { Name = "gw1", AwaitMgmt = true, Relevant = true };
+            Device secondGateway = new() { Name = "gw2", AwaitMgmt = true, Relevant = true };
+            Management first = new() { Name = "n", ConfigPath = "p", ActionId = 1, Devices = [firstGateway] };
+            Management second = new() { Name = "n", ConfigPath = "p", ActionId = 3, Devices = [secondGateway] };
+            h.Displayed.AddRange([first, second]);
+
+            await h.Call("ConfirmManagement", first);
+            await h.Call("ConfirmManagement", second);
+
+            // both now have the id of the existing management; each must release its own gateway, not the first one's
+            Assert.Multiple(() =>
+            {
+                Assert.That(first.Id, Is.EqualTo(4));
+                Assert.That(second.Id, Is.EqualTo(4));
+                Assert.That(firstGateway.AwaitMgmt, Is.False);
+                Assert.That(secondGateway.AwaitMgmt, Is.False);
+                Assert.That(secondGateway.Management.Id, Is.EqualTo(4));
+                Assert.That(firstAddGateway.ActionType, Is.EqualTo(ActionCode.AddGatewayToExistingManagement.ToString()));
+                Assert.That(secondAddGateway.ActionType, Is.EqualTo(ActionCode.AddGatewayToExistingManagement.ToString()));
+                Assert.That(h.Displayed, Is.EqualTo(new[] { first, second }));
+            });
+        }
+
+        [Test]
+        public async Task ConfirmDevice_TwoDisplayedManagementsWithSameId_RemovesTheManagementHoldingTheGateway()
+        {
+            Harness h = new();
+            Device firstGateway = new() { Name = "gw1", Relevant = true, ActionId = 2 };
+            Device secondGateway = new() { Name = "gw2", Relevant = true, ActionId = 4 };
+            firstGateway.Management.Id = 4;
+            secondGateway.Management.Id = 4;
+            Management first = new() { Id = 4, Name = "n", ActionId = 1, Devices = [firstGateway] };
+            Management second = new() { Id = 4, Name = "n", ActionId = 3, Devices = [secondGateway] };
+            h.Displayed.AddRange([first, second]);
+            ActionItem secondAddGateway = Action(ActionCode.AddGatewayToExistingManagement, 4);
+            h.SetActions(secondAddGateway);
+            // the gateway exists already and is disabled, so confirming it writes nothing
+            Device existingGateway = new() { Id = 7, Name = "gw2", ImportDisabled = true };
+            existingGateway.Management.Id = 4;
+            h.SetExistingDevices(existingGateway);
+
+            await h.Call("ConfirmDevice", secondGateway);
+
+            // the second management has no relevant gateway left; the first one, with the same id, still has one
+            Assert.Multiple(() =>
+            {
+                Assert.That(secondGateway.Relevant, Is.False);
+                Assert.That(h.Displayed, Is.EqualTo(new[] { first }));
+                Assert.That(secondAddGateway.Done, Is.True);
+                Assert.That(h.Api.Queries, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task ConfirmManagement_DisabledExistingManagement_IsReactivatedWithoutMessage()
         {
             Harness h = new() { Api = { UpdatedId = 4 } };

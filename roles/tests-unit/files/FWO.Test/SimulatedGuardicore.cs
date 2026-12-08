@@ -9,7 +9,7 @@ namespace FWO.Test
 {
     /// <summary>
     /// A Guardicore that keeps its labels, segmentation rules and policy revisions in memory and answers the REST calls of
-    /// the Guardicore write client as the real API (v4.0) documents them: label lookup and bulk create/update (criteria of
+    /// the Guardicore write client as the real API (v4.0) documents them: label lookup (cut off at 128 criteria per list without criteria_limit) and bulk create/update (criteria of
     /// the field id are static asset assignments, kept apart as static_criteria), label delete, asset and rule list (paged by
     /// start_at and max_results only), rule create, replace, delete and undelete (by POST), and revisions. It also returns
     /// its state as the importer would import it: labels as groups of their addresses (of their IP criteria and of the
@@ -29,6 +29,9 @@ namespace FWO.Test
         private const int kTcp = 6;
         private const int kUdp = 17;
         private const int kIcmp = 1;
+        /// <summary>The criteria per label the label list returns without criteria_limit, as Centra v52.8 does.</summary>
+        private const int kDefaultCriteriaLimit = 128;
+        private static readonly string[] CriteriaLists = ["dynamic_criteria", "static_criteria"];
 
         private int nextId = 1;
 
@@ -152,8 +155,30 @@ namespace FWO.Test
         {
             string key = request.QueryParameters.GetValueOrDefault("key") ?? "";
             string value = request.QueryParameters.GetValueOrDefault("value") ?? "";
+            int criteriaLimit = int.Parse(request.QueryParameters.GetValueOrDefault("criteria_limit") ?? kDefaultCriteriaLimit.ToString(CultureInfo.InvariantCulture),
+                CultureInfo.InvariantCulture);
             List<JsonObject> found = [.. Labels.Values.Where(label => GuardicoreText(label["key"]) == key && GuardicoreText(label["value"]) == value)];
-            return new JsonObject { ["objects"] = new JsonArray([.. found.Select(label => label.DeepClone())]), ["total_count"] = found.Count };
+            return new JsonObject
+            {
+                ["objects"] = new JsonArray([.. found.Select(label => (JsonNode?)ListedLabel(label, criteriaLimit))]),
+                ["total_count"] = found.Count
+            };
+        }
+
+        /// <summary>
+        /// A label as the label list returns it: each criteria list cut off at the criteria limit, with a counter that names
+        /// the number of criteria the label has.
+        /// </summary>
+        private static JsonObject ListedLabel(JsonObject label, int criteriaLimit)
+        {
+            JsonObject listed = label.DeepClone().AsObject();
+            foreach (string list in CriteriaLists)
+            {
+                JsonArray criteria = label[list] as JsonArray ?? [];
+                listed[list] = new JsonArray([.. criteria.Take(criteriaLimit).Select(criterion => criterion?.DeepClone())]);
+                listed[list + "_counter"] = criteria.Count;
+            }
+            return listed;
         }
 
         /// <summary>Creates or updates (override) the labels of a bulk call by key and value; the criteria replace the old ones.</summary>

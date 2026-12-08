@@ -2,7 +2,10 @@
 # host creates the key pair (roles/middleware/tasks/create_auth_secrets.yml) and replaces it when it is
 # smaller than jwt_rsa_key_size (#5896), so a host without the middleware copies the public key from there
 # on every run, also right after such a replacement. Runs after the middleware play of site.yml. The
-# public key is not secret. Sets jwt_public_key_copy, whose change means the local key was replaced.
+# public key is not secret.
+# Sets jwt_public_key_replaced once the key file of this host changed in this run. The fact outlives the
+# play, so the ui role still sees a change the api role made on the same host before (the ui role's own
+# copy then finds the file unchanged).
 - name: Copy the JWT public key from the middleware host
   when: inventory_hostname not in groups['middlewareserver']
   become: true
@@ -21,3 +24,7 @@
         group: "{{ fworch_group }}"
         mode: "0644"
       register: jwt_public_key_copy
+
+    - name: Remember that the JWT public key of this host was replaced
+      set_fact:
+        jwt_public_key_replaced: "{{ (jwt_public_key_replaced | default(false) | bool) or jwt_public_key_copy is changed }}"

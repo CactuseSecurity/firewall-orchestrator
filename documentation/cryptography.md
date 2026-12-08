@@ -122,8 +122,9 @@ Consequences of the replacement during the upgrade:
 - every JWT signed with the old key becomes invalid: users log in again once, which an upgrade needs
   anyway as it restarts all services;
 - in a distributed installation the API and UI hosts copy `jwt_public_key.pem` from the middleware host
-  on every installer run, after the middleware host replaced the key. The UI is restarted when its copy
-  changes, Hasura is restarted by the upgrade anyway.
+  on every installer run, after the middleware host replaced the key. The UI is restarted whenever the
+  public key on its host changed during the run (also when the API role on the same host copied it
+  first), Hasura is restarted by the upgrade anyway.
 
 ## Follow-ups
 

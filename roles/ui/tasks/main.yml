@@ -48,11 +48,12 @@
 - name: copy the JWT public key from the middleware host
   include_tasks: "{{ role_path }}/../common/tasks/fetch-jwt-public-key.yml"
 
-# the UI reads the JWT public key when it starts
+# the UI reads the JWT public key when it starts; jwt_public_key_replaced is set by the middleware role
+# or by an earlier copy in the api role on the same host as well
 - name: restart the ui when its JWT public key changed
   set_fact:
     ui_deploy_changed: >-
-      {{ (ui_deploy_changed | default(false)) or (jwt_public_key_copy is defined and jwt_public_key_copy is changed) }}
+      {{ (ui_deploy_changed | default(false)) or (jwt_public_key_replaced | default(false) | bool) }}
 
 - include_tasks: install_and_run_ui_service.yml
 

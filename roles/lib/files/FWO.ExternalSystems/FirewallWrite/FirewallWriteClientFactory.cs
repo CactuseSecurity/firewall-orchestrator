@@ -27,6 +27,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 FirewallVendor.OpnSense => new OpnSenseWriteClient(context.Management, checkCertificates, responseTimeout),
                 FirewallVendor.Azure => new AzureWriteClient(context.Management, checkCertificates, responseTimeout),
                 FirewallVendor.Guardicore => new GuardicoreWriteClient(context.Management, checkCertificates, responseTimeout),
+                FirewallVendor.Illumio => new IllumioWriteClient(context.Management, checkCertificates, responseTimeout),
                 _ => throw new NotSupportedException($"Device type {context.DeviceTypeId} is not supported by the firewall write library.")
             };
         }

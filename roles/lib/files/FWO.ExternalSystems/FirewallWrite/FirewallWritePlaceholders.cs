@@ -88,7 +88,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string RulePorts = "@@RULE_PORTS@@";
         public const string RulePortRanges = "@@RULE_PORT_RANGES@@";
 
-        // labels with IP criteria (Guardicore)
+        // labels with IP criteria (Guardicore) or IP lists named "key: value" (Illumio: the criteria are the ip_ranges)
         public const string LabelKey = "@@LABEL_KEY@@";
         public const string LabelValue = "@@LABEL_VALUE@@";
         public const string LabelCriteria = "@@LABEL_CRITERIA@@";

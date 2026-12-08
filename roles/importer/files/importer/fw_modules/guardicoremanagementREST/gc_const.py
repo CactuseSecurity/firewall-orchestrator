@@ -49,6 +49,7 @@ GC_ANY_SERVICE_NAME = "Any"
 GC_RULESET_NAME_NONE = ""
 # device type id of Guardicore managements (stm_dev_typ, DeviceTypeIds.kGuardicoreManagement in C#)
 GC_MANAGEMENT_DEVICE_TYPE_ID = 33
+GC_GATEWAY_DEVICE_TYPE_NAME = "Guardicore Gateway"
 # format of the rulesets FWO writes common services to (device specific setting commonServiceRulesetNameFormat, placeholders
 # {name} and {id} of the app); their rulebases come first in a section
 GC_COMMON_SERVICE_RULESET_FORMAT_SETTING_KEY = "commonServiceRulesetNameFormat"

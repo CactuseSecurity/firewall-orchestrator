@@ -10,6 +10,7 @@ from fw_modules.guardicoremanagementREST import gc_const
 from fw_modules.guardicoremanagementREST.gc_service import build_rule_services
 from fwo_exceptions import FwoImporterError
 from fwo_log import FWOLogger
+from model_controllers.policy_gateway import get_policy_gateway_uid
 from models.rule import RuleAction, RuleLabelGroup, RuleLabels, RuleNormalized, RuleTrack, RuleType
 from models.rulebase import Rulebase
 from models.rulebase_link import RulebaseLinkUidBased
@@ -38,13 +39,7 @@ GC_RULE_ACTIONS: dict[str, RuleAction] = {
 
 
 def get_rule_installon(mgm_details: ManagementController) -> str:
-    if mgm_details.devices and "name" in mgm_details.devices[0]:
-        return mgm_details.devices[0]["name"]
-    if mgm_details.name:
-        return mgm_details.name
-    if mgm_details.hostname:
-        return mgm_details.hostname
-    raise FwoImporterError("Management details must contain a device name or management name/hostname.")
+    return get_policy_gateway_uid(mgm_details)
 
 
 def get_section(rule: GcRule) -> gc_const.GcSection:

@@ -12455,29 +12455,53 @@
                   "role": "importer",
                   "permission": {
                     "check": {
-                      "stm_dev_typ": {
-                        "dev_typ_name": {
-                          "_eq": "Guardicore Gateway"
-                        },
-                        "dev_typ_version": {
-                          "_eq": "REST"
-                        }
-                      },
-                      "management": {
-                        "stm_dev_typ": {
-                          "dev_typ_name": {
-                            "_eq": "Guardicore Management"
+                      "_or": [
+                        {
+                          "stm_dev_typ": {
+                            "dev_typ_name": {
+                              "_eq": "Guardicore Gateway"
+                            },
+                            "dev_typ_version": {
+                              "_eq": "REST"
+                            }
                           },
-                          "dev_typ_version": {
-                            "_eq": "REST"
+                          "management": {
+                            "stm_dev_typ": {
+                              "dev_typ_name": {
+                                "_eq": "Guardicore Management"
+                              },
+                              "dev_typ_version": {
+                                "_eq": "REST"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "stm_dev_typ": {
+                            "dev_typ_name": {
+                              "_eq": "Illumio Gateway"
+                            },
+                            "dev_typ_version": {
+                              "_eq": "REST"
+                            }
+                          },
+                          "management": {
+                            "stm_dev_typ": {
+                              "dev_typ_name": {
+                                "_eq": "Illumio Management"
+                              },
+                              "dev_typ_version": {
+                                "_eq": "REST"
+                              }
+                            }
                           }
                         }
-                      }
+                      ]
                     },
                     "set": {
                       "do_not_import": false,
                       "hide_in_gui": false,
-                      "dev_comment": "Dummy gateway grouping host-based Guardicore policies."
+                      "dev_comment": "Dummy gateway grouping host-based policies."
                     },
                     "columns": [
                       "dev_name",
@@ -12486,7 +12510,7 @@
                       "mgm_id"
                     ]
                   },
-                  "comment": "Allow the importer to register dummy gateways for host-based Guardicore policies only."
+                  "comment": "Allow the importer to register dummy gateways for host-based Guardicore and Illumio policies only."
                 }
               ],
               "select_permissions": [

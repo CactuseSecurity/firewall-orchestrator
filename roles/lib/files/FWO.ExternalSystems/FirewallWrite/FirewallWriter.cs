@@ -104,7 +104,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 : [.. planned.Where(step => ObjectDeletions.Contains(step.Operation))];
             List<string> skippedDeletions = [.. skipped.Select(step => $"{step.Operation} '{step.TargetName}'")];
             List<FirewallWriteStep> steps = [.. planned.Except(skipped)];
-            List<string> serviceGroups = FirewallVendorProfile.For(context.Vendor).WritesLabels && LabelStepPlanner.IsServiceGroupTask(implTask, context)
+            List<string> serviceGroups = FirewallVendorProfile.For(context.Vendor).IsHostBased && LabelStepPlanner.IsServiceGroupTask(implTask, context)
                 ? [$"service group '{ImplTaskStepPlanner.GroupName(implTask)}'"]
                 : [];
             if (steps.Count == 0)

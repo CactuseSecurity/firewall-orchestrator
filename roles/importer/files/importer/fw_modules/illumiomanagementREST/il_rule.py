@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, NamedTuple
+
+import fwo_const
+from fw_modules.illumiomanagementREST import il_const
+from fw_modules.illumiomanagementREST.il_label_logic import IlLabelResolver, TooManyAndGroupsError, get_and_group_key
+from fw_modules.illumiomanagementREST.il_models import IlRuleService
+from fw_modules.illumiomanagementREST.il_service import build_port_entry_service
+from fwo_log import FWOLogger
+from models.rule import RuleAction, RuleNormalized, RuleTrack, RuleType
+from models.rulebase import Rulebase
+from models.rulebase_link import RulebaseLinkUidBased
+from models.serviceobject import ServiceObject
+
+if TYPE_CHECKING:
+    from fw_modules.illumiomanagementREST.il_label_logic import LabelAndGroup
+    from fw_modules.illumiomanagementREST.il_models import IlActor, IlRule, IlRuleSet
+    from fw_modules.illumiomanagementREST.il_network import IlNetworkObjectCollector
+    from models.rule import RuleLabels
+
+ScopeGroups = list["LabelAndGroup"]
+
+
+@dataclass
+class IlRuleContext:
+    """What normalizing the rules of an org needs: label logic, network objects, services and the gateway."""
+
+    resolver: IlLabelResolver
+    collector: IlNetworkObjectCollector
+    service_objects: dict[str, ServiceObject]
+    rule_installon: str
+    mgm_uid: str
+
+
+class SideResult(NamedTuple):
+    """A resolved rule side: the uids of its network objects (ORed) and its labels as ORed AND-groups."""
+
+    uids: list[str]
+    labels: RuleLabels | None
+
+
+def get_natural_sort_key(text: str) -> list[int | str]:
+    """Sort key that orders numbers by value, e.g. sec_rules/2 before sec_rules/10."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
+
+
+def resolves_workloads(rule: IlRule, side: str) -> bool:
+    """Tell whether the labels of a rule side resolve to workloads (the default) rather than to virtual services only."""
+    if rule.resolve_labels_as is None:
+        return True
+    return il_const.IL_RESOLVE_AS_WORKLOADS in rule.resolve_labels_as.get(side, [il_const.IL_RESOLVE_AS_WORKLOADS])
+
+
+def get_all_workloads_parts(
+    scope_groups: ScopeGroups | None, ctx: IlRuleContext
+) -> tuple[list[LabelAndGroup], list[str]]:
+    """
+    Return the AND-groups and object uids of "all workloads" on a side: all workloads, managed and unmanaged,
+    restricted by the scope to the scope's labels; in the global scope (or unrestricted) the group of all workloads.
+    """
+    groups: list[LabelAndGroup] = []
+    uids: list[str] = []
+    for scope_group in scope_groups if scope_groups is not None else [{}]:
+        if scope_group:
+            groups.append(scope_group)
+        else:
+            uids.append(ctx.collector.add_all_workloads())
+    return groups, uids
+
+
+def get_workload_uids(actor: IlActor, scope_groups: ScopeGroups | None, context: str, ctx: IlRuleContext) -> list[str]:
+    """Return the uid of a named workload; [] if it is outside the scope, as Illumio leaves it out then, too."""
+    if actor.workload is None:
+        return []
+    href = actor.workload.href
+    if scope_groups is not None and not ctx.collector.is_workload_in_scope(href, scope_groups):
+        FWOLogger.warning(f"{context}: leaving out the workload {href}, it is outside the scope of the rule set")
+        return []
+    return [ctx.collector.add_workload_actor(href)]
+
+
+def get_actor_uids(actor: IlActor, scope_groups: ScopeGroups | None, context: str, ctx: IlRuleContext) -> list[str]:
+    """
+    Return the uids of an actor that is no label: IP list, workload (filtered by the scope), or a placeholder for an
+    unsupported kind, also for a label exclusion.
+    """
+    uids: list[str] = []
+    if actor.ip_list is not None:
+        uids.append(ctx.collector.add_ip_list_actor(actor.ip_list.href))
+    uids += get_workload_uids(actor, scope_groups, context, ctx)
+    unsupported = actor.get_unsupported_kinds()
+    if actor.exclusion:
+        unsupported.append("label exclusion")
+    if actor.actors is not None and actor.actors != il_const.IL_ACTORS_ALL_WORKLOADS:
+        unsupported.append(f"actors {actor.actors}")
+    for kind in unsupported:
+        FWOLogger.warning(f"{context}: importing the unsupported actor {kind} as placeholder")
+        uids.append(ctx.collector.add_placeholder(kind))
+    return uids
+
+
+def to_rule_labels(groups: list[LabelAndGroup], resolver: IlLabelResolver) -> RuleLabels | None:
+    """Return AND-groups as rule labels, deduplicated and sorted like the Guardicore rule labels; None without labels."""
+    rule_groups = [resolver.to_rule_label_group(group) for group in groups if group]
+    unique = {json.dumps(group, sort_keys=True): group for group in rule_groups}
+    return [unique[key] for key in sorted(unique)] or None
+
+
+def resolve_side(
+    actors: list[IlActor], scope_groups: ScopeGroups | None, rule: IlRule, side: str, ctx: IlRuleContext
+) -> SideResult:
+    """
+    Resolve a rule side: its labels (ANDed with the scope if the side is restricted to it) as AND-groups, each becoming
+    one network object, its IP lists, which the scope does not restrict, and its named workloads, which the scope
+    filters.
+
+    Raises:
+        TooManyAndGroupsError: If the labels of the side expand to too many AND-groups.
+
+    """
+    context = f"Illumio rule {rule.href} {side}"
+    groups: list[LabelAndGroup] = []
+    other_uids: list[str] = []
+    if ctx.resolver.has_labels(actors):
+        side_groups = ctx.resolver.get_and_groups(actors, context)
+        groups += IlLabelResolver.restrict(side_groups, scope_groups) if scope_groups is not None else side_groups
+    for actor in actors:
+        if actor.actors == il_const.IL_ACTORS_ALL_WORKLOADS:
+            ams_groups, ams_uids = get_all_workloads_parts(scope_groups, ctx)
+            groups += ams_groups
+            other_uids += ams_uids
+        other_uids += get_actor_uids(actor, scope_groups, context, ctx)
+    groups = sorted({get_and_group_key(group): group for group in groups}.values(), key=get_and_group_key)
+    if resolves_workloads(rule, side):
+        label_uids = [ctx.collector.add_and_group(group) for group in groups]
+    else:
+        label_uids = [ctx.collector.add_placeholder("labels resolved as virtual services")] if groups else []
+    uids = list(dict.fromkeys([*label_uids, *sorted(other_uids)]))
+    if not uids:
+        FWOLogger.warning(f"{context} matches no workload in its scope")
+        uids = [ctx.collector.add_placeholder("no matching workload")]
+    return SideResult(uids, to_rule_labels(groups, ctx.resolver))
+
+
+def get_rule_services(rule: IlRule, ctx: IlRuleContext) -> list[ServiceObject]:
+    """Return the services of a rule: service objects by href and inline port entries; any service if it names none."""
+    services: list[ServiceObject] = []
+    for rule_service in rule.ingress_services or [IlRuleService(proto=il_const.IL_ANY_PROTOCOL)]:
+        href = rule_service.href
+        if href is None:
+            service = build_port_entry_service(rule_service)
+            services.append(ctx.service_objects.setdefault(service.svc_uid, service))
+        elif href in ctx.service_objects:
+            services.append(ctx.service_objects[href])
+        else:
+            FWOLogger.warning(f"Illumio rule {rule.href} references the unknown service {href}, importing it empty")
+            empty = ServiceObject(
+                svc_uid=href, svc_name=href, svc_color=fwo_const.DEFAULT_COLOR, svc_typ="group", svc_comment="unknown"
+            )
+            services.append(ctx.service_objects.setdefault(href, empty))
+    return list({service.svc_uid: service for service in services}.values())
+
+
+def get_rule_notes(rule: IlRule) -> list[str]:
+    """Name the properties of a rule the normalized rule cannot express, e.g. "extra-scope" or "stateless"."""
+    flags = {
+        "extra-scope": rule.unscoped_consumers,
+        "SecureConnect": rule.sec_connect,
+        "stateless": rule.stateless,
+        "machine authentication": rule.machine_auth,
+        "egress services not imported": len(rule.egress_services) > 0,
+        "user groups not imported": len(rule.consuming_security_principals) > 0,
+    }
+    notes = [note for note, is_set in flags.items() if is_set]
+    if rule.network_type and rule.network_type != il_const.IL_DEFAULT_NETWORK_TYPE:
+        notes.append(f"network type: {rule.network_type}")
+    if rule.use_workload_subnets:
+        notes.append(f"workload subnets: {', '.join(rule.use_workload_subnets)}")
+    sides = (il_const.IL_SIDE_CONSUMERS, il_const.IL_SIDE_PROVIDERS)
+    notes.extend(f"{side} labels resolved as virtual services" for side in sides if not resolves_workloads(rule, side))
+    return notes
+
+
+def get_rule_comment(rule: IlRule, scope_note: str | None) -> str | None:
+    """Return the description of a rule (it carries the FWO marker), followed by its notes in brackets."""
+    description = (rule.description or "").strip()
+    notes = get_rule_notes(rule) + ([scope_note] if scope_note else [])
+    if not notes:
+        return description or None
+    return f"{description} [{'; '.join(notes)}]".strip()
+
+
+@dataclass
+class RuleInstance:
+    """One FWO rule of an Illumio rule: the whole rule, or its part in one scope of an intra-scope rule."""
+
+    uid: str
+    consumer_scope: ScopeGroups | None
+    provider_scope: ScopeGroups
+    scope_note: str | None
+
+
+def get_rule_instances(rule: IlRule, scopes: list[ScopeGroups], resolver: IlLabelResolver) -> list[RuleInstance]:
+    """
+    Split a rule by the scopes of its rule set where needed.
+
+    An intra-scope rule allows connections within each scope only, so with several scopes it becomes one FWO rule per
+    scope (uid "<href>@scope<n>"); merging the scopes would also allow connections from one scope to another. An
+    extra-scope rule restricts only its providers, to all scopes together, and stays one rule.
+    """
+    all_scope_groups = [group for scope in scopes for group in scope]
+    if rule.unscoped_consumers:
+        return [RuleInstance(rule.href, None, all_scope_groups, None)]
+    if len(scopes) == 1:
+        return [RuleInstance(rule.href, scopes[0], scopes[0], None)]
+    instances: list[RuleInstance] = []
+    for index, scope in enumerate(scopes, start=1):
+        labels = to_rule_labels(scope, resolver) or []
+        scope_text = " | ".join(" & ".join(f"{key}: {value}" for key, value in group.items()) for group in labels)
+        note = f"scope {index} of {len(scopes)}: {scope_text}"
+        uid = f"{rule.href}{il_const.IL_SCOPE_RULE_UID_SEPARATOR}{index}"
+        instances.append(RuleInstance(uid, scope, scope, note))
+    return instances
+
+
+def normalize_rule_instance(
+    rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, instance: RuleInstance, ctx: IlRuleContext
+) -> RuleNormalized:
+    """Normalize one FWO rule of an Illumio rule: consumers are the source, providers the destination."""
+    consumers = resolve_side(rule.consumers, instance.consumer_scope, rule, il_const.IL_SIDE_CONSUMERS, ctx)
+    providers = resolve_side(rule.providers, instance.provider_scope, rule, il_const.IL_SIDE_PROVIDERS, ctx)
+    services = get_rule_services(rule, ctx)
+    return RuleNormalized(
+        rule_num_numeric=0,  # set during import
+        rule_disabled=not (rule.enabled and rule_set.enabled),
+        rule_src_neg=False,
+        rule_src=fwo_const.LIST_DELIMITER.join(ctx.collector.get_names(consumers.uids)),
+        rule_src_refs=fwo_const.LIST_DELIMITER.join(consumers.uids),
+        rule_dst_neg=False,
+        rule_dst=fwo_const.LIST_DELIMITER.join(ctx.collector.get_names(providers.uids)),
+        rule_dst_refs=fwo_const.LIST_DELIMITER.join(providers.uids),
+        rule_svc_neg=False,
+        rule_svc=fwo_const.LIST_DELIMITER.join(service.svc_name for service in services),
+        rule_svc_refs=fwo_const.LIST_DELIMITER.join(service.svc_uid for service in services),
+        rule_action=RuleAction.ACCEPT if kind == il_const.IL_RULE_KIND_ALLOW else RuleAction.DROP,
+        rule_track=RuleTrack.LOG,
+        rule_installon=ctx.rule_installon,
+        rule_name=rule_set.name,
+        rule_uid=instance.uid,
+        rule_implied=False,
+        rule_type=RuleType.ACCESS,
+        last_change_admin=None,
+        rule_comment=get_rule_comment(rule, instance.scope_note),
+        rule_src_labels=consumers.labels,
+        rule_dst_labels=providers.labels,
+    )
+
+
+def normalize_rule(
+    rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, scopes: list[ScopeGroups], ctx: IlRuleContext
+) -> dict[str, RuleNormalized]:
+    """Return the FWO rules of an Illumio rule by uid; none, with a warning, if its labels expand too far."""
+    try:
+        instances = get_rule_instances(rule, scopes, ctx.resolver)
+        return {instance.uid: normalize_rule_instance(rule, rule_set, kind, instance, ctx) for instance in instances}
+    except TooManyAndGroupsError as exc:
+        FWOLogger.warning(f"leaving out Illumio rule: {exc}")
+        return {}
+
+
+def get_rules_by_kind(rule_set: IlRuleSet) -> list[tuple[il_const.IlRuleKind, list[IlRule]]]:
+    """Return the rules of a rule set per kind, in evaluation order, each sorted by href (rules have no order)."""
+    kinds = [
+        (il_const.IL_RULE_KIND_OVERRIDE_DENY, [rule for rule in rule_set.deny_rules if rule.override]),
+        (il_const.IL_RULE_KIND_DENY, [rule for rule in rule_set.deny_rules if not rule.override]),
+        (il_const.IL_RULE_KIND_ALLOW, rule_set.rules),
+    ]
+    return [(kind, sorted(rules, key=lambda rule: get_natural_sort_key(rule.href))) for kind, rules in kinds if rules]
+
+
+def get_scopes(rule_set: IlRuleSet, resolver: IlLabelResolver) -> list[ScopeGroups]:
+    """Return the AND-groups of each scope of a rule set, the scopes sorted; [[{}]] for the global scope."""
+    context = f"Illumio rule set {rule_set.name} ({rule_set.href}) scope"
+    if any(actor.exclusion for scope in rule_set.scopes for actor in scope):
+        FWOLogger.warning(f"{context}: label exclusions are not imported, the scope is imported without them")
+    scopes = [resolver.get_and_groups(scope, context) for scope in rule_set.scopes or [[]]]
+    unique = {tuple(get_and_group_key(group) for group in scope): scope for scope in scopes}
+    return [unique[key] for key in sorted(unique)]
+
+
+def normalize_rule_set(rule_set: IlRuleSet, ctx: IlRuleContext) -> list[Rulebase]:
+    """Normalize a rule set into one rulebase per rule kind; a rule that cannot be imported is left out with a warning."""
+    if rule_set.ip_tables_rules:
+        count = len(rule_set.ip_tables_rules)
+        FWOLogger.warning(f"Illumio rule set {rule_set.name}: its {count} custom iptables rules are not imported")
+    try:
+        scopes = get_scopes(rule_set, ctx.resolver)
+    except TooManyAndGroupsError as exc:
+        FWOLogger.warning(f"leaving out Illumio rule set {rule_set.name}: {exc}")
+        return []
+    rulebases: list[Rulebase] = []
+    for kind, rules in get_rules_by_kind(rule_set):
+        name = f"{kind.prefix} {kind.name} {rule_set.name}"
+        rulebase = Rulebase(uid=f"{kind.key}:{rule_set.href}", name=name, mgm_uid=ctx.mgm_uid, rules={})
+        for rule in rules:
+            rulebase.rules.update(normalize_rule(rule, rule_set, kind, scopes, ctx))
+        rulebases.append(rulebase)
+    return rulebases
+
+
+def normalize_rule_sets(rule_sets: list[IlRuleSet], ctx: IlRuleContext) -> list[Rulebase]:
+    """
+    Normalize the rule sets into rulebases in evaluation order: the override deny rules of all rule sets, then the deny
+    rules, then the allow rules, each by rule set name (e.g. "1 Override Deny Billing", "3 Allow Billing").
+    """
+    rulebases: list[Rulebase] = []
+    for rule_set in rule_sets:
+        rulebases += normalize_rule_set(rule_set, ctx)
+    return sorted(rulebases, key=lambda rulebase: (rulebase.name.split(" ", 1)[0], rulebase.name, rulebase.uid))
+
+
+def build_rulebase_links(rulebases: list[Rulebase]) -> list[RulebaseLinkUidBased]:
+    """Chain the rulebases in their order, starting with the first one."""
+    return [
+        RulebaseLinkUidBased(
+            from_rulebase_uid=rulebases[index - 1].uid if index > 0 else None,
+            to_rulebase_uid=rulebase.uid,
+            link_type="ordered",
+            is_initial=index == 0,
+            is_global=False,
+            is_section=False,
+        )
+        for index, rulebase in enumerate(rulebases)
+    ]

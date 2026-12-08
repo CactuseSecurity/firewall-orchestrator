@@ -23,6 +23,7 @@ def test_registers_missing_gateway(import_state_controller: ImportStateControlle
     ensure_policy_gateway(import_state_controller)
 
     assert api_call.call_count == 2
+    assert api_call.call_args_list[0].kwargs["query_variables"] == {"name": "Guardicore Gateway", "version": "REST"}
     assert api_call.call_args.kwargs["query_variables"] == {
         "name": "Mock Management",
         "uid": "Mock Management",
@@ -42,7 +43,7 @@ def test_reuses_registered_gateway(import_state_controller: ImportStateControlle
     assert import_state_controller.state.gateway_map == {3: {"existing-uid": 42}}
 
 
-def test_registration_permission_is_guardicore_only() -> None:
+def test_registration_permission_is_host_based_only() -> None:
     repo_root = next((parent for parent in Path(__file__).resolve().parents if (parent / "roles/api").is_dir()), None)
     if repo_root is None:
         pytest.skip("Hasura metadata is only available in the source repository, not in an installed importer")
@@ -55,13 +56,21 @@ def test_registration_permission_is_guardicore_only() -> None:
     assert permission["set"] == {
         "do_not_import": False,
         "hide_in_gui": False,
-        "dev_comment": "Dummy gateway grouping host-based Guardicore policies.",
+        "dev_comment": "Dummy gateway grouping host-based policies.",
     }
     assert permission["check"] == {
-        "stm_dev_typ": {"dev_typ_name": {"_eq": "Guardicore Gateway"}, "dev_typ_version": {"_eq": "REST"}},
-        "management": {
-            "stm_dev_typ": {"dev_typ_name": {"_eq": "Guardicore Management"}, "dev_typ_version": {"_eq": "REST"}},
-        },
+        "_or": [
+            {
+                "stm_dev_typ": {"dev_typ_name": {"_eq": f"{vendor} Gateway"}, "dev_typ_version": {"_eq": "REST"}},
+                "management": {
+                    "stm_dev_typ": {
+                        "dev_typ_name": {"_eq": f"{vendor} Management"},
+                        "dev_typ_version": {"_eq": "REST"},
+                    },
+                },
+            }
+            for vendor in ("Guardicore", "Illumio")
+        ]
     }
     assert not any(entry["role"] == "importer" for entry in device.get("update_permissions", []))
     assert not any(entry["role"] == "importer" for entry in device.get("delete_permissions", []))

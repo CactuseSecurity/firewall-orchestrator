@@ -23,7 +23,8 @@ namespace FWO.Test
             FirewallVendors.kAzure, FirewallVendors.kAzureFirewall
         ];
 
-        private static readonly List<int> kLabelDeviceTypes = [FirewallVendors.kGuardicoreManagement, FirewallVendors.kGuardicoreGateway];
+        private static readonly List<int> kLabelDeviceTypes = [FirewallVendors.kGuardicoreManagement, FirewallVendors.kGuardicoreGateway,
+            FirewallVendors.kIllumioManagement, FirewallVendors.kIllumioGateway];
 
         /// <summary>Operations every vendor family ships, besides the session steps and services that not all vendors have.</summary>
         private static readonly List<FirewallWriteOperation> kCommonOperations =
@@ -195,8 +196,10 @@ namespace FWO.Test
                 Assert.That(FirewallWriteDefaults.GetEndpoint(FirewallVendors.kGuardicoreManagement, FirewallWriteOperation.LabelWrite), Is.EqualTo("POST /api/v4.0/labels/bulk"));
                 Assert.That(FirewallWriteDefaults.GetEndpoint(FirewallVendors.kGuardicoreGateway, FirewallWriteOperation.LabelDelete), Is.EqualTo("DELETE /api/v4.0/labels/@@LABEL_ID@@"));
                 Assert.That(FirewallVendors.FromDeviceTypeId(FirewallVendors.kGuardicoreManagement), Is.EqualTo(FirewallVendor.Guardicore));
-                Assert.That(FirewallVendors.WritesLabels(FirewallVendors.kGuardicoreGateway), Is.True);
-                Assert.That(FirewallVendors.WritesLabels(FirewallVendors.kCheckPointR8x), Is.False);
+                Assert.That(FirewallVendors.IsHostBased(FirewallVendors.kGuardicoreGateway), Is.True);
+                Assert.That(FirewallVendors.IsHostBased(FirewallVendors.kCheckPointR8x), Is.False);
+                Assert.That(FirewallVendors.WritesLabelRules(FirewallVendors.kGuardicoreGateway), Is.True);
+                Assert.That(FirewallVendors.AssignsAppLabels(FirewallVendors.kGuardicoreManagement), Is.True);
                 Assert.That(FirewallVendors.WritesRules(FirewallVendors.kGuardicoreManagement), Is.True);
                 Assert.That(FirewallVendors.NewRulesNeedPosition(FirewallVendors.kGuardicoreManagement), Is.False);
                 Assert.That(FirewallVendors.NewRulesNeedPosition(FirewallVendors.kCheckPointR8x), Is.True);

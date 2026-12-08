@@ -52,7 +52,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private static bool IsRequestTarget(Management mgt)
         {
-            return WritesLabels(mgt) || HasExternalManagementData(mgt);
+            return IsHostBased(mgt) || HasExternalManagementData(mgt);
         }
 
         /// <summary>Whether the external management data of a management holds an external id or name.</summary>

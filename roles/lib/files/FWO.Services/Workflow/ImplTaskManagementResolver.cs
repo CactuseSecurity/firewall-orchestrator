@@ -170,12 +170,12 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Returns the setting of the creation level of a kind of objects on a management. Managements that write groups
-        /// as labels (Guardicore) take network objects and groups from the label creation setting.
+        /// Returns the setting of the creation level of a kind of objects on a management. Host based managements, which
+        /// write groups as labels (Guardicore) or IP lists (Illumio), take network objects and groups from the label creation setting.
         /// </summary>
         public static ProvisioningObjectCreationMode GetCreationMode(Management management, GlobalDeviceSpecificSettings settings, ObjectTaskKind kind)
         {
-            return kind == ObjectTaskKind.Network && FirewallVendors.WritesLabels(management.DeviceType?.Id ?? 0)
+            return kind == ObjectTaskKind.Network && FirewallVendors.IsHostBased(management.DeviceType?.Id ?? 0)
                 ? settings.LabelCreation
                 : GetCreationMode(settings, kind);
         }

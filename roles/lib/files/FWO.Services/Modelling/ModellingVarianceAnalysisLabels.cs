@@ -13,9 +13,9 @@ using System.Text.Json;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Variance analysis of managements that segment by labels (Guardicore) and the device specific settings of the
-    /// managements. App roles, app zones and network areas are written there as dynamic IP labels, which the import shows
-    /// as groups named "key: value" with one member per CIDR block; they are compared by their addresses instead of their
+    /// Variance analysis of host-based managements (Guardicore, Illumio) and the device specific settings of the
+    /// managements. App roles, app zones and network areas are written there as dynamic IP labels (Guardicore) or IP lists
+    /// (Illumio), both called labels here, which the import shows as groups named "key: value" with their addresses as members; they are compared by their addresses instead of their
     /// members. Object types the settings exclude are left out of the analysis. The label values have the configured
     /// format (see <see cref="LabelValueFormat"/>); an existing label is found by the id in its value, so that a label of a
     /// renamed group or of a former format is renamed instead of created again.
@@ -64,19 +64,28 @@ namespace FWO.Services.Modelling
         /// <summary>Whether the device specific settings of a management exclude an object type from the analysis.</summary>
         private bool IsExcluded(Management mgt, ModellingTypes.ModObjectType objectType) => SettingsOf(mgt).IsExcludedFromProvisioning(objectType);
 
-        /// <summary>Whether groups are written as labels to the management.</summary>
-        private static bool WritesLabels(Management mgt) => FirewallVendors.WritesLabels(mgt.DeviceType.Id);
+        /// <summary>
+        /// Whether the management enforces on the hosts and gets groups as named address sets (Guardicore labels, Illumio IP
+        /// lists), see <see cref="FirewallVendorProfile.IsHostBased"/>.
+        /// </summary>
+        private static bool IsHostBased(Management mgt) => FirewallVendors.IsHostBased(mgt.DeviceType.Id);
+
+        /// <summary>Whether rules with labels as sides are written to the management, see <see cref="FirewallVendorProfile.WritesLabelRules"/>.</summary>
+        private static bool WritesLabelRules(Management mgt) => FirewallVendors.WritesLabelRules(mgt.DeviceType.Id);
+
+        /// <summary>Whether the App label of an app is assigned to its hosts on the management, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
+        private static bool AssignsAppLabels(Management mgt) => FirewallVendors.AssignsAppLabels(mgt.DeviceType.Id);
 
         /// <summary>
         /// Whether the services of service groups are requested for the management instead of the groups: as the device
         /// specific setting resolveServiceGroups says, and always for managements that write labels, which know no service groups.
         /// </summary>
-        private bool ResolvesServiceGroups(Management mgt) => WritesLabels(mgt) || SettingsOf(mgt).ResolveServiceGroups;
+        private bool ResolvesServiceGroups(Management mgt) => IsHostBased(mgt) || SettingsOf(mgt).ResolveServiceGroups;
 
         /// <summary>Name of the production group of a modelled app role or app zone: its id string, or its label name.</summary>
         private string ProdGroupName(ModellingAppRole appRole, Management mgt)
         {
-            return WritesLabels(mgt) ? AppRoleLabel(appRole).Name : appRole.IdString;
+            return IsHostBased(mgt) ? AppRoleLabel(appRole).Name : appRole.IdString;
         }
 
         /// <summary>The label of a modelled app role or app zone, with the value in the configured format.</summary>
@@ -279,7 +288,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private void AnalyseNetworkAreaLabelsForRequest(Management mgt, IEnumerable<ModellingConnection> connections)
         {
-            if (!WritesLabels(mgt) || !SettingsOf(mgt).ModellingImplementNetworkAreaObjects || IsExcluded(mgt, ModellingTypes.ModObjectType.NetworkArea))
+            if (!IsHostBased(mgt) || !SettingsOf(mgt).ModellingImplementNetworkAreaObjects || IsExcluded(mgt, ModellingTypes.ModObjectType.NetworkArea))
             {
                 return;
             }
@@ -406,7 +415,7 @@ namespace FWO.Services.Modelling
         {
             List<ModellingTypes.ModObjectType> labelTypes = [];
             GlobalDeviceSpecificSettings settings = SettingsOf(mgt);
-            if (!WritesLabels(mgt) || !settings.FwWriteDeleteObjects)
+            if (!IsHostBased(mgt) || !settings.FwWriteDeleteObjects)
             {
                 return labelTypes;
             }

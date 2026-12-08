@@ -1,0 +1,5 @@
+query getDeviceTypeIdByName($name: String!, $version: String!) {
+  stm_dev_typ(where: {dev_typ_name: {_eq: $name}, dev_typ_version: {_eq: $version}}) {
+    dev_typ_id
+  }
+}

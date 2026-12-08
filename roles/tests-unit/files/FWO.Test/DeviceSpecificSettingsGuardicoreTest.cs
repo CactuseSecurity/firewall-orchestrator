@@ -404,8 +404,8 @@ internal class DeviceSpecificSettingsGuardicoreTest
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kCheckPointR8x)), Is.False);
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement)), Is.False);
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
-            Assert.That(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement).WritesLabels, Is.True);
-            Assert.That(root.WritesLabels, Is.False);
+            Assert.That(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement).IsHostBased, Is.True);
+            Assert.That(root.IsHostBased, Is.False);
         });
     }
 

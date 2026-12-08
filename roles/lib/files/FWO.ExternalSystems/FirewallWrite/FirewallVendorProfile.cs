@@ -48,8 +48,16 @@ namespace FWO.ExternalSystems.FirewallWrite
         };
         private static readonly FirewallVendorProfile Guardicore = new("Any", "ALLOW", "BLOCK", "", "", false, true)
         {
-            WritesLabels = true,
+            IsHostBased = true,
+            WritesLabelRules = true,
+            AssignsAppLabels = true,
             WritesRules = true,
+            NewRulesNeedPosition = false
+        };
+        // rules (#5933) and App labels on workloads (#5935) follow
+        private static readonly FirewallVendorProfile Illumio = new("All Services", "allow", "deny", "", "", false, true)
+        {
+            IsHostBased = true,
             NewRulesNeedPosition = false
         };
 
@@ -66,10 +74,22 @@ namespace FWO.ExternalSystems.FirewallWrite
         public bool GroupsHoldAddresses { get; init; }
 
         /// <summary>
-        /// Whether groups are written as labels with IP criteria (Guardicore): app roles, app zones and network areas as
-        /// dynamic IP labels, while network objects exist only as criteria of the labels.
+        /// Whether the firewall enforces its policy on the hosts (Guardicore, Illumio) and writes groups as named address
+        /// sets: app roles, app zones and network areas become dynamic IP labels (Guardicore) or IP lists (Illumio) named
+        /// "key: value" (see <see cref="FWO.Data.Labelling.DynamicIpLabel"/>), which the variance analysis compares by their
+        /// addresses. Network objects exist only as their entries, and there are no service groups. Such a firewall needs
+        /// every modelled connection, as there is no network path that leads past it.
         /// </summary>
-        public bool WritesLabels { get; init; }
+        public bool IsHostBased { get; init; }
+
+        /// <summary>
+        /// Whether rules are written with labels and address sets as sides, all rules of a modelled connection with one
+        /// task, found again by the connection marker in their comment (Guardicore).
+        /// </summary>
+        public bool WritesLabelRules { get; init; }
+
+        /// <summary>Whether the App label of an app is assigned to the hosts of its app servers (Guardicore: assets).</summary>
+        public bool AssignsAppLabels { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule
@@ -111,6 +131,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallVendor.OpnSense => OpnSense,
             FirewallVendor.Azure => Azure,
             FirewallVendor.Guardicore => Guardicore,
+            FirewallVendor.Illumio => Illumio,
             _ => throw new ArgumentOutOfRangeException(nameof(vendor), vendor, "The device type is not supported by the firewall write library.")
         };
 

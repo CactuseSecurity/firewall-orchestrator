@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 10.1.0 - 08.12.2026
+## 10.3.0 - 08.12.2026
 - new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
 - new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation
 - both AI servers are installed by default on the middleware host; skip them with `install_ai_server=no`
@@ -30,6 +30,32 @@
   - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
   - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
 - importer fix (FortiManager): NAT policies with an Internet Service (ISDB) object as source or destination no longer make the import fail with `rulesWithEmptySrcOrDst`; their NAT rules now contain the Internet Service objects like the access rule does (#5903)
+- Illumio integration, part 1 (#5927): device types Illumio Management / Illumio Gateway (35 / 36, REST) and importer module `illumiomanagementREST`
+  - the importer logs in to the PCE (REST API v2, default port 8443) with an API key as HTTP basic auth (key id as import user, secret as password); the org id is read from the config path of the management, empty for org 1
+  - an unreachable PCE, a rejected API key (HTTP 401) and an org the key may not read (HTTP 403 / 404) give distinct import errors with the status and at most 500 characters of the answer, never the secret
+  - as for Guardicore, the importer registers a dummy gateway grouping the policies enforced on the workloads; the importer's insert permission on devices now allows the Guardicore and the Illumio gateway type
+  - upgrade: the db upgrade adds the two device types
+- Illumio importer, part 2 (#5928): labels, label groups, IP lists and services
+  - labels (key = label dimension, e.g. env: Production) are written to the labelling tables and become network object groups (uid = href); their members, the workloads carrying them, follow with #5931. Labels that are deleted or belong to a deleted dimension are left out
+  - label groups, IP lists and services are read in the active (provisioned) policy, as only that is enforced; draft changes not provisioned yet are named in a warning, and the importer reads the version of the active policy
+  - label groups become groups of their labels and label groups; IP lists groups of their addresses without the excluded ones (named in the comment), as host, network or range objects, and of their FQDNs as domain objects; services become service groups of their port entries (any protocol, port ranges, ICMP type and code, other protocols, Windows services and processes)
+  - a collection is read synchronously (at most 500 objects); a larger one is read again as asynchronous job of the PCE, and the import fails if the objects read do not match the total the PCE names
+- Illumio importer, part 3 (#5931): workloads
+  - every workload that is not deleted becomes a network object group (uid "workload:<id>") of its interface addresses, managed or unmanaged, online or offline, also with a suspended VEN, as it keeps its labels; the comment names managed state, VEN status, enforcement mode and online state
+  - the label groups now hold the workloads carrying the label, so labels and label groups resolve to their addresses; workloads are read as asynchronous job above 500
+- Illumio importer, part 4 (#5929, #5930): rule sets and rules
+  - each rule set of the active policy becomes one rulebase per rule kind, "1 Override Deny <rule set>", "2 Deny <rule set>" and "3 Allow <rule set>" (uid "<kind>:<href>"), chained in evaluation order: all override deny rules, then all deny rules, then all allow rules; within a rulebase the rules are sorted by href, as Illumio rules have no order. Disabled rule sets and rules are imported disabled, custom iptables rules are not imported (warning)
+  - consumers are the source, providers the destination; allow rules accept, deny rules drop. Services are the service objects of the rule, its inline port entries, or any
+  - rule labels (#5531 format): labels of one dimension are ORed, of different dimensions ANDed, label groups expanded, so each rule side is a list of ORed AND-groups; each AND-group becomes a network object group (uid "href&href", name "key: value & key: value") of the workloads carrying all its labels, a single label its label group
+  - the scope of the rule set is ANDed with both sides of an intra-scope rule, and with the providers only of an extra-scope rule; "All Workloads" becomes the scope, or the group of all workloads (managed and unmanaged) in the global scope. An intra-scope rule of a rule set with several scopes becomes one rule per scope (uid "<href>@scope<n>"), so that no connection between the scopes is shown as allowed. IP lists are not restricted by the scope; a named workload outside the scope is left out (warning), as the PCE does not match it either
+  - actors FWO cannot resolve to addresses (e.g. virtual services, label exclusions, labels resolved as virtual services) become empty placeholder groups "<kind> (not imported)"; rule properties FWO cannot express (extra-scope, SecureConnect, stateless, machine authentication, network type, workload subnets, egress services) are named in the rule comment. A rule whose labels expand to more than 1000 AND-groups is left out with a warning; label exclusions in a scope are left out with a warning
+  - the label and scope semantics were verified with the policy check of the lab PCE (#5937)
+- Illumio as provisioning target, part 1 (#5932): app roles, app zones and network areas as IP lists
+  - groups are written as IP lists of the draft policy (`/sec_policy/draft/ip_lists`), named like the Guardicore labels ("AppRole: <value in the configured group label value format>"), so the label variance analysis applies: missing, changed (compared by address) and renamed IP lists, and obsolete ones if deleting objects is switched on
+  - FWO marks the IP lists it creates with the external data set `FWO` and changes, renames or deletes only these; an IP list of the same name that FWO did not create fails the task. Exclusions in an IP list are kept
+  - after the IP list steps, exactly the IP lists the task changed are provisioned (`change_subset`, ticket and task as update description), drafts of others stay unprovisioned; a failed task reverts its draft changes (`PUT /sec_policy/delete`)
+  - rules (#5933) and App labels (#5935) are not written yet: such implementation tasks fail as unsupported before anything is sent, to be implemented manually
+  - the switch "writes labels" of the firewall vendors is split into "host based" (Guardicore, Illumio: requested without external management data, groups compared by address, service groups resolved), "writes label rules" and "assigns App labels" (both Guardicore only for now)
 - Guardicore: align importer, firewall write and provisioning scripts with the Centra API v4 (#5900)
   - importer and firewall write read all criteria of a label (`criteria_limit`); before, the label list cut them off at 128, and writing such a label deleted the rest. A label read incompletely is not written, the importer warns
   - deleted assets are no longer imported as asset groups nor assigned App labels; label groups are imported in their published version, a never published one empty

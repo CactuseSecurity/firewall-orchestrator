@@ -1,3 +1,5 @@
+using AngleSharp.Dom;
+using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -7,6 +9,10 @@ using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -25,6 +31,333 @@ namespace FWO.Test
         private const string kElevenServers = "s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11";
         // saving encrypts the passwords, which needs a main key; the installed one is absent on a build host
         private const string kMainKey = "0123456789ABCDEF0123456789ABCDEF";
+        private const string kLdapsJson = """
+            [
+                {
+                    "Id": 1, "Name": "Internal", "Addresses": ["ldap.fworch.internal"], "Port": 636, "Type": 1, "SearchUser": "cn=svc,dc=fworch,dc=internal",
+                    "SearchpathForUsers": "ou=users,dc=fworch,dc=internal", "SearchpathForRoles": "ou=roles,dc=fworch,dc=internal",
+                    "SearchpathForGroups": "ou=groups,dc=fworch,dc=internal", "WriteUser": "cn=writer,dc=fworch,dc=internal", "TenantId": 21, "Active": true
+                },
+                {
+                    "Id": 2, "Name": "Corp", "Addresses": ["ldap.example.com"], "Port": 389, "Type": 0, "SearchUser": "cn=svc,dc=example,dc=com",
+                    "SearchpathForUsers": "ou=users,dc=example,dc=com", "GlobalTenantName": "Global Corp", "Active": false
+                },
+                {
+                    "Id": 3, "Name": "", "Addresses": ["ldap3.example.org"], "Port": 636, "Type": 0, "SearchUser": "",
+                    "SearchpathForUsers": "ou=users,dc=example,dc=org", "TenantId": 99, "Active": true
+                }
+            ]
+            """;
+
+        private readonly List<(Exception? Exception, string Title, string Message, bool IsError)> pageMessages = [];
+
+        [SetUp]
+        public void SetUp()
+        {
+            pageMessages.Clear();
+        }
+
+        [Test]
+        public async Task Page_ListsTheConnectionsWithTheirProperties()
+        {
+            await using BunitContext context = CreatePageContext(Roles.Admin, CreatePageHandler(), out SimulatedUserConfig userConfig);
+
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("tbody tr"), Has.Count.EqualTo(3));
+                Assert.That(FindLdapRow(page, "Internal").TextContent, Does.Contain("Tenant 21"));
+                Assert.That(FindLdapRow(page, "Internal").TextContent, Does.Contain(Enum.GetName(typeof(LdapType), 1)!));
+                Assert.That(FindLdapRow(page, "Corp").TextContent, Does.Contain("Global Corp"));
+                Assert.That(FindLdapRow(page, "Corp").TextContent, Does.Contain("ldap.example.com"));
+                Assert.That(pageMessages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Page_EditAsksForConfirmationAndShowsTheStoredValues()
+        {
+            await using BunitContext context = CreatePageContext(Roles.Admin, CreatePageHandler(), out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            // the warning can be dismissed without editing
+            await ClickLdapRowButton(page, "Internal", userConfig.GetText("edit"));
+            Assert.That(page.Markup, Does.Contain(userConfig.GetText("edit_ldap_message")));
+            await page.InvokeAsync(() => page.Find(".popup-close").Click());
+            Assert.That(page.Markup, Does.Not.Contain(userConfig.GetText("edit_ldap_message")));
+
+            await ClickLdapRowButton(page, "Internal", userConfig.GetText("edit"));
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("ok")).Single().Click());
+
+            int dropdownCount = page.FindAll("input[id^='dropdown-input-']").Count;
+            for (int index = 0; index < dropdownCount; index++)
+            {
+                int current = index;
+                await page.InvokeAsync(() => page.FindAll("input[id^='dropdown-input-']")[current].Focus());
+            }
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindFormInput(page, userConfig.GetText("name") + "*:").GetAttribute("value"), Is.EqualTo("Internal"));
+                Assert.That(FindFormInput(page, userConfig.GetText("search_user_pwd") + "*:").GetAttribute("placeholder"), Is.EqualTo(userConfig.GetText("pwd_unchanged")));
+                Assert.That(page.Find(".modal-body").TextContent, Does.Contain("Tenant 21"));
+            });
+
+            await page.InvokeAsync(() => page.Find(".popup-close").Click());
+            Assert.That(page.FindAll(".modal-body form"), Is.Empty);
+        }
+
+        [Test]
+        public async Task Page_AddSavesTheNewConnectionWithEncryptedPasswords()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Post, "AuthenticationServer", HttpStatusCode.OK, "11");
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("add_new_ldap")).Single().Click());
+            Assert.That(FindFormInput(page, userConfig.GetText("search_user_pwd") + "*:").GetAttribute("placeholder"), Is.Empty);
+            await FillNewConnection(page, userConfig, "  New LDAP ", "ou=users,dc=newcorp,dc=com");
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("write_user_pwd") + ":").Change("write-secret"));
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+
+            string addBody = handler.Requests.Single(request => request.Method == HttpMethod.Post && request.Path == "AuthenticationServer").Body;
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("tbody tr"), Has.Count.EqualTo(4));
+                Assert.That(page.FindAll(".modal-body form"), Is.Empty);
+                Assert.That(addBody, Does.Contain("New LDAP"));
+                Assert.That(addBody, Does.Not.Contain("search-secret"));
+                Assert.That(addBody, Does.Not.Contain("write-secret"));
+                // the name was trimmed while saving
+                Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                    message => message.Message == userConfig.GetText("U0001")));
+            });
+        }
+
+        [Test]
+        public async Task Page_AddFailuresAreReported()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Post, "AuthenticationServer", HttpStatusCode.InternalServerError, "0");
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("add_new_ldap")).Single().Click());
+            await FillNewConnection(page, userConfig, "New LDAP", "ou=users,dc=newcorp,dc=com");
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Message == userConfig.GetText("E5201") && message.IsError));
+
+            // without a middleware client the save fails unexpectedly
+            SetMember<MiddlewareClient?>(page.Instance, "middlewareClient", null);
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("save_ldap_conn") && message.IsError));
+        }
+
+        [Test]
+        public async Task Page_AddRejectsANamespaceClaimedByOtherConnections()
+        {
+            await using BunitContext context = CreatePageContext(Roles.Admin, CreatePageHandler(), out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("add_new_ldap")).Single().Click());
+            await FillNewConnection(page, userConfig, "New LDAP", "ou=users,dc=example,dc=org");
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("group_search_path") + ":").Change("ou=groups,dc=fworch,dc=internal"));
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Message.StartsWith(userConfig.GetText("E5273"), StringComparison.Ordinal)
+                    && message.Message.Contains("Internal") && message.Message.Contains("ldap3.example.org")));
+        }
+
+        [Test]
+        public async Task Page_CloneOpensAnAddFormAndCancelClosesIt()
+        {
+            await using BunitContext context = CreatePageContext(Roles.Admin, CreatePageHandler(), out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            await ClickLdapRowButton(page, "Corp", userConfig.GetText("clone"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindFormInput(page, userConfig.GetText("name") + "*:").GetAttribute("value"), Is.EqualTo("Corp"));
+                Assert.That(FindFormInput(page, userConfig.GetText("search_user_pwd") + "*:").GetAttribute("placeholder"), Is.Empty);
+            });
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("cancel")).Single().Click());
+            Assert.That(page.FindAll(".modal-body form"), Is.Empty);
+        }
+
+        [TestCase("2", false)]
+        [TestCase("5", true)]
+        public async Task Page_EditSavesTheChangedConnection(string returnedId, bool stillEditing)
+        {
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Put, "AuthenticationServer", HttpStatusCode.OK, returnedId);
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await OpenEditForm(page, userConfig, "Corp");
+
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("name") + "*:").Change("Corporate"));
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll(".modal-body form").Count > 0, Is.EqualTo(stillEditing));
+                Assert.That(page.FindAll("tbody tr td").Any(cell => cell.TextContent.Trim() == "Corporate"), Is.True);
+                Assert.That(handler.CountRequests(HttpMethod.Put, "AuthenticationServer"), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Page_EditSaveFailureIsReported()
+        {
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Put, "AuthenticationServer", HttpStatusCode.InternalServerError, "0");
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await OpenEditForm(page, userConfig, "Corp");
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Message == userConfig.GetText("E5202") && message.IsError));
+        }
+
+        [Test]
+        public async Task Page_TestConnectionButtonReportsTheResult()
+        {
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Post, "AuthenticationServer/TestConnection", HttpStatusCode.OK, "0");
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await OpenEditForm(page, userConfig, "Corp");
+
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("test_connection")).Single().Click());
+
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Message == userConfig.GetText("E5266") && !message.IsError));
+        }
+
+        [Test]
+        public async Task Page_AuditorSeesDisabledTestAndSaveButtons()
+        {
+            await using BunitContext context = CreatePageContext(Roles.Auditor, CreatePageHandler(), out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+            await OpenEditForm(page, userConfig, "Corp");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindPageButtons(page, userConfig.GetText("test_connection")).Single().HasAttribute("disabled"), Is.True);
+                Assert.That(FindPageButtons(page, userConfig.GetText("save")).Single().HasAttribute("disabled"), Is.True);
+            });
+        }
+
+        [TestCase("2", 2)]
+        [TestCase("7", 3)]
+        public async Task Page_DeleteRemovesTheConfirmedConnection(string returnedId, int expectedRows)
+        {
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Delete, "AuthenticationServer", HttpStatusCode.OK, returnedId);
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            await ClickLdapRowButton(page, "Corp", userConfig.GetText("delete"));
+            Assert.That(page.Find(".modal-body").TextContent, Does.Contain(userConfig.GetText("U5220") + "Corp?"));
+            await page.InvokeAsync(() => page.Find(".custom-modal-footer .btn-danger").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("tbody tr"), Has.Count.EqualTo(expectedRows));
+                Assert.That(handler.CountRequests(HttpMethod.Delete, "AuthenticationServer"), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Page_DeleteFailuresAreReported()
+        {
+            RoutedMiddlewareHandler handler = CreatePageHandler().Respond(HttpMethod.Delete, "AuthenticationServer", HttpStatusCode.InternalServerError, "0");
+            await using BunitContext context = CreatePageContext(Roles.Admin, handler, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsLdap> page = RenderLdapPage(context);
+
+            await ClickLdapRowButton(page, "Corp", userConfig.GetText("delete"));
+            await page.InvokeAsync(() => page.Find(".custom-modal-footer .btn-danger").Click());
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Message == userConfig.GetText("E5203") && message.IsError));
+
+            SetMember<MiddlewareClient?>(page.Instance, "middlewareClient", null);
+            await page.InvokeAsync(() => InvokePrivateTask(page.Instance, "Delete"));
+            Assert.That(pageMessages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool IsError)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("delete_ldap_conn") && message.IsError));
+        }
+
+        private IRenderedComponent<SettingsLdap> RenderLdapPage(BunitContext context)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, error) => pageMessages.Add((exception, title, message, error));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsLdap>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static RoutedMiddlewareHandler CreatePageHandler()
+        {
+            return new RoutedMiddlewareHandler().Respond(HttpMethod.Get, "AuthenticationServer", HttpStatusCode.OK, kLdapsJson);
+        }
+
+        private static BunitContext CreatePageContext(string role, RoutedMiddlewareHandler handler, out SimulatedUserConfig userConfig)
+        {
+            BunitContext context = new();
+            userConfig = new SimulatedUserConfig { ModIconify = false };
+            userConfig.User.Roles = [role];
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(handler);
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            context.Services.AddSingleton<ApiConnection>(new RecordingLdapApiConnection { Tenants = [new Tenant { Id = 21, Name = "Tenant 21" }] });
+            context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddScoped<DomEventService>();
+            return context;
+        }
+
+        private static List<IElement> FindPageButtons(IRenderedComponent<SettingsLdap> page, string text)
+        {
+            return [.. page.FindAll("button").Where(button => button.TextContent.Trim() == text)];
+        }
+
+        private static IElement FindLdapRow(IRenderedComponent<SettingsLdap> page, string ldapName)
+        {
+            return page.FindAll("tbody tr").Single(row => row.QuerySelectorAll("td").Any(cell => cell.TextContent.Trim() == ldapName));
+        }
+
+        private static async Task ClickLdapRowButton(IRenderedComponent<SettingsLdap> page, string ldapName, string buttonText)
+        {
+            await page.InvokeAsync(() => FindLdapRow(page, ldapName).QuerySelectorAll("button").Single(button => button.TextContent.Trim() == buttonText).Click());
+        }
+
+        private static async Task OpenEditForm(IRenderedComponent<SettingsLdap> page, SimulatedUserConfig userConfig, string ldapName)
+        {
+            await ClickLdapRowButton(page, ldapName, userConfig.GetText("edit"));
+            await page.InvokeAsync(() => FindPageButtons(page, userConfig.GetText("ok")).Single().Click());
+        }
+
+        private static IElement FindFormInput(IRenderedComponent<SettingsLdap> page, string labelText)
+        {
+            IElement row = page.FindAll(".modal-body .form-group.row")
+                .Single(formRow => formRow.QuerySelectorAll("label").Any(label => label.TextContent.Trim() == labelText));
+            return row.QuerySelectorAll("input").First(input => !(input.Id ?? "").StartsWith("dropdown-input-", StringComparison.Ordinal));
+        }
+
+        private static async Task FillNewConnection(IRenderedComponent<SettingsLdap> page, SimulatedUserConfig userConfig, string name, string userSearchPath)
+        {
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("name") + "*:").Change(name));
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("address") + "*:").Change("new.example.net"));
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("port") + "*:").Change("636"));
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("user_search_path") + "*:").Change(userSearchPath));
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("search_user") + "*:").Change("cn=svc,dc=newcorp,dc=com"));
+            await page.InvokeAsync(() => FindFormInput(page, userConfig.GetText("search_user_pwd") + "*:").Change("search-secret"));
+        }
 
         [Test]
         public async Task OnInitializedAsync_LoadsLdapsAndTenants()

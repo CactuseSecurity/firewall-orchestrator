@@ -145,7 +145,7 @@
     <Footer>
         <div class="btn-group">
             @* Device-visibility save writes tenant_to_management/tenant_to_device; Hasura grants those writes to admin only. *@
-            <ExecutionModeAuthorizeView Roles="admin">
+            <ExecutionModeAuthorizeView Roles="@Roles.Admin">
                 <Authorized>
                     <button type="button" class="btn btn-sm btn-success" @onclick="async () => await LeaveEditDevicesSelectedForTenantMode(cancel:false)" @onclick:preventDefault>@(userConfig.GetText("save"))</button>
                 </Authorized>
@@ -321,7 +321,15 @@
     {
         Tenant tenantDevices = (await apiConnection.SendQueryAsync<List<Tenant>>(AuthQueries.getTenants, new { tenant_id = actTenant.Id })).First();
 
-        // set dev visibility for all non-shared managements
+        RestoreManagementVisibility(tenantDevices, allDevs);
+        RestoreGatewayVisibility(tenantDevices, allDevs);
+    }
+
+    /// <summary>
+    /// Sets the management visibility for all non-shared managements from the tenant_to_management table.
+    /// </summary>
+    private static void RestoreManagementVisibility(Tenant tenantDevices, List<ManagementSelect> allDevs)
+    {
         foreach (TenantManagement tenMgm in tenantDevices.TenantManagements)
         {
             foreach (ManagementSelect mgm in allDevs.Where(mgm => mgm.Id == tenMgm.VisibleManagement.Id))
@@ -330,7 +338,13 @@
                 mgm.Shared = tenMgm.Shared;
             }
         }
-        // set explicit gateway visibilities from tenant_to_device table
+    }
+
+    /// <summary>
+    /// Sets the explicit gateway visibilities from the tenant_to_device table.
+    /// </summary>
+    private static void RestoreGatewayVisibility(Tenant tenantDevices, List<ManagementSelect> allDevs)
+    {
         foreach (TenantGateway tenGw in tenantDevices.TenantGateways)
         {
             SetGatewayVisible(allDevs, tenGw);

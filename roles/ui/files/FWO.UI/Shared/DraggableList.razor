@@ -74,11 +74,18 @@
         SelectedElementsChanged.InvokeAsync(SelectedElements);
     }
 
+    /// <summary>
+    /// True if the element at the index is the only selected element.
+    /// </summary>
     private bool IsOnlySelected(int index)
     {
         return SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1;
     }
 
+    /// <summary>
+    /// Handles a click without modifier key: selects only the clicked element, or deselects it if it is the only
+    /// selected element.
+    /// </summary>
     private void ToggleSingleSelect(int index)
     {
         // if only one is selected deselect on click
@@ -92,6 +99,11 @@
         }
     }
 
+    /// <summary>
+    /// Handles a shift-click: selects the range from the last selected element to the clicked one, or deselects the
+    /// clicked element if it is the only selected one. Without an anchor (nothing selected, or the anchor was
+    /// deselected or dragged) the click selects only the clicked element.
+    /// </summary>
     private void ToggleRangeSelect(int index)
     {
         if (!SelectedElements.Any())
@@ -102,12 +114,19 @@
         {
             Deselect(index);
         }
+        else if (lastSelected == null)
+        {
+            Select(index);
+        }
         else
         {
             SelectRange(index);
         }
     }
 
+    /// <summary>
+    /// Handles a ctrl-click: adds the clicked element to the selection or removes it from there.
+    /// </summary>
     private void ToggleAdditionalSelect(int index)
     {
         if (SelectedElements.Contains(AllElements[index]))
@@ -165,6 +184,9 @@
         }
     }
 
+    /// <summary>
+    /// Selects the element at the index as part of the current range, unless it is already selected.
+    /// </summary>
     private void AddToRange(int index)
     {
         if (!SelectedElements.Contains(AllElements[index]))

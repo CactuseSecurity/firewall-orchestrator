@@ -427,6 +427,10 @@
         }
     }
 
+    /// <summary>
+    /// Adds the edited LDAP connection through the middleware, lists it and leaves the edit mode. Shows a message if the
+    /// middleware refuses it.
+    /// </summary>
     private async Task AddLdapConnection()
     {
         RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.AddLdap(actLdapConnection.ToApiParams());
@@ -447,6 +451,10 @@
             UserDN: userConfig.User.Dn);
     }
 
+    /// <summary>
+    /// Saves the changes of the edited LDAP connection through the middleware and replaces it in the list (or lists it
+    /// again if the list no longer holds it). Shows a message if the middleware refuses the changes.
+    /// </summary>
     private async Task UpdateLdapConnection()
     {
         RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.UpdateLdap(actLdapConnection.ToApiParams());

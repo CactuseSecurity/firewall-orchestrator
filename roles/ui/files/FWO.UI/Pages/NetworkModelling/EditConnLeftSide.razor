@@ -333,6 +333,10 @@
     private sealed record SelectedNwElements(List<ModellingAppRole> AppRoles, List<ModellingNetworkArea> Areas,
         List<ModellingNwGroup> NwGroups, List<ModellingAppServer> AppServers);
 
+    /// <summary>
+    /// Resolves the selected network elements (type and id) to the app roles, areas, network groups and app servers
+    /// they stand for. Elements that cannot be resolved are left out.
+    /// </summary>
     private SelectedNwElements ResolveSelectedNwElems()
     {
         SelectedNwElements selected = new([], [], [], []);
@@ -343,6 +347,9 @@
         return selected;
     }
 
+    /// <summary>
+    /// Resolves one selected network element by its type and adds it to the matching list, if it can be resolved.
+    /// </summary>
     private void AddResolvedNwElem(SelectedNwElements selected, KeyValuePair<int, long> elem)
     {
         if(elem.Key == (int)ModellingTypes.ModObjectType.AppRole)
@@ -363,6 +370,9 @@
         }
     }
 
+    /// <summary>
+    /// Adds the element to the list unless it could not be resolved (null).
+    /// </summary>
     private static void AddIfResolved<T>(List<T> elements, T? element) where T : class
     {
         if(element != null)
@@ -426,6 +436,11 @@
         return true;
     }
 
+    /// <summary>
+    /// Checks that the network areas may be added to the given direction: a common service may only contain network
+    /// areas there, the connection must not be an interface of another app, and the network area settings must allow
+    /// them. Shows a message if not.
+    /// </summary>
     private bool AreasAllowed(List<ModellingNetworkArea> areas, Direction direction)
     {
         if(ConnHandler is null)
@@ -450,6 +465,9 @@
         return true;
     }
 
+    /// <summary>
+    /// Adds the network groups to the source or the destination of the connection.
+    /// </summary>
     private void NwGroupsToConn(List<ModellingNwGroup> nwGroups, bool toSource)
     {
         if(nwGroups.Count == 0)
@@ -466,6 +484,9 @@
         }
     }
 
+    /// <summary>
+    /// Adds the app servers to the source or the destination of the connection.
+    /// </summary>
     private void AppServersToConn(List<ModellingAppServer> appServers, bool toSource)
     {
         if(appServers.Count == 0)

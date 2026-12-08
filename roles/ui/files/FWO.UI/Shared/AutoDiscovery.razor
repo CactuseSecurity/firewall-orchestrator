@@ -452,26 +452,31 @@
         return activateDeviceChanges(discMgmt);
     }
 
+    /// <summary>
+    /// Turns the add-gateway actions that directly follow the add action of the management into actions on the now
+    /// existing management, and releases the gateways of the management for confirmation. The gateways are taken from
+    /// the given management itself: another displayed management can have the same id.
+    /// </summary>
+    /// <returns>the number of gateway actions that wait for this management</returns>
     private int activateDeviceChanges(Management discMgmt)
     {
-        bool goAhead = true;
         int devCounter = 0;
         foreach(ActionItem act in Actions.Where(x => x.Number > discMgmt.ActionId))
         {
-            if(goAhead && act.ActionType == ActionCode.AddGatewayToNewManagement.ToString())
+            if(act.ActionType != ActionCode.AddGatewayToNewManagement.ToString())
             {
-                act.ManagementId = discMgmt.Id;
-                act.ActionType = ActionCode.AddGatewayToExistingManagement.ToString();
-                foreach(Device dev in managementsToDisplay[managementsToDisplay.FindIndex(x => x.Id == act.ManagementId)].Devices)
-                {
-                    dev.AwaitMgmt = false;
-                    dev.Management.Id = discMgmt.Id;
-                }
-                devCounter++;
+                break;
             }
-            else
+            act.ManagementId = discMgmt.Id;
+            act.ActionType = ActionCode.AddGatewayToExistingManagement.ToString();
+            devCounter++;
+        }
+        if(devCounter > 0)
+        {
+            foreach(Device dev in discMgmt.Devices)
             {
-                goAhead = false;
+                dev.AwaitMgmt = false;
+                dev.Management.Id = discMgmt.Id;
             }
         }
         return devCounter;
@@ -560,8 +565,9 @@
             {
                 return;
             }
-            int index = managementsToDisplay.FindIndex(x => x.Id == discoveredDevice.Management.Id);
-            Management? mgmtToIgnore = index >= 0 ? managementsToDisplay[index] : null;
+            // the displayed management that holds the gateway: another one can have the same id
+            Management? mgmtToIgnore = managementsToDisplay.FirstOrDefault(mgmt => mgmt.Devices.Any(dev => ReferenceEquals(dev, discoveredDevice)))
+                ?? managementsToDisplay.FirstOrDefault(mgmt => mgmt.Id == discoveredDevice.Management.Id);
             if (mgmtToIgnore != null && mgmtToIgnore.Devices.FirstOrDefault(y => y.Relevant == true) == null)
             {
                 managementsToDisplay.Remove(mgmtToIgnore);

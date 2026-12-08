@@ -4,6 +4,8 @@
 -- groups have objgrp_flat rows (the group itself and its members): plain objects have none and must be matched by
 -- their own address.
 -- The negation of an object and of its rule side are combined as in nw_obj_in_tenant_network.
+-- A plain "any" object overlaps every owner network, so its rules are listed for every owner: the modelling rule
+-- report filters them by its "show any match" option (ReportAppRules), not this function.
 --
 -- Runs in a single transaction that is always rolled back, so it leaves no data behind. Any failed expectation
 -- raises an exception, which makes psql (ON_ERROR_STOP) exit with a non-zero code.
@@ -142,6 +144,8 @@ BEGIN
             ('other_owner', 'other_owner_host', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
             ('src_negated_host', 'outside_src', true, false, 'outside_dst', false, false, false, true, 'rulebase'),
             ('src_negated_any', 'any', true, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_any', 'any', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('dst_any', 'outside_src', false, false, 'any', false, false, false, true, 'rulebase'),
             ('src_side_negated_host', 'outside_src', false, true, 'outside_dst', false, false, false, true, 'rulebase'),
             ('dst_side_negated_any', 'outside_src', false, false, 'any', false, true, false, true, 'rulebase'),
             ('src_negated_twice', 'owner_host', true, true, 'outside_dst', false, false, false, true, 'rulebase'),
@@ -165,13 +169,15 @@ BEGIN
     END LOOP;
 END $$;
 
--- owner a: plain hosts and networks by their own address, groups by a member; a negated object outside the owner
--- network covers it, a negated "any" does not; section headers, inactive rules and rules of other rulebases are never
--- listed
+-- owner a: plain hosts and networks by their own address, groups by a member; a plain "any" covers it; a negated
+-- object outside the owner network covers it, a negated "any" does not; section headers, inactive rules and rules of
+-- other rulebases are never listed
 SELECT pg_temp.expect_rules('a', ARRAY['src_host', 'dst_host', 'src_network', 'src_group', 'dst_group', 'both_sides',
-    'src_negated_host', 'src_side_negated_host', 'src_negated_twice']);
+    'src_negated_host', 'src_side_negated_host', 'src_negated_twice', 'src_any', 'dst_any']);
 
--- owner b: only its own network counts, apart from the negated objects that cover every network but their own
-SELECT pg_temp.expect_rules('b', ARRAY['other_owner', 'src_negated_host', 'src_side_negated_host']);
+-- owner b: only its own network counts, apart from the plain "any" objects that cover every network and the negated
+-- objects that cover every network but their own
+SELECT pg_temp.expect_rules('b', ARRAY['other_owner', 'src_negated_host', 'src_side_negated_host', 'src_any',
+    'dst_any']);
 
 ROLLBACK;

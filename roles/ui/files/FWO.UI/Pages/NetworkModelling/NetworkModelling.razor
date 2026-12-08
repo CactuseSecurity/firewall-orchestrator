@@ -682,6 +682,10 @@ else
         }
     }
 
+    /// <summary>
+    /// Sets the change status of a request that is still in process: a temporary error with the last response if the
+    /// last response was one, otherwise "in process".
+    /// </summary>
     private void SetInProgressStatus(string? lastResponse)
     {
         if(lastResponse != null && IsTempError(lastResponse))

@@ -4,22 +4,22 @@ namespace FWO.Api.Client
 {
     public abstract class ApiSubscription : IDisposable
     {
-        private bool _disposed;
+        // 0 until the first call of Dispose, then 1; an int so that Interlocked can set it atomically
+        private int _disposed;
 
-        protected internal bool IsDisposed => _disposed;
+        protected internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
         internal abstract void Rebind(GraphQLHttpClient graphQlClient);
 
         /// <summary>
-        /// Releases the resources of the subscription on the first call and does nothing on later calls.
-        /// Derived subscriptions release their resources in <see cref="DisposeResources"/>, not in an override of this method.
+        /// Releases the resources of the subscription on the first call and does nothing on later calls, also when
+        /// called concurrently. Derived subscriptions release their resources in <see cref="DisposeResources"/>, not in an override of this method.
         /// </summary>
         /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
         protected virtual void Dispose(bool disposing)
         {
-            if (_disposed) return;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             DisposeResources(disposing);
-            _disposed = true;
         }
 
         /// <summary>

@@ -203,7 +203,8 @@ namespace FWO.Data
         }
 
         /// <summary>
-        /// Checks that the first ip has a known family and that both ips belong to the same family. Logs an error otherwise.
+        /// Checks that the first ip has a known family and that the second ip does not belong to the other family.
+        /// A second ip of no known family is not a mixed pair: it is shown unformatted. Logs an error otherwise.
         /// </summary>
         private static bool HaveValidIpFamilies(string ip1, string ip2)
         {
@@ -212,7 +213,11 @@ namespace FWO.Data
                 Log.WriteError("Ip displaying", $"Found undefined IP family: {ip1} - {ip2}");
                 return false;
             }
-            if (ip1.IsV4Address() == ip2.IsV6Address())
+            // an ipv6 address can contain an embedded ipv4 address (e.g. ::ffff:10.0.0.1), so ':' decides the family
+            bool ip1IsV6 = ip1.IsV6Address();
+            bool ip2IsV6 = ip2.IsV6Address();
+            bool ip2IsV4 = !ip2IsV6 && ip2.IsV4Address();
+            if (ip1IsV6 ? ip2IsV4 : ip2IsV6)
             {
                 Log.WriteError("Ip displaying", $"Found mixed IP family: {ip1} - {ip2}");
                 return false;

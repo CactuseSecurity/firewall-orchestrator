@@ -154,5 +154,19 @@ namespace FWO.Test
         {
             Assert.That(DisplayBase.DisplayIpRange("10.0.0.1", "10.0.0.x", inBrackets), Is.EqualTo(expected));
         }
+
+        // an end ip of no known family is shown unformatted for both families, not rejected as a mixed pair
+        [TestCase("10.0.0.1", "garbage", "10.0.0.1-garbage")]
+        [TestCase("2001:db8::1", "garbage", "2001:db8::1-garbage")]
+        public void DisplayIpRangeShowsAnUnparsableEndIpUnformattedForBothFamilies(string ip1, string ip2, string expected)
+        {
+            Assert.That(DisplayBase.DisplayIpRange(ip1, ip2), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void DisplayIpRangeTreatsAnIpv4MappedIpv6EndAsIpv6()
+        {
+            Assert.That(DisplayBase.DisplayIpRange("::ffff:10.0.0.1", "::ffff:10.0.0.5"), Is.EqualTo("::ffff:10.0.0.1-::ffff:10.0.0.5"));
+        }
     }
 }

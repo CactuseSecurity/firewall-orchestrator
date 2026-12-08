@@ -294,6 +294,10 @@ else
         }
     }
 
+    /// <summary>
+    /// Marks the target states of an auto-forward action as used: the fixed target state and the targets of its
+    /// conditions. Pseudo states (negative ids) are skipped; unparsable parameters add nothing.
+    /// </summary>
     private void AddAutoPromoteTargetStates(WfStateAction action)
     {
         if (!WfStateAction.TryParseAutoPromoteParams(action.ExternalParams, out int? toState, out ConditionalAutoPromoteParams? conditionalParams))

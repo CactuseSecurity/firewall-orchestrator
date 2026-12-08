@@ -143,11 +143,17 @@
         displayResults = true;
     }
 
+    /// <summary>
+    /// True if texts with this key are searched: help texts (keys starting with H) are skipped if they are to be ignored.
+    /// </summary>
     private bool IsSearchedKey(string key)
     {
         return !(ignoreHelpTexts && key.StartsWith("H"));
     }
 
+    /// <summary>
+    /// True if the text contains the search string, case sensitive or not as selected.
+    /// </summary>
     private bool MatchesSearchString(string text)
     {
         return caseSensitive ? text.Contains(searchString) : text.ToLower().Contains(searchString.ToLower());

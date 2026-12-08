@@ -590,6 +590,9 @@ CREATE OR REPLACE VIEW public.rule_api AS
 -- get_rules_for_owner of rulebase, used by the modelling rule report); an object matches by its own address or, for a
 -- group, by a member. As in nw_obj_in_tenant_network, only groups have objgrp_flat rows: plain objects have none and
 -- are matched by their own address.
+-- An "any" object (0.0.0.0-255.255.255.255 or ::-ffff:...:ffff) overlaps every owner network, so its rules are
+-- listed for every owner on purpose: the modelling rule report (ReportAppRules) shows such objects only with the
+-- option "show any match" (ModellingFilter.ShowAnyMatch) and drops a rule that matches the owner by "any" objects only.
 CREATE OR REPLACE FUNCTION public.get_rulebase_for_owner(
     rulebase_row rulebase,
     ownerid integer

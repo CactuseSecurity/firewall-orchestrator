@@ -202,6 +202,40 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ToggleSelect_ShiftAfterCtrlDeselect_SelectsClickedElement()
+        {
+            KeyboardInputService keyboard = new();
+            await using BunitContext context = CreateContext(keyboard);
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = RenderList(context, selected, true);
+            ClickItem(component, 0);
+            keyboard.ShiftPressed = true;
+            ClickItem(component, 2);
+            keyboard.ShiftPressed = false;
+            keyboard.ControlPressed = true;
+            ClickItem(component, 1);
+            keyboard.ControlPressed = false;
+
+            // the ctrl-click removed the anchor, so the shift-click starts a new selection instead of selecting nothing
+            keyboard.ShiftPressed = true;
+            ClickItem(component, 3);
+
+            Assert.That(selected, Is.EqualTo(new List<string> { "d" }));
+        }
+
+        [Test]
+        public async Task ToggleSelect_ShiftWithPreselectedElementsWithoutAnchor_SelectsClickedElement()
+        {
+            await using BunitContext context = CreateContext(new KeyboardInputService { ShiftPressed = true });
+            List<string> selected = ["a", "b"];
+            IRenderedComponent<DraggableList<string>> component = RenderList(context, selected, true);
+
+            ClickItem(component, 3);
+
+            Assert.That(selected, Is.EqualTo(new List<string> { "d" }));
+        }
+
+        [Test]
         public async Task ToggleSelect_ShiftAndCtrl_SelectsRangeOnly()
         {
             KeyboardInputService keyboard = new();

@@ -531,6 +531,7 @@ namespace FWO.Api.Client
             }
         }
 
+        /// <inheritdoc />
         protected override void DisposeResources(bool disposing)
         {
             if (disposing)

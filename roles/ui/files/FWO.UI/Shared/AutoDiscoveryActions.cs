@@ -60,6 +60,9 @@ namespace FWO.Ui.Shared
             return JsonSerializer.Deserialize<T>(jsonData) ?? throw new JsonException($"{dataName} Data not converted!");
         }
 
+        /// <summary>
+        /// Shows that the action has already been done, if such messages are to be shown.
+        /// </summary>
         private void ShowAlreadyDoneMessage()
         {
             if (showAlreadyDoneMessages)
@@ -68,6 +71,9 @@ namespace FWO.Ui.Shared
             }
         }
 
+        /// <summary>
+        /// Displays the management of an add action, unless it already exists.
+        /// </summary>
         private void AnalyzeAddManagement(ActionItem action)
         {
             Management newMgmt = DeserializeActionData<Management>(action, "Management");
@@ -79,6 +85,10 @@ namespace FWO.Ui.Shared
             }
         }
 
+        /// <summary>
+        /// Displays the management of a reactivate action, unless it is already active.
+        /// </summary>
+        /// <exception cref="KeyNotFoundException">The management no longer exists.</exception>
         private void AnalyzeReactivateManagement(ActionItem action)
         {
             Management reactMgmt = existingManagements.FirstOrDefault(x => x.Id == action.ManagementId) ?? throw new KeyNotFoundException($"Management doesn't exist anymore!");
@@ -93,6 +103,10 @@ namespace FWO.Ui.Shared
             managementsToDisplay.Add(reactMgmt);
         }
 
+        /// <summary>
+        /// Displays the management of a delete action, marked for deletion, unless it is already deleted. A management
+        /// that still has gateways waits for their deletion.
+        /// </summary>
         private void AnalyzeDeleteManagement(ActionItem action)
         {
             Management? mgmtToDelete = existingManagements.FirstOrDefault(x => x.Id == action.ManagementId);
@@ -116,6 +130,11 @@ namespace FWO.Ui.Shared
             managementsToDisplay.Add(mgmtToDelete);
         }
 
+        /// <summary>
+        /// Adds the gateway of an add action for a new management to the last displayed management. Without one, the
+        /// gateway goes to the management that the referenced alert created; if that is not known, a message names the
+        /// missing management or alert.
+        /// </summary>
         private async Task AnalyzeAddGatewayToNewManagement(ActionItem action)
         {
             Device newGateway = DeserializeActionData<Device>(action, "Gateway");
@@ -151,6 +170,9 @@ namespace FWO.Ui.Shared
             }
         }
 
+        /// <summary>
+        /// Adds the gateway of an add action for an existing management to its management, unless it already exists.
+        /// </summary>
         private void AnalyzeAddGatewayToExistingManagement(ActionItem action)
         {
             Device newGatewayToEx = DeserializeActionData<Device>(action, "Gateway");
@@ -160,6 +182,10 @@ namespace FWO.Ui.Shared
             }
         }
 
+        /// <summary>
+        /// Adds the gateway of a reactivate action to its management, unless it is already active.
+        /// </summary>
+        /// <exception cref="KeyNotFoundException">The gateway no longer exists.</exception>
         private void AnalyzeReactivateGateway(ActionItem action)
         {
             Device gatewayToReact = existingDevices.FirstOrDefault(x => x.Id == action.DeviceId) ?? throw new KeyNotFoundException($"Gateway doesn't exist anymore!");
@@ -174,6 +200,10 @@ namespace FWO.Ui.Shared
             }
         }
 
+        /// <summary>
+        /// Marks the gateway of a delete action for deletion in its displayed management, or displays its existing
+        /// management for that.
+        /// </summary>
         private void AnalyzeDeleteGateway(ActionItem action)
         {
             Management? mgmtToCut = managementsToDisplay.FirstOrDefault(x => x.Id == action.ManagementId);

@@ -546,11 +546,17 @@
         }
     }
 
+    /// <summary>
+    /// Adds the dragged elements to the source of the connection.
+    /// </summary>
     private async Task HandleSrcDrop()
     {
         await HandleNwDrop(Direction.Source);
     }
 
+    /// <summary>
+    /// Adds the dragged elements to the destination of the connection.
+    /// </summary>
     private async Task HandleDstDrop()
     {
         await HandleNwDrop(Direction.Destination);
@@ -576,11 +582,18 @@
         Container.Clear();
     }
 
+    /// <summary>
+    /// True if network elements must not be dropped into the given direction of the connection.
+    /// </summary>
     private static bool NwDropForbidden(ModellingConnectionHandler connHandler, Direction direction)
     {
         return direction == Direction.Source ? connHandler.SrcDropForbidden() : connHandler.DstDropForbidden();
     }
 
+    /// <summary>
+    /// Uses a dropped interface in the connection: an interface replaces the interface it requests, any other connection
+    /// uses it. Shows a message and does nothing if the network areas of the connection do not allow the interface.
+    /// </summary>
     private async Task DropInterface(ModellingConnectionHandler connHandler, ModellingConnection interf)
     {
         if (!connHandler.InterfaceAllowedWithNetworkArea(interf))
@@ -647,6 +660,11 @@
         return true;
     }
 
+    /// <summary>
+    /// Checks that the dragged network areas may be added to the given direction: a common service may only contain
+    /// network areas there, the connection must not be an interface of another app, and the network area settings must
+    /// allow them. Shows a message if not.
+    /// </summary>
     private bool DroppedAreasAllowed(ModellingConnectionHandler connHandler, Direction direction)
     {
         if(!CommonServiceAllows(connHandler, () => connHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, Container.AreaElements)))
@@ -666,6 +684,9 @@
         return true;
     }
 
+    /// <summary>
+    /// Adds app roles to the source or the destination of the connection.
+    /// </summary>
     private static void AddAppRoles(ModellingConnectionHandler connHandler, List<ModellingAppRole> appRoles, bool toSource)
     {
         if(toSource)
@@ -678,6 +699,9 @@
         }
     }
 
+    /// <summary>
+    /// Adds network areas to the source or the destination of the connection.
+    /// </summary>
     private static void AddAreas(ModellingConnectionHandler connHandler, List<ModellingNetworkArea> areas, bool toSource)
     {
         if(toSource)
@@ -690,6 +714,9 @@
         }
     }
 
+    /// <summary>
+    /// Adds network groups to the source or the destination of the connection.
+    /// </summary>
     private static void AddNwGroups(ModellingConnectionHandler connHandler, List<ModellingNwGroup> nwGroups, bool toSource)
     {
         if(toSource)
@@ -702,6 +729,9 @@
         }
     }
 
+    /// <summary>
+    /// Adds app servers to the source or the destination of the connection.
+    /// </summary>
     private static void AddAppServers(ModellingConnectionHandler connHandler, List<ModellingAppServer> appServers, bool toSource)
     {
         if(toSource)

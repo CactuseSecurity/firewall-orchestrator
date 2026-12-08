@@ -117,6 +117,7 @@ namespace FWO.Api.Client
             ExternalExceptionHandler(exception);
         }
 
+        /// <inheritdoc />
         protected override void DisposeResources(bool disposing)
         {
             if (!disposing) return;

@@ -176,7 +176,7 @@ namespace FWO.Test
 
             Assert.That(props, Has.Count.EqualTo(1));
             Assert.That(props[0], Does.Contain("Rejected"));
-            Assert.That(props[0], Does.Contain("color:red"));
+            Assert.That(props[0], Does.Contain("class=\"text-danger\""));
         }
 
         [Test]
@@ -371,7 +371,7 @@ namespace FWO.Test
 
             Assert.That(props, Has.Count.EqualTo(1));
             Assert.That(props[0], Does.Contain("Interface no permission"));
-            Assert.That(props[0], Does.Contain("color:red"));
+            Assert.That(props[0], Does.Contain("class=\"text-danger\""));
         }
 
         [Test]

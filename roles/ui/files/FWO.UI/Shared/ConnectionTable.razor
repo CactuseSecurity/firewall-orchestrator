@@ -393,14 +393,20 @@
         }
     }
 
+    /// <summary>
+    /// Markup of a warning sign with the localized text of the given key as tooltip.
+    /// </summary>
     private string WarningPropMarkup(string tooltipTextKey)
     {
         return $"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine(tooltipTextKey)}\">{Exclamation()}</span>";
     }
 
+    /// <summary>
+    /// Markup of a failure sign in the danger colour with the localized text of the given key as tooltip.
+    /// </summary>
     private string FailedPropMarkup(string tooltipTextKey)
     {
-        return $"<span style=\"color:red\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine(tooltipTextKey)}\">{false.ShowAsHtml()}</span>";
+        return $"<span class=\"text-danger\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine(tooltipTextKey)}\">{false.ShowAsHtml()}</span>";
     }
 
     private List<string> CollectImplementationProps(ModellingConnection connection)

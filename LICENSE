@@ -243,6 +243,5 @@ paramiko | python | ? | LGPL-2.1-only
 pydantic | python | >=2.0 | MIT
 PyJWT | python | ? | MIT
 pytest | python | >=7.0 | MIT
-python-dateutil | python | >=2.8 | BSD-3-Clause
 requests | python | >=2.0 | Apache-2.0
 urllib3 | python | >=2.0 | MIT

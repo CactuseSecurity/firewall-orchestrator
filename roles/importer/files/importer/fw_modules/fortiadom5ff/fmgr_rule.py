@@ -1012,11 +1012,11 @@ def expand_vip_real_servers(
     network_objects = normalized_config_adom.get("network_objects", []) + normalized_config_global.get(
         "network_objects", []
     )
-    real_server_refs_by_name = {
-        nw_obj.get("obj_name"): nw_obj["obj_nat_real_server_refs"]
-        for nw_obj in network_objects
-        if nw_obj.get("obj_nat_real_server_refs")
-    }
+    real_server_refs_by_name: dict[str, list[str]] = {}
+    for nw_obj in network_objects:
+        if nw_obj.get("obj_nat_real_server_refs"):
+            # adom objects come first and win over global ones, as in get_nat_translated_destination
+            real_server_refs_by_name.setdefault(nw_obj.get("obj_name", ""), nw_obj["obj_nat_real_server_refs"])
 
     expanded_dst_list: list[str] = []
     expanded_dst_refs_list: list[str] = []

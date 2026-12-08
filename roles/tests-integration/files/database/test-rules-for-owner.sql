@@ -1,7 +1,8 @@
--- Probe for get_rules_for_owner (rules of a gateway for an owner, used by the modelling rule report): a rule is listed
--- if a source or destination object overlaps a network of the owner. An object matches by its own address or, for a
--- group, by a member. As with the importer, only groups have objgrp_flat rows (the group itself and its members):
--- plain objects have none and must be matched by their own address.
+-- Probe for get_rulebase_for_owner (computed field get_rules_for_owner of rulebase: the rules of a rulebase for an
+-- owner, used by the modelling rule report): an active rule is listed if a source or destination object overlaps a
+-- network of the owner. An object matches by its own address or, for a group, by a member. As with the importer, only
+-- groups have objgrp_flat rows (the group itself and its members): plain objects have none and must be matched by
+-- their own address.
 -- The negation of an object and of its rule side are combined as in nw_obj_in_tenant_network.
 --
 -- Runs in a single transaction that is always rolled back, so it leaves no data behind. Any failed expectation
@@ -19,7 +20,7 @@ CREATE FUNCTION pg_temp.probe(p_key text) RETURNS bigint AS $$
     SELECT probe_value FROM probe_id WHERE probe_key = p_key
 $$ LANGUAGE sql STABLE;
 
--- compares the sorted rule names that get_rules_for_owner lists for the gateway "dev" with the expected ones,
+-- compares the sorted rule names that get_rulebase_for_owner lists for the rulebase "rulebase" with the expected ones,
 -- and checks that no rule is listed twice
 CREATE FUNCTION pg_temp.expect_rules(p_owner_key text, p_expected text[]) RETURNS void AS $$
 DECLARE
@@ -29,13 +30,13 @@ DECLARE
 BEGIN
     SELECT coalesce(array_agg(r.rule_name ORDER BY r.rule_name), '{}'), count(*), count(DISTINCT r.rule_id)
         INTO v_actual, v_rows, v_distinct_rules
-        FROM device d, get_rules_for_owner(d, pg_temp.probe('owner_' || p_owner_key)::integer) r
-        WHERE d.dev_id = pg_temp.probe('dev');
+        FROM rulebase rb, get_rulebase_for_owner(rb, pg_temp.probe('owner_' || p_owner_key)::integer) r
+        WHERE rb.id = pg_temp.probe('rulebase');
     IF v_actual IS DISTINCT FROM (SELECT coalesce(array_agg(e ORDER BY e), '{}') FROM unnest(p_expected) e) THEN
-        RAISE EXCEPTION 'get_rules_for_owner: owner % - expected %, got %', p_owner_key, p_expected, v_actual;
+        RAISE EXCEPTION 'get_rulebase_for_owner: owner % - expected %, got %', p_owner_key, p_expected, v_actual;
     END IF;
     IF v_rows != v_distinct_rules THEN
-        RAISE EXCEPTION 'get_rules_for_owner: owner % - % rows for % rules', p_owner_key, v_rows, v_distinct_rules;
+        RAISE EXCEPTION 'get_rulebase_for_owner: owner % - % rows for % rules', p_owner_key, v_rows, v_distinct_rules;
     END IF;
 END;
 $$ LANGUAGE plpgsql;
@@ -52,7 +53,6 @@ DECLARE
     i_group_typ_id integer;
     i_mgm_id integer;
     i_dev_id integer;
-    i_other_dev_id integer;
     i_rulebase_id integer;
     i_import_id bigint;
     i_owner_id integer;
@@ -62,6 +62,7 @@ DECLARE
     r_obj RECORD;
     r_group RECORD;
     r_rule RECORD;
+    r_rulebase RECORD;
 BEGIN
     SELECT min(dev_typ_id) INTO i_dev_typ_id FROM stm_dev_typ;
     SELECT import_type_id INTO i_import_type_id FROM stm_import WHERE import_type_name = 'rule';
@@ -87,13 +88,16 @@ BEGIN
         VALUES (i_dev_typ_id, 'rules_for_owner_probe', i_credential_id, '127.0.0.1') RETURNING mgm_id INTO i_mgm_id;
     INSERT INTO device (mgm_id, dev_typ_id, dev_name)
         VALUES (i_mgm_id, i_dev_typ_id, 'rules_for_owner_probe') RETURNING dev_id INTO i_dev_id;
-    INSERT INTO device (mgm_id, dev_typ_id, dev_name)
-        VALUES (i_mgm_id, i_dev_typ_id, 'rules_for_owner_probe_other') RETURNING dev_id INTO i_other_dev_id;
-    INSERT INTO probe_id VALUES ('dev', i_dev_id), ('other_dev', i_other_dev_id);
     INSERT INTO import_control (mgm_id, import_type_id) VALUES (i_mgm_id, i_import_type_id)
         RETURNING control_id INTO i_import_id;
-    INSERT INTO rulebase (name, uid, mgm_id)
-        VALUES ('rules_for_owner_probe', 'rules_for_owner_probe', i_mgm_id) RETURNING id INTO i_rulebase_id;
+    FOR r_rulebase IN SELECT * FROM (VALUES ('rulebase'), ('other_rulebase')) AS rb(rulebase_key)
+    LOOP
+        INSERT INTO rulebase (name, uid, mgm_id)
+            VALUES ('rules_for_owner_probe_' || r_rulebase.rulebase_key,
+                'rules_for_owner_probe_' || r_rulebase.rulebase_key, i_mgm_id)
+            RETURNING id INTO i_rulebase_id;
+        INSERT INTO probe_id VALUES (r_rulebase.rulebase_key, i_rulebase_id);
+    END LOOP;
 
     FOR r_obj IN SELECT * FROM (VALUES
             ('owner_host', '10.210.0.1/32', '10.210.0.1/32'),
@@ -124,31 +128,35 @@ BEGIN
         INSERT INTO probe_id VALUES (r_group.group_key, i_obj_id);
     END LOOP;
 
-    -- src_neg / dst_neg: negated object in rule_from / rule_to; rule_src_neg / rule_dst_neg: negated rule side
+    -- src_neg / dst_neg: negated object in rule_from / rule_to; rule_src_neg / rule_dst_neg: negated rule side;
+    -- is_active false: a rule version that is no longer active
     FOR r_rule IN SELECT * FROM (VALUES
-            ('hidden', 'outside_src', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('src_host', 'owner_host', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('dst_host', 'outside_src', false, false, 'owner_host', false, false, false, 'dev'),
-            ('src_network', 'owner_net', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('src_group', 'owner_group', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('dst_group', 'outside_src', false, false, 'owner_group', false, false, false, 'dev'),
-            ('both_sides', 'owner_host', false, false, 'owner_group', false, false, false, 'dev'),
-            ('outside_group', 'outside_group', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('other_owner', 'other_owner_host', false, false, 'outside_dst', false, false, false, 'dev'),
-            ('src_negated_host', 'outside_src', true, false, 'outside_dst', false, false, false, 'dev'),
-            ('src_negated_any', 'any', true, false, 'outside_dst', false, false, false, 'dev'),
-            ('src_side_negated_host', 'outside_src', false, true, 'outside_dst', false, false, false, 'dev'),
-            ('dst_side_negated_any', 'outside_src', false, false, 'any', false, true, false, 'dev'),
-            ('src_negated_twice', 'owner_host', true, true, 'outside_dst', false, false, false, 'dev'),
-            ('section_header', 'owner_host', false, false, 'outside_dst', false, false, true, 'dev'),
-            ('on_other_gateway', 'owner_host', false, false, 'outside_dst', false, false, false, 'other_dev')
-        ) AS r(rule_key, src_key, src_neg, rule_src_neg, dst_key, dst_neg, rule_dst_neg, is_section, dev_key)
+            ('hidden', 'outside_src', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_host', 'owner_host', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('dst_host', 'outside_src', false, false, 'owner_host', false, false, false, true, 'rulebase'),
+            ('src_network', 'owner_net', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_group', 'owner_group', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('dst_group', 'outside_src', false, false, 'owner_group', false, false, false, true, 'rulebase'),
+            ('both_sides', 'owner_host', false, false, 'owner_group', false, false, false, true, 'rulebase'),
+            ('outside_group', 'outside_group', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('other_owner', 'other_owner_host', false, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_negated_host', 'outside_src', true, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_negated_any', 'any', true, false, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('src_side_negated_host', 'outside_src', false, true, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('dst_side_negated_any', 'outside_src', false, false, 'any', false, true, false, true, 'rulebase'),
+            ('src_negated_twice', 'owner_host', true, true, 'outside_dst', false, false, false, true, 'rulebase'),
+            ('section_header', 'owner_host', false, false, 'outside_dst', false, false, true, true, 'rulebase'),
+            ('inactive', 'owner_host', false, false, 'outside_dst', false, false, false, false, 'rulebase'),
+            ('in_other_rulebase', 'owner_host', false, false, 'outside_dst', false, false, false, true, 'other_rulebase')
+        ) AS r(rule_key, src_key, src_neg, rule_src_neg, dst_key, dst_neg, rule_dst_neg, is_section, is_active,
+            rulebase_key)
     LOOP
         INSERT INTO rule (mgm_id, dev_id, rulebase_id, rule_create, action_id, track_id, rule_name,
-                rule_src, rule_dst, rule_svc, rule_action, rule_track, rule_src_neg, rule_dst_neg, rule_head_text)
-            VALUES (i_mgm_id, pg_temp.probe(r_rule.dev_key), i_rulebase_id, i_import_id, i_action_id, i_track_id,
+                rule_src, rule_dst, rule_svc, rule_action, rule_track, rule_src_neg, rule_dst_neg, rule_head_text,
+                active)
+            VALUES (i_mgm_id, i_dev_id, pg_temp.probe(r_rule.rulebase_key), i_import_id, i_action_id, i_track_id,
                 r_rule.rule_key, r_rule.src_key, r_rule.dst_key, 'any', 'accept', 'none', r_rule.rule_src_neg,
-                r_rule.rule_dst_neg, CASE WHEN r_rule.is_section THEN 'section' END)
+                r_rule.rule_dst_neg, CASE WHEN r_rule.is_section THEN 'section' END, r_rule.is_active)
             RETURNING rule_id INTO i_rule_id;
         INSERT INTO rule_from (rule_id, obj_id, rf_create, negated)
             VALUES (i_rule_id, pg_temp.probe(r_rule.src_key), i_import_id, r_rule.src_neg);
@@ -158,7 +166,8 @@ BEGIN
 END $$;
 
 -- owner a: plain hosts and networks by their own address, groups by a member; a negated object outside the owner
--- network covers it, a negated "any" does not; section headers and rules of other gateways are never listed
+-- network covers it, a negated "any" does not; section headers, inactive rules and rules of other rulebases are never
+-- listed
 SELECT pg_temp.expect_rules('a', ARRAY['src_host', 'dst_host', 'src_network', 'src_group', 'dst_group', 'both_sides',
     'src_negated_host', 'src_side_negated_host', 'src_negated_twice']);
 

@@ -572,46 +572,8 @@ RETURNS SETOF rule_to AS $$
 $$ LANGUAGE 'plpgsql' STABLE;
 
 
--- rules of the device with a source or destination object in a network of the owner; an object matches by its own
--- address or, for a group, by a member. As in nw_obj_in_tenant_network, only groups have objgrp_flat rows: plain
--- objects have none and are matched by their own address.
-CREATE OR REPLACE FUNCTION get_rules_for_owner(device_row device, ownerid integer)
-RETURNS SETOF rule AS $$
-    BEGIN
-        RETURN QUERY
-        WITH device_rules AS (
-            SELECT r.* FROM rule r
-            WHERE r.dev_id = device_row.dev_id AND r.rule_head_text IS NULL
-        ),
-        rule_objects AS (
-            SELECT dr.rule_id, rf.negated != dr.rule_src_neg AS negated, rf.obj_id
-            FROM device_rules dr
-                JOIN rule_from rf ON (dr.rule_id=rf.rule_id)
-            UNION ALL
-            SELECT dr.rule_id, rt.negated != dr.rule_dst_neg AS negated, rt.obj_id
-            FROM device_rules dr
-                JOIN rule_to rt ON (dr.rule_id=rt.rule_id)
-        ),
-        rule_object_ips AS (
-            SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
-            FROM rule_objects ro
-                JOIN firewall.nw_object o ON (ro.obj_id=o.obj_id)
-            UNION ALL
-            SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
-            FROM rule_objects ro
-                JOIN objgrp_flat flat ON (ro.obj_id=flat.objgrp_flat_id)
-                JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
-        ),
-        owner_rule_ids AS (
-            SELECT roi.rule_id FROM rule_object_ips roi
-                JOIN owner_network onw ON (ip_ranges_overlap(roi.obj_ip, roi.obj_ip_end, onw.ip, onw.ip_end, roi.negated))
-            WHERE onw.owner_id = ownerid
-        )
-        SELECT dr.* FROM device_rules dr
-        WHERE dr.rule_id IN (SELECT owner_rule_ids.rule_id FROM owner_rule_ids)
-        ORDER BY dr.rule_name;
-    END;
-$$ LANGUAGE 'plpgsql' STABLE;
+-- the device-level variant of get_rulebase_for_owner was not used by any query; drop it on upgrades
+DROP FUNCTION IF EXISTS public.get_rules_for_owner(device, integer);
 
 DROP FUNCTION IF EXISTS public.get_rulebase_for_owner;
 DROP VIEW IF EXISTS public.rule_api;
@@ -624,6 +586,10 @@ CREATE OR REPLACE VIEW public.rule_api AS
         dev_id, rule_custom_fields, access_rule, nat_rule, xlate_rule, is_global, rulebase_id, removed
     FROM rule;
 
+-- active rules of the rulebase with a source or destination object in a network of the owner (computed field
+-- get_rules_for_owner of rulebase, used by the modelling rule report); an object matches by its own address or, for a
+-- group, by a member. As in nw_obj_in_tenant_network, only groups have objgrp_flat rows: plain objects have none and
+-- are matched by their own address.
 CREATE OR REPLACE FUNCTION public.get_rulebase_for_owner(
     rulebase_row rulebase,
     ownerid integer
@@ -634,41 +600,37 @@ STABLE
 AS $function$
 BEGIN
     RETURN QUERY
-    SELECT *
-    FROM (
-        WITH src_rules AS (
-            SELECT r.rule_id, r.rule_src_neg, r.rulebase_id, rf_o.obj_ip, rf_o.obj_ip_end, rf.negated
-            FROM rule_api r
-            LEFT JOIN rule_from rf ON r.rule_id = rf.rule_id
-            LEFT JOIN objgrp_flat rf_of ON rf.obj_id = rf_of.objgrp_flat_id
-            LEFT JOIN firewall.nw_object rf_o ON rf_of.objgrp_flat_member_id = rf_o.obj_id
-            WHERE r.rulebase_id = rulebase_row.id
-              AND r.active = true
-              AND rule_head_text IS NULL
-        ),
-        dst_rules AS (
-            SELECT r.rule_id, r.rule_dst_neg, r.rulebase_id, rt_o.obj_ip, rt_o.obj_ip_end, rt.negated
-            FROM rule_api r
-            LEFT JOIN rule_to rt ON r.rule_id = rt.rule_id
-            LEFT JOIN objgrp_flat rt_of ON rt.obj_id = rt_of.objgrp_flat_id
-            LEFT JOIN firewall.nw_object rt_o ON rt_of.objgrp_flat_member_id = rt_o.obj_id
-            WHERE r.rulebase_id = rulebase_row.id
-              AND r.active = true
-              AND rule_head_text IS NULL
-        )
-        SELECT r.*
-        FROM src_rules s
-        LEFT JOIN owner_network onw ON ip_ranges_overlap(s.obj_ip, s.obj_ip_end, ip, ip_end, s.negated != s.rule_src_neg)
-        JOIN rule_api r ON r.rule_id = s.rule_id
+    WITH rulebase_rules AS (
+        SELECT r.* FROM rule_api r
+        WHERE r.rulebase_id = rulebase_row.id AND r.active = true AND r.rule_head_text IS NULL
+    ),
+    rule_objects AS (
+        SELECT rr.rule_id, rf.negated != rr.rule_src_neg AS negated, rf.obj_id
+        FROM rulebase_rules rr
+            JOIN rule_from rf ON (rr.rule_id=rf.rule_id)
+        UNION ALL
+        SELECT rr.rule_id, rt.negated != rr.rule_dst_neg AS negated, rt.obj_id
+        FROM rulebase_rules rr
+            JOIN rule_to rt ON (rr.rule_id=rt.rule_id)
+    ),
+    rule_object_ips AS (
+        SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+        FROM rule_objects ro
+            JOIN firewall.nw_object o ON (ro.obj_id=o.obj_id)
+        UNION ALL
+        SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+        FROM rule_objects ro
+            JOIN objgrp_flat flat ON (ro.obj_id=flat.objgrp_flat_id)
+            JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
+    ),
+    owner_rule_ids AS (
+        SELECT roi.rule_id FROM rule_object_ips roi
+            JOIN owner_network onw ON (ip_ranges_overlap(roi.obj_ip, roi.obj_ip_end, onw.ip, onw.ip_end, roi.negated))
         WHERE onw.owner_id = ownerid
-        UNION
-        SELECT r.*
-        FROM dst_rules d
-        LEFT JOIN owner_network onw ON ip_ranges_overlap(d.obj_ip, d.obj_ip_end, ip, ip_end, d.negated != d.rule_dst_neg)
-        JOIN rule_api r ON r.rule_id = d.rule_id
-        WHERE onw.owner_id = ownerid
-    ) AS combined
-    ORDER BY rule_name ASC;
+    )
+    SELECT rr.* FROM rulebase_rules rr
+    WHERE rr.rule_id IN (SELECT owner_rule_ids.rule_id FROM owner_rule_ids)
+    ORDER BY rr.rule_name;
 END;
 $function$;
 

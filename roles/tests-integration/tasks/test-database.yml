@@ -29,7 +29,7 @@
   become_user: postgres
 
 # the probe runs in a single transaction that is always rolled back and fails on the first wrong rule list
-- name: test that get_rules_for_owner matches plain objects by their address and groups by their members
+- name: test that get_rulebase_for_owner (owner rule report) matches plain objects by their address and groups by their members
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
   args:
     stdin: "{{ lookup('file', 'database/test-rules-for-owner.sql') }}"

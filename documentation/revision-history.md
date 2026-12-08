@@ -1,6 +1,9 @@
 # Firewall Orchestrator Revision History
 
-## 10.1.0 - 04.12.2026
+## 10.1.0 - 08.12.2026
+- request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
+  - when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
+  - installation and upgrade provide the action but do not attach it to a state or alter existing workflow assignments
 - new AI MCP server (service `fworch-ai-mcp`, endpoint `/mcp` on the middleware host): offers FWO tools and prompts to MCP clients such as Claude Code or Codex, limited to what the roles of the calling user allow
 - new AI harness (service `fworch-ai-harness`, endpoint `/agui`): runs an AI agent (Ollama, OpenAI, Anthropic or Google) on the MCP tools over AG-UI with the rights of the calling user; tools that change data need the user's confirmation
 - both AI servers are installed by default on the middleware host; skip them with `install_ai_server=no`
@@ -30,6 +33,14 @@
   - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
   - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
 - importer fix (FortiManager): NAT policies with an Internet Service (ISDB) object as source or destination no longer make the import fail with `rulesWithEmptySrcOrDst`; their NAT rules now contain the Internet Service objects like the access rule does (#5903)
+- Guardicore: align importer, firewall write and provisioning scripts with the Centra API v4 (#5900)
+  - importer and firewall write read all criteria of a label (`criteria_limit`); before, the label list cut them off at 128, and writing such a label deleted the rest. A label read incompletely is not written, the importer warns
+  - deleted assets are no longer imported as asset groups nor assigned App labels; label groups are imported in their published version, a never published one empty
+  - rules created but not yet published are not imported, rules with an unpublished change or deletion are imported with a warning; rules are ordered by creation time within a rulebase; a rule without protocols has TCP and UDP; network profile and worksite are named in the rule comment
+  - the Authenticate sections are imported, as rulebases "01a Override Authenticate" and "04a Authenticate"; the names (and uids) of the other rulebases stay as they are
+  - upgrade note: on the first import of each Guardicore management after the upgrade, rules whose position changes by the new order by creation time are recorded once as moved
+  - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
+
 ## 10.0.1 - 04.12.2026
 
 - workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905); requesters do not see these zones

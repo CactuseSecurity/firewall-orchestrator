@@ -761,6 +761,41 @@ namespace FWO.Test
             Assert.That(scopes, Is.EqualTo(new List<string> { WfObjectScopes.Ticket.ToString() }));
         }
 
+        [Test]
+        public async Task EditActionGeneral_RefreshRequestSnapshots_OffersOnlyTicketScope()
+        {
+            EditActionGeneral component = new();
+            SetMember(component, "ActAction", new WfStateAction
+            {
+                ActionType = StateActionTypes.RefreshRequestSnapshots.ToString(),
+                Scope = WfObjectScopes.Ticket.ToString()
+            });
+
+            IEnumerable<string> scopes = GetMember<IEnumerable<string>>(component, "SelectableScopes");
+
+            Assert.That(scopes, Is.EqualTo(new List<string> { WfObjectScopes.Ticket.ToString() }));
+        }
+
+        [Test]
+        public async Task EditActionGeneral_RefreshRequestSnapshots_OffersOnlyTicketEvents()
+        {
+            EditActionGeneral component = new();
+            SetMember(component, "ActAction", new WfStateAction
+            {
+                ActionType = StateActionTypes.RefreshRequestSnapshots.ToString(),
+                Event = StateActionEvents.OnSet.ToString()
+            });
+
+            IEnumerable<string> events = GetMember<IEnumerable<string>>(component, "SelectableEvents");
+
+            Assert.That(events, Is.EqualTo(new List<string>
+            {
+                StateActionEvents.OnSet.ToString(),
+                StateActionEvents.OnLeave.ToString(),
+                StateActionEvents.OfferButton.ToString()
+            }));
+        }
+
         [TestCase(StateActionTypes.DisplayConnection)]
         [TestCase(StateActionTypes.TrafficPathAnalysis)]
         public async Task EditActionGeneral_InteractiveActions_OfferOnlyButtonEvent(StateActionTypes actionType)

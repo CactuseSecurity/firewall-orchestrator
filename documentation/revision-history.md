@@ -26,6 +26,12 @@
 - API contract change (bug fix): `requesterName` of `POST /api/workflow/getTicket` now returns the requestor delivered with createTicket ("name (id)", or whichever of both was given), as the ticket dialog shows it, and the user name of the requester only for tickets without such a requestor. Example: a ticket created by the technical user `svc_api` with requestorName "Jane" and requestorId "J42" now returns "Jane (J42)" instead of "svc_api". Integrations that map the requester to FWO users use `requesterDn`, which still holds the stored requester.
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- flow integration: new setting "Time object bounds" (`time_object_bounds` in `reqFlowIntegration`) for firewalls that do not support a start time; `start_and_end` (default) keeps the behaviour, `end_only` defines flow time objects by their end date only
+  - the start date is neither asked for in the request and approval dialogs nor taken over into the Flow DB; picking a time object takes over only its end date
+  - existing time objects with a start date stay valid and selectable; only their end date applies, so the restriction is effective from the implementation on, and the flow creation stores a new end-only time object for it
+  - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
+  - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
+- importer fix (FortiManager): NAT policies with an Internet Service (ISDB) object as source or destination no longer make the import fail with `rulesWithEmptySrcOrDst`; their NAT rules now contain the Internet Service objects like the access rule does (#5903)
 ## 10.0.1 - 04.12.2026
 
 - workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905); requesters do not see these zones

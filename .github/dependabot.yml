@@ -80,7 +80,9 @@ updates:
       # python-dateutil >=4 requires Python >=3.11; the installer and importer still support Python 3.10
       - dependency-name: "python-dateutil"
         versions: [">=4"]
-      # pre-commit >=4.7 requires Python >=3.11; the installer and importer still support Python 3.10
+      # pre-commit >=4.7 requires Python >=3.11. requirements.txt pins 4.6.2 for Python 3.10 and
+      # 4.7.0 for 3.11+; ignore rules match the package name, not a marker line, so this keeps
+      # the 3.10 line safe but also freezes the 3.11+ line until Python 3.10 support is dropped
       - dependency-name: "pre-commit"
         versions: [">=4.7"]
     assignees:

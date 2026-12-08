@@ -1,0 +1,153 @@
+# Hybrid post-quantum TLS key exchange of LDAPS (#5896). slapd built with OpenSSL (Red Hat / Rocky) hands
+# olcTLSECName to OpenSSL as its group list, so it gets the same list as Apache - but only where that
+# OpenSSL offers X25519MLKEM768 (>= 3.5), since an older one rejects the list and slapd would not start.
+# slapd built with GnuTLS (Debian / Ubuntu) has no such list and keeps its default.
+#
+# Runs on every installation and upgrade and only acts when the configured value is empty or the one FWO
+# writes, and differs from the wanted one: a later OpenSSL upgrade of the host, or switching openldap_tls_hybrid_pq_key_exchange,
+# is picked up by the next run. cn=config is closed to online access, so the value is read with slapcat
+# and changed offline with slapmodify while slapd is stopped, as in upgrade/9.8.6.yml. If slapd does not
+# start with the new value, the previous one is restored, so LDAP is never left down by this step.
+- name: Detect hybrid post-quantum TLS support
+  include_tasks: "{{ role_path }}/../common/tasks/detect-tls-hybrid-pq.yml"
+  when: openldap_tls_hybrid_pq_key_exchange | bool
+
+- name: Read the libraries slapd is linked with
+  command: ldd {{ openldap_slapd_binary }}
+  register: openldap_slapd_libraries
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: openldap_tls_hybrid_pq_key_exchange | bool
+
+- name: Read the global slapd configuration
+  command: slapcat -F {{ openldap_server_app_path }}/slapd.d -n 0 -a "(objectClass=olcGlobal)"
+  register: openldap_global_config
+  changed_when: false
+  check_mode: false
+  become: true
+
+# slapcat folds long lines; a continuation line starts with a single space
+- name: Decide on the TLS group list of slapd
+  set_fact:
+    openldap_tls_ecname_current: >-
+      {{ openldap_global_config.stdout | regex_replace('\n ', '')
+         | regex_findall('(?m)^olcTLSECName: (.*)$') | first | default('') | trim }}
+    openldap_tls_ecname_wanted: >-
+      {{
+        tls_hybrid_pq_groups
+        if openldap_tls_hybrid_pq_key_exchange | bool
+           and tls_hybrid_pq_supported | default(false) | bool
+           and 'libssl.so' in openldap_slapd_libraries.stdout | default('')
+        else ''
+      }}
+
+- name: Report LDAPS without hybrid post-quantum TLS key exchange
+  debug:
+    msg: >-
+      LDAPS on {{ inventory_hostname }} keeps the default TLS key exchange of slapd:
+      {{ 'slapd is not built with OpenSSL'
+         if 'libssl.so' not in openldap_slapd_libraries.stdout | default('')
+         else 'the OpenSSL of this host does not offer X25519MLKEM768 (needs OpenSSL >= 3.5)' }}.
+  when:
+    - openldap_tls_hybrid_pq_key_exchange | bool
+    - openldap_tls_ecname_wanted | length == 0
+
+# A value FWO did not write is left alone - an administrator set it on purpose
+- name: Report a TLS group list of slapd that FWO does not manage
+  debug:
+    msg: >-
+      slapd on {{ inventory_hostname }} has olcTLSECName "{{ openldap_tls_ecname_current }}", which FWO
+      did not set; it is left as it is. Delete it with slapmodify to let FWO manage the hybrid
+      post-quantum TLS key exchange of LDAPS.
+  when: openldap_tls_ecname_current not in ['', tls_hybrid_pq_groups]
+
+- name: Change the TLS group list of slapd
+  when:
+    - openldap_tls_ecname_current in ['', tls_hybrid_pq_groups]
+    - openldap_tls_ecname_current != openldap_tls_ecname_wanted
+  become: true
+  block:
+    - name: create a temporary file for the TLS group list change
+      tempfile:
+        state: file
+        suffix: .ldif
+      register: openldap_tls_ecname_ldif
+
+    - name: write the TLS group list change and its reversal
+      copy:
+        dest: "{{ openldap_tls_ecname_ldif.path }}{{ item.suffix }}"
+        mode: "0600"
+        content: |
+          dn: cn=config
+          changetype: modify
+          {% if item.value | length > 0 %}
+          replace: olcTLSECName
+          olcTLSECName: {{ item.value }}
+          {% else %}
+          delete: olcTLSECName
+          {% endif %}
+          -
+      loop:
+        - { suffix: "", value: "{{ openldap_tls_ecname_wanted }}" }
+        - { suffix: ".revert", value: "{{ openldap_tls_ecname_current }}" }
+      loop_control:
+        label: "{{ item.value | default('(none)', true) }}"
+
+    - name: stop slapd to change its TLS group list
+      systemd:
+        name: slapd
+        state: stopped
+
+    - name: apply the TLS group list change
+      block:
+        - name: change the TLS group list offline
+          command: slapmodify -F {{ openldap_server_app_path }}/slapd.d -n 0 -l {{ openldap_tls_ecname_ldif.path }}
+
+        # slapmodify runs as root and writes the changed files as root
+        - name: give the slapd configuration back to the slapd user
+          file:
+            path: "{{ openldap_server_app_path }}/slapd.d"
+            state: directory
+            recurse: true
+            owner: "{{ openldap_server_user }}"
+
+        - name: start slapd with the new TLS group list
+          systemd:
+            name: slapd
+            state: started
+
+      rescue:
+        - name: restore the previous TLS group list of slapd
+          command: slapmodify -F {{ openldap_server_app_path }}/slapd.d -n 0 -l {{ openldap_tls_ecname_ldif.path }}.revert
+          failed_when: false
+
+        - name: give the restored slapd configuration back to the slapd user
+          file:
+            path: "{{ openldap_server_app_path }}/slapd.d"
+            state: directory
+            recurse: true
+            owner: "{{ openldap_server_user }}"
+
+        - name: start slapd with the previous TLS group list
+          systemd:
+            name: slapd
+            state: started
+
+        - name: fail on the rejected TLS group list
+          fail:
+            msg: >-
+              slapd on {{ inventory_hostname }} did not start with olcTLSECName
+              "{{ openldap_tls_ecname_wanted }}", so the previous value
+              "{{ openldap_tls_ecname_current }}" was restored and slapd started with it. Check
+              journalctl -u slapd, and set openldap_tls_hybrid_pq_key_exchange=false to keep the
+              default TLS key exchange of slapd.
+
+      always:
+        - name: remove the temporary TLS group list change
+          file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "{{ openldap_tls_ecname_ldif.path }}"
+            - "{{ openldap_tls_ecname_ldif.path }}.revert"

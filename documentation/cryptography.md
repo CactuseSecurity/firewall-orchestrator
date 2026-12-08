@@ -4,15 +4,15 @@ This page lists the cryptography that Firewall Orchestrator controls itself and 
 against a future cryptographically relevant quantum computer (issue #5896). Connections to external
 systems (firewall management APIs, SMTP, ticket systems, Azure, customer LDAP) are out of scope: their
 algorithms are chosen by the peer. FWO only *allows* post-quantum (PQ) algorithms where the peer offers
-them, which follows from the OpenSSL default of the FWO host (see "Clients" below).
+them, which follows from the OpenSSL default of the FWO host (row 1b below).
 
 ## Inventory
 
 | # | Mechanism | Where | Algorithm | Quantum risk | Status |
 |---|---|---|---|---|---|
 | 1 | TLS key exchange of the FWO web endpoints (UI, API, middleware incl. `/mcp` and `/agui`, maintenance page) | Apache (`roles/common/tasks/apache/tls-key-exchange.yml`) | hybrid `X25519MLKEM768` preferred where OpenSSL >= 3.5, else ECDHE (X25519, P-256, ...) | high ("harvest now, decrypt later" of JWTs, passwords, firewall credentials) | **done** for OpenSSL >= 3.5, see below |
-| 1a | TLS key exchange of LDAPS (slapd) | `roles/openldap-server` | library / crypto policy default | high (lower in single host installations, where LDAPS stays on loopback) | Red Hat / Rocky: follows the system crypto policy, classical with `DEFAULT`, hybrid with `DEFAULT:PQ` (see below). Debian / Ubuntu: slapd is built with GnuTLS, not configured yet. An FWO setting for slapd is a follow-up (#5950) |
-| 1b | TLS clients of FWO (middleware, UI, importer, AI servers to API, middleware and LDAP) | .NET `HttpClient` / `SslStream`, Python `requests` | OpenSSL / crypto policy default of the host | high | they offer `X25519MLKEM768` where the OpenSSL configuration of the host does (OpenSSL >= 3.5 upstream default); the Apache endpoints then select it. Red Hat / Rocky: only with crypto policy `DEFAULT:PQ`. FWO does not configure its clients |
+| 1a | TLS key exchange of LDAPS (slapd) | `roles/openldap-server/tasks/tls-key-exchange.yml` | slapd with OpenSSL >= 3.5: `olcTLSECName` with the hybrid group list, else library / crypto policy default | high (lower in single host installations, where LDAPS stays on loopback) | **done** for slapd built with OpenSSL (Red Hat / Rocky) where OpenSSL >= 3.5, see below. Debian / Ubuntu: slapd is built with GnuTLS, not configured (#5950) |
+| 1b | TLS clients of FWO (middleware, UI, importer, AI servers to API, middleware and LDAP) | .NET `HttpClient` / `SslStream`, Python `requests` | OpenSSL / crypto policy default of the host | high | they offer `X25519MLKEM768` where the OpenSSL configuration of the host does (OpenSSL >= 3.5 upstream default); the Apache endpoints then select it. Red Hat / Rocky: only with the crypto policy module `PQ`, which the installer adds with `tls_crypto_policy_pq: true` (opt-in) |
 | 1c | Database connections | PostgreSQL | loopback TCP without TLS; network without TLS in distributed installations | - | not encrypted in transit; out of scope of #5896 |
 | 2 | Internal CA and server / client certificates | `roles/internalCA` (`internalca_key_type`) | ECDSA P-256 (default) or RSA-3072 | medium (forgery needs a live quantum computer) | classical; ML-DSA certificates are a follow-up (#5949), browsers do not accept them yet. The hybrid key exchange (1) already protects the confidentiality of the traffic |
 | 3 | JWT signature (middleware signs; Hasura, UI, middleware, AI servers verify) | `JwtWriter.cs`, `roles/middleware/tasks/create_auth_secrets.yml` | RS256, RSA key of at least `jwt_rsa_key_size` (3072) bits | medium (forged token = full privilege escalation, but tokens are short-lived) | **RSA-3072** since 10.1; ML-DSA (`ML-DSA-65`) is blocked until Hasura and `Microsoft.IdentityModel` support it (#5948) |
@@ -39,7 +39,7 @@ Ubuntu) or `/etc/httpd/conf.d/fworch-tls-key-exchange.conf` (Red Hat, Rocky):
 - `?` skips a group the library does not offer, e.g. X25519 in FIPS mode.
 - On Red Hat and Rocky the list replaces the groups of the system wide crypto policy for Apache. To keep
   the crypto policy (or library default) instead, set `apache_tls_hybrid_pq_key_exchange: false`. The
-  group list can be changed with `apache_tls_hybrid_pq_groups`.
+  group list can be changed with `tls_hybrid_pq_groups` (shared with slapd).
 - An operating system upgrade to a release with OpenSSL >= 3.5 enables the hybrid key exchange with the
   next FWO upgrade or installer run.
 
@@ -52,6 +52,22 @@ host with OpenSSL >= 3.5:
 The integration test `test-apache-tls-key-exchange.yml` checks every endpoint of a host this way, and
 checks that a classical-only client is still accepted.
 
+## Hybrid TLS key exchange of LDAPS
+
+slapd built with OpenSSL (Red Hat / Rocky) hands `olcTLSECName` to OpenSSL as its group list. Where that
+OpenSSL offers `X25519MLKEM768`, the installer sets `olcTLSECName` to the same list as Apache
+(`tls_hybrid_pq_groups`), so LDAPS prefers the hybrid key exchange and still accepts classical clients.
+
+- The installer checks the value on every installation and upgrade. `cn=config` is closed to online
+  access, so it reads the value with `slapcat` and changes it with `slapmodify` while slapd is stopped.
+  If slapd does not start with the new value, the previous one is restored and the run stops with a
+  message.
+- An `olcTLSECName` that FWO did not write is left alone and reported.
+- `openldap_tls_hybrid_pq_key_exchange: false` removes the FWO value again with the next run.
+- slapd built with GnuTLS (Debian / Ubuntu) has no group list setting and keeps its default (#5950).
+
+The integration test `test-ldap-tls-key-exchange.yml` checks the configuration and the negotiated group.
+
 ## PQ status per supported platform
 
 | Platform | OpenSSL | FWO web endpoints (Apache) | FWO clients and slapd |
@@ -60,8 +76,8 @@ checks that a classical-only client is still accepted.
 | Debian 13 and newer | 3.5 | hybrid | clients: OpenSSL default; slapd (GnuTLS): not configured |
 | Ubuntu 22.04 / 24.04 | 3.0 | classical | classical |
 | Ubuntu 26.04 | 3.5 | hybrid (tested) | clients: OpenSSL default; slapd (GnuTLS): not configured |
-| Red Hat / Rocky 9 | 3.0 - 3.5, depends on the minor release (Rocky 9.8: 3.5) | hybrid where OpenSSL lists `X25519MLKEM768` (tested on Rocky 9.8) | classical with crypto policy `DEFAULT`, hybrid with `DEFAULT:PQ` (tested on Rocky 9.8) |
-| Red Hat / Rocky 10 | >= 3.5 depending on the minor release | hybrid where OpenSSL lists `X25519MLKEM768` | follows the crypto policy |
+| Red Hat / Rocky 9 | 3.0 - 3.5, depends on the minor release (Rocky 9.8: 3.5) | hybrid where OpenSSL lists `X25519MLKEM768` (tested on Rocky 9.8) | slapd: hybrid where OpenSSL lists `X25519MLKEM768`; clients: classical with crypto policy `DEFAULT`, hybrid with `tls_crypto_policy_pq: true` |
+| Red Hat / Rocky 10 | >= 3.5 depending on the minor release | hybrid where OpenSSL lists `X25519MLKEM768` | slapd: as Red Hat 9; clients: follow the crypto policy |
 
 The installer decides per host, so the table is only a guide: `openssl list -tls-groups` on the host gives
 the answer.
@@ -69,15 +85,25 @@ the answer.
 ### Red Hat / Rocky: crypto policy
 
 The `DEFAULT` crypto policy of Red Hat / Rocky 9 does not offer the ML-KEM groups, even with OpenSSL 3.5.
-The FWO Apache configuration above overrides it for the web endpoints only. The installer does not change
-the system wide crypto policy. To let the FWO clients (importer, middleware, UI, AI servers) and slapd use
-the hybrid key exchange as well, an administrator can enable the `PQ` policy module, which adds the hybrid
-groups and affects every application on the host:
+The FWO configuration of Apache and slapd above overrides it for these servers only, so the FWO clients
+(importer, middleware, UI, AI servers) still offer only classical groups. With
 
-    update-crypto-policies --set DEFAULT:PQ
-    systemctl restart slapd httpd fworch-middleware fworch-ui fworch-importer-api fworch-ai-mcp fworch-ai-harness
+    tls_crypto_policy_pq: true
 
-Check with `openssl s_client -connect localhost:636 </dev/null | grep group`.
+the installer adds the policy module `PQ` to the system wide policy (e.g. `DEFAULT` becomes
+`DEFAULT:PQ`), so every TLS client on the host offers the hybrid groups. It is off by default because it
+affects every application on the host.
+
+- The module is only added. Setting the option back to `false` leaves the policy as it is; remove the
+  module with `update-crypto-policies --set DEFAULT`.
+- A `FIPS` policy and releases without the module `PQ` are left alone and reported.
+- The services pick up the policy when they start: an upgrade restarts them all. After a change outside
+  the installer, restart them by hand:
+
+      systemctl restart slapd httpd fworch-middleware fworch-ui fworch-importer-api fworch-ai-mcp fworch-ai-harness
+
+Check with `openssl s_client -connect localhost:636 </dev/null | grep group` (no `-groups`, so the client
+keeps the host defaults).
 
 ## JWT signing key
 
@@ -99,5 +125,5 @@ Consequences of the replacement during the upgrade:
 
 - #5948: ML-DSA JWT signatures once Hasura and `Microsoft.IdentityModel` support ML-DSA JOSE algorithms
 - #5949: ML-DSA (or composite) certificates for the internal CA once Apache, slapd, .NET and browsers accept them
-- #5950: hybrid TLS key exchange for slapd set by FWO (`olcTLSECName` with OpenSSL on Red Hat / Rocky, GnuTLS priority on Debian / Ubuntu)
+- #5950: hybrid TLS key exchange for slapd built with GnuTLS (Debian / Ubuntu); done for slapd built with OpenSSL
 - #5951: main key with full 256 bit entropy, re-encrypting all stored secrets on upgrade; optionally AES-256-GCM

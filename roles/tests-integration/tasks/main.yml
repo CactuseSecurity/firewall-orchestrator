@@ -198,6 +198,19 @@
   import_tasks: test-ldap-client-tls.yml
   when: "'middlewareserver' in group_names"
 
+# On the middleware host because that is where slapd runs.
+- name: LDAPS hybrid post-quantum TLS key exchange testing
+  import_tasks: test-ldap-tls-key-exchange.yml
+  when:
+    - "'middlewareserver' in group_names"
+    - openldap_server_enable_ssl | bool
+
+- name: Post-quantum crypto policy testing
+  import_tasks: test-crypto-policy-pq.yml
+  when:
+    - tls_crypto_policy_pq | bool
+    - ansible_facts['os_family'] == 'RedHat'
+
 # On the middleware host because that is where the middleware creates its signing key.
 - name: JWT signing key testing
   import_tasks: test-jwt-signing-key.yml

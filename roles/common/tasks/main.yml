@@ -171,6 +171,11 @@
     - name: include OS specific preparation tasks
       include_tasks: "os/{{ ansible_facts['os_family'] }}.yml"
 
+    # before Apache and the FWO services are (re)started, so they start with the new policy
+    - name: add the post-quantum module to the system wide crypto policy
+      include_tasks: crypto-policy-pq.yml
+      when: tls_crypto_policy_pq | bool
+
     - name: create group {{ fworch_group }}
       group:
         name: "{{ fworch_user }}"

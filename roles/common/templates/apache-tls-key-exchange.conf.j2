@@ -3,5 +3,5 @@
 # Written by the installer only where the OpenSSL on this host offers X25519MLKEM768.
 # Set in the server context, mod_ssl adds it to every virtual host.
 <IfModule ssl_module>
-    SSLOpenSSLConfCmd Groups "{{ apache_tls_hybrid_pq_groups }}"
+    SSLOpenSSLConfCmd Groups "{{ tls_hybrid_pq_groups }}"
 </IfModule>

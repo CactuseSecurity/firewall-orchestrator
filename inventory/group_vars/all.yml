@@ -560,6 +560,11 @@ openldap_tls_listener_port: 636
 # that role's vars. The openldap-server role still loads the same value from its
 # OS specific vars, which resolves to the identical name.
 openldap_server_user: "{{ 'ldap' if ansible_facts['os_family'] == 'RedHat' else 'openldap' }}"
+openldap_slapd_binary: /usr/sbin/slapd
+# Hybrid post-quantum TLS key exchange of LDAPS (#5896): olcTLSECName is set to tls_hybrid_pq_groups
+# where slapd is built with OpenSSL (Red Hat / Rocky) and that OpenSSL offers X25519MLKEM768. slapd built
+# with GnuTLS (Debian / Ubuntu) keeps its default. Global because tests-integration checks it as well.
+openldap_tls_hybrid_pq_key_exchange: true
 
 # TLS options for the ldapsearch/ldapmodify command line calls made by the
 # middleware, sample-data, sample-auth-data, openldap-server and tests-integration
@@ -785,16 +790,23 @@ wsgi_package_name: "{{ 'python3-mod_wsgi' if ansible_facts['os_family'] == 'RedH
 apache_packages: "{{ [webserver_package_name, wsgi_package_name] + (['mod_ssl'] if ansible_facts['os_family'] == 'RedHat' else []) }}"
 apache_ports_config_file: "{{ '/etc/httpd/conf.d/fworch-ports.conf' if ansible_facts['os_family'] == 'RedHat' else '/etc/apache2/ports.conf' }}"
 apache_ssl_dir: "/etc/{{ webserver_package_name }}/ssl"
-# Hybrid post-quantum TLS key exchange of the FWO Apache endpoints (ui, api, middleware and the
-# maintenance page), see documentation/cryptography.md. Only applied where the host's OpenSSL
-# offers X25519MLKEM768 (OpenSSL >= 3.5), every other host keeps the library default. In the group
-# list "/" separates preference tuples: the server picks X25519MLKEM768 whenever the client supports
-# it, even if it sent its key share for a classical group, and falls back to the classical groups
-# otherwise. "?" skips a group the library does not offer, e.g. X25519 in FIPS mode. On Red Hat the
-# list replaces the groups of the system wide crypto policy for Apache; set the switch to false to
-# keep the crypto policy (or library default) instead.
+# Hybrid post-quantum TLS key exchange (#5896), see documentation/cryptography.md. Only applied where
+# the host's OpenSSL offers X25519MLKEM768 (OpenSSL >= 3.5), every other host keeps the library
+# default. In the group list "/" separates preference tuples: the server picks X25519MLKEM768 whenever
+# the client supports it, even if it sent its key share for a classical group, and falls back to the
+# classical groups otherwise. "?" skips a group the library does not offer, e.g. X25519 in FIPS mode.
+# Used for Apache and for slapd built with OpenSSL; on Red Hat it replaces the groups of the system
+# wide crypto policy for both.
+tls_hybrid_pq_groups: "?X25519MLKEM768/?X25519:?secp256r1:?secp384r1:?X448:?secp521r1"
+# Apache endpoints (ui, api, middleware and the maintenance page); false keeps the crypto policy
+# (or library default) for Apache.
 apache_tls_hybrid_pq_key_exchange: true
-apache_tls_hybrid_pq_groups: "?X25519MLKEM768/?X25519:?secp256r1:?secp384r1:?X448:?secp521r1"
+# Red Hat / Rocky only: adds the module PQ to the system wide crypto policy (e.g. DEFAULT becomes
+# DEFAULT:PQ), so that every TLS client on the host - the FWO importer, middleware, UI and AI servers
+# among them - offers the hybrid groups and slapd accepts them. Off by default as it changes every
+# application on the host. Only added, never removed: setting it back to false leaves the policy as it
+# is (remove it with update-crypto-policies --set DEFAULT). A FIPS policy is left alone.
+tls_crypto_policy_pq: false
 apache_tls_key_exchange_conf_file: >-
   {{
     '/etc/httpd/conf.d/' ~ product_name ~ '-tls-key-exchange.conf'

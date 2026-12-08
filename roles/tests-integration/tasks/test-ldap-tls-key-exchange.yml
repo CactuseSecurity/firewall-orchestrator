@@ -1,0 +1,103 @@
+# Hybrid post-quantum TLS key exchange of LDAPS (#5896). Where FWO set olcTLSECName, slapd must negotiate
+# X25519MLKEM768 with a client that sends its key share for X25519 first; with the post-quantum crypto
+# policy (tls_crypto_policy_pq) it must do so with a client that keeps the host's defaults, as the FWO
+# clients do. LDAPS must accept a classical-only client in every case. The expectation is taken from the
+# deployed configuration, so this file also runs under --tags test.
+- name: Read the global slapd configuration
+  command: slapcat -F {{ openldap_server_app_path }}/slapd.d -n 0 -a "(objectClass=olcGlobal)"
+  register: test_ldap_global_config
+  changed_when: false
+  become: true
+
+- name: Read the system wide crypto policy
+  command: update-crypto-policies --show
+  register: test_ldap_crypto_policy
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Decide which key exchange LDAPS must negotiate
+  set_fact:
+    test_ldap_ecname_by_fwo: >-
+      {{ (test_ldap_global_config.stdout | regex_replace('\n ', '')
+          | regex_findall('(?m)^olcTLSECName: (.*)$') | first | default('') | trim) == tls_hybrid_pq_groups }}
+    test_ldap_crypto_policy_pq: >-
+      {{ 'PQ' in (test_ldap_crypto_policy.stdout | default('') | trim | split(':'))[1:] }}
+    test_ldap_endpoint: "{{ ipv4_loopback_address }}:{{ openldap_tls_listener_port }}"
+
+- name: Detect hybrid post-quantum TLS support
+  include_tasks: "{{ role_path }}/../common/tasks/detect-tls-hybrid-pq.yml"
+
+- name: Read the libraries slapd is linked with
+  command: ldd {{ openldap_slapd_binary }}
+  register: test_ldap_slapd_libraries
+  changed_when: false
+  failed_when: false
+
+# an olcTLSECName an administrator set is left alone by the installer, so only the FWO value counts
+- name: Assert FWO set the TLS group list of slapd exactly where it applies
+  assert:
+    that:
+      - >-
+        test_ldap_ecname_by_fwo | bool
+        == (openldap_tls_hybrid_pq_key_exchange | bool
+            and tls_hybrid_pq_supported | bool
+            and 'libssl.so' in test_ldap_slapd_libraries.stdout | default(''))
+    fail_msg: >-
+      olcTLSECName of slapd on {{ inventory_hostname }} is {{ '' if test_ldap_ecname_by_fwo | bool else 'not ' }}
+      the FWO group list, but switch={{ openldap_tls_hybrid_pq_key_exchange }},
+      OpenSSL offers X25519MLKEM768={{ tls_hybrid_pq_supported }},
+      slapd built with OpenSSL={{ 'libssl.so' in test_ldap_slapd_libraries.stdout | default('') }}.
+
+- name: Connect to LDAPS with a classical-first client
+  command:
+    argv: [openssl, s_client, -connect, "{{ test_ldap_endpoint }}", -groups, "X25519:X25519MLKEM768"]
+    stdin: ""
+  register: test_ldap_hybrid_handshake
+  changed_when: false
+  failed_when: false
+  timeout: 60
+  when: test_ldap_ecname_by_fwo | bool
+
+- name: Connect to LDAPS with the default groups of the host
+  command:
+    argv: [openssl, s_client, -connect, "{{ test_ldap_endpoint }}"]
+    stdin: ""
+  register: test_ldap_default_handshake
+  changed_when: false
+  failed_when: false
+  timeout: 60
+  when: test_ldap_crypto_policy_pq | bool
+
+- name: Connect to LDAPS with a classical-only client
+  command:
+    argv: [openssl, s_client, -connect, "{{ test_ldap_endpoint }}", -groups, "X25519:secp256r1"]
+    stdin: ""
+  register: test_ldap_classical_handshake
+  changed_when: false
+  failed_when: false
+  timeout: 60
+
+- name: Assert LDAPS negotiates the expected key exchange
+  assert:
+    that:
+      - item.rc == 0
+      - item.stdout is search('New, TLSv1')
+      - item.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
+    fail_msg: >-
+      LDAPS {{ test_ldap_endpoint }} did not negotiate the hybrid X25519MLKEM768 key exchange
+      (rc {{ item.rc }}):
+      {{ item.stdout | regex_findall('(?m)^(?:Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key|New, ).*$') }}
+  loop: "{{ [test_ldap_hybrid_handshake, test_ldap_default_handshake] | selectattr('rc', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.cmd | default([]) | join(' ') }}"
+
+- name: Assert LDAPS still accepts a classical-only client
+  assert:
+    that:
+      - test_ldap_classical_handshake.rc == 0
+      - test_ldap_classical_handshake.stdout is search('New, TLSv1')
+      - test_ldap_classical_handshake.stdout is not search('MLKEM')
+    fail_msg: >-
+      LDAPS {{ test_ldap_endpoint }} refused or mis-negotiated a classical-only client
+      (rc {{ test_ldap_classical_handshake.rc }}): {{ test_ldap_classical_handshake.stderr | truncate(500) }}

@@ -198,6 +198,33 @@ def get_rule_hit_import_requests(fwo_api_call: FwoApiCall) -> set[int]:
         return set()
 
 
+def _log_in(
+    importer_pwd_file: str, importer_user_name: str, user_management_api_base_url: str, fwo_api_base_url: str
+) -> FwoApiCall | None:
+    """Log the importer in and return its api client, or None (logged) if the login failed."""
+    try:
+        with open(importer_pwd_file) as f:
+            importer_pwd = f.read().replace("\n", "")
+    except Exception:
+        FWOLogger.error("import_main_loop - error while reading importer pwd file")
+        raise
+
+    json_raw = get_fwo_jwt(importer_user_name, importer_pwd, user_management_api_base_url)
+    if json_raw is None:
+        FWOLogger.error("cannot proceed without successful login - exiting")
+        return None
+
+    try:
+        json_data = json.loads(json_raw)
+        jwt: str = json_data["AccessToken"]
+        refresh_token: str | None = json_data.get("RefreshToken") or None
+    except Exception:
+        FWOLogger.error("JWT could not be parsed")
+        return None
+
+    return FwoApiCall(FwoApi(fwo_api_base_url, jwt, refresh_token, user_management_api_base_url))
+
+
 def main_loop(
     importer_pwd_file: str,
     importer_user_name: str,
@@ -221,35 +248,11 @@ def main_loop(
     """
     wait_with_shutdown_check(0)
 
-    try:
-        with open(importer_pwd_file) as f:
-            importer_pwd = f.read().replace("\n", "")
-    except Exception:
-        FWOLogger.error("import_main_loop - error while reading importer pwd file")
-        raise
-
-    json_raw = get_fwo_jwt(importer_user_name, importer_pwd, user_management_api_base_url)
-
-    # check if json could be retrieved - if not, wait and retry
-    if json_raw is None:
-        FWOLogger.error("cannot proceed without successful login - exiting")
+    fwo_api_call = _log_in(importer_pwd_file, importer_user_name, user_management_api_base_url, fwo_api_base_url)
+    if fwo_api_call is None:
         wait_with_shutdown_check(sleep_timer)
         return orphan_cleanup_pending
 
-    jwt: str
-    refresh_token: str | None
-
-    try:
-        json_data = json.loads(json_raw)
-        jwt = json_data["AccessToken"]
-        refresh_token = json_data.get("RefreshToken") or None
-    except Exception:
-        FWOLogger.error("JWT could not be parsed")
-        wait_with_shutdown_check(sleep_timer)
-        return orphan_cleanup_pending
-
-    fwo_api = FwoApi(fwo_api_base_url, jwt, refresh_token, user_management_api_base_url)
-    fwo_api_call = FwoApiCall(fwo_api)
     rolled_back_mgm_ids: list[int] = []
     if orphan_cleanup_pending:
         cleanup_result = try_roll_back_orphaned_imports(fwo_api_call)

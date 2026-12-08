@@ -98,15 +98,19 @@ class IlLabelResolver:
                 group = self.label_groups_by_href.get(actor.label_group.href)
                 if group is not None and group.key:
                     hrefs_by_key.setdefault(group.key, [])
-            for href in hrefs:
-                label = self.labels_by_href.get(href)
-                if label is None:
-                    FWOLogger.warning(f"{context} references the unknown or deleted label {href}, leaving it out")
-                    continue
-                values = hrefs_by_key.setdefault(label.key, [])
-                if href not in values:
-                    values.append(href)
+            self.add_label_hrefs(hrefs, hrefs_by_key, context)
         return hrefs_by_key
+
+    def add_label_hrefs(self, hrefs: list[str], hrefs_by_key: dict[str, list[str]], context: str) -> None:
+        """Add label hrefs to the values of their dimension key, leaving out unknown or deleted labels with a warning."""
+        for href in hrefs:
+            label = self.labels_by_href.get(href)
+            if label is None:
+                FWOLogger.warning(f"{context} references the unknown or deleted label {href}, leaving it out")
+                continue
+            values = hrefs_by_key.setdefault(label.key, [])
+            if href not in values:
+                values.append(href)
 
     def get_and_groups(self, actors: list[IlActor], context: str) -> list[LabelAndGroup]:
         """

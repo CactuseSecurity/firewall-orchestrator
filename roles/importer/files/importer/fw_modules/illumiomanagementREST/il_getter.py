@@ -94,6 +94,11 @@ def call_pce(
     return response
 
 
+def as_json_object(value: object) -> dict[str, Any] | None:
+    """Return a JSON value as JSON object, None if it is no object."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
 def read_json_object(response: requests.Response, url: str, api_key: IllumioApiKey) -> dict[str, Any]:
     """
     Return the JSON object of a successful answer of the PCE.
@@ -108,9 +113,10 @@ def read_json_object(response: requests.Response, url: str, api_key: IllumioApiK
         result = response.json()
     except ValueError as exc:
         raise FwApiCallFailedError(f"Illumio API call to {url} returned no JSON.") from exc
-    if not isinstance(result, dict):
+    json_object = as_json_object(result)
+    if json_object is None:
         raise FwApiCallFailedError(f"Illumio API call to {url} returned no JSON object.")
-    return cast("dict[str, Any]", result)
+    return json_object
 
 
 def get_product_version(session: requests.Session, base_url: str, api_key: IllumioApiKey) -> dict[str, Any]:
@@ -167,7 +173,8 @@ def read_json_list(response: requests.Response, url: str, api_key: IllumioApiKey
         raise FwApiCallFailedError(f"Illumio API call to {url} returned no JSON.") from exc
     if not isinstance(result, list):
         raise FwApiCallFailedError(f"Illumio API call to {url} returned no list.")
-    return [cast("dict[str, Any]", obj) for obj in cast("list[Any]", result) if isinstance(obj, dict)]
+    json_objects = (as_json_object(item) for item in cast("list[Any]", result))
+    return [json_object for json_object in json_objects if json_object is not None]
 
 
 def get_total_count(response: requests.Response) -> int | None:
@@ -219,8 +226,8 @@ def wait_for_job(session: requests.Session, base_url: str, org_url: str, job_pat
         job = read_json_object(response, url, api_key)
         status = job.get("status")
         if status == il_const.IL_JOB_STATUS_DONE:
-            result = job.get("result")
-            result_href = cast("dict[str, Any]", result).get("href") if isinstance(result, dict) else None
+            result = as_json_object(job.get("result"))
+            result_href = result.get("href") if result is not None else None
             if not isinstance(result_href, str):
                 raise FwApiCallFailedError(f"Illumio job {url} is done, but names no result.")
             return get_org_path(result_href, org_url, base_url)

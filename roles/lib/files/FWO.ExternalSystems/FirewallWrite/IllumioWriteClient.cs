@@ -362,9 +362,15 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private static string Text(JsonNode? node)
         {
-            return node is JsonValue value && value.TryGetValue(out string? text) ? text
-                : node is JsonValue number && number.TryGetValue(out int count) ? count.ToString(CultureInfo.InvariantCulture)
-                : "";
+            if (node is not JsonValue value)
+            {
+                return "";
+            }
+            if (value.TryGetValue(out string? text))
+            {
+                return text;
+            }
+            return value.TryGetValue(out int count) ? count.ToString(CultureInfo.InvariantCulture) : "";
         }
     }
 }

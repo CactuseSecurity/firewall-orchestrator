@@ -82,7 +82,7 @@ def build_address_object(ip_range: IPRange) -> NetworkObject:
     cidrs = ip_range.cidrs()
     if len(cidrs) == 1:
         cidr = cidrs[0]
-        is_host = first_ip == last_ip
+        is_host = ip_range.first == ip_range.last
         uid = str(cidr.cidr)
         name = str(first_ip) if is_host else uid
         obj_typ = "host" if is_host else "network"

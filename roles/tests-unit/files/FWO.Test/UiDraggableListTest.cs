@@ -1,8 +1,11 @@
 using Bunit;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -67,6 +70,137 @@ namespace FWO.Test
                 Assert.That(component.FindAll(".draggable-selected"), Has.Count.EqualTo(1));
                 Assert.That(component.Find(".draggable-selected").TextContent, Is.EqualTo(kSelectedElements[0]));
             });
+        }
+
+        [Test]
+        public async Task ClickSelectsOneAndClickAgainDeselectsIt()
+        {
+            await using BunitContext context = CreateContext();
+            List<string> selected = [];
+            int changeCount = 0;
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first", "second"])
+                .Add(p => p.SelectedElements, selected)
+                .Add(p => p.SelectedElementsChanged, EventCallback.Factory.Create<List<string>>(this, _ => changeCount++)));
+
+            component.FindAll(".draggable-item")[0].Click();
+            Assert.That(selected, Is.EqualTo((List<string>)["first"]));
+            component.FindAll(".draggable-item")[1].Click();
+            Assert.That(selected, Is.EqualTo((List<string>)["second"]));
+            component.FindAll(".draggable-item")[1].Click();
+            Assert.Multiple(() =>
+            {
+                Assert.That(selected, Is.Empty);
+                Assert.That(changeCount, Is.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task ControlClickAddsAndRemovesIndividualElements()
+        {
+            await using BunitContext context = CreateContext();
+            KeyboardInputService keyboard = context.Services.GetRequiredService<KeyboardInputService>();
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first", "second"])
+                .Add(p => p.SelectedElements, selected));
+
+            component.FindAll(".draggable-item")[0].Click();
+            keyboard.ControlPressed = true;
+            component.FindAll(".draggable-item")[1].Click();
+            Assert.That(selected, Is.EqualTo((List<string>)["first", "second"]));
+            component.FindAll(".draggable-item")[0].Click();
+            Assert.That(selected, Is.EqualTo((List<string>)["second"]));
+        }
+
+        [Test]
+        public async Task ShiftClickExtendsAndReplacesRangeInBothDirections()
+        {
+            await using BunitContext context = CreateContext();
+            KeyboardInputService keyboard = context.Services.GetRequiredService<KeyboardInputService>();
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["a", "b", "c", "d"])
+                .Add(p => p.SelectedElements, selected));
+
+            component.FindAll(".draggable-item")[1].Click();
+            keyboard.ShiftPressed = true;
+            component.FindAll(".draggable-item")[3].Click();
+            Assert.That(selected.Distinct(), Is.EqualTo((List<string>)["b", "c", "d"]));
+            component.FindAll(".draggable-item")[2].Click();
+            Assert.That(selected.Distinct(), Is.EqualTo((List<string>)["b", "c"]));
+            keyboard.ShiftPressed = false;
+            component.FindAll(".draggable-item")[3].Click();
+            keyboard.ShiftPressed = true;
+            component.FindAll(".draggable-item")[0].Click();
+            Assert.That(selected.Distinct(), Is.EqualTo((List<string>)["d", "c", "b", "a"]));
+        }
+
+        [Test]
+        public async Task ShiftClickWithNoSelectionSelectsSingleElement()
+        {
+            await using BunitContext context = CreateContext();
+            context.Services.GetRequiredService<KeyboardInputService>().ShiftPressed = true;
+            List<string> selected = [];
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first"])
+                .Add(p => p.SelectedElements, selected));
+
+            component.Find(".draggable-item").Click();
+            Assert.That(selected, Is.EqualTo((List<string>)["first"]));
+            component.Find(".draggable-item").Click();
+            Assert.That(selected, Is.Empty);
+        }
+
+        [Test]
+        public async Task DragInvokesCallbacksAndClearsRangeAnchor()
+        {
+            await using BunitContext context = CreateContext();
+            string? dragged = null;
+            int dragEndCount = 0;
+            FieldInfo rangeAnchor = typeof(DraggableList<string>).GetField("lastSelected", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(DraggableList<string>), "lastSelected");
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first"])
+                .Add(p => p.HandleDragStart, (_, element) => { dragged = element; return true; })
+                .Add(p => p.OnDragEndCallback, EventCallback.Factory.Create(this, () => dragEndCount++)));
+
+            component.Find(".draggable-item").Click();
+            Assert.That(rangeAnchor.GetValue(component.Instance), Is.EqualTo(0));
+            component.Find(".draggable-item").TriggerEvent("ondragstart", new DragEventArgs());
+            Assert.That(rangeAnchor.GetValue(component.Instance), Is.Null);
+            component.Find(".draggable-item").TriggerEvent("ondragend", new DragEventArgs());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(dragged, Is.EqualTo("first"));
+                Assert.That(dragEndCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task DragEndWithoutCallbackIsHarmless()
+        {
+            await using BunitContext context = CreateContext();
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first"]));
+
+            component.Find(".draggable-item").TriggerEvent("ondragstart", new DragEventArgs());
+            component.Find(".draggable-item").TriggerEvent("ondragend", new DragEventArgs());
+
+            Assert.That(component.FindAll(".draggable-item"), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task DragEndCallbackErrorDoesNotEscapeTheComponent()
+        {
+            await using BunitContext context = CreateContext();
+            IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
+                .Add(p => p.AllElements, ["first"])
+                .Add(p => p.OnDragEndCallback, EventCallback.Factory.Create(this,
+                    () => throw new InvalidOperationException("drag failed"))));
+
+            Assert.DoesNotThrow(() => component.Find(".draggable-item").TriggerEvent("ondragend", new DragEventArgs()));
         }
     }
 }

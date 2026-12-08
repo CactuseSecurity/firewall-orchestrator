@@ -8,6 +8,6 @@ query getFlowTimeObjectMappingDependents($timeObjId: bigint!) {
       }
     }
   ) {
-    mgm_id
+    id: mgm_id
   }
 }

@@ -182,6 +182,18 @@ namespace FWO.Test
         }
 
         [Test]
+        public void DependentsQueries_ReturnTheManagementIdUnderTheNameOfManagementId()
+        {
+            // Management.Id is read from "id"; a plain mgm_id would arrive as 0 and break the sync request
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowQueries.getFlowNwObjectMappingDependents, Does.Contain("id: mgm_id"));
+                Assert.That(FlowQueries.getFlowSvcObjectMappingDependents, Does.Contain("id: mgm_id"));
+                Assert.That(FlowQueries.getFlowTimeObjectMappingDependents, Does.Contain("id: mgm_id"));
+            });
+        }
+
+        [Test]
         public void RemoveMutations_AlsoResetTheRulesAndGroupsThatUseTheObject()
         {
             Assert.Multiple(() =>

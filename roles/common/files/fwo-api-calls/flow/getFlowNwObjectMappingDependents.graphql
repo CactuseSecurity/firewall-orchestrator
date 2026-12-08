@@ -19,6 +19,6 @@ query getFlowNwObjectMappingDependents($objId: bigint!) {
       ]
     }
   ) {
-    mgm_id
+    id: mgm_id
   }
 }

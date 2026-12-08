@@ -19,6 +19,6 @@ query getFlowSvcObjectMappingDependents($svcId: bigint!) {
       ]
     }
   ) {
-    mgm_id
+    id: mgm_id
   }
 }

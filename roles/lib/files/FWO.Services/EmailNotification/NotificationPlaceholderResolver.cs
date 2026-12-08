@@ -234,7 +234,7 @@ namespace FWO.Services
         {
             if (statefulObject is WfTicket ticket)
             {
-                return FirstNonEmpty(ticket.Requester?.Name, ticket.RequesterDn);
+                return FirstNonEmpty(ticket.RequesterDisplayName, ticket.RequesterDn);
             }
             return "";
         }

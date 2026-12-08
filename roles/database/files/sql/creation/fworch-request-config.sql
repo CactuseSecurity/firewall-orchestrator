@@ -241,6 +241,12 @@ INSERT INTO request.action (name, action_type, scope, task_type, phase, event, b
 SELECT 'Create implementation tasks', 'CreateImplTasks', 'Ticket', '', '', 'OnSet', '', ''
 WHERE NOT EXISTS (SELECT 1 FROM request.action WHERE action_type = 'CreateImplTasks');
 
+-- Ticket-local request snapshots are refreshed by their own state action. It is provided once, but not attached to a
+-- state: an administrator decides where it runs, before implementation tasks are created when both actions are used.
+INSERT INTO request.action (name, action_type, scope, task_type, phase, event, button_text, external_parameters)
+SELECT 'Refresh request snapshots', 'RefreshRequestSnapshots', 'Ticket', '', '', 'OnSet', '', ''
+WHERE NOT EXISTS (SELECT 1 FROM request.action WHERE action_type = 'RefreshRequestSnapshots');
+
 -- External requests that hand request tasks to an external ticket system or write implementation tasks to the
 -- firewall are created by the state action "Create external requests". It is provided once, but not attached to a
 -- state: an administrator decides where it runs, e.g. after "Create implementation tasks".

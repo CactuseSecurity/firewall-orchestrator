@@ -60,5 +60,33 @@ namespace FWO.Test
                 Assert.That(button.TextContent.Trim(), Is.EqualTo(expectedText));
             }
         }
+
+        [Test]
+        public void ClickingRulebaseAndSelectAllNotifiesTheCurrentSelection()
+        {
+            List<SelectedRulebase> lastSelection = [];
+            List<RulebaseManagementSelect> managements =
+            [
+                new() { Id = 1, Name = "visible", Visible = true,
+                    Rulebases = [new RulebaseSelect { Id = 11, Name = "first" }, new RulebaseSelect { Id = 12, Name = "second" }] },
+                new() { Id = 2, Name = "hidden", Visible = false,
+                    Rulebases = [new RulebaseSelect { Id = 21, Name = "not shown" }] }
+            ];
+            IRenderedComponent<RulebaseSelection> component = Render<RulebaseSelection>(parameters => parameters
+                .Add(p => p.Managements, managements)
+                .Add(p => p.SelectedRulebases, [])
+                .Add(p => p.SelectedRulebasesChanged, value => lastSelection = value)
+                .Add(p => p.ShowTitle, false));
+
+            Assert.That(component.FindAll("input[type='checkbox']"), Has.Count.EqualTo(2));
+            Assert.That(component.FindAll("h5"), Is.Empty);
+            component.Find("#rulebase_11").Change(true);
+            Assert.That(lastSelection, Has.Count.EqualTo(1));
+
+            component.Find("div.btn-group button").Click();
+            Assert.That(lastSelection, Has.Count.EqualTo(2));
+            component.Find("div.btn-group button").Click();
+            Assert.That(lastSelection, Is.Empty);
+        }
     }
 }

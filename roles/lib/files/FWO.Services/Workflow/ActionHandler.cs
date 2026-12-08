@@ -318,6 +318,9 @@ namespace FWO.Services.Workflow
                 case nameof(StateActionTypes.CreateExtRequests):
                     await CreateExtRequests(action, statefulObject, scope);
                     break;
+                case nameof(StateActionTypes.RefreshRequestSnapshots):
+                    await RefreshRequestSnapshots(action, statefulObject, scope);
+                    break;
                 case nameof(StateActionTypes.UpdateConnectionOwner):
                     await UpdateConnectionOwner(owner, ticketId);
                     break;
@@ -665,6 +668,24 @@ namespace FWO.Services.Workflow
             CreateImplTasksActionParams actionParams = CreateImplTasksActionParams.FromExternalParams(action.ExternalParams);
             await wfHandler.PromoteRequestTasksOfExternalTicketSystem(wfHandler.ActTicket, scopeTask, actionParams.ExternalTicketSystemTargetStateId);
             await wfHandler.CompletePlanningOfAutomaticRequestTasks(wfHandler.ActTicket, scopeTask);
+        }
+
+        /// <summary>
+        /// Refreshes every stale ticket-local request snapshot of a ticket.
+        /// </summary>
+        /// <param name="action">The executed action.</param>
+        /// <param name="statefulObject">Ticket the action is attached to.</param>
+        /// <param name="scope">Scope of the stateful object.</param>
+        public async Task RefreshRequestSnapshots(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope)
+        {
+            if (scope != WfObjectScopes.Ticket || statefulObject is not WfTicket ticket)
+            {
+                Log.WriteWarning("Refresh Request Snapshots", $"Action '{action.Name}' requires ticket scope.");
+                return;
+            }
+
+            await wfHandler.RefreshRequestSnapshots(ticket);
+            Log.WriteDebug("Refresh Request Snapshots", $"Action '{action.Name}' refreshed request snapshots for ticket {ticket.Id}.");
         }
 
         public async Task BundleTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner, long? ticketId)

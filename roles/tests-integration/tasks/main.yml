@@ -185,6 +185,10 @@
   import_tasks: test-apache-endpoint-names.yml
   when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
 
+- name: Apache hybrid post-quantum TLS key exchange testing
+  import_tasks: test-apache-tls-key-exchange.yml
+  when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
+
 - name: Retained certificate endpoint name preflight testing
   import_tasks: test-retained-certificate-preflight.yml
   when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
@@ -192,6 +196,11 @@
 # On the middleware host because that is where slapd and the system wide ldap.conf are.
 - name: LDAP client TLS policy and retained chain preflight testing
   import_tasks: test-ldap-client-tls.yml
+  when: "'middlewareserver' in group_names"
+
+# On the middleware host because that is where the middleware creates its signing key.
+- name: JWT signing key testing
+  import_tasks: test-jwt-signing-key.yml
   when: "'middlewareserver' in group_names"
 
 # On the middleware host because that is where slapd runs.

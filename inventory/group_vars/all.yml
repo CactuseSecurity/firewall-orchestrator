@@ -510,6 +510,10 @@ server_admin: "root@{{ api_network_listening_ip_address }}"
 ### middleware server 
 jwt_private_key_file: "{{ fworch_secrets_dir }}/jwt_private_key.pem"
 jwt_public_key_file: "{{ fworch_secrets_dir }}/jwt_public_key.pem"
+# Minimum size of the RSA key the middleware signs JWTs with (RS256). A smaller existing key is
+# replaced by the installer, a larger one is kept. 3072 bit follows current classical guidance
+# (e.g. BSI TR-02102); the move to a post-quantum signature (ML-DSA) is tracked in #5896.
+jwt_rsa_key_size: 3072
 ldap_manager_pwd_file: "{{ fworch_secrets_dir }}/ldap_manager_pwd"
 
 # The public name of the middleware Apache endpoint: what middleware_uri is addressed
@@ -781,6 +785,24 @@ wsgi_package_name: "{{ 'python3-mod_wsgi' if ansible_facts['os_family'] == 'RedH
 apache_packages: "{{ [webserver_package_name, wsgi_package_name] + (['mod_ssl'] if ansible_facts['os_family'] == 'RedHat' else []) }}"
 apache_ports_config_file: "{{ '/etc/httpd/conf.d/fworch-ports.conf' if ansible_facts['os_family'] == 'RedHat' else '/etc/apache2/ports.conf' }}"
 apache_ssl_dir: "/etc/{{ webserver_package_name }}/ssl"
+# Hybrid post-quantum TLS key exchange of the FWO Apache endpoints (ui, api, middleware and the
+# maintenance page), see documentation/cryptography.md. Only applied where the host's OpenSSL
+# offers X25519MLKEM768 (OpenSSL >= 3.5), every other host keeps the library default. In the group
+# list "/" separates preference tuples: the server picks X25519MLKEM768 whenever the client supports
+# it, even if it sent its key share for a classical group, and falls back to the classical groups
+# otherwise. "?" skips a group the library does not offer, e.g. X25519 in FIPS mode. On Red Hat the
+# list replaces the groups of the system wide crypto policy for Apache; set the switch to false to
+# keep the crypto policy (or library default) instead.
+apache_tls_hybrid_pq_key_exchange: true
+apache_tls_hybrid_pq_groups: "?X25519MLKEM768/?X25519:?secp256r1:?secp384r1:?X448:?secp521r1"
+apache_tls_key_exchange_conf_file: >-
+  {{
+    '/etc/httpd/conf.d/' ~ product_name ~ '-tls-key-exchange.conf'
+    if ansible_facts['os_family'] == 'RedHat'
+    else '/etc/apache2/conf-available/' ~ product_name ~ '-tls-key-exchange.conf'
+  }}
+# Debian only: conf-available files take effect through their link in conf-enabled
+apache_tls_key_exchange_conf_link: "/etc/apache2/conf-enabled/{{ product_name }}-tls-key-exchange.conf"
 apache_selinux_ports:
   - "{{ api_web_port }}"
   - "{{ middleware_web_listener_port }}"

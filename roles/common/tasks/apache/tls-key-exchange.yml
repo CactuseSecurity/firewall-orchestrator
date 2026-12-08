@@ -1,0 +1,67 @@
+# Hybrid post-quantum TLS key exchange for the FWO Apache endpoints (#5896). Apache would refuse to
+# start with a group list its OpenSSL cannot parse, and OpenSSL < 3.5 neither knows X25519MLKEM768 nor
+# the "?" prefix. The list is therefore only written where the openssl tool of the host - same package
+# source as the libssl mod_ssl links against - offers X25519MLKEM768. Everywhere else, and when the
+# switch is off, the file is removed again, so the host falls back to the library (or crypto policy)
+# default. Runs before the reload of the global apache config, which picks up any change.
+- name: Install the openssl tool used to detect hybrid post-quantum TLS support
+  package:
+    name: openssl
+    state: present
+  when: apache_tls_hybrid_pq_key_exchange | bool
+
+# fails on OpenSSL < 3.5, which has no "list -tls-groups" - that is the answer as well
+- name: List the TLS groups the OpenSSL of this host offers
+  command: openssl list -tls-groups
+  register: apache_tls_openssl_groups
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: apache_tls_hybrid_pq_key_exchange | bool
+
+- name: Decide on the hybrid post-quantum TLS key exchange
+  set_fact:
+    apache_tls_hybrid_pq_active: >-
+      {{
+        apache_tls_hybrid_pq_key_exchange | bool
+        and apache_tls_openssl_groups.rc | default(1) == 0
+        and 'X25519MLKEM768' in (apache_tls_openssl_groups.stdout | default('') | regex_findall('[A-Za-z0-9_]+'))
+      }}
+
+- name: Configure the hybrid post-quantum TLS key exchange
+  template:
+    src: apache-tls-key-exchange.conf.j2
+    dest: "{{ apache_tls_key_exchange_conf_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: apache_tls_hybrid_pq_active | bool
+
+- name: Enable the hybrid post-quantum TLS key exchange configuration
+  file:
+    src: "../conf-available/{{ apache_tls_key_exchange_conf_file | basename }}"
+    dest: "{{ apache_tls_key_exchange_conf_link }}"
+    state: link
+  when:
+    - apache_tls_hybrid_pq_active | bool
+    - ansible_facts['os_family'] == 'Debian'
+
+- name: Remove the hybrid post-quantum TLS key exchange configuration where it does not apply
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{
+      [apache_tls_key_exchange_conf_file]
+      + ([apache_tls_key_exchange_conf_link] if ansible_facts['os_family'] == 'Debian' else [])
+    }}
+  when: not apache_tls_hybrid_pq_active | bool
+
+- name: Report a host without hybrid post-quantum TLS key exchange
+  debug:
+    msg: >-
+      The OpenSSL on {{ inventory_hostname }} does not offer X25519MLKEM768 (needs OpenSSL >= 3.5),
+      so its FWO web endpoints keep the classical TLS key exchange.
+  when:
+    - apache_tls_hybrid_pq_key_exchange | bool
+    - not apache_tls_hybrid_pq_active | bool

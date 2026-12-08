@@ -3,8 +3,11 @@ Policy test that keeps the Dependabot groups for the pip pins shared by the impo
 
 CI installs roles/importer/files/importer/requirements.txt and scripts/requirements.txt with one pip command, so a pin
 present in both files must be bumped in both at once, or pip fails with ResolutionImpossible. .github/dependabot.yml
-lists these shared pins in two groups and in the cooldown of the pip entry covering both directories; this test fails
-when a pin becomes shared or stops being shared without the lists being updated.
+lists these shared pins in two groups and in the cooldown of the pip entry covering both directories. This test fails
+when a pin becomes shared without being added to the groups and the cooldown, or stops being shared but stays in the
+groups; the cooldown also holds other packages (ruff), so a pin that is no longer shared may stay there. It also fails
+when the shared group loses group-by: dependency-name, when either shared group applies to the wrong update type, or
+when another group of the same update type comes first and would take the shared pins.
 """
 
 from __future__ import annotations
@@ -26,6 +29,13 @@ SCRIPTS_REQUIREMENTS_PATH = REPOSITORY_ROOT / SCRIPTS_DIRECTORY.lstrip("/") / RE
 PIP_ECOSYSTEM = "pip"
 SHARED_GROUP = "importer-and-scripts-shared"
 SHARED_SECURITY_GROUP = "importer-and-scripts-shared-security"
+GROUP_BY_KEY = "group-by"
+GROUP_BY_DEPENDENCY_NAME = "dependency-name"
+APPLIES_TO_KEY = "applies-to"
+VERSION_UPDATES = "version-updates"
+SECURITY_UPDATES = "security-updates"
+# the update type each shared group must apply to
+SHARED_GROUP_UPDATE_TYPES = ((SHARED_GROUP, VERSION_UPDATES), (SHARED_SECURITY_GROUP, SECURITY_UPDATES))
 # the distribution name at the start of a requirement line, before extras, version specifiers or markers
 REQUIREMENT_NAME_PATTERN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 # PEP 503 normalization: runs of "-", "_" and "." are equivalent and names are case-insensitive
@@ -75,14 +85,55 @@ def string_list(value: object) -> list[str]:
     return [str(item) for item in cast("list[object]", value)]
 
 
+def entry_groups(entry: dict[str, object]) -> dict[str, dict[str, object]]:
+    """Return the groups of a Dependabot entry in file order, with an empty mapping for a group that is not a mapping."""
+    groups = entry.get("groups")
+    if not isinstance(groups, dict):
+        return {}
+    return {
+        str(name): cast("dict[str, object]", group) if isinstance(group, dict) else {}
+        for name, group in cast("dict[object, object]", groups).items()
+    }
+
+
 def group_patterns(entry: dict[str, object], group_name: str) -> set[str]:
     """Return the normalized patterns of a group of a Dependabot entry."""
-    groups = cast("dict[str, object]", entry.get("groups") or {})
+    groups = entry_groups(entry)
     if group_name not in groups:
         msg = f"group {group_name} is missing from the shared pip entry"
         raise AssertionError(msg)
-    group = cast("dict[str, object]", groups[group_name] or {})
-    return {normalize_package_name(pattern) for pattern in string_list(group.get("patterns"))}
+    return {normalize_package_name(pattern) for pattern in string_list(groups[group_name].get("patterns"))}
+
+
+def group_update_type(group: dict[str, object]) -> str:
+    """Return the update type a group applies to; Dependabot defaults to version updates."""
+    return str(group.get(APPLIES_TO_KEY) or VERSION_UPDATES)
+
+
+def group_settings_drift(entry: dict[str, object]) -> list[str]:
+    """Return the settings of the shared groups that no longer split the shared pins as intended."""
+    groups = entry_groups(entry)
+    problems: list[str] = []
+    if groups.get(SHARED_GROUP, {}).get(GROUP_BY_KEY) != GROUP_BY_DEPENDENCY_NAME:
+        problems.append(f"{SHARED_GROUP} must set {GROUP_BY_KEY}: {GROUP_BY_DEPENDENCY_NAME}")
+    for group_name, update_type in SHARED_GROUP_UPDATE_TYPES:
+        if group_name in groups and group_update_type(groups[group_name]) != update_type:
+            problems.append(f"{group_name} must set {APPLIES_TO_KEY}: {update_type}")
+    return problems
+
+
+def group_order_drift(entry: dict[str, object]) -> list[str]:
+    """Return the shared groups preceded by another group of the same update type, which would take their pins."""
+    groups = entry_groups(entry)
+    group_names = list(groups)
+    problems: list[str] = []
+    for group_name, update_type in SHARED_GROUP_UPDATE_TYPES:
+        if group_name not in groups:
+            continue
+        preceding_names = group_names[: group_names.index(group_name)]
+        if earlier := [name for name in preceding_names if group_update_type(groups[name]) == update_type]:
+            problems.append(f"{group_name} must come before {earlier}: Dependabot uses the first group that matches")
+    return problems
 
 
 def cooldown_includes(entry: dict[str, object]) -> set[str]:
@@ -106,7 +157,7 @@ def shared_pin_drift(config: dict[str, object], importer_requirements: str, scri
             problems.append(f"{group_name} lists pins that are not shared {extra}")
     if missing_cooldown := sorted(shared - cooldown_includes(entry)):
         problems.append(f"cooldown.include lacks shared pins {missing_cooldown}")
-    return problems
+    return problems + group_settings_drift(entry) + group_order_drift(entry)
 
 
 def load_dependabot_config() -> dict[str, object]:
@@ -145,27 +196,75 @@ IMPORTER_SAMPLE = "requests==2.0\nurllib3==2.0\npydantic==2.0\n"
 SCRIPTS_SAMPLE = "Requests==2.0\nurllib3==2.0; python_version >= '3.11'\nGitPython==3.0\n"
 
 
-def sample_config(shared: list[str], security: list[str], cooldown: list[str]) -> dict[str, object]:
-    """Return a Dependabot config with one shared pip entry built from the given lists."""
+SAMPLE_PINS = ["requests", "urllib3"]
+BUNDLE_GROUP = "pip-importer-minor-and-patch"
+
+
+def sample_groups(shared: list[str], security: list[str]) -> dict[str, object]:
+    """Return the groups of the shared pip entry in the order dependabot.yml uses: shared, security, bundle."""
+    return {
+        SHARED_GROUP: {"group-by": "dependency-name", "patterns": shared},
+        SHARED_SECURITY_GROUP: {"applies-to": "security-updates", "patterns": security},
+        BUNDLE_GROUP: {"update-types": ["minor", "patch"]},
+    }
+
+
+def config_with_groups(groups: dict[str, object], cooldown: list[str]) -> dict[str, object]:
+    """Return a Dependabot config with one shared pip entry that has the given groups and cooldown list."""
     return {
         "updates": [
             {"package-ecosystem": "github-actions", "directory": "/"},
             {
                 "package-ecosystem": PIP_ECOSYSTEM,
                 "directories": [IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY],
-                "groups": {
-                    SHARED_GROUP: {"group-by": "dependency-name", "patterns": shared},
-                    SHARED_SECURITY_GROUP: {"applies-to": "security-updates", "patterns": security},
-                },
+                "groups": groups,
                 "cooldown": {"default-days": 30, "include": ["ruff", *cooldown]},
             },
         ],
     }
 
 
+def sample_config(shared: list[str], security: list[str], cooldown: list[str]) -> dict[str, object]:
+    """Return a Dependabot config with one shared pip entry built from the given lists."""
+    return config_with_groups(sample_groups(shared, security), cooldown)
+
+
 def test_shared_pin_drift_accepts_matching_config() -> None:
     config = sample_config(["requests", "urllib3"], ["urllib3", "requests"], ["requests", "urllib3"])
     assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == []
+
+
+def test_shared_pin_drift_requires_shared_group_before_bundle() -> None:
+    groups = sample_groups(SAMPLE_PINS, SAMPLE_PINS)
+    reordered = {BUNDLE_GROUP: groups[BUNDLE_GROUP], **groups}
+    config = config_with_groups(reordered, SAMPLE_PINS)
+    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+        f"{SHARED_GROUP} must come before ['{BUNDLE_GROUP}']: Dependabot uses the first group that matches",
+    ]
+
+
+def test_shared_pin_drift_requires_security_group_before_other_security_groups() -> None:
+    other_security_group = {"other-security": {"applies-to": "security-updates", "patterns": ["*"]}}
+    config = config_with_groups({**other_security_group, **sample_groups(SAMPLE_PINS, SAMPLE_PINS)}, SAMPLE_PINS)
+    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+        f"{SHARED_SECURITY_GROUP} must come before ['other-security']: Dependabot uses the first group that matches",
+    ]
+
+
+def test_shared_pin_drift_requires_group_by_dependency_name() -> None:
+    groups = {**sample_groups(SAMPLE_PINS, SAMPLE_PINS), SHARED_GROUP: {"patterns": SAMPLE_PINS}}
+    config = config_with_groups(groups, SAMPLE_PINS)
+    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+        f"{SHARED_GROUP} must set group-by: dependency-name",
+    ]
+
+
+def test_shared_pin_drift_requires_security_group_to_apply_to_security_updates() -> None:
+    groups = {**sample_groups(SAMPLE_PINS, SAMPLE_PINS), SHARED_SECURITY_GROUP: {"patterns": SAMPLE_PINS}}
+    config = config_with_groups(groups, SAMPLE_PINS)
+    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+        f"{SHARED_SECURITY_GROUP} must set applies-to: security-updates",
+    ]
 
 
 @pytest.mark.parametrize(

@@ -447,7 +447,7 @@ namespace FWO.Middleware.Server.Jobs
                 NewInterfaceLinkUrl = interfaceUrl,
                 Reason = reqTask?.Reason ?? ticket.Reason ?? "",
                 UserName = ticket.Requester?.Name ?? "",
-                RequesterName = ticket.Requester?.Name ?? ticket.RequesterDn ?? "",
+                RequesterName = string.IsNullOrWhiteSpace(ticket.RequesterDisplayName) ? ticket.RequesterDn ?? "" : ticket.RequesterDisplayName,
                 RequestDate = ticket.CreationDate.ToString("dd.MM.yyyy")
             };
         }

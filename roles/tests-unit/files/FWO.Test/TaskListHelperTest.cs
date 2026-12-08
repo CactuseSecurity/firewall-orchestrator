@@ -428,4 +428,25 @@ internal sealed class TaskListHelperTest
             Assert.That(title, Does.Contain("alice"));
         });
     }
+
+    [Test]
+    public void TaskDetailsViewTitle_PrefersTheRequestorDeliveredByTheApi()
+    {
+        WfTicket ticket = new()
+        {
+            Id = 7,
+            Title = "Firewall change",
+            StateId = 2,
+            Requester = new FWO.Data.UiUser { Name = "api-user" },
+            AdditionalInfo = "{\"requestorName\":\"Jane Doe\",\"requestorId\":\"jd42\"}"
+        };
+
+        string title = TaskDetailsViewTitle.Build(new SimulatedUserConfig(), ticket, new WfStateDict { Name = { [2] = "Planning" } });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(title, Does.Contain("Jane Doe (jd42)"));
+            Assert.That(title, Does.Not.Contain("api-user"));
+        });
+    }
 }

@@ -36,7 +36,7 @@ public static class TicketResponseMapper
             CompletionDate = WallClockTimestamp.NormalizeStored(ticket.CompletionDate),
             Deadline = WallClockTimestamp.NormalizeStored(ticket.Deadline),
             Priority = ticket.Priority,
-            RequesterName = ticket.Requester?.Name ?? string.Empty,
+            RequesterName = ticket.RequesterDisplayName,
             RequesterDn = ticket.RequesterDn ?? string.Empty,
             RequesterGroup = ticket.RequesterGroup ?? string.Empty,
             AdditionalInfo = ticket.AdditionalInfo ?? string.Empty,

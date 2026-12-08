@@ -721,7 +721,8 @@ internal class UiApprovalTaskListRowBuilderTest
     {
         SimulatedUserConfig userConfig = new();
         WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [task] } };
-        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kNoRuleActions, kNoTrackings, kProtocols, kZones,
+        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kNoRuleActions, kNoTrackings, kProtocols,
+            ApprovalTaskZoneLookupTestData.Resolve(kZones, handler.ActTicket.Tasks),
             ApprovalTaskElementDisplayMode.Resolved);
         ApprovalTaskViewActions actions = new()
         {

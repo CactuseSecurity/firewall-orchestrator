@@ -508,9 +508,13 @@
         ConfigureEditorService();
     }
 
-    /// <summary>Runs the compliance check of the access tasks when the view of a ticket is opened.</summary>
+    /// <summary>
+    /// Runs the compliance check of the access tasks and resolves the zones of new address ranges when the view of a
+    /// ticket is opened; the retained view may come back after the ticket was changed in another editor.
+    /// </summary>
     protected override async Task OnParametersSetAsync()
     {
+        await editorService.ResolveMissingZonesOnDisplayAsync(Display);
         if (!Display)
         {
             compliance.Reset();

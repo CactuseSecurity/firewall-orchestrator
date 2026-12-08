@@ -88,42 +88,118 @@ namespace FWO.Services
         /// <param name="kind">Kind of the mapping.</param>
         /// <param name="objectId">Id of the network object, service or time object.</param>
         /// <param name="managementId">Management the normalized object belongs to.</param>
-        /// <param name="row">The flow object with its current mappings.</param>
+        /// <param name="row">The flow object to map to.</param>
         public static async Task AssignAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId, int managementId, FlowCustomObjectRow row)
         {
-            await SetMappingAsync(apiConnection, kind, objectId, row.FlowObjectId, row.GetLeading(managementId) == null);
+            bool hasOtherLeading = await HasOtherLeadingAsync(apiConnection, kind, managementId, row.FlowObjectId, objectId);
+            await SetMappingAsync(apiConnection, kind, objectId, row.FlowObjectId, !hasOtherLeading);
         }
 
         /// <summary>
-        /// Makes the mapped object the leading one of its management for the flow object.
+        /// True if another object of the management is currently the leading one of the flow object. Reads the database,
+        /// not the state a page loaded earlier, which may be outdated by another tab or admin.
+        /// </summary>
+        /// <param name="apiConnection">GraphQL API connection.</param>
+        /// <param name="kind">Kind of the mapping.</param>
+        /// <param name="managementId">Management the normalized object belongs to.</param>
+        /// <param name="flowObjectId">Id of the flow object.</param>
+        /// <param name="objectId">Id of the normalized object to map, which does not count as other leading object.</param>
+        public static async Task<bool> HasOtherLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, int managementId, long flowObjectId, long objectId)
+        {
+            List<CurrentMapping> current = await GetCurrentMappingsAsync(apiConnection, kind, managementId, flowObjectId);
+            return current.Exists(mapping => mapping.IsLeading && mapping.ObjectId != objectId);
+        }
+
+        /// <summary>
+        /// Makes the mapped object the leading one of its management for the flow object. The previous leading object is
+        /// reset in the same transaction. Nothing changes if the object is no longer mapped to the flow object.
         /// </summary>
         public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
-            FlowObjectMappingRow? currentLeading = row.GetLeading(mapping.ManagementId);
-            if (currentLeading != null && currentLeading.ObjectId != mapping.ObjectId)
+            List<CurrentMapping> current = await GetCurrentMappingsAsync(apiConnection, kind, mapping.ManagementId, row.FlowObjectId);
+            if (current.Exists(currentMapping => currentMapping.ObjectId == mapping.ObjectId))
             {
-                await SetMappingAsync(apiConnection, kind, currentLeading.ObjectId, row.FlowObjectId, false);
+                await SetLeadingAsync(apiConnection, kind, mapping.ManagementId, mapping.ObjectId, row.FlowObjectId);
             }
-            await SetMappingAsync(apiConnection, kind, mapping.ObjectId, row.FlowObjectId, true);
         }
 
         /// <summary>
         /// Removes the mapping of the object together with the flow data of the rules and groups that use it. If it was
-        /// the leading one, the next mapped object of the same management becomes leading.
+        /// the leading one, the next mapped object of the same management becomes leading. The current mappings are read
+        /// from the database first; nothing changes if the object is no longer mapped to the flow object.
         /// </summary>
         /// <returns>The managements to synchronize again: the one of the object and those of the affected rules and groups.</returns>
         public static async Task<List<int>> RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
+            List<CurrentMapping> current = await GetCurrentMappingsAsync(apiConnection, kind, mapping.ManagementId, row.FlowObjectId);
+            CurrentMapping? removed = current.Find(currentMapping => currentMapping.ObjectId == mapping.ObjectId);
+            if (removed == null)
+            {
+                return [];
+            }
             // read before the removal: afterwards the reset rules and groups cannot be told apart from other unmapped ones
             List<Management> dependents = await GetDependentsAsync(apiConnection, kind, mapping.ObjectId);
             await RemoveMappingAsync(apiConnection, kind, mapping.ObjectId);
-            FlowObjectMappingRow? successor = FlowCustomObjectRows.GetSuccessor(row, mapping);
+            CurrentMapping? successor = removed.IsLeading ? current.Find(currentMapping => currentMapping.ObjectId != mapping.ObjectId) : null;
             if (successor != null)
             {
-                await SetMappingAsync(apiConnection, kind, successor.ObjectId, row.FlowObjectId, true);
+                await SetLeadingAsync(apiConnection, kind, mapping.ManagementId, successor.ObjectId, row.FlowObjectId);
             }
             await PromoteSoleRemainingGroupsAsync(apiConnection, kind, dependents);
             return dependents.Select(management => management.Id).Prepend(mapping.ManagementId).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// A normalized object of one management that is currently mapped to a flow object.
+        /// </summary>
+        private sealed record CurrentMapping(long ObjectId, bool IsLeading);
+
+        /// <summary>
+        /// Reads the objects of the management that are currently mapped to the flow object, in ascending id order.
+        /// </summary>
+        private static async Task<List<CurrentMapping>> GetCurrentMappingsAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, int managementId, long flowObjectId)
+        {
+            string query = kind switch
+            {
+                FlowObjectMappingKind.Service => FlowQueries.getFlowSvcObjectMappingsOfManagement,
+                FlowObjectMappingKind.ServiceGroup => FlowQueries.getFlowSvcGroupMappingsOfManagement,
+                FlowObjectMappingKind.TimeObject => FlowQueries.getFlowTimeObjectMappingsOfManagement,
+                FlowObjectMappingKind.NetworkGroup => FlowQueries.getFlowNwGroupMappingsOfManagement,
+                FlowObjectMappingKind.NetworkObject => FlowQueries.getFlowNwObjectMappingsOfManagement,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown mapping kind.")
+            };
+            List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(query, new { mgmId = managementId, flowObjectId }) ?? [];
+            return [.. managements.SelectMany(management => GetMappings(management, kind))];
+        }
+
+        private static IEnumerable<CurrentMapping> GetMappings(Management management, FlowObjectMappingKind kind)
+        {
+            return kind switch
+            {
+                FlowObjectMappingKind.Service or FlowObjectMappingKind.ServiceGroup =>
+                    management.Services.Select(service => new CurrentMapping(service.Id, service.FlowActive)),
+                FlowObjectMappingKind.TimeObject =>
+                    management.TimeObjects.Select(timeObject => new CurrentMapping(timeObject.Id, timeObject.FlowActive)),
+                _ => management.Objects.Select(nwObject => new CurrentMapping(nwObject.Id, nwObject.FlowActive))
+            };
+        }
+
+        /// <summary>
+        /// Makes the object the leading one of its management for the flow object in one transaction: the previous
+        /// leading object is reset, and the object only becomes leading if it is still mapped to the flow object.
+        /// </summary>
+        private static async Task SetLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, int managementId, long objectId, long flowObjectId)
+        {
+            string mutation = kind switch
+            {
+                FlowObjectMappingKind.Service => FlowMutations.setFlowSvcObjectLeading,
+                FlowObjectMappingKind.ServiceGroup => FlowMutations.setFlowSvcGroupLeading,
+                FlowObjectMappingKind.TimeObject => FlowMutations.setFlowTimeObjectLeading,
+                FlowObjectMappingKind.NetworkGroup => FlowMutations.setFlowNwGroupLeading,
+                FlowObjectMappingKind.NetworkObject => FlowMutations.setFlowNwObjectLeading,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown mapping kind.")
+            };
+            await apiConnection.SendQueryAsync<object>(mutation, new { mgmId = managementId, objectId, flowObjectId });
         }
 
         /// <summary>
@@ -139,17 +215,14 @@ namespace FWO.Services
             }
             bool isService = kind == FlowObjectMappingKind.Service;
             FlowObjectMappingKind groupKind = isService ? FlowObjectMappingKind.ServiceGroup : FlowObjectMappingKind.NetworkGroup;
-            string groupMappingsQuery = isService ? FlowQueries.getFlowSvcGroupMappingsOfManagement : FlowQueries.getFlowNwGroupMappingsOfManagement;
             foreach (Management management in dependents)
             {
                 foreach (long flowGroupId in GetMappedFlowGroupIds(management, isService))
                 {
-                    List<Management> current = await apiConnection.SendQueryAsync<List<Management>>(groupMappingsQuery,
-                        new { mgmId = management.Id, flowGroupId }) ?? [];
-                    List<long> remainingGroupIds = [.. current.SelectMany(currentManagement => GetGroupIds(currentManagement, isService))];
-                    if (remainingGroupIds.Count == 1)
+                    List<CurrentMapping> remainingGroups = await GetCurrentMappingsAsync(apiConnection, groupKind, management.Id, flowGroupId);
+                    if (remainingGroups.Count == 1)
                     {
-                        await SetMappingAsync(apiConnection, groupKind, remainingGroupIds[0], flowGroupId, true);
+                        await SetLeadingAsync(apiConnection, groupKind, management.Id, remainingGroups[0].ObjectId, flowGroupId);
                     }
                 }
             }
@@ -161,11 +234,6 @@ namespace FWO.Services
                 ? management.Services.Select(service => service.FlowServiceGroupId)
                 : management.Objects.Select(nwObject => nwObject.FlowNetworkGroupId);
             return flowGroupIds.OfType<long>().Distinct();
-        }
-
-        private static IEnumerable<long> GetGroupIds(Management management, bool isService)
-        {
-            return isService ? management.Services.Select(service => service.Id) : management.Objects.Select(nwObject => nwObject.Id);
         }
     }
 }

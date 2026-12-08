@@ -1,7 +1,7 @@
-query getFlowSvcGroupMappingsOfManagement($mgmId: Int!, $flowGroupId: bigint!) {
+query getFlowSvcGroupMappingsOfManagement($mgmId: Int!, $flowObjectId: bigint!) {
   management(where: { mgm_id: { _eq: $mgmId } }) {
     id: mgm_id
-    serviceObjects: services(where: { removed: { _is_null: true }, flow_svcgrp_id: { _eq: $flowGroupId } }) {
+    serviceObjects: services(where: { removed: { _is_null: true }, flow_svcgrp_id: { _eq: $flowObjectId } }, order_by: { svc_id: asc }) {
       svc_id
       flow_svcgrp_id
       flow_active

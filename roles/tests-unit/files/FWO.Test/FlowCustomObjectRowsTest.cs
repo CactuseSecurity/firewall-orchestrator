@@ -66,18 +66,6 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetSuccessor_IsTheNextObjectOfTheManagementOnlyWhenTheLeadingOneIsRemoved()
-        {
-            FlowObjectMappingRow leading = Mapping(2, 10, "mgm A", 12, "icmp-a", true);
-            FlowObjectMappingRow additional = Mapping(2, 10, "mgm A", 11, "icmp-b", false);
-            FlowCustomObjectRow row = new() { Mappings = [leading, additional, Mapping(2, 20, "mgm B", 21, "icmp", true)] };
-
-            Assert.That(FlowCustomObjectRows.GetSuccessor(row, leading)?.ObjectId, Is.EqualTo(11));
-            Assert.That(FlowCustomObjectRows.GetSuccessor(row, additional), Is.Null);
-            Assert.That(FlowCustomObjectRows.GetSuccessor(new FlowCustomObjectRow { Mappings = [leading] }, leading), Is.Null);
-        }
-
-        [Test]
         public void SearchText_ContainsTheNamesOfTheMappedObjectsAndManagements()
         {
             FlowCustomObjectRow row = new() { FlowObjectId = 2, Name = "icmp", Details = "ICMP", Mappings = [Mapping(2, 10, "mgm A", 12, "icmp-a", true)] };

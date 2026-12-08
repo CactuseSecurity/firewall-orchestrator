@@ -27,6 +27,11 @@ namespace FWO.Api.Client.Queries
         public static readonly string removeFlowNwObjectMapping;
         public static readonly string removeFlowSvcObjectMapping;
         public static readonly string removeFlowTimeObjectMapping;
+        public static readonly string setFlowNwObjectLeading;
+        public static readonly string setFlowNwGroupLeading;
+        public static readonly string setFlowSvcObjectLeading;
+        public static readonly string setFlowSvcGroupLeading;
+        public static readonly string setFlowTimeObjectLeading;
 
         static FlowMutations()
         {
@@ -39,6 +44,11 @@ namespace FWO.Api.Client.Queries
                 removeFlowNwObjectMapping = GetQueryText("flow/mutations/removeFlowNwObjectMapping.graphql");
                 removeFlowSvcObjectMapping = GetQueryText("flow/mutations/removeFlowSvcObjectMapping.graphql");
                 removeFlowTimeObjectMapping = GetQueryText("flow/mutations/removeFlowTimeObjectMapping.graphql");
+                setFlowNwObjectLeading = GetQueryText("flow/mutations/setFlowNwObjectLeading.graphql");
+                setFlowNwGroupLeading = GetQueryText("flow/mutations/setFlowNwGroupLeading.graphql");
+                setFlowSvcObjectLeading = GetQueryText("flow/mutations/setFlowSvcObjectLeading.graphql");
+                setFlowSvcGroupLeading = GetQueryText("flow/mutations/setFlowSvcGroupLeading.graphql");
+                setFlowTimeObjectLeading = GetQueryText("flow/mutations/setFlowTimeObjectLeading.graphql");
                 upsertFlowNwObjectMapping = GetQueryText("flow/mutations/upsertFlowNwObjectMapping.graphql");
                 upsertFlowNwGroupMapping = GetQueryText("flow/mutations/upsertFlowNwGroupMapping.graphql");
                 upsertFlowSvcObjectMapping = GetQueryText("flow/mutations/upsertFlowSvcObjectMapping.graphql");

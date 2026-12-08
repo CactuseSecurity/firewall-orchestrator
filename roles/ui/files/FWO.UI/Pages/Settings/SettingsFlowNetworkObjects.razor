@@ -620,16 +620,6 @@ else
     }
 
     /// <summary>
-    /// True if an object of the management is already the active mapping of the flow object. Only one object per
-    /// management can be active for a flow object; further ones are mapped inactive, like duplicates.
-    /// </summary>
-    private bool HasActiveObjectMapping(int managementId, long flowNwObjectId)
-    {
-        Management? management = namingObjectManagements.FirstOrDefault(namingManagement => namingManagement.Id == managementId);
-        return management?.Objects.Any(nwObject => nwObject.FlowNetworkObjectId == flowNwObjectId && nwObject.FlowActive) ?? false;
-    }
-
-    /// <summary>
     /// Requests a flow sync of the managements whose mappings changed, so that their rules reach the flow data soon.
     /// </summary>
     private async Task RequestFlowSync(IEnumerable<int> managementIds)
@@ -733,11 +723,14 @@ else
             List<CustomObjectManagementSelection> selectedManagements = [.. customObjectSelections.Where(selection => selection.SelectedObject != null)];
             foreach (CustomObjectManagementSelection selection in selectedManagements)
             {
+                // only one object per management is leading for a flow object; further ones are mapped in addition
+                bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject,
+                    selection.Management.Id, targetObject.Id, selection.SelectedObject!.Id);
                 NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwObjectMapping, new
                 {
-                    objId = selection.SelectedObject!.Id,
+                    objId = selection.SelectedObject.Id,
                     flowNwobjId = targetObject.Id,
-                    activeOnMgm = !HasActiveObjectMapping(selection.Management.Id, targetObject.Id)
+                    activeOnMgm = !hasOtherLeading
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }

@@ -537,16 +537,6 @@ else
         }
     }
 
-    /// <summary>
-    /// True if a service of the management is already the active mapping of the flow object. Only one service per
-    /// management can be active for a flow object; further ones are mapped inactive, like duplicates.
-    /// </summary>
-    private bool HasActiveServiceMapping(int managementId, long flowSvcObjectId)
-    {
-        Management? management = namingServiceManagements.FirstOrDefault(namingManagement => namingManagement.Id == managementId);
-        return management?.Services.Any(service => service.FlowServiceObjectId == flowSvcObjectId && service.FlowActive) ?? false;
-    }
-
     private List<FlowSvcObject> FilteredFlowSvcObjects =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowSvcObjects
@@ -693,11 +683,14 @@ else
 
             foreach (CustomObjectManagementSelection selection in selectedManagements)
             {
+                // only one service per management is leading for a flow object; further ones are mapped in addition
+                bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.Service,
+                    selection.Management.Id, targetObject.Id, selection.SelectedService!.Id);
                 NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping, new
                 {
-                    svcId = selection.SelectedService!.Id,
+                    svcId = selection.SelectedService.Id,
                     flowSvcobjId = targetObject.Id,
-                    activeOnMgm = !HasActiveServiceMapping(selection.Management.Id, targetObject.Id)
+                    activeOnMgm = !hasOtherLeading
                 });
                 UpdateCustomServiceInCatalog(updatedService);
             }

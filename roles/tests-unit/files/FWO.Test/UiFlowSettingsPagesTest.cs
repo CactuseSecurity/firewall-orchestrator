@@ -7,6 +7,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
@@ -205,7 +206,10 @@ namespace FWO.Test
             FindButtons(component, kMakeLeadingButtonKeys)[0].Click();
 
             component.WaitForAssertion(() =>
-                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long, long, bool)> { (13, 123, true) })));
+            {
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long, long, bool)> { (13, 123, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowSvcObjectLeading));
+            });
         }
 
         [Test]
@@ -900,7 +904,10 @@ namespace FWO.Test
             FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
-                Assert.That(apiConnection.ServiceGroupMappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcgrpId, bool ActiveOnMgm)> { (12, 200, true) })));
+            {
+                Assert.That(apiConnection.ServiceGroupMappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcgrpId, bool ActiveOnMgm)> { (12, 200, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowSvcGroupLeading));
+            });
         }
 
         [Test]
@@ -913,7 +920,10 @@ namespace FWO.Test
             FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
-                Assert.That(apiConnection.NetworkGroupMappingCalls, Is.EqualTo(new List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> { (22, 300, true) })));
+            {
+                Assert.That(apiConnection.NetworkGroupMappingCalls, Is.EqualTo(new List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> { (22, 300, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowNwGroupLeading));
+            });
         }
 
         /// <summary>
@@ -1573,6 +1583,10 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [localManagement, globalManagement]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
             if (query == FlowQueries.getFlowSelectableManagements)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<Management>
@@ -1864,6 +1878,26 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [kServiceManagement, kNetworkManagement, kTimeManagement]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                if (query == FlowMutations.setFlowSvcGroupLeading)
+                {
+                    ServiceGroupMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                else if (query == FlowMutations.setFlowNwGroupLeading)
+                {
+                    NetworkGroupMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                else
+                {
+                    TimeObjectMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                return Task.FromResult((QueryResponseType)new object());
+            }
 
             if (query == FlowMutations.upsertFlowSvcGroupMapping)
             {
@@ -2113,6 +2147,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [managementOne, managementTwo]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2296,6 +2339,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2460,6 +2512,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2630,6 +2691,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2809,6 +2879,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [customObjectManagement, management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowSelectableManagements)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<Management> { new() { Id = 10, Name = "Management" } });

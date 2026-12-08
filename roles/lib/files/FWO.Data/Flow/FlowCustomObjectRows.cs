@@ -141,18 +141,5 @@ namespace FWO.Data.Flow
             }
             return rows;
         }
-
-        /// <summary>
-        /// Returns the object that becomes leading in its management when the given leading object loses its mapping:
-        /// the next mapped object of the same management, if any.
-        /// </summary>
-        public static FlowObjectMappingRow? GetSuccessor(FlowCustomObjectRow row, FlowObjectMappingRow removedMapping)
-        {
-            if (!removedMapping.IsLeading)
-            {
-                return null;
-            }
-            return row.Mappings.FirstOrDefault(mapping => mapping.ManagementId == removedMapping.ManagementId && mapping.ObjectId != removedMapping.ObjectId);
-        }
     }
 }

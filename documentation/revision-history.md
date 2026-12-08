@@ -39,7 +39,6 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
-
 - flow integration: new setting "Time object bounds" (`time_object_bounds` in `reqFlowIntegration`) for firewalls that do not support a start time; `start_and_end` (default) keeps the behaviour, `end_only` defines flow time objects by their end date only
   - the start date is neither asked for in the request and approval dialogs nor taken over into the Flow DB; picking a time object takes over only its end date
   - existing time objects with a start date stay valid and selectable; only their end date applies, so the restriction is effective from the implementation on, and the flow creation stores a new end-only time object for it

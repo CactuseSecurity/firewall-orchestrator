@@ -40,6 +40,12 @@
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 
+- flow integration: new setting "Time object bounds" (`time_object_bounds` in `reqFlowIntegration`) for firewalls that do not support a start time; `start_and_end` (default) keeps the behaviour, `end_only` defines flow time objects by their end date only
+  - the start date is neither asked for in the request and approval dialogs nor taken over into the Flow DB; picking a time object takes over only its end date
+  - existing time objects with a start date stay valid and selectable; only their end date applies, so the restriction is effective from the implementation on, and the flow creation stores a new end-only time object for it
+  - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
+  - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
+- importer fix (FortiManager): NAT policies with an Internet Service (ISDB) object as source or destination no longer make the import fail with `rulesWithEmptySrcOrDst`; their NAT rules now contain the Internet Service objects like the access rule does (#5903)
 ## 10.0.1 - 04.12.2026
 
 - workflow fix: the source and destination zones of the task lists were empty for the workflow roles, which may not read the zone matrix; the middleware now resolves them against the designated zone matrix (#5905); requesters do not see these zones

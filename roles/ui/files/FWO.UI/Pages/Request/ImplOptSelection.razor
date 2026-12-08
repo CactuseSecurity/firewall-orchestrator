@@ -1,24 +1,48 @@
+@using FWO.Ui.Services
 @inject UserConfig userConfig
 
 <div class="form-group row">
-    <label for="taskDevId" class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("view")):</label>
-    <div class="col-sm-4">
-        @if(userConfig.ReqOwnerBased)
-        {
-            <Dropdown ElementType="FwoOwner" SelectedElement="selectedOwnerOpt" SelectedElementChanged="OwnerSelectionChanged" ElementToString="@(o => o.Display(""))" Elements="ownerOptions">
+    @if (Views.Count > 1)
+    {
+        <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("view")):</label>
+        <div class="col-sm-2">
+            <Dropdown Id="sel_impl_page_view" ElementType="ImplTaskPageView" SelectedElement="View" SelectedElementChanged="SelectView"
+                ElementToString="@(view => userConfig.GetText(ImplTaskViewOptions.TextKey(view)))" Elements="Views">
+                <ElementTemplate Context="view">
+                    @(userConfig.GetText(ImplTaskViewOptions.TextKey(view)))
+                </ElementTemplate>
+            </Dropdown>
+        </div>
+    }
+    @if (userConfig.ReqOwnerBased)
+    {
+        <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("owner")):</label>
+        <div class="col-sm-2">
+            <Dropdown Id="sel_impl_page_owner" ElementType="FwoOwner" SelectedElement="SelectedOwner" SelectedElementChanged="SelectOwner"
+                ElementToString="@(o => o.Display(""))" Elements="ownerOptions">
                 <ElementTemplate Context="owner">
                     @owner.Display("")
                 </ElementTemplate>
             </Dropdown>
-        }
-        else
-        {
-            <Dropdown ElementType="Device" SelectedElement="selectedDeviceOpt" SelectedElementChanged="DeviceSelectionChanged" ElementToString="@(d => d.Name ?? string.Empty)" Elements="deviceOptions">
-                <ElementTemplate Context="device">
-                    @device.Name
-                </ElementTemplate>
-            </Dropdown>
-        }
+        </div>
+    }
+    <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("gateway")):</label>
+    <div class="col-sm-2">
+        <Dropdown Id="sel_impl_page_gateway" ElementType="Device" SelectedElement="SelectedDevice" SelectedElementChanged="SelectDevice"
+            ElementToString="@(d => d.Name ?? string.Empty)" Elements="deviceOptions">
+            <ElementTemplate Context="device">
+                @device.Name
+            </ElementTemplate>
+        </Dropdown>
+    </div>
+    <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("handler")):</label>
+    <div class="col-sm-2">
+        <Dropdown Id="sel_impl_page_assignment" ElementType="bool" SelectedElement="Filter.AssignedToMe" SelectedElementChanged="SelectAssignment"
+            ElementToString="@(assigned => userConfig.GetText(ImplTaskViewOptions.AssignmentTextKey(assigned)))" Elements="kAssignmentOptions">
+            <ElementTemplate Context="assigned">
+                @(userConfig.GetText(ImplTaskViewOptions.AssignmentTextKey(assigned)))
+            </ElementTemplate>
+        </Dropdown>
     </div>
 </div>
 
@@ -28,25 +52,41 @@
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
-    [CascadingParameter]
-    private Task<AuthenticationState>? authenticationStateTask { get; set; }
-
+    /// <summary>The views offered; the view selection is only shown if there is more than one.</summary>
     [Parameter]
-    public Func<Device, Task> SelectDevice { get; set; } = DefaultInit.DoNothing;
+    public IReadOnlyList<ImplTaskPageView> Views { get; set; } = [];
 
+    /// <summary>The displayed view.</summary>
     [Parameter]
-    public Func<FwoOwner, Task> SelectOwner { get; set; } = DefaultInit.DoNothing;
+    public ImplTaskPageView View { get; set; }
 
+    /// <summary>Changes the displayed view.</summary>
+    [Parameter]
+    public Func<ImplTaskPageView, Task> SelectView { get; set; } = _ => Task.CompletedTask;
+
+    /// <summary>The filters of the page, changed by the selections.</summary>
+    [Parameter]
+    public ImplTaskFilter Filter { get; set; } = new();
+
+    /// <summary>Applies the changed filters.</summary>
+    [Parameter]
+    public Func<Task> FilterChanged { get; set; } = () => Task.CompletedTask;
+
+    /// <summary>The owners of the user, offered in the owner selection if the workflow is owner based.</summary>
     [Parameter]
     public List<FwoOwner> Owners { get; set; } = [];
 
+    /// <summary>The workflow handler providing the gateways.</summary>
     [Parameter]
     public WfHandler WfHandler { get; set; } = new ();
 
+    private static readonly IReadOnlyList<bool> kAssignmentOptions = [false, true];
     private List<Device> deviceOptions = [];
-    private Device selectedDeviceOpt = new ();
     private List<FwoOwner> ownerOptions = [];
-    private FwoOwner selectedOwnerOpt = new ();
+
+    // the options may be empty if they could not be initialized
+    private FwoOwner SelectedOwner => ownerOptions.FirstOrDefault(owner => owner.Id == Filter.Owner) ?? ownerOptions.FirstOrDefault() ?? new();
+    private Device SelectedDevice => deviceOptions.FirstOrDefault(device => device.Id == Filter.Gateway) ?? deviceOptions.FirstOrDefault() ?? new();
 
     protected override void OnInitialized()
     {
@@ -54,12 +94,17 @@
         {
             if(userConfig.ReqOwnerBased)
             {
-                InitOwnerOptions();
+                ownerOptions = new (Owners);
+                ownerOptions.Add(new (){ Id = ImplTaskViewOptions.kAllMyOwners, Name = userConfig.GetText("all_my_owners") });
+                ownerOptions.Sort((FwoOwner a, FwoOwner b) => a?.CompareTo(b) ?? -1);
+                if (ImplTaskViewOptions.OffersWithoutOwner(userConfig))
+                {
+                    // right after all owners, which come first
+                    ownerOptions.Insert(1, new (){ Id = ImplTaskViewOptions.kWithoutOwner, Name = userConfig.GetText("workflow_without_owner") });
+                }
             }
-            else
-            {
-                InitDeviceOptions();
-            }
+            deviceOptions = new (WfHandler.Devices);
+            deviceOptions.Insert(0, new (){ Id = ImplTaskViewOptions.kAllGateways, Name = userConfig.GetText("all_gateways") });
         }
         catch (Exception exception)
         {
@@ -67,45 +112,27 @@
         }
     }
 
-    private void InitOwnerOptions()
+    /// <summary>Filters by the selected owner, or by all owners of the user.</summary>
+    /// <param name="owner">The selected owner option.</param>
+    private async Task SelectOwner(FwoOwner owner)
     {
-        FwoOwner optTicket = new (){ Id = -3, Name = userConfig.GetText("tickets") };
-        FwoOwner assignedToMe = new (){ Id = -2, Name = userConfig.GetText("assigned_to_me") };
-        FwoOwner allMyOwners = new (){ Id = -1, Name = userConfig.GetText("all_my_owners") };
-        ownerOptions = new (Owners);
-        ownerOptions.Add(allMyOwners);
-        ownerOptions.Add(assignedToMe);
-        if(!userConfig.ReqReducedView || userConfig.CanUseAnyRole(Roles.Admin))
-        {
-            ownerOptions.Add(optTicket);
-        }
-        ownerOptions.Sort((FwoOwner a, FwoOwner b) => a?.CompareTo(b) ?? -1);
-        selectedOwnerOpt = allMyOwners;
+        Filter.Owner = owner.Id;
+        await FilterChanged();
     }
 
-    private void InitDeviceOptions()
+    /// <summary>Filters by the selected gateway, or by none for all gateways.</summary>
+    /// <param name="device">The selected gateway option.</param>
+    private async Task SelectDevice(Device device)
     {
-        Device optTicket = new (){ Id = -1, Name = userConfig.GetText("tickets") };
-        Device allGateways = new (){ Id = 0, Name = userConfig.GetText("all_gateways") };
-        deviceOptions = new (WfHandler.Devices);
-        deviceOptions.Add(allGateways);
-        selectedDeviceOpt = allGateways;
-        if(!userConfig.ReqReducedView || userConfig.CanUseAnyRole(Roles.Admin))
-        {
-            deviceOptions.Add(optTicket);
-            selectedDeviceOpt = optTicket;
-        }
+        Filter.Gateway = device.Id;
+        await FilterChanged();
     }
 
-    private async Task OwnerSelectionChanged(FwoOwner owner)
+    /// <summary>Filters by the assignment to the user or to one of the groups of the user, or not by assignment.</summary>
+    /// <param name="assignedToMe">Whether only the tickets and tasks assigned to the user are shown.</param>
+    private async Task SelectAssignment(bool assignedToMe)
     {
-        selectedOwnerOpt = owner;
-        await SelectOwner(selectedOwnerOpt);
-    }
-
-    private async Task DeviceSelectionChanged(Device device)
-    {
-        selectedDeviceOpt = device;
-        await SelectDevice(selectedDeviceOpt);
+        Filter.AssignedToMe = assignedToMe;
+        await FilterChanged();
     }
 }

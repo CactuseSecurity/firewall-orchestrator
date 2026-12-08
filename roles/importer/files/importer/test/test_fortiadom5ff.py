@@ -431,6 +431,46 @@ def test_parse_nat_rules_in_rulebase_keeps_translation_metadata_on_translated_ru
     }
 
 
+def test_parse_nat_rules_in_rulebase_keeps_internet_service_destination_on_original_rule():
+    normalized_config_adom = _empty_normalized_config()
+    normalized_config_adom["network_objects"] = [
+        {"obj_name": "src-net", "obj_uid": "src-net-uid", "obj_ip": "10.0.0.0/24"},
+        {"obj_name": "Microsoft-Office365", "obj_uid": "isdb-uid", "obj_ip": "0.0.0.0/32"},
+    ]
+    native_rulebase = {
+        "data": [
+            {
+                "uuid": "nat-isdb-uid",
+                "name": "nat-to-internet-service",
+                "nat": 1,
+                "status": 1,
+                "srcaddr": ["src-net"],
+                "dstaddr": [],
+                "internet-service": 1,
+                "internet-service-name": ["Microsoft-Office365"],
+                "service": [],
+                "srcintf": [],
+                "dstintf": [],
+            }
+        ]
+    }
+    normalized_nat_rulebase = Rulebase(uid="nat-rulebase-test", name="NAT", mgm_uid="mgm", rules={})
+
+    parse_nat_rules_in_rulebase(
+        normalized_config_adom,
+        _empty_normalized_config(),
+        native_rulebase,
+        normalized_nat_rulebase,
+    )
+
+    original_rule = normalized_nat_rulebase.rules["nat-isdb-uid-original"]
+    assert original_rule.rule_src == "src-net"
+    assert original_rule.rule_dst == "Microsoft-Office365"
+    assert original_rule.rule_dst_refs == "isdb-uid"
+    translated_rule = normalized_nat_rulebase.rules["nat-isdb-uid-translated"]
+    assert translated_rule.rule_dst == "Original"
+
+
 def test_parse_nat_rules_in_rulebase_supports_ipv6_nat_pool_translation():
     normalized_config_adom = {
         "network_objects": [
@@ -727,6 +767,50 @@ class TestAddressBuilders:
         )
         assert addr_list == ["dst-v4"]
         assert addr_ref_list == ["dst-v4-uid"]
+
+    def test_build_nat_addr_list_v4_src_combines_addr_and_internet_service(self):
+        addr_list: list[str] = []
+        addr_ref_list: list[str] = []
+        native_rule = {"srcaddr": ["b-net"], "internet-service-src-name": ["a-isdb"]}
+        normalized_config_adom = _empty_normalized_config()
+        normalized_config_adom["network_objects"] = [
+            {"obj_name": "a-isdb", "obj_uid": "a-uid", "obj_ip": "10.0.0.0/24"},
+            {"obj_name": "b-net", "obj_uid": "b-uid", "obj_ip": "10.0.1.0/24"},
+        ]
+        build_nat_addr_list(
+            native_rule, "src", normalized_config_adom, _empty_normalized_config(), addr_list, addr_ref_list
+        )
+        assert addr_list == ["b-net", "a-isdb"]
+        assert addr_ref_list == ["b-uid", "a-uid"]
+
+    def test_build_nat_addr_list_v4_dst_with_internet_service_only(self):
+        addr_list: list[str] = []
+        addr_ref_list: list[str] = []
+        native_rule: dict[str, Any] = {"dstaddr": [], "internet-service-name": ["isdb-b", "isdb-a"]}
+        normalized_config_global = _empty_normalized_config()
+        normalized_config_global["network_objects"] = [
+            {"obj_name": "isdb-a", "obj_uid": "isdb-a-uid", "obj_ip": "0.0.0.0/32"},
+            {"obj_name": "isdb-b", "obj_uid": "isdb-b-uid", "obj_ip": "0.0.0.0/32"},
+        ]
+        build_nat_addr_list(
+            native_rule, "dst", _empty_normalized_config(), normalized_config_global, addr_list, addr_ref_list
+        )
+        assert addr_list == ["isdb-a", "isdb-b"]
+        assert addr_ref_list == ["isdb-a-uid", "isdb-b-uid"]
+
+    def test_build_nat_addr_list_v6_ignores_ipv4_internet_service(self):
+        addr_list: list[str] = []
+        addr_ref_list: list[str] = []
+        native_rule = {"dstaddr6": ["dst-v6"], "internet-service-name": ["isdb-v4"]}
+        normalized_config_adom = _empty_normalized_config()
+        normalized_config_adom["network_objects"] = [
+            {"obj_name": "dst-v6", "obj_uid": "dst-v6-uid", "obj_ip": "2001:db8::/64"},
+        ]
+        build_nat_addr_list(
+            native_rule, "dst", normalized_config_adom, _empty_normalized_config(), addr_list, addr_ref_list
+        )
+        assert addr_list == ["dst-v6"]
+        assert addr_ref_list == ["dst-v6-uid"]
 
     def test_rule_parse_addresses_rejects_invalid_target(self):
         with pytest.raises(FwoImporterErrorInconsistenciesError):

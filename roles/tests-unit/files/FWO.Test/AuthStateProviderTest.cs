@@ -19,6 +19,7 @@ using GraphQL.Client.Serializer.SystemTextJson;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
+using RestSharp;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http;
 using System.Reflection;
@@ -620,6 +621,314 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task Authenticate_WhenTheMiddlewareAcceptsTheLogin_AppliesAndStoresTheTokenPair()
+        {
+            RsaSecurityKey privateKey = UseNewSigningKey();
+            UiClientAddress clientAddress = new();
+            clientAddress.Set(kClientAddress);
+            MockMiddlewareClient mockMiddlewareClient = new();
+            TokenService tokenService = new(mockMiddlewareClient, new MockProtectedSessionStorage());
+            AuthStateProvider authStateProvider = new(tokenService, new EventMediator(), default!, clientAddress: clientAddress);
+            UserConfig userConfig = new();
+            string accessToken = GenerateJwtToken(privateKey, Roles.Reporter, additionalClaims: BuildJwtClaims());
+            mockMiddlewareClient.AuthenticateUserResponse = LoginResponse(HttpStatusCode.OK, JsonSerializer.Serialize(CreateTokenPair(accessToken, "refresh-token")));
+
+            RestResponse<TokenPair>? response = null;
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                response = await authStateProvider.Authenticate("alice", "secret", new TestApiConnection(), mockMiddlewareClient, userConfig));
+            AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
+            TokenPair? storedTokenPair = await tokenService.GetTokenPair();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response?.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(authenticationState.User.Identity?.IsAuthenticated, Is.True);
+                Assert.That(storedTokenPair?.AccessToken, Is.EqualTo(accessToken));
+                Assert.That(userConfig.User.Dn, Is.EqualTo(TestApiConnection.TestUserDn));
+                Assert.That(log, Does.Contain($"User \"alice\" with DN: \"{TestApiConnection.TestUserDn}\" successfully authenticated from client address {kClientAddress}."));
+            });
+        }
+
+        [Test]
+        public async Task Authenticate_WhenTheMiddlewareRejectsTheLogin_ReturnsItsAnswerWithoutAuthenticating()
+        {
+            MockMiddlewareClient mockMiddlewareClient = new() { AuthenticateUserResponse = LoginResponse(HttpStatusCode.Unauthorized, "wrong credentials") };
+            MockProtectedSessionStorage mockSessionStorage = new();
+            AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, mockSessionStorage), new EventMediator(), default!);
+
+            RestResponse<TokenPair> response = await authStateProvider.Authenticate("alice", "wrong", new TestApiConnection(), mockMiddlewareClient, new UserConfig());
+            AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                Assert.That(mockMiddlewareClient.AuthenticateUserCallCount, Is.EqualTo(1));
+                Assert.That(authenticationState.User.Identity?.IsAuthenticated, Is.False);
+                Assert.That(mockSessionStorage.ContainsKey("token_pair"), Is.False);
+            });
+        }
+
+        [TestCase(null, "no response content")]
+        [TestCase("null", "failed to deserialize token pair")]
+        public void Authenticate_WhenTheAnswerHoldsNoTokenPair_Throws(string? content, string expectedMessage)
+        {
+            MockMiddlewareClient mockMiddlewareClient = new() { AuthenticateUserResponse = LoginResponse(HttpStatusCode.OK, content) };
+            AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, new MockProtectedSessionStorage()), new EventMediator(), default!);
+
+            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+                await authStateProvider.Authenticate("alice", "secret", new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
+
+            Assert.That(exception?.Message, Is.EqualTo(expectedMessage));
+        }
+
+        [TestCase("", "refresh-token", "no access token in response")]
+        [TestCase("access-token", " ", "no refresh token in response")]
+        public void Authenticate_WhenATokenIsMissing_ThrowsWithoutStoringThePair(string accessToken, string refreshToken, string expectedMessage)
+        {
+            MockMiddlewareClient mockMiddlewareClient = new()
+            {
+                AuthenticateUserResponse = LoginResponse(HttpStatusCode.OK, JsonSerializer.Serialize(CreateTokenPair(accessToken, refreshToken)))
+            };
+            MockProtectedSessionStorage mockSessionStorage = new();
+            AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, mockSessionStorage), new EventMediator(), default!);
+
+            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+                await authStateProvider.Authenticate("alice", "secret", new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception?.Message, Is.EqualTo(expectedMessage));
+                Assert.That(mockSessionStorage.ContainsKey("token_pair"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task ApplyTokenPair_WhenJwtSignatureIsNotValid_ShouldNotPersistTokenPair()
+        {
+            UseNewSigningKey();
+            using RSA foreignRsa = RSA.Create(2048);
+            string foreignToken = GenerateJwtToken(new RsaSecurityKey(foreignRsa.ExportParameters(true)), Roles.Reporter, additionalClaims: BuildJwtClaims());
+            MockMiddlewareClient mockMiddlewareClient = new();
+            MockProtectedSessionStorage mockSessionStorage = new();
+            AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, mockSessionStorage), new EventMediator(), default!);
+
+            AuthenticationException? exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await InvokeApplyTokenPair(authStateProvider, CreateTokenPair(foreignToken, "refresh-token"), new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
+            AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception?.Message, Is.EqualTo("not_authorized"));
+                Assert.That(authenticationState.User.Identity?.IsAuthenticated, Is.False);
+                Assert.That(mockSessionStorage.ContainsKey("token_pair"), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A refresh that hands out an access token that is already expired can not restore the session: the tokens are
+        /// dropped and a relogin is announced for the user of the session.
+        /// </summary>
+        [Test]
+        public async Task RestoreAuthenticationState_WhenTheRefreshedAccessTokenIsExpired_RequiresARelogin()
+        {
+            RsaSecurityKey privateKey = UseNewSigningKey();
+            MockMiddlewareClient mockMiddlewareClient = new()
+            {
+                NextRefreshTokenResponse = CreateTokenPair(GenerateJwtToken(privateKey, Roles.Reporter, DateTime.UtcNow.AddMinutes(-10), BuildJwtClaims()), "rotated-refresh-token")
+            };
+            EventMediator eventMediator = new();
+            TokenService tokenService = new(mockMiddlewareClient, new MockProtectedSessionStorage());
+            AuthStateProvider authStateProvider = new(tokenService, eventMediator, default!);
+            await tokenService.SetTokenPair(CreateTokenPair(GenerateJwtToken(privateKey, Roles.Reporter, DateTime.UtcNow.AddMinutes(-10), BuildJwtClaims()), "refresh-token"));
+            SetAuthenticatedUser(authStateProvider, TestApiConnection.TestUserDn);
+            List<string?> publishedUserDns = [];
+            eventMediator.Subscribe<ReloginRequiredEvent>(nameof(ReloginRequiredEvent), published => publishedUserDns.Add(published.EventArgs?.UserDn));
+
+            bool restored = await authStateProvider.RestoreAuthenticationState(new TestApiConnection(), mockMiddlewareClient, new UserConfig());
+            TokenPair? storedTokenPair = await tokenService.GetTokenPair();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(restored, Is.False);
+                Assert.That(mockMiddlewareClient.RefreshTokenCallCount, Is.EqualTo(1));
+                Assert.That(mockMiddlewareClient.RevokeRefreshTokenCallCount, Is.EqualTo(1));
+                Assert.That(publishedUserDns, Is.EqualTo(new List<string?> { TestApiConnection.TestUserDn }));
+                Assert.That(storedTokenPair, Is.Null);
+            });
+        }
+
+        /// <summary>
+        /// A relogin is only announced for a known user: without an authenticated user or without the dn of the user
+        /// there is nobody to address it to.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RestoreAuthenticationState_WhenRefreshFailsWithoutAKnownUser_AnnouncesNoRelogin(bool authenticatedWithoutDn)
+        {
+            RsaSecurityKey privateKey = UseNewSigningKey();
+            MockMiddlewareClient mockMiddlewareClient = new() { ShouldRefreshSucceed = false };
+            EventMediator eventMediator = new();
+            TokenService tokenService = new(mockMiddlewareClient, new MockProtectedSessionStorage());
+            AuthStateProvider authStateProvider = new(tokenService, eventMediator, default!);
+            await tokenService.SetTokenPair(CreateTokenPair(GenerateJwtToken(privateKey, Roles.Reporter, DateTime.UtcNow.AddMinutes(-10), BuildJwtClaims()), "refresh-token"));
+            if (authenticatedWithoutDn)
+            {
+                SetAuthenticatedUser(authStateProvider, "");
+            }
+            int publishCount = 0;
+            eventMediator.Subscribe<ReloginRequiredEvent>(nameof(ReloginRequiredEvent), _ => publishCount++);
+
+            bool restored = await authStateProvider.RestoreAuthenticationState(new TestApiConnection(), mockMiddlewareClient, new UserConfig());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(restored, Is.False);
+                Assert.That(mockMiddlewareClient.RevokeRefreshTokenCallCount, Is.EqualTo(1));
+                Assert.That(publishCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task RestoreAuthenticationState_WhenTheTenantOfTheTokenIsUnknown_LeavesTheTenantEmpty()
+        {
+            RsaSecurityKey privateKey = UseNewSigningKey();
+            MockMiddlewareClient mockMiddlewareClient = new();
+            TokenService tokenService = new(mockMiddlewareClient, new MockProtectedSessionStorage());
+            AuthStateProvider authStateProvider = new(tokenService, new EventMediator(), default!);
+            UserConfig userConfig = new();
+            TestApiConnection apiConnection = new() { NoTenants = true };
+            await tokenService.SetTokenPair(CreateTokenPair(GenerateJwtToken(privateKey, Roles.Reporter, additionalClaims: BuildJwtClaims()), "refresh-token"));
+
+            bool restored = await authStateProvider.RestoreAuthenticationState(apiConnection, mockMiddlewareClient, userConfig);
+            Tenant? tenant = await AuthStateProvider.GetSingleTenant(apiConnection, TestApiConnection.TestTenantId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(restored, Is.True);
+                Assert.That(userConfig.User.Tenant?.Id, Is.Zero);
+                Assert.That(tenant, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task Deauthenticate_NavigatesToTheGivenPageWithReload()
+        {
+            TestNavigationManager navigationManager = new();
+            AuthStateProvider authStateProvider = new(new TokenService(new MockMiddlewareClient(), new MockProtectedSessionStorage()), new EventMediator(), navigationManager);
+            SetAuthenticatedUser(authStateProvider, TestApiConnection.TestUserDn);
+
+            await authStateProvider.Deauthenticate("login");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(navigationManager.Uri, Is.EqualTo("http://localhost/login"));
+                Assert.That(navigationManager.ForcedLoads, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// The middleware has already ended a revoked session, so its tokens are dropped without revoking them again; the
+        /// execution mode is cleared and the browser is sent to the login page.
+        /// </summary>
+        [Test]
+        public async Task EndRevokedSession_DropsTheTokensWithoutRevokingThemAndReloads()
+        {
+            MockMiddlewareClient mockMiddlewareClient = new();
+            MockProtectedSessionStorage mockSessionStorage = new();
+            TokenService tokenService = new(mockMiddlewareClient, mockSessionStorage);
+            ExecutionModeStorage executionModeStorage = new(mockSessionStorage);
+            TestNavigationManager navigationManager = new();
+            AuthStateProvider authStateProvider = new(tokenService, new EventMediator(), navigationManager, executionModeStorage);
+            await tokenService.SetTokenPair(CreateTokenPair("access-token", "refresh-token"));
+            await executionModeStorage.SetExecutionMode(Roles.Admin);
+            SetAuthenticatedUser(authStateProvider, TestApiConnection.TestUserDn);
+
+            string log = await ConsoleOutput.CaptureAsync(authStateProvider.EndRevokedSession);
+            AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(authenticationState.User.Identity?.IsAuthenticated, Is.False);
+                Assert.That(mockSessionStorage.ContainsKey("token_pair"), Is.False);
+                Assert.That(mockSessionStorage.ContainsKey("execution_mode"), Is.False);
+                Assert.That(mockMiddlewareClient.RevokeRefreshTokenCallCount, Is.Zero);
+                Assert.That(navigationManager.Uri, Is.EqualTo("http://localhost/"));
+                Assert.That(navigationManager.ForcedLoads, Is.EqualTo(1));
+                Assert.That(log, Does.Contain($"Ended the revoked session of user with DN: \"{TestApiConnection.TestUserDn}\" from client address {ClientAddressFormat.kUnknown}."));
+            });
+        }
+
+        [Test]
+        public async Task EndRevokedSession_WhenTokenCleanupThrows_StillEndsTheSession()
+        {
+            TestNavigationManager navigationManager = new();
+            TokenService brokenTokenService = (TokenService)RuntimeHelpers.GetUninitializedObject(typeof(TokenService));
+            AuthStateProvider authStateProvider = new(brokenTokenService, new EventMediator(), navigationManager);
+            SetAuthenticatedUser(authStateProvider, TestApiConnection.TestUserDn);
+
+            string log = await ConsoleOutput.CaptureAsync(authStateProvider.EndRevokedSession);
+            AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(authenticationState.User.Identity?.IsAuthenticated, Is.False);
+                Assert.That(navigationManager.ForcedLoads, Is.EqualTo(1));
+                Assert.That(log, Does.Contain("Token cleanup failed while ending a revoked session"));
+            });
+        }
+
+        /// <summary>
+        /// The claim lists are only read from a valid token. The apply flow validates the token before, so this guards
+        /// against reading claims of a token nobody checked.
+        /// </summary>
+        [TestCase("GetClaimList")]
+        [TestCase("GetIntClaimList")]
+        public async Task ClaimLists_AreEmptyForATokenThatIsNotValid(string methodName)
+        {
+            UseNewSigningKey();
+            MethodInfo method = typeof(AuthStateProvider).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(typeof(AuthStateProvider).FullName, methodName);
+            Task task = (Task)(method.Invoke(null, ["not-a-jwt", "x-hasura-allowed-roles"])
+                ?? throw new InvalidOperationException($"{methodName} returned null."));
+
+            await ConsoleOutput.CaptureAsync(async () => await task);
+            object? claims = task.GetType().GetProperty("Result")?.GetValue(task);
+
+            Assert.That(claims as System.Collections.ICollection, Is.Empty);
+        }
+
+        private static RsaSecurityKey UseNewSigningKey()
+        {
+            using RSA rsa = RSA.Create(2048);
+            RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
+            JwtPrivateKeyField.SetValue(null, privateKey);
+            JwtPublicKeyField.SetValue(null, new RsaSecurityKey(rsa.ExportParameters(false)));
+            return privateKey;
+        }
+
+        private static TokenPair CreateTokenPair(string accessToken, string refreshToken)
+        {
+            return new TokenPair
+            {
+                AccessToken = accessToken,
+                RefreshToken = refreshToken,
+                AccessTokenExpires = DateTime.UtcNow.AddMinutes(10),
+                RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
+            };
+        }
+
+        private static RestResponse<TokenPair> LoginResponse(HttpStatusCode statusCode, string? content)
+        {
+            return new RestResponse<TokenPair>(new RestRequest())
+            {
+                StatusCode = statusCode,
+                Content = content,
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = statusCode == HttpStatusCode.OK
+            };
+        }
+
         private static AuthStateProvider CreateProviderForLogin(UiClientAddress? clientAddress)
         {
             MockMiddlewareClient mockMiddlewareClient = new();
@@ -691,6 +1000,9 @@ namespace FWO.Test
             internal string SelectedExecutionMode { get; private set; } = "";
             internal List<(string Query, object? Variables)> UserQueries { get; } = [];
 
+            /// <summary>When set, the tenant of the token is not found.</summary>
+            internal bool NoTenants { get; init; }
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
                 if (typeof(QueryResponseType) == typeof(UiUser[]))
@@ -709,6 +1021,7 @@ namespace FWO.Test
                             Language = "English"
                         }
                     },
+                    var responseType when responseType == typeof(Tenant[]) && NoTenants => Array.Empty<Tenant>(),
                     var responseType when responseType == typeof(Tenant[]) => new[]
                     {
                         new Tenant
@@ -754,13 +1067,18 @@ namespace FWO.Test
                 Initialize("http://localhost/", "http://localhost/");
             }
 
+            /// <summary>Number of navigations that reloaded the page.</summary>
+            internal int ForcedLoads { get; private set; }
+
             protected override void NavigateToCore(string uri, bool forceLoad)
             {
+                ForcedLoads += forceLoad ? 1 : 0;
                 Uri = ToAbsoluteUri(uri).ToString();
             }
 
             protected override void NavigateToCore(string uri, NavigationOptions options)
             {
+                ForcedLoads += options.ForceLoad ? 1 : 0;
                 Uri = ToAbsoluteUri(uri).ToString();
             }
         }

@@ -275,6 +275,24 @@ namespace FWO.Test
             Assert.That(table.QuerySelectorAll(":scope > tbody a[aria-expanded]"), Is.Empty);
         }
 
+        [TestCase(true, "1")]
+        [TestCase(false, "2")]
+        public async Task ABundleCountsAsOneTaskIfDisplayedAsOne(bool displayBundlesAsOne, string expectedCount)
+        {
+            await using BunitContext context = CreateContext();
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            userConfig.ReqConsiderBundling = true;
+            userConfig.ReqDisplayBundledTasksAsOne = displayBundlesAsOne;
+            WfTicket ticket = BuildTicket(1, "first");
+            WfReqTask bundledTask = new() { Id = 11, TaskNumber = 2, StateId = kOpenStateId, TaskType = WfTaskType.access.ToString() };
+            bundledTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, kFlowBundleId);
+            ticket.Tasks.Add(bundledTask);
+
+            IRenderedComponent<ReportedTickets> component = Render(context, [ticket]);
+
+            Assert.That(FirstRowCells(component.Find("table"))[2], Is.EqualTo(expectedCount));
+        }
+
         [Test]
         public async Task TicketsCanBeListedNewestFirst()
         {

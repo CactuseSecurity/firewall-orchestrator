@@ -37,6 +37,18 @@
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
     /// <summary>Performs a configured action on all request tasks of a row (a single task or a bundle displayed as one).</summary>
     [Parameter] public Func<IReadOnlyList<WfReqTask>, WfStateAction, Task> PerformRequestTaskAction { get; set; } = (_, _) => Task.CompletedTask;
+    /// <summary>
+    /// Shows the tasks of the implementation or review phase: all tasks are read-only and implementation tasks are neither
+    /// created nor deleted; the configured actions stay available.
+    /// </summary>
+    [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>
+    /// Whether the list starts with all tasks or with the implementation tasks only, as configured for the phase; the user
+    /// switches between both in the list.
+    /// </summary>
+    [Parameter] public bool StartWithRequestTasks { get; set; } = true;
+    /// <summary>Shows the uids of the implemented rules next to the rule columns (review phase).</summary>
+    [Parameter] public bool ShowImplementedRules { get; set; }
     /// <summary>Buttons for the access tasks (e.g. the element display toggle), shown in the top bar of the access table.</summary>
     [Parameter] public RenderFragment? AccessTaskButtons { get; set; }
 
@@ -61,9 +73,16 @@
         Refresh = () => InvokeAsync(StateHasChanged)
     });
 
-    /// <summary>Loads the rule actions, trackings and protocols displayed for implementation tasks.</summary>
+    /// <summary>
+    /// Starts with all tasks or with the implementation tasks only, as configured for the phase. Loads the rule actions,
+    /// trackings and protocols displayed for implementation tasks.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        if (!StartWithRequestTasks)
+        {
+            mode = PlanningTaskListMode.ImplementationTasks;
+        }
         try
         {
             ruleActions = await apiConnection.SendQueryAsync<List<RuleAction>>(StmQueries.getRuleActions);
@@ -86,7 +105,7 @@
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(table, taskGroups, Context.ObjectVisibility),
             PlanningTaskListRowBuilder.ImplementationColumnsFor(table, taskGroups, CanEditImplementationTask,
                 (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)),
-            ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups));
+            ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups), ShowImplementedRules);
     }
 
     /// <summary>Creates the row builder; editable cells of implementation tasks open the editors of this view.</summary>
@@ -138,9 +157,17 @@
     /// <summary>Returns whether a row offers actions: a configured action, or creating (request task) or deleting (implementation task) an implementation task.</summary>
     private bool HasActions(PlanningTaskListRow row) => row.ImplementationTask is WfImplTask implementationTask
         ? CanEditImplementationTask(implementationTask, row.RequestTask)
-            || WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, row.RequestTask).Count > 0
-        : WorkflowTaskActions.CanChangeRequestTasks(WfHandler, row.TaskGroup)
+            || ImplementationTaskActions(implementationTask, row.RequestTask).Count > 0
+        : CanAddImplementationTask(row.TaskGroup)
             || WorkflowTaskActions.VisibleForRequestTasks(WfHandler, row.TaskGroup).Count > 0;
+
+    /// <summary>Returns the configured actions offered for an implementation task; with read-only content also if its request task left the phase.</summary>
+    private IReadOnlyList<WfStateAction> ImplementationTaskActions(WfImplTask implementationTask, WfReqTask requestTask) =>
+        WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, requestTask, ReadOnlyContent);
+
+    /// <summary>Returns whether the user may add an implementation task to the request tasks of a row; never with read-only content.</summary>
+    private bool CanAddImplementationTask(IReadOnlyList<WfReqTask> taskGroup) =>
+        !ReadOnlyContent && WorkflowTaskActions.CanChangeRequestTasks(WfHandler, taskGroup);
 
     /// <summary>
     /// Request tasks offer their configured actions and the creation of an implementation task, implementation tasks
@@ -151,7 +178,7 @@
         @<text>
             @if (row.ImplementationTask is WfImplTask implementationTask)
             {
-                <ConfiguredTaskActions OfferedActions="WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, row.RequestTask)" ActionVisibility="_ => true"
+                <ConfiguredTaskActions OfferedActions="ImplementationTaskActions(implementationTask, row.RequestTask)" ActionVisibility="_ => true"
                     ActionRequested="action => PerformImplementationTaskAction(row.RequestTask, implementationTask, action)" />
                 @if (CanEditImplementationTask(implementationTask, row.RequestTask))
                 {
@@ -164,7 +191,7 @@
             {
                 <ConfiguredTaskActions OfferedActions="WorkflowTaskActions.VisibleForRequestTasks(WfHandler, row.TaskGroup)" ActionVisibility="_ => true"
                     ActionRequested="action => PerformRequestTaskAction(row.TaskGroup, action)" />
-                @if (WorkflowTaskActions.CanChangeRequestTasks(WfHandler, row.TaskGroup))
+                @if (CanAddImplementationTask(row.TaskGroup))
                 {
                     <button type="button" class="btn btn-sm btn-success planning-task-list-add" @onclick="() => AddImplementationTask(TaskBundleHelper.CreationRequestTask(row.TaskGroup))">
                         @(DisplayService.DisplayButtonWithTooltip(userConfig, "add", Icons.Add, userConfig.GetText("implementation")))
@@ -186,9 +213,9 @@
         }
     }
 
-    /// <summary>Returns whether the user may change an implementation task and its request task.</summary>
+    /// <summary>Returns whether the user may change an implementation task and its request task; never with read-only content.</summary>
     private bool CanEditImplementationTask(WfImplTask implementationTask, WfReqTask requestTask) =>
-        WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
+        !ReadOnlyContent && WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, requestTask);
 
     /// <summary>Saves the implementation task changed in an editor and resets the parent.</summary>
     private async Task SaveImplementationTask()

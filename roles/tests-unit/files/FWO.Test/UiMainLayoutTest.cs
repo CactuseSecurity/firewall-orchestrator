@@ -5,6 +5,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Ai;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator;
 using FWO.Services.EventMediator.Events;
@@ -88,6 +89,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Layout_ShowsTheOpenAiChatPanelAndShiftsTheFooterBesideIt()
+        {
+            await using MainLayoutFixture fixture = new();
+            fixture.UserConfig.AiChatEnabled = true;
+            fixture.UserConfig.AiProvider = AiProvider.OpenAi;
+            Assert.That(fixture.Layout.FindAll(".ai-chat-sidebar"), Is.Empty);
+
+            fixture.ChatSession.Session.Open();
+
+            fixture.Layout.WaitForAssertion(() =>
+            {
+                Assert.That(fixture.Layout.FindAll(".ai-chat-sidebar"), Has.Count.EqualTo(1));
+                Assert.That(fixture.Layout.Find("div.footer").GetAttribute("style"), Does.StartWith("right: "));
+            });
+        }
+
+        [Test]
         public async Task DisplayMessageInUi_Success_ShowsSuccessMessageAndWritesUiLog()
         {
             await using MainLayoutFixture fixture = new();
@@ -150,6 +168,44 @@ namespace FWO.Test
             Assert.That(log.Severity, Is.EqualTo(2));
             Assert.That(log.Cause, Is.EqualTo("Load"));
             Assert.That(log.Description, Is.EqualTo("Could not load: exploded . E0002"));
+        }
+
+        [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessage_AddsSeparatorOnlyOnce()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", true);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error: exploded . E0002"));
+        }
+
+        [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessageAndWithoutDetails_LeavesNoDanglingSeparator()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", false);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error . E0002"));
+        }
+
+        [Test]
+        public void MainLayout_DoesNotReadTheAccessTokenForTheErrorLogRole()
+        {
+            bool injectsTokenService = typeof(MainLayout)
+                .GetProperties(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                .Any(property => property.PropertyType == typeof(TokenService));
+
+            Assert.That(injectsTokenService, Is.False);
         }
 
         [Test]
@@ -452,6 +508,7 @@ namespace FWO.Test
             public MainLayoutTokenRefreshCoordinatorStub TokenRefreshCoordinator { get; } = new();
             public NavigationManager NavigationManager { get; }
             public IRenderedComponent<MainLayout> Layout { get; }
+            public AiChatTestSession ChatSession { get; } = new(ScriptedChatClient.Returning(ScriptedChatClient.Text("answer")));
 
             public MainLayoutFixture(int maxMessages = 3, IEnumerable<string>? roles = null, string initialUri = "http://localhost/",
                 AuthenticationStateProvider? authenticationStateProvider = null)
@@ -482,6 +539,8 @@ namespace FWO.Test
                 context.Services.AddSingleton(new KeyboardInputService());
                 context.Services.AddSingleton((ProtectedSessionStorage)RuntimeHelpers.GetUninitializedObject(typeof(ProtectedSessionStorage)));
                 context.Services.AddSingleton<AuthenticationStateProvider>(authenticationStateProvider ?? new MainLayoutAuthStateProvider(UserConfig.User.Name, UserConfig.User.Dn, userRoles));
+                context.Services.AddSingleton(new DomEventService());
+                context.Services.AddSingleton(ChatSession.Session);
 
                 var authProvider = context.Services.GetRequiredService<AuthenticationStateProvider>();
                 authProvider.GetAuthenticationStateAsync();
@@ -496,6 +555,7 @@ namespace FWO.Test
             public async ValueTask DisposeAsync()
             {
                 await context.DisposeAsync();
+                ChatSession.Dispose();
             }
         }
 

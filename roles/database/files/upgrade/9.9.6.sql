@@ -10,8 +10,5 @@ CREATE TABLE IF NOT EXISTS device_specific_config_snapshot
     CONSTRAINT device_specific_config_snapshot_name_key UNIQUE (name)
 );
 
--- Ticket-local request snapshots are refreshed by their own state action. It is provided once, but not attached to a
--- state: an administrator decides where it runs, before implementation tasks are created when both actions are used.
-INSERT INTO request.action (name, action_type, scope, task_type, phase, event, button_text, external_parameters)
-SELECT 'Refresh request snapshots', 'RefreshRequestSnapshots', 'Ticket', '', '', 'OnSet', '', ''
-WHERE NOT EXISTS (SELECT 1 FROM request.action WHERE action_type = 'RefreshRequestSnapshots');
+-- interval in minutes in which the middleware performs the state actions with event "While set"
+INSERT INTO config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0) ON CONFLICT DO NOTHING;

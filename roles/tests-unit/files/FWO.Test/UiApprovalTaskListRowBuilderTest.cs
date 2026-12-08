@@ -250,6 +250,57 @@ internal class UiApprovalTaskListRowBuilderTest
     }
 
     [Test]
+    public void Build_RuleModifyAndDeleteTasksAreListedReadOnlyWithTheAccessTasks()
+    {
+        WfReqTask accessTask = CreateAccessTask();
+        WfReqTask ruleModify = new()
+        {
+            Id = 9,
+            TaskType = WfTaskType.rule_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-9" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "client-b", IpString = "10.0.0.2" }
+            ]
+        };
+        WfReqTask ruleDelete = new()
+        {
+            Id = 8,
+            TaskType = WfTaskType.rule_delete.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "rule-8" }]
+        };
+        ApprovalTaskListRowBuilder builder = CreateBuilder(accessTask, kTitleAndSource);
+        List<List<WfReqTask>> groups = Groups(ruleModify, ruleDelete, accessTask);
+
+        List<ApprovalTaskListRow> rows = builder.Build(groups, TaskListTable.Access);
+        List<string> withRuleUid = [.. ApprovalTaskListRowBuilder.VisibleColumns(TaskListTable.Access, new AccessTaskFieldVisibilityConfig(),
+            true, null, ApprovalTaskListRowBuilder.ShowsRuleUid(TaskListTable.Access, groups)).Select(column => column.Key)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ApprovalTaskListRowBuilder.TableOf(ruleModify), Is.EqualTo(TaskListTable.Access));
+            Assert.That(ApprovalTaskListRowBuilder.TableOf(ruleDelete), Is.EqualTo(TaskListTable.Access));
+            Assert.That(builder.Build(groups, TaskListTable.Other), Is.Empty);
+            // access tasks come first, the rule tasks follow in id order
+            Assert.That(rows.Select(row => row.Task.Id), Is.EqualTo(new List<long> { 7, 8, 9 }));
+            Assert.That(rows[1].Cell(ApprovalTaskListRowBuilder.kRuleUid).Text, Is.EqualTo("rule-8"));
+            Assert.That(rows[2].Cell(ApprovalTaskListRowBuilder.kRuleUid).Text, Is.EqualTo("rule-9"));
+            Assert.That(rows[2].Cell(ApprovalTaskListRowBuilder.kSource).Text, Does.StartWith("client-b"));
+            // the access task editors do not apply to rule tasks; their common fields stay editable
+            Assert.That(rows[2].Cell(ApprovalTaskListRowBuilder.kSource).CanEdit, Is.False);
+            Assert.That(rows[2].Cell(ApprovalTaskListRowBuilder.kSourceZone).CanEdit, Is.False);
+            Assert.That(rows[2].Cell(ApprovalTaskListRowBuilder.kTitle).CanEdit, Is.True);
+            Assert.That(rows[0].Cell(ApprovalTaskListRowBuilder.kSource).CanEdit, Is.True);
+            Assert.That(rows[0].Cell(ApprovalTaskListRowBuilder.kRuleUid), Is.SameAs(TaskListCell.Empty));
+            // the rule uid follows id and compliance, and only if a rule task is listed
+            Assert.That(withRuleUid.IndexOf(ApprovalTaskListRowBuilder.kRuleUid), Is.EqualTo(2));
+            Assert.That(ApprovalTaskListRowBuilder.ShowsRuleUid(TaskListTable.Access, Groups(accessTask)), Is.False);
+            Assert.That(ApprovalTaskListRowBuilder.ShowsRuleUid(TaskListTable.Other, groups), Is.False);
+            Assert.That(AccessColumnKeys(new AccessTaskFieldVisibilityConfig()), Does.Not.Contain(ApprovalTaskListRowBuilder.kRuleUid));
+        });
+    }
+
+    [Test]
     public void Build_CreatesOneRowPerTaskOfTheTableWithElementValues()
     {
         WfReqTask task = CreateAccessTask();
@@ -670,7 +721,8 @@ internal class UiApprovalTaskListRowBuilderTest
     {
         SimulatedUserConfig userConfig = new();
         WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [task] } };
-        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kNoRuleActions, kNoTrackings, kProtocols, kZones,
+        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kNoRuleActions, kNoTrackings, kProtocols,
+            ApprovalTaskZoneLookupTestData.Resolve(kZones, handler.ActTicket.Tasks),
             ApprovalTaskElementDisplayMode.Resolved);
         ApprovalTaskViewActions actions = new()
         {

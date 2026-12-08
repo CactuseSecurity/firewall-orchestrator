@@ -14,6 +14,7 @@ db_schemata:
   - network_zone
   - compliance
   - firewall
+  - labelling
   - logging
   - modelling
   - public
@@ -38,3 +39,4 @@ database_idempotent_files:
   - fworch-rule-recert.sql
   - fworch-texts.sql
   - fworch-views-changes.sql
+  - fworch-ai.sql

@@ -144,6 +144,18 @@
   become: true
   become_user: postgres
 
+# the upgrade file is run three times within the test transaction (at its run-upgrade markers), which is always rolled back
+- name: test the resolveServiceGroups migration of the 10.0.0 database upgrade
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-upgrade-10.0.0-resolve-service-groups.sql')
+         | replace('-- @run-upgrade-10.0.0', lookup('file', role_path + '/../database/files/upgrade/10.0.0.sql')) }}
+  register: test_upgrade_10_0_0_resolve_service_groups
+  changed_when: false
+  become: true
+  become_user: postgres
+
 # the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
 - name: test the SecureChange template migration of the 9.8.5 database upgrade
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
@@ -169,13 +181,25 @@
   become_user: postgres
 
 # the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
-- name: test the request snapshot action of the 9.9.6 database upgrade
+- name: test the move of time_object to the firewall schema by the 9.9.7 database upgrade
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
   args:
     stdin: >-
-      {{ lookup('file', 'database/test-upgrade-9.9.6-request-snapshot-action.sql')
-         | replace('-- @run-upgrade-9.9.6', lookup('file', role_path + '/../database/files/upgrade/9.9.6.sql')) }}
-  register: test_upgrade_9_9_6_request_snapshot_action
+      {{ lookup('file', 'database/test-upgrade-9.9.7-time-object-schema.sql')
+         | replace('-- @run-upgrade-9.9.7', lookup('file', role_path + '/../database/files/upgrade/9.9.7.sql')) }}
+  register: test_upgrade_9_9_7_time_object_schema
+  changed_when: false
+  become: true
+  become_user: postgres
+
+# the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
+- name: test the request snapshot action of the 10.1.0 database upgrade
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-upgrade-10.1.0-request-snapshot-action.sql')
+         | replace('-- @run-upgrade-10.1.0', lookup('file', role_path + '/../database/files/upgrade/10.1.0.sql')) }}
+  register: test_upgrade_10_1_0_request_snapshot_action
   changed_when: false
   become: true
   become_user: postgres

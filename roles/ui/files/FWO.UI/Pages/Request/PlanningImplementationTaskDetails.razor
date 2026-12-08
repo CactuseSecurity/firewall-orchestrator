@@ -23,6 +23,10 @@
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenManagementEditor(implementationTask) : null)
                             @ReadOnlyValue(userConfig.GetText("device"), DeviceName(implementationTask),
                                 edit: CanEditImplementationTask(implementationTask) ? () => OpenDeviceEditor(implementationTask) : null)
+                            @if (ShowImplementedRules)
+                            {
+                                @ReadOnlyValue(userConfig.GetText("implemented_rule_uids"), ImplementedRuleUids(implementationTask), "col-xl-6 col-lg-6 mb-2")
+                            }
                             @if (ShowsFreeText(implementationTask))
                             {
                                 @ReadOnlyValue(userConfig.GetText("free_text"), implementationTask.FreeText ?? "", "col-xl-6 col-lg-6 mb-2",
@@ -55,6 +59,10 @@
                         </div>
                     }
                     <div class="form-group row">
+                    @if (ShowsOwner(implementationTask))
+                    {
+                        @ReadOnlyValue(userConfig.GetText("owner"), OwnerName())
+                    }
                     @if (IsRuleTask(implementationTask))
                     {
                         @ReadOnlyValue(userConfig.GetText("rule_action"), RuleActionName(implementationTask))
@@ -78,12 +86,13 @@
                             @ImplementationElementValue(userConfig.GetText("services"), implementationTask, ElemFieldType.service)
                         </div>
                     }
-                    else if (implementationTask.TaskType == WfTaskType.group_create.ToString()
-                        || implementationTask.TaskType == WfTaskType.group_modify.ToString())
+                    else if (PlanningImplTaskDisplayLogic.ShowsGroupName(implementationTask))
                     {
+                        @* the name of a deleted group identifies it, so it is not changed *@
                         <div class="form-group row">
                             @ReadOnlyValue(userConfig.GetText("name"), GroupName(implementationTask), "col-xl-6 col-lg-6 mb-2",
-                                CanEditImplementationTask(implementationTask) ? () => OpenNameEditor(implementationTask) : null)
+                                CanEditImplementationTask(implementationTask) && PlanningImplTaskDisplayLogic.HasEditableName(implementationTask)
+                                    ? () => OpenNameEditor(implementationTask) : null)
                         </div>
                         <div class="form-group row">
                             @ImplementationMembersValue(implementationTask)
@@ -136,6 +145,15 @@
     [Parameter] public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
     [Parameter] public bool CreationMode { get; set; }
     [Parameter] public Func<WfImplTask, Task> DeleteImplementationTask { get; set; } = _ => Task.CompletedTask;
+    /// <summary>
+    /// Shows the tasks of the implementation or review phase: read-only and without deletion; the configured actions stay
+    /// available.
+    /// </summary>
+    [Parameter] public bool ReadOnlyContent { get; set; }
+    /// <summary>Shows the uids of the implemented rules of rule implementation tasks (review phase).</summary>
+    [Parameter] public bool ShowImplementedRules { get; set; }
+    /// <summary>How the sources, destinations and services are displayed, as toggled in the planning view.</summary>
+    [Parameter] public ApprovalTaskElementDisplayMode ElementDisplayMode { get; set; } = ApprovalTaskElementDisplayMode.Resolved;
 
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
@@ -149,7 +167,8 @@
     /// The display logic, kept until the parameters or the loaded lists change, so that the values it caches (like the time
     /// precision) are reused for all implementation tasks of a render.
     /// </summary>
-    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols);
+    private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
+        ElementDisplayMode);
 
     /// <summary>
     /// The configured field visibility of access tasks, parsed once for the time restrictions of all implementation tasks.
@@ -402,7 +421,7 @@
     /// <summary>Renders the buttons of the configured actions of an implementation task.</summary>
     /// <param name="implementationTask">The implementation task.</param>
     private RenderFragment ImplementationTaskActionButtons(WfImplTask implementationTask) =>
-        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask),
+        WorkflowTaskActions.Buttons(WorkflowTaskActions.VisibleForImplementationTask(WfHandler, implementationTask, RequestTask, ReadOnlyContent),
             action => PerformImplementationTaskAction(implementationTask, action));
 
     /// <summary>Performs a configured action on an implementation task, then reloads the ticket and resets the parent, also if the action fails.</summary>
@@ -447,10 +466,24 @@
     /// <param name="implementationTask">The implementation task.</param>
     private static bool CanEditFreeText(WfImplTask implementationTask) => PlanningImplTaskDisplayLogic.CanEditFreeText(implementationTask);
 
-    /// <summary>A new implementation task only needs a changeable request task, an existing one must be changeable itself.</summary>
-    private bool CanEditImplementationTask(WfImplTask implementationTask) => CreationMode
-        ? WorkflowTaskActions.CanChangeRequestTasks(WfHandler, [RequestTask])
-        : WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, RequestTask);
+    /// <summary>
+    /// A new implementation task only needs a changeable request task, an existing one must be changeable itself; in the
+    /// implementation and review phase no task may be changed.
+    /// </summary>
+    private bool CanEditImplementationTask(WfImplTask implementationTask)
+    {
+        if (ReadOnlyContent)
+        {
+            return false;
+        }
+        return CreationMode
+            ? WorkflowTaskActions.CanChangeRequestTasks(WfHandler, [RequestTask])
+            : WorkflowTaskActions.CanChangeImplementationTask(WfHandler, implementationTask, RequestTask);
+    }
+
+    /// <summary>Returns the uids of the rules implementing the task.</summary>
+    /// <param name="implementationTask">The implementation task.</param>
+    private static string ImplementedRuleUids(WfImplTask implementationTask) => PlanningImplTaskDisplayLogic.ImplementedRuleUids(implementationTask);
 
     /// <summary>Returns the uid of the rule deleted by a rule delete task.</summary>
     /// <param name="implementationTask">The implementation task.</param>
@@ -468,6 +501,16 @@
     private string OwnerName()
     {
         return RequestTask.Owners.FirstOrDefault()?.Owner.Display() ?? "";
+    }
+
+    /// <summary>
+    /// Returns whether a rule implementation task shows the owner of its request task: if owners are shown for access tasks
+    /// and the request task has one. Interface tasks show their owner with the requesting owner.
+    /// </summary>
+    /// <param name="implementationTask">The implementation task.</param>
+    private bool ShowsOwner(WfImplTask implementationTask)
+    {
+        return IsRuleImplementationTask(implementationTask) && AccessVisibility.ShowOwner && !string.IsNullOrWhiteSpace(OwnerName());
     }
 
     /// <summary>Returns the name of the device of an implementation task.</summary>

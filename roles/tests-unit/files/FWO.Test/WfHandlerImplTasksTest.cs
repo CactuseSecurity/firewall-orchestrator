@@ -330,128 +330,6 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SelectDeviceImplTasks_FiltersByDevice()
-        {
-            WfHandler handler = new();
-            WfImplTask implTask = new() { Id = 3, DeviceId = 7 };
-            WfReqTask reqTask = new() { Id = 11, ImplementationTasks = { implTask } };
-            WfTicket ticket = new() { Id = 5, Tasks = { reqTask } };
-            handler.TicketList.Add(ticket);
-
-            bool keepSelection = handler.SelectDeviceImplTasks(new Device { Id = 7 });
-
-            Assert.That(keepSelection, Is.False);
-            Assert.That(handler.AllVisibleImplTasks, Has.Count.EqualTo(1));
-            Assert.That(handler.AllVisibleImplTasks[0].TicketId, Is.EqualTo(5));
-            Assert.That(handler.AllVisibleImplTasks[0].ReqTaskId, Is.EqualTo(11));
-        }
-
-        [Test]
-        public void SelectDeviceImplTasks_AllDevicesIncludesEveryImplementationTask()
-        {
-            WfHandler handler = new();
-            WfReqTask reqTask = new()
-            {
-                Id = 11,
-                ImplementationTasks =
-                {
-                    new WfImplTask { Id = 3, DeviceId = 7 },
-                    new WfImplTask { Id = 4, DeviceId = 8 }
-                }
-            };
-            handler.TicketList.Add(new WfTicket { Id = 5, Tasks = { reqTask } });
-
-            bool keepSelection = handler.SelectDeviceImplTasks(new Device { Id = 0 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(keepSelection, Is.False);
-                Assert.That(handler.AllVisibleImplTasks.Select(task => task.Id), Is.EqualTo(new long[] { 3, 4 }));
-                Assert.That(handler.AllVisibleImplTasks.All(task => task.TicketId == 5), Is.True);
-                Assert.That(handler.AllVisibleImplTasks.All(task => task.ReqTaskId == 11), Is.True);
-            });
-        }
-
-        [Test]
-        public void SelectDeviceImplTasks_NoSelectionKeepsSelectionAndClearsVisibleTasks()
-        {
-            WfHandler handler = new();
-            handler.AllVisibleImplTasks.Add(new WfImplTask { Id = 99 });
-
-            bool keepSelection = handler.SelectDeviceImplTasks(new Device { Id = -1 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(keepSelection, Is.True);
-                Assert.That(handler.AllVisibleImplTasks, Is.Empty);
-            });
-        }
-
-        [Test]
-        public void SelectOwnerImplTasks_FiltersByOwner()
-        {
-            WfHandler handler = new();
-            WfImplTask implTask = new() { Id = 3 };
-            FwoOwner owner = new() { Id = 9, Name = "Owner" };
-            WfReqTask reqTask = new()
-            {
-                Id = 11,
-                ImplementationTasks = { implTask },
-                Owners = { new FwoOwnerDataHelper { Owner = owner } }
-            };
-            WfTicket ticket = new() { Id = 5, Tasks = { reqTask } };
-            handler.TicketList.Add(ticket);
-
-            bool keepSelection = handler.SelectOwnerImplTasks(owner);
-
-            Assert.That(keepSelection, Is.False);
-            Assert.That(handler.AllVisibleImplTasks, Has.Count.EqualTo(1));
-            Assert.That(handler.AllVisibleImplTasks[0].TicketId, Is.EqualTo(5));
-            Assert.That(handler.AllVisibleImplTasks[0].ReqTaskId, Is.EqualTo(11));
-        }
-
-        [Test]
-        public void SelectOwnerImplTasks_AllOwnersIncludesEveryImplementationTask()
-        {
-            WfHandler handler = new();
-            WfReqTask reqTask = new()
-            {
-                Id = 11,
-                ImplementationTasks =
-                {
-                    new WfImplTask { Id = 3 },
-                    new WfImplTask { Id = 4 }
-                }
-            };
-            handler.TicketList.Add(new WfTicket { Id = 5, Tasks = { reqTask } });
-
-            bool keepSelection = handler.SelectOwnerImplTasks(new FwoOwner { Id = -1 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(keepSelection, Is.False);
-                Assert.That(handler.AllVisibleImplTasks.Select(task => task.Id), Is.EqualTo(new long[] { 3, 4 }));
-                Assert.That(handler.AllVisibleImplTasks.All(task => task.TicketId == 5), Is.True);
-                Assert.That(handler.AllVisibleImplTasks.All(task => task.ReqTaskId == 11), Is.True);
-            });
-        }
-
-        [Test]
-        public void SelectOwnerImplTasks_NoSelectionKeepsSelectionAndClearsVisibleTasks()
-        {
-            WfHandler handler = new();
-            handler.AllVisibleImplTasks.Add(new WfImplTask { Id = 99 });
-
-            bool keepSelection = handler.SelectOwnerImplTasks(new FwoOwner { Id = -3 });
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(keepSelection, Is.True);
-                Assert.That(handler.AllVisibleImplTasks, Is.Empty);
-            });
-        }
-
-        [Test]
         public async Task AutoCreateImplTasks_EnterInReqTask_ResolvesAllMarkerToEveryDevice()
         {
             WfHandler handler = new()
@@ -989,7 +867,7 @@ namespace FWO.Test
         {
             MethodInfo method = typeof(WfHandler).GetMethod("UpdateRequestTasksFromTicket", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingMethodException(typeof(WfHandler).FullName, "UpdateRequestTasksFromTicket");
-            object[] arguments = [true, null!, null!];
+            object[] arguments = [true, null!, null!, null!];
             Task task = (Task)(method.Invoke(handler, arguments) ?? throw new InvalidOperationException("UpdateRequestTasksFromTicket returned null."));
             await task;
         }

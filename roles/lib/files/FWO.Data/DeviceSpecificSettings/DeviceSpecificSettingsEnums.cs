@@ -87,7 +87,13 @@ public enum ProvisioningPositioningAlgorithm
     [EnumMember(Value = "allowCategoryEndOfAppSectionDistinguishCommonServices")]
     AllowCategoryEndOfAppSectionDistinguishCommonServices = 6,
     [EnumMember(Value = "cpLayerGuardEndOfZonePairSection")]
-    CheckPointLayerGuardEndOfZonePairSection = 7
+    CheckPointLayerGuardEndOfZonePairSection = 7,
+    /// <summary>
+    /// Guardicore: one ruleset per app named like its App label by the App label value format (e.g. "app name (app id)"),
+    /// common services in a ruleset of their own with the configured prefix; new rules are appended at the end of their ruleset.
+    /// </summary>
+    [EnumMember(Value = "gcEndOfAppRulesetCommonSvc")]
+    GuardicoreEndOfAppRulesetDistinguishCommonServices = 8
 }
 
 /// <summary>Gateways on which generated rules are installed.</summary>
@@ -108,6 +114,17 @@ public enum ProvisioningRuleImplementationMode
     Manual,
     [EnumMember(Value = "rerouteToExternalTicketSystem")]
     RerouteToExternalTicketSystem
+}
+
+/// <summary>
+/// Implementation mode for new rules (access tasks); undefined follows the implementation mode for rules. An external
+/// ticket system takes over all rules of a management, so it is no value of its own here.
+/// </summary>
+public enum ProvisioningNewRuleImplementationMode
+{
+    Undefined,
+    Automatic,
+    Manual
 }
 
 /// <summary>

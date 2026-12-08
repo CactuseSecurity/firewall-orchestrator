@@ -342,6 +342,20 @@ namespace FWO.Test
             Assert.That(ruleDisplay.DisplayRuleTime(rule), Is.EqualTo(""));
         }
 
+        [TestCase("gw-a", "Gateway A")]
+        [TestCase("gw-a | gw-unknown", "Gateway A | gw-unknown")]
+        [TestCase("gw-unknown", "gw-unknown")]
+        public void RuleViewData_ResolvesInstallOnToDeviceNames(string installOn, string expectedInstallOn)
+        {
+            Rule rule = new() { InstallOn = installOn };
+            List<Device> devices = [new Device { Uid = "gw-a", Name = "Gateway A" }];
+            NatRuleDisplayHtml ruleDisplay = new(new UserConfig());
+
+            RuleViewData viewData = new(rule, ruleDisplay, OutputLocation.report, true, devices);
+
+            Assert.That(viewData.InstallOn, Is.EqualTo(expectedInstallOn));
+        }
+
         [Test]
         public void RuleViewData_SetsRuleTime_FromDisplayRuleTime()
         {

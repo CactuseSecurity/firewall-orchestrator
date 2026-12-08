@@ -220,8 +220,8 @@ that cannot be refilled exactly within such a period is rounded by at most 3 req
 whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners`, `getAvailableInterfacesForApp`,
 `getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
 `getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
-`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
-`Compliance/designatedZoneMatrix/zones`, the device specific settings export, import and snapshot endpoints
+`getImplTaskTargets`, `getAuditProofCriticalChanges`, `Workflow/RequestTaskCompliance`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
+`Compliance/designatedZoneMatrix/zones`, `Compliance/designatedZoneMatrix/resolveAddressZones`, the device specific settings export, import and snapshot endpoints
 (`GET DeviceSpecificSettings`, `DeviceSpecificSettings/Import`, `DeviceSpecificSettings/Snapshots`, `Snapshots/List`,
 `GET DeviceSpecificSettings/Snapshots/{id}`), the workflow configuration list, export and import (`WorkflowConfiguration/List`,
 `WorkflowConfiguration/Export`, `WorkflowConfiguration/Import`) and the user, tenant and LDAP lists `GET User`, `User/Get`, `GET Tenant`,
@@ -256,6 +256,7 @@ are ordered:
 | `modelling/getAvailableInterfacesForApp`, `getAppRolesPerApp`, `getNetworkAreas` | `options.limit`, `options.offset` | name, id |
 | `workflow/getImplTaskTargets` | `options.limit`, `options.offset` | visible targets by name, then id |
 | `workflow/getAuditProofCriticalChanges` | `options.limit`, `options.offset` | newest first |
+| `Workflow/RequestTaskCompliance` | `options.limit`, `options.offset` | task id |
 | `Rule/GetRulesByFilter` | `options.limit`, `options.offset` | rule id |
 | `Rule/GetRuleLastHits` | `options.limit`, `options.offset` | rule metadata id |
 | `owners/get` | root `limit`, `offset` | name, id |
@@ -263,6 +264,7 @@ are ordered:
 | `GET User`, `GET Tenant` | query parameters `limit`, `offset` | id |
 | `GET Group` | query parameters `limit`, `offset` | dn |
 | `GET Compliance/designatedZoneMatrix/zones` | query parameters `limit`, `offset` | zone id |
+| `Compliance/designatedZoneMatrix/resolveAddressZones` | `options.limit`, `options.offset` | address index, zone name, zone id |
 | `DeviceSpecificSettings/Snapshots/List` | `options.limit`, `options.offset` | newest first, then id descending |
 | `WorkflowConfiguration/List` | `options.limit`, `options.offset` | name, id |
 
@@ -277,3 +279,24 @@ and LDAP group lists it uses, at most 1000 pages per list; a list with further p
 error instead of being shown incomplete. The LDAP lists are read completely from the directory for every page and
 cut in the middleware. `getFlowComplianceState` accepts at most 100 entries in each of `source`,
 `destination` and `service`, and at most 100 `policies`.
+
+### AI servers
+
+The MCP server (`roles/ai`, installed with `install_ai_server`) runs on the middleware host as its own service.
+AI clients connect to `https://<middleware host>:8888/mcp`, the Apache endpoint of the middleware, and send the
+access token returned by `POST /api/AuthenticationToken/GetTokenPair` as `Authorization: Bearer <token>`.
+It accepts only tokens of users holding at least one role other than `anonymous` and the
+technical roles (`middleware-server`, `importer`, `dbbackup`, `ai-harness`); other tokens get `403`. It reads the two settings
+above at startup as well, but counts on its own, separately from the middleware: every request of a user
+(identified by the `x-hasura-uuid` claim, otherwise by the user name) counts against at most
+`rate_limit_requests_per_minute` requests within any minute (the window moves on in steps of 10 seconds), and at
+most `rate_limit_concurrent_expensive_requests` requests of one user run at the same time; up to 4 further requests
+wait, the rest are rejected. Refused requests (`401`, `403`) do not count. Request bodies are limited to 1 MiB
+(`413` above), and rejected requests get `429` with `Retry-After: 60`.
+
+The AI harness (`roles/ai`, installed with the MCP server) offers an AI agent on the MCP tools at
+`https://<middleware host>:8888/agui`. It accepts the same tokens as the MCP server and calls the MCP server with the
+token of the request, so the agent has exactly the rights of the calling user. Only to read its AI settings (provider, model,
+API key; set on the AI settings page of the UI) it logs in as the technical user `ai-harness`, whose role may read
+only these config items and the one credential they reference (view `v_ai_provider_credential`). The installer creates
+the user with a random password in `/usr/local/fworch/etc/secrets/ai_harness_pwd`.

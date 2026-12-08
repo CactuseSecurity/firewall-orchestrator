@@ -16,6 +16,8 @@ namespace FWO.Services.Workflow
         private readonly ApiConnection apiConnection;
         private readonly string timeObjectPrecision;
         private readonly string timeObjectOriginSuffixes;
+        private readonly bool timeObjectEndOnly;
+
         private readonly List<FlowCreationRefusal> refusals = [];
 
         /// <summary>
@@ -30,19 +32,25 @@ namespace FWO.Services.Workflow
         /// <param name="apiConnection">The API connection used for persistence.</param>
         /// <param name="timeObjectPrecision">The precision used for generated time-object names.</param>
         /// <param name="timeObjectOriginSuffixes">The serialized origin-to-suffix configuration.</param>
+        /// <param name="timeObjectEndOnly">True when Flow time objects are defined by their end date only.</param>
         public FlowDbCreator(ApiConnection apiConnection, string timeObjectPrecision = FlowIntegrationTimePrecisionOptions.Seconds,
-            string timeObjectOriginSuffixes = "")
+            string timeObjectOriginSuffixes = "", bool timeObjectEndOnly = false)
         {
             this.apiConnection = apiConnection;
             this.timeObjectPrecision = NormalizeTimeObjectPrecision(timeObjectPrecision);
             this.timeObjectOriginSuffixes = timeObjectOriginSuffixes;
+            this.timeObjectEndOnly = timeObjectEndOnly;
         }
 
         public async Task<bool?> CreateFlowInFlowDb(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope,
             FwoOwner? owner, long? ticketId)
         {
             List<FlowCreationPayload> payloads = BuildFlowCreationPayloads(statefulObject, scope, owner, ticketId,
-                timeObjectPrecision, timeObjectOriginSuffixes);
+                timeObjectPrecision, timeObjectOriginSuffixes, timeObjectEndOnly);
+            if (!HasValidEndOnlyTimeBounds(statefulObject, scope))
+            {
+                return false;
+            }
             if (payloads.Count == 0)
             {
                 Log.WriteWarning(LogMessageTitle, $"Flow creation action '{action.Name}' found no request task flow data.");
@@ -56,26 +64,28 @@ namespace FWO.Services.Workflow
 
         public static List<FlowCreationPayload> BuildFlowCreationPayloads(WfStatefulObject statefulObject, WfObjectScopes scope,
             FwoOwner? owner, long? ticketId, string timeObjectPrecision = FlowIntegrationTimePrecisionOptions.Seconds,
-            string timeObjectOriginSuffixes = "")
+            string timeObjectOriginSuffixes = "", bool timeObjectEndOnly = false)
         {
             string normalizedPrecision = NormalizeTimeObjectPrecision(timeObjectPrecision);
             IReadOnlyDictionary<string, string> suffixes = TimeObjectNamingHelper.ParseSuffixes(timeObjectOriginSuffixes);
             return scope switch
             {
-                WfObjectScopes.Ticket when statefulObject is WfTicket ticket => BuildTicketFlowPayloads(ticket, owner, ticketId, normalizedPrecision, suffixes),
-                WfObjectScopes.RequestTask when statefulObject is WfReqTask reqTask => [BuildRequestTaskFlowPayload(reqTask, owner, ticketId, normalizedPrecision, suffixes)],
+                WfObjectScopes.Ticket when statefulObject is WfTicket ticket =>
+                    BuildTicketFlowPayloads(ticket, owner, ticketId, normalizedPrecision, suffixes, timeObjectEndOnly),
+                WfObjectScopes.RequestTask when statefulObject is WfReqTask reqTask =>
+                    [BuildRequestTaskFlowPayload(reqTask, owner, ticketId, normalizedPrecision, suffixes, timeObjectEndOnly)],
                 _ => []
             };
         }
 
         private static List<FlowCreationPayload> BuildTicketFlowPayloads(WfTicket ticket, FwoOwner? owner, long? ticketId,
-            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes)
+            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes, bool timeObjectEndOnly)
         {
             List<FlowCreationPayload> payloads = [];
             foreach (WfReqTask task in ticket.Tasks.Where(IsFlowRelevantTask))
             {
                 SynchronizeReferencedTimeObject(task, ticket.Tasks);
-                payloads.Add(BuildRequestTaskFlowPayload(task, owner, ticketId ?? ticket.Id, timeObjectPrecision, suffixes));
+                payloads.Add(BuildRequestTaskFlowPayload(task, owner, ticketId ?? ticket.Id, timeObjectPrecision, suffixes, timeObjectEndOnly));
             }
             return payloads;
         }
@@ -102,10 +112,69 @@ namespace FWO.Services.Workflow
             accessTimeElement.EndTime = definingTimeElement.EndTime;
         }
 
-        private static FlowCreationPayload BuildRequestTaskFlowPayload(WfReqTask task, FwoOwner? owner, long? ticketId,
-            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes)
+        /// <summary>
+        /// With end-only time objects, refuses every flow-relevant task or time element that has a start but no
+        /// end date: dropping the start would leave no bound at all and create an unrestricted flow.
+        /// </summary>
+        /// <param name="statefulObject">The ticket or request task the flow is created for.</param>
+        /// <param name="scope">The scope of the workflow action.</param>
+        /// <returns>True when no time bound had to be refused.</returns>
+        private bool HasValidEndOnlyTimeBounds(WfStatefulObject statefulObject, WfObjectScopes scope)
         {
-            DateTime? timeStart = NormalizeTimeObjectDate(task.TargetBeginDate, timeObjectPrecision);
+            if (!timeObjectEndOnly)
+            {
+                return true;
+            }
+
+            List<WfReqTask> tasks = scope switch
+            {
+                WfObjectScopes.Ticket when statefulObject is WfTicket ticket => [.. ticket.Tasks.Where(IsFlowRelevantTask)],
+                WfObjectScopes.RequestTask when statefulObject is WfReqTask reqTask => [reqTask],
+                _ => []
+            };
+
+            int refusalsBefore = refusals.Count;
+            foreach (WfReqTask task in tasks)
+            {
+                if (task.TargetBeginDate.HasValue && !task.TargetEndDate.HasValue)
+                {
+                    RefuseTimeBounds(task.Title, $"request task {task.Id} has a start but no end date");
+                }
+                foreach (WfReqElement element in task.Elements.Where(IsStartOnlyTimeElement))
+                {
+                    RefuseTimeBounds(element.Name ?? task.Title, $"time element {element.Id} has a start but no end date");
+                }
+            }
+            return refusals.Count == refusalsBefore;
+        }
+
+        /// <summary>
+        /// Checks whether a request element is a time object with a start date but no end date. With end-only
+        /// time objects the start is dropped, so such an element would leave the flow without any time bound.
+        /// </summary>
+        /// <param name="element">The request element to check.</param>
+        /// <returns>True for a time element that has a start but no end date.</returns>
+        private static bool IsStartOnlyTimeElement(WfReqElement element)
+        {
+            return element.Field == ElemFieldType.time.ToString() && element.StartTime.HasValue && !element.EndTime.HasValue;
+        }
+
+        /// <summary>
+        /// Records a refusal because a time bound has a start but no end date, and logs it as a warning.
+        /// </summary>
+        /// <param name="refusedValue">The task title or time-object name shown to the user.</param>
+        /// <param name="logDetail">The technical detail for the log, e.g. the task or element ID.</param>
+        private void RefuseTimeBounds(string refusedValue, string logDetail)
+        {
+            Log.WriteWarning(LogMessageTitle, $"Refused Flow creation: {logDetail}.");
+            refusals.Add(new FlowCreationRefusal { ReasonTextKey = kTimeObjectEndRequiredTextKey, RefusedValue = refusedValue });
+        }
+
+        private static FlowCreationPayload BuildRequestTaskFlowPayload(WfReqTask task, FwoOwner? owner, long? ticketId,
+            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes, bool timeObjectEndOnly)
+        {
+            DateTime? requestedStart = timeObjectEndOnly ? null : task.TargetBeginDate;
+            DateTime? timeStart = NormalizeTimeObjectDate(requestedStart, timeObjectPrecision);
             DateTime? timeEnd = NormalizeTimeObjectDate(task.TargetEndDate, timeObjectPrecision);
             return new FlowCreationPayload
             {
@@ -123,7 +192,7 @@ namespace FWO.Services.Workflow
                 Sources = BuildFlowObjects(task.Elements, ElemFieldType.source),
                 Destinations = BuildFlowObjects(task.Elements, ElemFieldType.destination),
                 Services = BuildFlowServices(task.Elements),
-                TimeObjects = BuildFlowTimeObjects(task.Elements),
+                TimeObjects = BuildFlowTimeObjects(task.Elements, timeObjectEndOnly),
                 OriginRequestTaskIds = task.Id > 0 ? [task.Id] : []
             };
         }
@@ -185,7 +254,7 @@ namespace FWO.Services.Workflow
             ];
         }
 
-        private static List<FlowTimeSnapshot> BuildFlowTimeObjects(IEnumerable<WfReqElement> elements)
+        private static List<FlowTimeSnapshot> BuildFlowTimeObjects(IEnumerable<WfReqElement> elements, bool timeObjectEndOnly)
         {
             return
             [
@@ -195,7 +264,7 @@ namespace FWO.Services.Workflow
                     {
                         WorkflowElementId = element.Id,
                         FlowTimeObjectId = element.FlowTimeObjectId,
-                        StartTime = element.StartTime,
+                        StartTime = timeObjectEndOnly ? null : element.StartTime,
                         EndTime = element.EndTime,
                         Name = element.Name,
                         RequestAction = element.RequestAction
@@ -614,9 +683,9 @@ namespace FWO.Services.Workflow
             return inserted;
         }
 
-        private static IEnumerable<TimeRef> BuildTimeRefs(FlowTimeObject? timeObject)
+        private static TimeRef[] BuildTimeRefs(FlowTimeObject? timeObject)
         {
-            return timeObject == null ? Array.Empty<TimeRef>() : new[] { new TimeRef { TimeObjId = timeObject.Id } };
+            return timeObject == null ? [] : [new TimeRef { TimeObjId = timeObject.Id }];
         }
 
         private async Task UpdateNetworkElementFlowIds(List<FlowObjectSnapshot> snapshots, List<FlowNetworkReference> references, long? parentGroupId = null)

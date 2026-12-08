@@ -41,7 +41,8 @@
     {
         rows = new ApprovalTaskListRowBuilder(Context, userConfig, States) { ComplianceResults = Compliance?.Results }.Build(TaskGroups, Table);
         List<TaskListColumn> visibleColumns = ApprovalTaskListRowBuilder.VisibleColumns(Table, Context.Visibility, Compliance?.IsConfigured == true,
-            ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility));
+            ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility),
+            ApprovalTaskListRowBuilder.ShowsRuleUid(Table, TaskGroups));
         string signature = $"{string.Join("|", visibleColumns.Select(column => column.Key))}|{ShowActionsColumn}";
         if (signature != columnSignature)
         {
@@ -104,11 +105,12 @@
 
     /// <summary>Returns the compliance status text of a row for search and sorting; empty without a compliance result.</summary>
     /// <param name="row">The row.</param>
-    private string ComplianceText(ApprovalTaskListRow row) => row.Compliance?.StatusText(userConfig) ?? "";
+    private string ComplianceText(ApprovalTaskListRow row) => row.Compliance?.StatusText(userConfig)
+        ?? (Compliance?.CheckFailed == true ? userConfig.GetText("approval_compliance_check_failed") : "");
 
     /// <summary>Colors the whole cell green (compliant) or red (not compliant, showing the reasons on hover and click).</summary>
     private RenderFragment ComplianceCell(ApprovalTaskListRow row) =>
-        @<ApprovalComplianceButton Compliance="row.Compliance" Loading="@(Compliance?.IsLoading == true)" ShowNotChecked="true"
+        @<ApprovalComplianceButton Compliance="row.Compliance" Loading="@(Compliance?.IsLoading == true)" Failed="@(Compliance?.CheckFailed == true)" ShowNotChecked="true"
                                    Class="approval-task-list-compliance" ShowReasons="ShowComplianceReasons" />;
 
     /// <summary>The actions column is shown for task-by-task promotion or if a row offers a configured task action.</summary>

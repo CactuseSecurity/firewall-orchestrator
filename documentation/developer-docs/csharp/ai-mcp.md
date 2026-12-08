@@ -237,4 +237,6 @@ server with a key pair of its own, and creates tokens like the middleware does:
 The integration test `roles/tests-integration/tasks/test-ai-mcp.yml` checks the installed service: its loopback
 listener, the hidden JWT signing key, that it refuses requests without a token (401, directly and through Apache) and
 of a user without an FWO role (403), that the admin gets all tools, directly and through Apache, and that
-`get_help_page` returns a help page with its texts read from the API.
+`get_help_page` returns a help page with its texts read from the API for a user whose only role is `reporter`. The test
+gives a test user that role for this check only and takes it back afterwards, because the admin role bypasses the
+Hasura permissions the help tools depend on.

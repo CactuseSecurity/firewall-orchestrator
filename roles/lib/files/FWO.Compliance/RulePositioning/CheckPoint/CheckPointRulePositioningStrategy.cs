@@ -14,6 +14,9 @@ using RulebaseGraphReadResult = FWO.Data.RulePositioning.PositioningResult<
 using CreationRuleNetworkResolutionResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Data.RulePositioning.CreationRuleNetworkInput,
     FWO.Compliance.RulePositioning.CreationRuleNetworkResolutionFailureCategory>;
+using CreationRuleServiceResolutionResult = FWO.Data.RulePositioning.PositioningResult<
+    System.Collections.Generic.IReadOnlyList<FWO.Data.NetworkService>,
+    FWO.Compliance.RulePositioning.CreationRuleServiceResolutionFailureCategory>;
 using CreationRuleZoneResolutionResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Compliance.RulePositioning.CreationRuleZoneInput,
     FWO.Compliance.RulePositioning.CreationRuleZoneResolutionFailureCategory>;
@@ -32,6 +35,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
 {
     private readonly IRulebaseGraphSnapshotReader graphReader;
     private readonly ICreationRuleNetworkInputResolver networkResolver;
+    private readonly ICreationRuleServiceResolver serviceResolver;
     private readonly ICheckPointLayerGuardSnapshotReader guardReader;
     private readonly IDesignatedZoneMatrixReader zoneMatrixReader;
     private readonly ICreationRuleZoneResolver zoneResolver;
@@ -43,6 +47,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
     public CheckPointRulePositioningStrategy(
         IRulebaseGraphSnapshotReader graphReader,
         ICreationRuleNetworkInputResolver networkResolver,
+        ICreationRuleServiceResolver serviceResolver,
         ICheckPointLayerGuardSnapshotReader guardReader,
         IDesignatedZoneMatrixReader zoneMatrixReader,
         ICreationRuleZoneResolver zoneResolver,
@@ -50,6 +55,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
     {
         this.graphReader = graphReader ?? throw new ArgumentNullException(nameof(graphReader));
         this.networkResolver = networkResolver ?? throw new ArgumentNullException(nameof(networkResolver));
+        this.serviceResolver = serviceResolver ?? throw new ArgumentNullException(nameof(serviceResolver));
         this.guardReader = guardReader ?? throw new ArgumentNullException(nameof(guardReader));
         this.zoneMatrixReader = zoneMatrixReader ?? throw new ArgumentNullException(nameof(zoneMatrixReader));
         this.zoneResolver = zoneResolver ?? throw new ArgumentNullException(nameof(zoneResolver));
@@ -144,6 +150,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
 
         CheckPointLayerGuardZonePairPositioningInput positioningInput = new(
             inputs.NetworkInput,
+            inputs.RequestedServices,
             inputs.GuardSnapshot);
         CheckPointRecipeSelectionResult selectionResult = recipeCatalog.SelectRecipe(
             algorithm,
@@ -208,6 +215,16 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        CreationRuleServiceResolutionResult serviceResult = await serviceResolver.ResolveAsync(
+            context.ParentRequestTask,
+            context.TicketRequestTasks!,
+            cancellationToken);
+        if (!serviceResult.TryGetValue(out IReadOnlyList<NetworkService>? requestedServices))
+        {
+            return InputPreparationResult.Failed(MapServiceFailure(serviceResult));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         CheckPointLayerGuardReadResult guardResult = await guardReader.ReadAsync(
             graphValue.Snapshot,
             graphValue.ImportId,
@@ -245,6 +262,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         return InputPreparationResult.Succeeded(new PreparedInputs(
             graphValue.Snapshot,
             networkInput,
+            requestedServices,
             guardSnapshot,
             zoneInput));
     }
@@ -253,6 +271,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
     private sealed record PreparedInputs(
         RulebaseGraphSnapshot Snapshot,
         CreationRuleNetworkInput NetworkInput,
+        IReadOnlyList<NetworkService> RequestedServices,
         CheckPointLayerGuardSnapshot GuardSnapshot,
         CreationRuleZoneInput? ZoneInput);
 
@@ -281,6 +300,26 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         };
         return CheckPointRulePositioningFailureMapper.KnownFailure(
             "creation-rule networks",
+            category,
+            failureCategory,
+            failureCategory.GetDiagnostic());
+    }
+
+    /// <summary>Maps effective-service failures to the public positioning contract.</summary>
+    private static RulePositioningFailure MapServiceFailure(CreationRuleServiceResolutionResult result)
+    {
+        CreationRuleServiceResolutionFailureCategory failureCategory = result.FailureCategory!.Value;
+        RulePositioningFailureCategory category = failureCategory switch
+        {
+            CreationRuleServiceResolutionFailureCategory.UnsupportedTask =>
+                RulePositioningFailureCategory.UnsupportedTask,
+            CreationRuleServiceResolutionFailureCategory.GroupQueryFailed or
+                CreationRuleServiceResolutionFailureCategory.UnexpectedFailure =>
+                RulePositioningFailureCategory.CalculationFailed,
+            _ => RulePositioningFailureCategory.InvalidInput
+        };
+        return CheckPointRulePositioningFailureMapper.KnownFailure(
+            "creation-rule services",
             category,
             failureCategory,
             failureCategory.GetDiagnostic());

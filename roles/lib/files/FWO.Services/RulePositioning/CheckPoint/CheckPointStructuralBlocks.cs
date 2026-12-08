@@ -237,6 +237,11 @@ public sealed class CheckPointLayerGuardScopeBlock : IPositioningBlock<CheckPoin
         foreach (GuardCandidate candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!PositioningServiceSemantics.GuardCovers(
+                    positioningInput.RequestedServices, candidate.Guard.Services))
+            {
+                continue;
+            }
             CheckPointGuardContainmentResult source = CheckPointGuardContainmentEvaluator.Evaluate(
                 candidate.Guard.Source, positioningInput.NetworkInput.SourceRanges, cancellationToken);
             CheckPointGuardContainmentResult destination = CheckPointGuardContainmentEvaluator.Evaluate(

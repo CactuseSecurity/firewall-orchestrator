@@ -4,6 +4,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
+using FWO.Services.RulePositioning;
 using NetTools;
 using Newtonsoft.Json;
 using CheckPointLayerGuardReadResult = FWO.Data.RulePositioning.PositioningResult<
@@ -59,9 +60,12 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
             return Failure(CheckPointLayerGuardReadFailureCategory.QueryFailed);
         }
 
-        if (!TryMapGuards(rules, candidates, graph.ManagementId, importId, out List<CheckPointLayerGuard> guards))
+        if (!TryMapGuards(
+                rules, candidates, graph.ManagementId, importId,
+                out List<CheckPointLayerGuard> guards,
+                out CheckPointLayerGuardReadFailureCategory failureCategory))
         {
-            return Failure(CheckPointLayerGuardReadFailureCategory.InvalidGuardData);
+            return Failure(failureCategory);
         }
         return Success(graph, importId, guards);
     }
@@ -128,17 +132,25 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
         IReadOnlyCollection<GuardCandidate> candidates,
         int managementId,
         long importId,
-        out List<CheckPointLayerGuard> guards)
+        out List<CheckPointLayerGuard> guards,
+        out CheckPointLayerGuardReadFailureCategory failureCategory)
     {
         guards = [];
+        failureCategory = CheckPointLayerGuardReadFailureCategory.InvalidGuardData;
         if (!HasValidGuardRules(rules, candidates.Count))
         {
             return false;
         }
         foreach (GuardCandidate candidate in candidates)
         {
-            if (!TryMapGuard(rules!, candidate, managementId, importId, out CheckPointLayerGuard? guard))
+            if (!TryMapGuard(
+                    rules!, candidate, managementId, importId,
+                    out CheckPointLayerGuard? guard, out bool serviceResolutionFailed))
             {
+                if (serviceResolutionFailed)
+                {
+                    failureCategory = CheckPointLayerGuardReadFailureCategory.ServiceResolutionFailed;
+                }
                 return false;
             }
             guards.Add(guard!);
@@ -157,9 +169,11 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
         GuardCandidate candidate,
         int managementId,
         long importId,
-        out CheckPointLayerGuard? guard)
+        out CheckPointLayerGuard? guard,
+        out bool serviceResolutionFailed)
     {
         guard = null;
+        serviceResolutionFailed = false;
         RuleWire? rule = rules.SingleOrDefault(item => item.Id == candidate.SourceRuleId);
         if (rule == null || rule.ManagementId != managementId ||
             rule.RulebaseId != candidate.SourceRulebaseId ||
@@ -177,12 +191,210 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
         {
             return false;
         }
+        if (!TryMapServices(rule.Services, candidate.SourceRuleId, importId,
+                out List<NetworkService> services))
+        {
+            serviceResolutionFailed = true;
+            return false;
+        }
         guard = new CheckPointLayerGuard(
             candidate.SourceRuleId,
             candidate.SourceRulebaseId,
             candidate.TargetLayerId,
             source!,
-            destination!);
+            destination!,
+            services);
+        return true;
+    }
+
+    /// <summary>Maps all active service associations into validated semantic leaves.</summary>
+    private static bool TryMapServices(
+        List<ServiceAssociationWire>? associations,
+        long expectedRuleId,
+        long importId,
+        out List<NetworkService> services)
+    {
+        services = [];
+        if (associations == null || associations.Count == 0 ||
+            associations.Any(association => association == null) ||
+            associations.GroupBy(association => association.ServiceId).Any(group => group.Count() != 1))
+        {
+            return false;
+        }
+        foreach (ServiceAssociationWire association in associations)
+        {
+            if (association.RuleId != expectedRuleId || association.ServiceId is not > 0 ||
+                association.Negated != false ||
+                !IsHistorical(association.Created, association.Removed, importId) ||
+                association.Service?.Id != association.ServiceId ||
+                !TryMapService(association.Service, importId, services))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Maps one direct service or the flattened leaf services of one group.</summary>
+    private static bool TryMapService(
+        ServiceWire? service,
+        long importId,
+        List<NetworkService> services)
+    {
+        if (!IsValidServiceIdentity(service, importId))
+        {
+            return false;
+        }
+        if (string.Equals(service!.Type?.Name, kGroupObjectType, StringComparison.OrdinalIgnoreCase))
+        {
+            return TryMapServiceGroup(service, importId, services);
+        }
+        if (!TryCreateService(service, out NetworkService? leaf))
+        {
+            return false;
+        }
+        services.Add(leaf!);
+        return true;
+    }
+
+    /// <summary>Maps flattened group rows after proving they form the complete imported member closure.</summary>
+    private static bool TryMapServiceGroup(
+        ServiceWire group,
+        long importId,
+        List<NetworkService> services)
+    {
+        if (group.Flats == null || group.Flats.Any(flat => flat == null) ||
+            group.Flats.GroupBy(flat => flat.MemberId)
+            .Any(members => members.Count() != 1))
+        {
+            return false;
+        }
+        foreach (ServiceFlatWire flat in group.Flats!)
+        {
+            if (!IsValidServiceFlat(flat, group.Id!.Value, importId))
+            {
+                return false;
+            }
+        }
+        if (!HasCompleteServiceGroupClosure(group))
+        {
+            return false;
+        }
+        foreach (ServiceFlatWire flat in group.Flats)
+        {
+            if (flat.MemberId == group.Id || string.Equals(
+                    flat.Service!.Type?.Name, kGroupObjectType, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!TryCreateService(flat.Service, out NetworkService? leaf))
+            {
+                return false;
+            }
+            services.Add(leaf!);
+        }
+        return true;
+    }
+
+    /// <summary>Checks raw direct member references against the complete flattened transitive closure.</summary>
+    private static bool HasCompleteServiceGroupClosure(ServiceWire group)
+    {
+        if (string.IsNullOrWhiteSpace(group.Uid) ||
+            group.Flats!.Count(flat => flat.MemberId == group.Id) != 1)
+        {
+            return false;
+        }
+        Dictionary<string, ServiceWire> servicesByUid = new(StringComparer.Ordinal);
+        foreach (ServiceFlatWire flat in group.Flats!)
+        {
+            ServiceWire service = flat.Service!;
+            if (string.IsNullOrWhiteSpace(service.Uid) || !servicesByUid.TryAdd(service.Uid.Trim(), service))
+            {
+                return false;
+            }
+        }
+        string groupUid = group.Uid.Trim();
+        if (!servicesByUid.TryGetValue(groupUid, out ServiceWire? self) || self.Id != group.Id ||
+            !EquivalentMemberReferences(group.MemberRefs, self.MemberRefs))
+        {
+            return false;
+        }
+        servicesByUid[groupUid] = group;
+        HashSet<string> reachable = new(StringComparer.Ordinal);
+        return TryCollectServiceClosure(groupUid, servicesByUid, reachable, []) &&
+            reachable.Count == servicesByUid.Count;
+    }
+
+    private static bool TryCollectServiceClosure(
+        string uid,
+        IReadOnlyDictionary<string, ServiceWire> servicesByUid,
+        HashSet<string> reachable,
+        HashSet<string> path)
+    {
+        if (!servicesByUid.TryGetValue(uid, out ServiceWire? service) || !path.Add(uid))
+        {
+            return false;
+        }
+        if (!reachable.Add(uid))
+        {
+            path.Remove(uid);
+            return true;
+        }
+        if (string.Equals(service.Type?.Name, kGroupObjectType, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryParseMemberReferences(service.MemberRefs, out List<string> members) ||
+                members.Any(member => !TryCollectServiceClosure(member, servicesByUid, reachable, path)))
+            {
+                return false;
+            }
+        }
+        path.Remove(uid);
+        return true;
+    }
+
+    private static bool EquivalentMemberReferences(string? left, string? right) =>
+        TryParseMemberReferences(left, out List<string> leftMembers) &&
+        TryParseMemberReferences(right, out List<string> rightMembers) &&
+        leftMembers.SequenceEqual(rightMembers, StringComparer.Ordinal);
+
+    private static bool TryParseMemberReferences(string? value, out List<string> members)
+    {
+        members = [];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+        members = [.. value.Split('|').Select(member => member.Trim())];
+        return members.All(member => member.Length > 0);
+    }
+
+    /// <summary>Checks one flattened service row against its parent and fixed import.</summary>
+    private static bool IsValidServiceFlat(ServiceFlatWire flat, long groupId, long importId) =>
+        flat.GroupId == groupId && flat.MemberId is > 0 && flat.Negated == false &&
+        IsHistorical(flat.Created, flat.Removed, importId) &&
+        flat.Service?.Id == flat.MemberId && IsValidServiceIdentity(flat.Service, importId);
+
+    /// <summary>Checks imported service identity and fixed-import visibility.</summary>
+    private static bool IsValidServiceIdentity(ServiceWire? service, long importId) =>
+        service?.Id is > 0 && IsHistorical(service.Created, service.Removed, importId);
+
+    /// <summary>Creates one semantic leaf and validates its protocol and normalized port range.</summary>
+    private static bool TryCreateService(ServiceWire service, out NetworkService? result)
+    {
+        result = new NetworkService
+        {
+            Id = service.Id!.Value,
+            Uid = service.Uid ?? string.Empty,
+            Name = service.Name ?? string.Empty,
+            ProtoId = service.ProtocolId,
+            DestinationPort = service.Port,
+            DestinationPortEnd = service.PortEnd
+        };
+        if (!PositioningServiceSemantics.IsValid(result))
+        {
+            result = null;
+            return false;
+        }
         return true;
     }
 
@@ -393,8 +605,47 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
         [JsonProperty("removed")] public long? Removed { get; set; }
         [JsonProperty("rule_src_neg")] public bool? SourceNegated { get; set; }
         [JsonProperty("rule_dst_neg")] public bool? DestinationNegated { get; set; }
+        [JsonProperty("rule_services")] public List<ServiceAssociationWire>? Services { get; set; }
         [JsonProperty("rule_froms")] public List<AssociationWire>? Froms { get; set; }
         [JsonProperty("rule_tos")] public List<AssociationWire>? Tos { get; set; }
+    }
+
+    /// <summary>GraphQL shape for one rule-to-service association.</summary>
+    private sealed class ServiceAssociationWire
+    {
+        [JsonProperty("rule_id")] public long? RuleId { get; set; }
+        [JsonProperty("svc_id")] public long? ServiceId { get; set; }
+        [JsonProperty("negated")] public bool? Negated { get; set; }
+        [JsonProperty("rs_create")] public long? Created { get; set; }
+        [JsonProperty("removed")] public long? Removed { get; set; }
+        [JsonProperty("service")] public ServiceWire? Service { get; set; }
+    }
+
+    /// <summary>GraphQL shape for an imported service or service group.</summary>
+    private sealed class ServiceWire
+    {
+        [JsonProperty("svc_id")] public long? Id { get; set; }
+        [JsonProperty("svc_uid")] public string? Uid { get; set; }
+        [JsonProperty("svc_name")] public string? Name { get; set; }
+        [JsonProperty("svc_port")] public int? Port { get; set; }
+        [JsonProperty("svc_port_end")] public int? PortEnd { get; set; }
+        [JsonProperty("ip_proto_id")] public int? ProtocolId { get; set; }
+        [JsonProperty("svc_member_refs")] public string? MemberRefs { get; set; }
+        [JsonProperty("svc_create")] public long? Created { get; set; }
+        [JsonProperty("removed")] public long? Removed { get; set; }
+        [JsonProperty("service_type")] public ObjectTypeWire? Type { get; set; }
+        [JsonProperty("svcgrp_flats")] public List<ServiceFlatWire>? Flats { get; set; }
+    }
+
+    /// <summary>GraphQL shape for one flattened service-group member.</summary>
+    private sealed class ServiceFlatWire
+    {
+        [JsonProperty("svcgrp_flat_id")] public long? GroupId { get; set; }
+        [JsonProperty("svcgrp_flat_member_id")] public long? MemberId { get; set; }
+        [JsonProperty("negated")] public bool? Negated { get; set; }
+        [JsonProperty("import_created")] public long? Created { get; set; }
+        [JsonProperty("removed")] public long? Removed { get; set; }
+        [JsonProperty("object")] public ServiceWire? Service { get; set; }
     }
 
     /// <summary>GraphQL shape for one rule-to-object association.</summary>

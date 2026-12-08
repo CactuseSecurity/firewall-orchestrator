@@ -1226,18 +1226,18 @@ namespace FWO.Test
             Objects = []
         };
 
-        private readonly List<FlowNamingCandidate> networkObjectNamingCandidates = new()
-        {
+        private readonly List<FlowNamingCandidate> networkObjectNamingCandidates =
+        [
             new FlowNamingCandidate
             {
                 Id = 100,
                 Name = null,
-                Mappings = new List<FlowNamingMapping>
-                {
+                Mappings =
+                [
                     new() { ManagementId = 20, Name = "Global Object Name", FlowActive = true }
-                }
+                ]
             }
-        };
+        ];
 
         private readonly Management localManagement = new()
         {

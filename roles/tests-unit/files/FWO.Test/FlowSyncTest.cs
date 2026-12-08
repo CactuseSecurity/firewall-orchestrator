@@ -1352,12 +1352,12 @@ namespace FWO.Test
             {
                 Id = 101,
                 Name = null,
-                Mappings = new List<FlowNamingMapping>
-                {
+                Mappings =
+                [
                     new FlowNamingMapping { ManagementId = 1, Name = "first-name", FlowActive = true },
                     new FlowNamingMapping { ManagementId = 2, Name = "inactive-second-name", FlowActive = false },
                     new FlowNamingMapping { ManagementId = 2, Name = "second-name", FlowActive = true }
-                }
+                ]
             });
             apiConn.NetworkGroupNamingCandidates.Add(CreateNamingCandidate(151, "network-group"));
             apiConn.ServiceNamingCandidates.Add(CreateNamingCandidate(201, "service-object"));
@@ -1528,10 +1528,10 @@ namespace FWO.Test
             {
                 Id = id,
                 Name = null,
-                Mappings = new List<FlowNamingMapping>
-                {
+                Mappings =
+                [
                     new() { ManagementId = 1, Name = name, FlowActive = true }
-                }
+                ]
             };
         }
 

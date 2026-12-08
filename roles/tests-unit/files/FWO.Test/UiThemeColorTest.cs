@@ -25,6 +25,7 @@ namespace FWO.Test
         [TestCase("054b8c")]
         [TestCase("#054b8c0")]
         [TestCase("#fff;}body{")]
+        [TestCase("#054b8c\n")]
         public void IsValidHexRejectsEverythingElse(string? value)
         {
             Assert.That(UiThemeColor.IsValidHex(value), Is.False);

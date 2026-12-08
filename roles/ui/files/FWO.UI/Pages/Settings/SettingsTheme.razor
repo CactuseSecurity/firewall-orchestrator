@@ -52,7 +52,7 @@
     <span>
         <button id="ui_theme_reset" type="button" class="btn btn-sm btn-secondary" disabled="@(!draft.DiffersFromPreset() && invalidInput.Count == 0)"
                 @onclick="ResetToPreset">
-            @userConfig.GetText("ui_theme_reset")
+            @(DisplayService.DisplayButton(userConfig, "ui_theme_reset", Icons.Undo))
         </button>
     </span>
 </div>

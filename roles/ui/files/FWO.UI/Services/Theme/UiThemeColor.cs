@@ -101,7 +101,7 @@ namespace FWO.Ui.Services.Theme
             return (int)Math.Round(channelA * shareOfA + channelB * (1 - shareOfA), MidpointRounding.AwayFromZero);
         }
 
-        [GeneratedRegex("^#[0-9a-fA-F]{6}$", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        [GeneratedRegex(@"\A#[0-9a-fA-F]{6}\z", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex HexRegex();
     }
 }

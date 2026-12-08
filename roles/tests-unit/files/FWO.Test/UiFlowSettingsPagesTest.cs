@@ -209,9 +209,10 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task FlowServiceObjectsPage_CustomObjectList_RemoveMappingAfterConfirmationRequestsFlowSync()
+        public async Task FlowServiceObjectsPage_CustomObjectList_RemoveMappingAfterConfirmationRequestsFlowSyncOfAllAffectedManagements()
         {
             await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection, CreateCustomFlowSvcObject123());
+            apiConnection.DependentManagementIds = [30, 10];
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
             component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("Management: Mapped Service")));
@@ -226,6 +227,7 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.RemovedMappingServiceIds, Is.EqualTo(new List<long> { 13 }));
                 Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSync }));
+                Assert.That(apiConnection.RequestedSyncManagementIds, Is.EquivalentTo([10, 30]));
             });
         }
 
@@ -2003,6 +2005,8 @@ namespace FWO.Test
         public FlowSvcObjectInsert? InsertedServiceObject { get; private set; }
         public List<(long ServiceId, long FlowSvcobjId, bool ActiveOnMgm)> MappingCalls { get; } = [];
         public List<long> RemovedMappingServiceIds { get; } = [];
+        public List<int> DependentManagementIds { get; set; } = [];
+        public List<int> RequestedSyncManagementIds { get; } = [];
         public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
         public List<FlowSyncRequest> Requests { get; set; } = [];
         public List<FlowSyncStatus> Statuses { get; set; } = [];
@@ -2144,7 +2148,13 @@ namespace FWO.Test
             if (query == FlowMutations.requestFlowSync || query == FlowMutations.requestFlowSyncNow)
             {
                 FlowSyncRequestMutations.Add(query);
+                IEnumerable<object> requests = (IEnumerable<object>)GetAnonymousProperty<object>(variables, "requests");
+                RequestedSyncManagementIds.AddRange(requests.Select(request => GetAnonymousProperty<int>(request, "mgm_id")));
                 return Task.FromResult((QueryResponseType)(object)new MutationResult { AffectedRows = 1 });
+            }
+            if (query == FlowQueries.getFlowSvcObjectMappingDependents)
+            {
+                return Task.FromResult((QueryResponseType)(object)DependentManagementIds.Select(id => new Management { Id = id }).ToList());
             }
             if (query == FlowQueries.insertFlowSvcObjects && typeof(QueryResponseType) == typeof(FlowSvcObjectInsertResult))
             {

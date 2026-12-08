@@ -16,4 +16,24 @@ mutation removeFlowNwObjectMapping($objId: bigint!) {
     flow_nwobj_id
     flow_active
   }
+  update_firewall_rule(
+    where: {
+      removed: { _is_null: true }
+      flow_access_id: { _is_null: false }
+      rule_nwobj_resolveds: { obj_id: { _eq: $objId }, removed: { _is_null: true } }
+    }
+    _set: { flow_access_id: null }
+  ) {
+    affected_rows
+  }
+  update_firewall_nw_object(
+    where: {
+      removed: { _is_null: true }
+      flow_nwgrp_id: { _is_null: false }
+      objgrp_flats: { objgrp_flat_member_id: { _eq: $objId }, removed: { _is_null: true } }
+    }
+    _set: { flow_nwgrp_id: null, flow_active: false }
+  ) {
+    affected_rows
+  }
 }

@@ -1,0 +1,24 @@
+query getFlowSvcObjectMappingDependents($svcId: bigint!) {
+  management(
+    where: {
+      _or: [
+        {
+          rules: {
+            removed: { _is_null: true }
+            flow_access_id: { _is_null: false }
+            rule_svc_resolveds: { svc_id: { _eq: $svcId }, removed: { _is_null: true } }
+          }
+        }
+        {
+          services: {
+            removed: { _is_null: true }
+            flow_svcgrp_id: { _is_null: false }
+            svcgrp_flats: { svcgrp_flat_member_id: { _eq: $svcId }, removed: { _is_null: true } }
+          }
+        }
+      ]
+    }
+  ) {
+    mgm_id
+  }
+}

@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Data;
 using FWO.Data.Flow;
 
 namespace FWO.Services
@@ -40,19 +41,43 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Removes the mapping of the normalized object, so that its rules are kept out of the flow data again. Only
-        /// objects can be unmapped; the flow sync would map a group again by its members.
+        /// Removes the mapping of the normalized object, so that its rules are kept out of the flow data again. The same
+        /// mutation resets the flow access of the rules that use the object, directly or through a group, and the flow
+        /// group of the groups that contain it: the flow sync only evaluates unmapped rules and groups, so they would
+        /// otherwise keep the flow object of the removed mapping. Only objects can be unmapped; the flow sync would map a
+        /// group again by its members.
         /// </summary>
         public static async Task RemoveMappingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId)
         {
-            (string mutation, object variables) = kind switch
+            RemoveOperations operations = GetRemoveOperations(kind, objectId);
+            await apiConnection.SendQueryAsync<object>(operations.Mutation, operations.Variables);
+        }
+
+        /// <summary>
+        /// Returns the managements whose rules or groups lose their flow data when the mapping of the object is removed.
+        /// A global object can be used by the rules of other managements than its own.
+        /// </summary>
+        public static async Task<List<int>> GetDependentManagementIdsAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId)
+        {
+            RemoveOperations operations = GetRemoveOperations(kind, objectId);
+            List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(operations.DependentsQuery, operations.Variables) ?? [];
+            return managements.Select(management => management.Id).ToList();
+        }
+
+        private sealed record RemoveOperations(string Mutation, string DependentsQuery, object Variables);
+
+        private static RemoveOperations GetRemoveOperations(FlowObjectMappingKind kind, long objectId)
+        {
+            return kind switch
             {
-                FlowObjectMappingKind.Service => (FlowMutations.removeFlowSvcObjectMapping, (object)new { svcId = objectId }),
-                FlowObjectMappingKind.TimeObject => (FlowMutations.removeFlowTimeObjectMapping, new { timeObjId = objectId }),
-                FlowObjectMappingKind.NetworkObject => (FlowMutations.removeFlowNwObjectMapping, new { objId = objectId }),
+                FlowObjectMappingKind.Service => new(FlowMutations.removeFlowSvcObjectMapping,
+                    FlowQueries.getFlowSvcObjectMappingDependents, new { svcId = objectId }),
+                FlowObjectMappingKind.TimeObject => new(FlowMutations.removeFlowTimeObjectMapping,
+                    FlowQueries.getFlowTimeObjectMappingDependents, new { timeObjId = objectId }),
+                FlowObjectMappingKind.NetworkObject => new(FlowMutations.removeFlowNwObjectMapping,
+                    FlowQueries.getFlowNwObjectMappingDependents, new { objId = objectId }),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only object mappings can be removed.")
             };
-            await apiConnection.SendQueryAsync<object>(mutation, variables);
         }
 
         /// <summary>
@@ -83,17 +108,21 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Removes the mapping of the object. If it was the leading one, the next mapped object of the same management
-        /// becomes leading.
+        /// Removes the mapping of the object together with the flow data of the rules and groups that use it. If it was
+        /// the leading one, the next mapped object of the same management becomes leading.
         /// </summary>
-        public static async Task RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
+        /// <returns>The managements to synchronize again: the one of the object and those of the affected rules and groups.</returns>
+        public static async Task<List<int>> RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
+            // read before the removal: afterwards the reset rules and groups cannot be told apart from other unmapped ones
+            List<int> dependentManagementIds = await GetDependentManagementIdsAsync(apiConnection, kind, mapping.ObjectId);
             await RemoveMappingAsync(apiConnection, kind, mapping.ObjectId);
             FlowObjectMappingRow? successor = FlowCustomObjectRows.GetSuccessor(row, mapping);
             if (successor != null)
             {
                 await SetMappingAsync(apiConnection, kind, successor.ObjectId, row.FlowObjectId, true);
             }
+            return dependentManagementIds.Prepend(mapping.ManagementId).Distinct().ToList();
         }
     }
 }

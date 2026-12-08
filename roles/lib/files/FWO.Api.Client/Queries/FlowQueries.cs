@@ -66,6 +66,9 @@ namespace FWO.Api.Client.Queries
         public static readonly string setFlowSyncStarted;
         public static readonly string setFlowSyncFinished;
         public static readonly string getFlowSyncStatus;
+        public static readonly string getFlowNwObjectMappingDependents;
+        public static readonly string getFlowSvcObjectMappingDependents;
+        public static readonly string getFlowTimeObjectMappingDependents;
 
         static FlowQueries()
         {
@@ -186,6 +189,9 @@ namespace FWO.Api.Client.Queries
                 setFlowSyncStarted = GetQueryText("flowSync/setFlowSyncStarted.graphql");
                 setFlowSyncFinished = GetQueryText("flowSync/setFlowSyncFinished.graphql");
                 getFlowSyncStatus = GetQueryText("flow/getFlowSyncStatus.graphql");
+                getFlowNwObjectMappingDependents = GetQueryText("flow/getFlowNwObjectMappingDependents.graphql");
+                getFlowSvcObjectMappingDependents = GetQueryText("flow/getFlowSvcObjectMappingDependents.graphql");
+                getFlowTimeObjectMappingDependents = GetQueryText("flow/getFlowTimeObjectMappingDependents.graphql");
             }
             catch (Exception exception)
             {

@@ -689,8 +689,8 @@ else
         try
         {
             FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
-            await RequestFlowSync([mapping.ManagementId]);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            await RequestFlowSync(managementIds);
             await Refresh();
         }
         catch (Exception exception)

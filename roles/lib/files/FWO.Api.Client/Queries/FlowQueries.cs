@@ -69,6 +69,8 @@ namespace FWO.Api.Client.Queries
         public static readonly string getFlowNwObjectMappingDependents;
         public static readonly string getFlowSvcObjectMappingDependents;
         public static readonly string getFlowTimeObjectMappingDependents;
+        public static readonly string getFlowNwGroupMappingsOfManagement;
+        public static readonly string getFlowSvcGroupMappingsOfManagement;
 
         static FlowQueries()
         {
@@ -192,6 +194,8 @@ namespace FWO.Api.Client.Queries
                 getFlowNwObjectMappingDependents = GetQueryText("flow/getFlowNwObjectMappingDependents.graphql");
                 getFlowSvcObjectMappingDependents = GetQueryText("flow/getFlowSvcObjectMappingDependents.graphql");
                 getFlowTimeObjectMappingDependents = GetQueryText("flow/getFlowTimeObjectMappingDependents.graphql");
+                getFlowNwGroupMappingsOfManagement = GetQueryText("flow/getFlowNwGroupMappingsOfManagement.graphql");
+                getFlowSvcGroupMappingsOfManagement = GetQueryText("flow/getFlowSvcGroupMappingsOfManagement.graphql");
             }
             catch (Exception exception)
             {

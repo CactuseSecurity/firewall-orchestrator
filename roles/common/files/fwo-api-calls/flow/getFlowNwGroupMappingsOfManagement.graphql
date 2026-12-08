@@ -1,0 +1,10 @@
+query getFlowNwGroupMappingsOfManagement($mgmId: Int!, $flowGroupId: bigint!) {
+  management(where: { mgm_id: { _eq: $mgmId } }) {
+    id: mgm_id
+    networkObjects: objects(where: { removed: { _is_null: true }, flow_nwgrp_id: { _eq: $flowGroupId } }) {
+      obj_id
+      flow_nwgrp_id
+      flow_active
+    }
+  }
+}

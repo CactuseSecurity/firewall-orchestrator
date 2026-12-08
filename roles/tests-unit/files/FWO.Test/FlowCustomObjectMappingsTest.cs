@@ -14,19 +14,48 @@ namespace FWO.Test
         private sealed class MappingApiConn : SimulatedApiConnection
         {
             public List<(string Query, Dictionary<string, object?> Variables)> Calls { get; } = [];
-            public List<int> DependentManagementIds { get; set; } = [];
+            public List<Management> Dependents { get; set; } = [];
+            public Dictionary<(int ManagementId, long FlowGroupId), List<Management>> GroupMappings { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Dictionary<string, object?> values = variables?.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
                     .ToDictionary(property => property.Name, property => property.GetValue(variables)) ?? [];
                 Calls.Add((query, values));
+                if (query == FlowQueries.getFlowSvcGroupMappingsOfManagement || query == FlowQueries.getFlowNwGroupMappingsOfManagement)
+                {
+                    (int, long) key = ((int)values["mgmId"]!, (long)values["flowGroupId"]!);
+                    return Task.FromResult((T)(object)GroupMappings.GetValueOrDefault(key, []));
+                }
                 if (typeof(T) == typeof(List<Management>))
                 {
-                    return Task.FromResult((T)(object)DependentManagementIds.Select(id => new Management { Id = id }).ToList());
+                    return Task.FromResult((T)(object)Dependents);
                 }
                 return Task.FromResult((T)new object());
             }
+        }
+
+        private static List<Management> Managements(params int[] ids)
+        {
+            return [.. ids.Select(id => new Management { Id = id })];
+        }
+
+        private static Management WithServiceGroups(int managementId, long flowGroupId, params (long Id, bool Leading)[] groups)
+        {
+            return new Management
+            {
+                Id = managementId,
+                Services = [.. groups.Select(group => new NetworkService { Id = group.Id, FlowServiceGroupId = flowGroupId, FlowActive = group.Leading })]
+            };
+        }
+
+        private static Management WithNetworkGroups(int managementId, long flowGroupId, params (long Id, bool Leading)[] groups)
+        {
+            return new Management
+            {
+                Id = managementId,
+                Objects = [.. groups.Select(group => new NetworkObject { Id = group.Id, FlowNetworkGroupId = flowGroupId, FlowActive = group.Leading })]
+            };
         }
 
         private static FlowObjectMappingRow Mapping(long objectId, int managementId, bool isLeading)
@@ -152,15 +181,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetDependentManagementIdsAsync_UsesTheQueryAndVariablesOfTheKind()
+        public async Task GetDependentsAsync_UsesTheQueryAndVariablesOfTheKind()
         {
-            MappingApiConn apiConn = new() { DependentManagementIds = [10, 20] };
+            MappingApiConn apiConn = new() { Dependents = Managements(10, 20) };
 
-            List<int> managementIds = await FlowCustomObjectMappings.GetDependentManagementIdsAsync(apiConn, FlowObjectMappingKind.NetworkObject, 1);
-            await FlowCustomObjectMappings.GetDependentManagementIdsAsync(apiConn, FlowObjectMappingKind.Service, 2);
-            await FlowCustomObjectMappings.GetDependentManagementIdsAsync(apiConn, FlowObjectMappingKind.TimeObject, 3);
+            List<Management> dependents = await FlowCustomObjectMappings.GetDependentsAsync(apiConn, FlowObjectMappingKind.NetworkObject, 1);
+            await FlowCustomObjectMappings.GetDependentsAsync(apiConn, FlowObjectMappingKind.Service, 2);
+            await FlowCustomObjectMappings.GetDependentsAsync(apiConn, FlowObjectMappingKind.TimeObject, 3);
 
-            Assert.That(managementIds, Is.EqualTo(new List<int> { 10, 20 }));
+            Assert.That(dependents.Select(management => management.Id), Is.EqualTo(new List<int> { 10, 20 }));
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
             {
                 FlowQueries.getFlowNwObjectMappingDependents, FlowQueries.getFlowSvcObjectMappingDependents, FlowQueries.getFlowTimeObjectMappingDependents
@@ -173,23 +202,26 @@ namespace FWO.Test
 
         [TestCase(FlowObjectMappingKind.NetworkGroup)]
         [TestCase(FlowObjectMappingKind.ServiceGroup)]
-        public void GetDependentManagementIdsAsync_RefusesGroups(FlowObjectMappingKind kind)
+        public void GetDependentsAsync_RefusesGroups(FlowObjectMappingKind kind)
         {
             MappingApiConn apiConn = new();
 
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.GetDependentManagementIdsAsync(apiConn, kind, 1));
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.GetDependentsAsync(apiConn, kind, 1));
             Assert.That(apiConn.Calls, Is.Empty);
         }
 
         [Test]
-        public void DependentsQueries_ReturnTheManagementIdUnderTheNameOfManagementId()
+        public void ManagementQueries_UseTheFieldNamesOfManagement()
         {
-            // Management.Id is read from "id"; a plain mgm_id would arrive as 0 and break the sync request
+            // Management reads "id", "serviceObjects" and "networkObjects"; plain mgm_id, services or objects would be lost,
+            // e.g. every management id would arrive as 0 and break the sync request
             Assert.Multiple(() =>
             {
-                Assert.That(FlowQueries.getFlowNwObjectMappingDependents, Does.Contain("id: mgm_id"));
-                Assert.That(FlowQueries.getFlowSvcObjectMappingDependents, Does.Contain("id: mgm_id"));
+                Assert.That(FlowQueries.getFlowNwObjectMappingDependents, Does.Contain("id: mgm_id").And.Contain("networkObjects: objects("));
+                Assert.That(FlowQueries.getFlowSvcObjectMappingDependents, Does.Contain("id: mgm_id").And.Contain("serviceObjects: services("));
                 Assert.That(FlowQueries.getFlowTimeObjectMappingDependents, Does.Contain("id: mgm_id"));
+                Assert.That(FlowQueries.getFlowNwGroupMappingsOfManagement, Does.Contain("id: mgm_id").And.Contain("networkObjects: objects("));
+                Assert.That(FlowQueries.getFlowSvcGroupMappingsOfManagement, Does.Contain("id: mgm_id").And.Contain("serviceObjects: services("));
             });
         }
 
@@ -226,7 +258,7 @@ namespace FWO.Test
         [Test]
         public async Task RemoveAsync_ReturnsTheManagementOfTheObjectAndThoseOfTheAffectedRulesAndGroups()
         {
-            MappingApiConn apiConn = new() { DependentManagementIds = [30, 10, 20] };
+            MappingApiConn apiConn = new() { Dependents = Managements(30, 10, 20) };
             FlowObjectMappingRow mapping = Mapping(11, 10, false);
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Mappings = [Mapping(12, 10, true), mapping] };
 
@@ -247,6 +279,53 @@ namespace FWO.Test
             Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
             {
                 FlowQueries.getFlowNwObjectMappingDependents, FlowMutations.removeFlowNwObjectMapping
+            }));
+        }
+
+        [Test]
+        public async Task RemoveAsync_MakesTheOnlyRemainingGroupLeadingWhenTheLeadingGroupWasReset()
+        {
+            MappingApiConn apiConn = new() { Dependents = [WithServiceGroups(10, 7, (40, true))] };
+            apiConn.GroupMappings[(10, 7)] = [WithServiceGroups(10, 7, (41, false))];
+            FlowObjectMappingRow mapping = Mapping(11, 10, true);
+
+            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.Service, new FlowCustomObjectRow { FlowObjectId = 5, Mappings = [mapping] }, mapping);
+
+            Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
+            {
+                FlowQueries.getFlowSvcObjectMappingDependents, FlowMutations.removeFlowSvcObjectMapping,
+                FlowQueries.getFlowSvcGroupMappingsOfManagement, FlowMutations.upsertFlowSvcGroupMapping
+            }));
+            Assert.That(apiConn.Calls[2].Variables, Is.EqualTo(new Dictionary<string, object?> { ["mgmId"] = 10, ["flowGroupId"] = 7L }));
+            Assert.That(apiConn.Calls[3].Variables, Is.EqualTo(new Dictionary<string, object?> { ["svcId"] = 41L, ["flowSvcgrpId"] = 7L, ["activeOnMgm"] = true }));
+        }
+
+        [Test]
+        public async Task RemoveAsync_LeavesSeveralRemainingGroupsAsDuplicate()
+        {
+            MappingApiConn apiConn = new() { Dependents = [WithNetworkGroups(10, 8, (50, true))] };
+            apiConn.GroupMappings[(10, 8)] = [WithNetworkGroups(10, 8, (51, false), (52, false))];
+            FlowObjectMappingRow mapping = Mapping(11, 10, false);
+
+            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, new FlowCustomObjectRow { FlowObjectId = 5, Mappings = [mapping] }, mapping);
+
+            Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
+            {
+                FlowQueries.getFlowNwObjectMappingDependents, FlowMutations.removeFlowNwObjectMapping, FlowQueries.getFlowNwGroupMappingsOfManagement
+            }));
+        }
+
+        [Test]
+        public async Task RemoveAsync_OfATimeObjectDoesNotLookForGroups()
+        {
+            MappingApiConn apiConn = new() { Dependents = Managements(10) };
+            FlowObjectMappingRow mapping = Mapping(11, 10, false);
+
+            await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.TimeObject, new FlowCustomObjectRow { FlowObjectId = 5, Mappings = [mapping] }, mapping);
+
+            Assert.That(apiConn.Calls.Select(call => call.Query), Is.EqualTo(new List<string>
+            {
+                FlowQueries.getFlowTimeObjectMappingDependents, FlowMutations.removeFlowTimeObjectMapping
             }));
         }
     }

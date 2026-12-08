@@ -54,14 +54,14 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Returns the managements whose rules or groups lose their flow data when the mapping of the object is removed.
-        /// A global object can be used by the rules of other managements than its own.
+        /// Returns the managements whose rules or groups lose their flow data when the mapping of the object is removed,
+        /// each with its leading groups among them (services or network objects). A global object can be used by the
+        /// rules of other managements than its own.
         /// </summary>
-        public static async Task<List<int>> GetDependentManagementIdsAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId)
+        public static async Task<List<Management>> GetDependentsAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId)
         {
             RemoveOperations operations = GetRemoveOperations(kind, objectId);
-            List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(operations.DependentsQuery, operations.Variables) ?? [];
-            return managements.Select(management => management.Id).ToList();
+            return await apiConnection.SendQueryAsync<List<Management>>(operations.DependentsQuery, operations.Variables) ?? [];
         }
 
         private sealed record RemoveOperations(string Mutation, string DependentsQuery, object Variables);
@@ -115,14 +115,57 @@ namespace FWO.Services
         public static async Task<List<int>> RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
         {
             // read before the removal: afterwards the reset rules and groups cannot be told apart from other unmapped ones
-            List<int> dependentManagementIds = await GetDependentManagementIdsAsync(apiConnection, kind, mapping.ObjectId);
+            List<Management> dependents = await GetDependentsAsync(apiConnection, kind, mapping.ObjectId);
             await RemoveMappingAsync(apiConnection, kind, mapping.ObjectId);
             FlowObjectMappingRow? successor = FlowCustomObjectRows.GetSuccessor(row, mapping);
             if (successor != null)
             {
                 await SetMappingAsync(apiConnection, kind, successor.ObjectId, row.FlowObjectId, true);
             }
-            return dependentManagementIds.Prepend(mapping.ManagementId).Distinct().ToList();
+            await PromoteSoleRemainingGroupsAsync(apiConnection, kind, dependents);
+            return dependents.Select(management => management.Id).Prepend(mapping.ManagementId).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// Per flow group and management there is either exactly one leading group or a duplicate to resolve. When the
+        /// removal reset the leading group and exactly one other group of that management stays mapped to the flow group,
+        /// that one becomes leading; several remaining groups are listed as duplicate.
+        /// </summary>
+        private static async Task PromoteSoleRemainingGroupsAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, List<Management> dependents)
+        {
+            if (kind == FlowObjectMappingKind.TimeObject)
+            {
+                return;
+            }
+            bool isService = kind == FlowObjectMappingKind.Service;
+            FlowObjectMappingKind groupKind = isService ? FlowObjectMappingKind.ServiceGroup : FlowObjectMappingKind.NetworkGroup;
+            string groupMappingsQuery = isService ? FlowQueries.getFlowSvcGroupMappingsOfManagement : FlowQueries.getFlowNwGroupMappingsOfManagement;
+            foreach (Management management in dependents)
+            {
+                foreach (long flowGroupId in GetMappedFlowGroupIds(management, isService))
+                {
+                    List<Management> current = await apiConnection.SendQueryAsync<List<Management>>(groupMappingsQuery,
+                        new { mgmId = management.Id, flowGroupId }) ?? [];
+                    List<long> remainingGroupIds = [.. current.SelectMany(currentManagement => GetGroupIds(currentManagement, isService))];
+                    if (remainingGroupIds.Count == 1)
+                    {
+                        await SetMappingAsync(apiConnection, groupKind, remainingGroupIds[0], flowGroupId, true);
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<long> GetMappedFlowGroupIds(Management management, bool isService)
+        {
+            IEnumerable<long?> flowGroupIds = isService
+                ? management.Services.Select(service => service.FlowServiceGroupId)
+                : management.Objects.Select(nwObject => nwObject.FlowNetworkGroupId);
+            return flowGroupIds.OfType<long>().Distinct();
+        }
+
+        private static IEnumerable<long> GetGroupIds(Management management, bool isService)
+        {
+            return isService ? management.Services.Select(service => service.Id) : management.Objects.Select(nwObject => nwObject.Id);
         }
     }
 }

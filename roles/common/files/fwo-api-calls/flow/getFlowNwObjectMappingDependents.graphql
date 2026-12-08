@@ -20,5 +20,17 @@ query getFlowNwObjectMappingDependents($objId: bigint!) {
     }
   ) {
     id: mgm_id
+    networkObjects: objects(
+      where: {
+        removed: { _is_null: true }
+        flow_active: { _eq: true }
+        flow_nwgrp_id: { _is_null: false }
+        objgrp_flats: { objgrp_flat_member_id: { _eq: $objId }, removed: { _is_null: true } }
+      }
+    ) {
+      obj_id
+      flow_nwgrp_id
+      flow_active
+    }
   }
 }

@@ -17,6 +17,10 @@
     </button>
 </div>
 <div class="text-muted small mb-2">@(userConfig.GetText("U5021"))</div>
+@if (userConfig.FlowSyncSleepTime <= 0)
+{
+    <div class="alert alert-info small py-1 px-2 mb-2">@(userConfig.GetText("U5037"))</div>
+}
 <div class="d-flex align-items-start gap-2 small mb-2">
     @if (progress.IsUpdating)
     {

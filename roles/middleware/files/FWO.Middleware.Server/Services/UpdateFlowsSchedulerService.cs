@@ -75,7 +75,7 @@ namespace FWO.Middleware.Server.Services
 
         /// <inheritdoc />
         protected override string DisabledLogMessage =>
-            "Job disabled (sleep time <= 0) - job kept without trigger for manual runs";
+            "Regular flow sync after imports disabled (sleep time <= 0) - syncs requested in Settings > Flow still run";
 
         /// <summary>
         /// Schedules the frequent check for re-sync requests, and requests a sync of every management once when the

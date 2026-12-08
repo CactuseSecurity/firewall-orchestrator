@@ -33,14 +33,14 @@ namespace FWO.Test
             }
         }
 
-        private static BunitContext CreateContext(FlowSyncProgressApiConn apiConnection)
+        private static BunitContext CreateContext(FlowSyncProgressApiConn apiConnection, int flowSyncSleepTime = 0)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddBlazorTable();
             context.Services.AddScoped<DomEventService>();
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig { FlowSyncSleepTime = flowSyncSleepTime });
             return context;
         }
 
@@ -65,6 +65,19 @@ namespace FWO.Test
             FieldInfo field = typeof(FlowSyncSkipCauseList).GetField("pollCancellation", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingFieldException(nameof(FlowSyncSkipCauseList), "pollCancellation");
             return field.GetValue(component);
+        }
+
+        [TestCase(0, true)]
+        [TestCase(60, false)]
+        public async Task RegularSyncOffNote_IsShownOnlyWhileTheFlowSyncSleepTimeIsZero(int flowSyncSleepTime, bool noteShown)
+        {
+            FlowSyncProgressApiConn apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, flowSyncSleepTime);
+
+            IRenderedComponent<FlowSyncSkipCauseList> component = Render(context, []);
+
+            string note = new SimulatedUserConfig().GetText("U5037");
+            component.WaitForAssertion(() => Assert.That(component.Markup.Contains(note), Is.EqualTo(noteShown)));
         }
 
         [Test]

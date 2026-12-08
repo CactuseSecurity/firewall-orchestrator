@@ -28,6 +28,7 @@ from pydantic import BaseModel
 PATH_SEPARATOR = " > "
 CONDITION_ALWAYS = "always"
 TRUE_STRING = "true"
+NAME_ATTRIBUTE = "@name"
 OWNER_TAG_PATTERN = re.compile(r"^\s*owner\s*[:=]\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 VENDOR_PREFIXES = [
     "com.scur.engine.system.",
@@ -145,7 +146,7 @@ def format_parameter_value(parameter: dict[str, Any]) -> str:
         list_value: Any = value_element["listValue"]
         if isinstance(list_value, dict):
             list_element = as_dict(list_value)
-            return str(list_element.get("@name") or list_element.get("@id") or "")
+            return str(list_element.get(NAME_ATTRIBUTE) or list_element.get("@id") or "")
         return str(list_value)
     return "" if value is None else str(value)
 
@@ -201,7 +202,7 @@ def extract_owner(description: str) -> str | None:
 
 
 def build_rule_item(rule: dict[str, Any], context: GroupContext) -> GenericConfigItem:
-    name = str(rule.get("@name", ""))
+    name = str(rule.get(NAME_ATTRIBUTE, ""))
     description = get_text(rule, "description")
     action = str(as_dict(rule.get("actionContainer")).get("@actionId", ""))
     rule_id = rule.get("@id")
@@ -229,7 +230,7 @@ def collect_rules(group: dict[str, Any], parent: GroupContext, depth: int, items
     """Walk a rule group and its nested groups, appending one item per rule."""
     if depth > MAX_GROUP_DEPTH:
         raise FwoGenericConfigError(f"skyhigh: rule groups nested deeper than {MAX_GROUP_DEPTH} levels")
-    group_name = str(group.get("@name", ""))
+    group_name = str(group.get(NAME_ATTRIBUTE, ""))
     group_condition = format_condition(as_dict(group.get("condition")))
     context = GroupContext(
         path=f"{parent.path}{PATH_SEPARATOR}{group_name}" if parent.path else group_name,

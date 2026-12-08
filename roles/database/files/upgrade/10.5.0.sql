@@ -154,7 +154,7 @@ WHERE config_key = 'availableReportTypes' AND config_user = 0
 INSERT INTO config (config_key, config_value, config_user) VALUES ('availableModules', '[1,2,3,4,5,6]', 0)
 ON CONFLICT (config_key, config_user) DO NOTHING;
 UPDATE config SET config_value = '[1,2,3,4,5,6]'
-WHERE config_key = 'availableModules' AND config_user = 0 AND (config_value IS NULL OR trim(config_value) = '');
+WHERE config_key = 'availableModules' AND config_user = 0 AND coalesce(length(trim(config_value)), 0) = 0;
 
 -- read-only user (fresh installs get these grants through db_schemata)
 GRANT USAGE ON SCHEMA generic TO fwo_ro;

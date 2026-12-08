@@ -101,7 +101,7 @@
     /// <summary>
     /// Generic device types the user may recertify (from the JWT); admins may recertify all.
     /// </summary>
-    private HashSet<int> AllowedDevTypeIds => [.. userConfig.User.GenericRecertDevTypeIds];
+    private List<int> AllowedDevTypeIds => userConfig.User.GenericRecertDevTypeIds;
 
     protected override async Task OnInitializedAsync()
     {

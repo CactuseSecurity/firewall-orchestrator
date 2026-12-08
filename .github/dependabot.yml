@@ -54,8 +54,8 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      # Pinned in both requirements files: one PR per package that bumps both files. A group
-      # without group-by opens one PR per directory, which would split these again.
+      # Pinned in both requirements files: group-by gives one PR per package that bumps both
+      # files; without it, all shared pins would land in one bundle.
       # Keep this list, the security group below and the cooldown list in sync with the pins shared by both files.
       importer-and-scripts-shared:
         group-by: dependency-name

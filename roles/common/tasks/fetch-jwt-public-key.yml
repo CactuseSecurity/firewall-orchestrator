@@ -1,0 +1,23 @@
+# Hasura (api role) and the UI verify every JWT with the public key on their own host. The middleware
+# host creates the key pair (roles/middleware/tasks/create_auth_secrets.yml) and replaces it when it is
+# smaller than jwt_rsa_key_size (#5896), so a host without the middleware copies the public key from there
+# on every run, also right after such a replacement. Runs after the middleware play of site.yml. The
+# public key is not secret. Sets jwt_public_key_copy, whose change means the local key was replaced.
+- name: Copy the JWT public key from the middleware host
+  when: inventory_hostname not in groups['middlewareserver']
+  become: true
+  block:
+    - name: Read the JWT public key on the middleware host
+      slurp:
+        src: "{{ jwt_public_key_file }}"
+      register: jwt_public_key_on_middleware
+      delegate_to: "{{ groups['middlewareserver'] | first }}"
+
+    - name: Write the JWT public key of the middleware host
+      copy:
+        content: "{{ jwt_public_key_on_middleware.content | b64decode }}"
+        dest: "{{ jwt_public_key_file }}"
+        owner: "{{ fworch_user }}"
+        group: "{{ fworch_group }}"
+        mode: "0644"
+      register: jwt_public_key_copy

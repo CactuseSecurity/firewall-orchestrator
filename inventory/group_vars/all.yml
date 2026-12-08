@@ -565,6 +565,9 @@ openldap_slapd_binary: /usr/sbin/slapd
 # where slapd is built with OpenSSL (Red Hat / Rocky) and that OpenSSL offers X25519MLKEM768. slapd built
 # with GnuTLS (Debian / Ubuntu) keeps its default. Global because tests-integration checks it as well.
 openldap_tls_hybrid_pq_key_exchange: true
+# The olcTLSECName value FWO applied last. A value equal to it still counts as FWO's own after
+# tls_hybrid_pq_groups was changed; any other non-empty value is the administrator's and left alone.
+openldap_tls_ecname_state_file: "{{ fworch_conf_dir }}/openldap-tls-ecname"
 
 # TLS options for the ldapsearch/ldapmodify command line calls made by the
 # middleware, sample-data, sample-auth-data, openldap-server and tests-integration

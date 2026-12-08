@@ -62,7 +62,11 @@ OpenSSL offers `X25519MLKEM768`, the installer sets `olcTLSECName` to the same l
   access, so it reads the value with `slapcat` and changes it with `slapmodify` while slapd is stopped.
   If slapd does not start with the new value, the previous one is restored and the run stops with a
   message.
-- An `olcTLSECName` that FWO did not write is left alone and reported.
+- FWO keeps the value it applied last in `/usr/local/fworch/etc/openldap-tls-ecname`
+  (`openldap_tls_ecname_state_file`). An empty `olcTLSECName`, the current `tls_hybrid_pq_groups` or that
+  value counts as FWO's own, so a changed `tls_hybrid_pq_groups` reaches slapd with the next run as well.
+- Any other `olcTLSECName` was set by an administrator: it is left alone and reported, and the integration
+  test then only checks that LDAPS still accepts a classical client.
 - `openldap_tls_hybrid_pq_key_exchange: false` removes the FWO value again with the next run.
 - slapd built with GnuTLS (Debian / Ubuntu) has no group list setting and keeps its default (#5950).
 
@@ -117,9 +121,9 @@ Consequences of the replacement during the upgrade:
 
 - every JWT signed with the old key becomes invalid: users log in again once, which an upgrade needs
   anyway as it restarts all services;
-- in a distributed installation copy the new `jwt_public_key.pem` from the middleware host to the API and
-  UI hosts before they are upgraded (as for a new installation, see
-  `documentation/installer/changes-necessary-for-distributed-setup.md`).
+- in a distributed installation the API and UI hosts copy `jwt_public_key.pem` from the middleware host
+  on every installer run, after the middleware host replaced the key. The UI is restarted when its copy
+  changes, Hasura is restarted by the upgrade anyway.
 
 ## Follow-ups
 

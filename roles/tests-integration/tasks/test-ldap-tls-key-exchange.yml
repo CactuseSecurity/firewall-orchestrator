@@ -1,4 +1,4 @@
-# Hybrid post-quantum TLS key exchange of LDAPS (#5896). Where FWO set olcTLSECName, slapd must negotiate
+# Hybrid post-quantum TLS key exchange of LDAPS (#5896). Where FWO manages olcTLSECName, slapd must negotiate
 # X25519MLKEM768 with a client that sends its key share for X25519 first; with the post-quantum crypto
 # policy (tls_crypto_policy_pq) it must do so with a client that keeps the host's defaults, as the FWO
 # clients do. LDAPS must accept a classical-only client in every case. The expectation is taken from the
@@ -16,14 +16,30 @@
   failed_when: false
   when: ansible_facts['os_family'] == 'RedHat'
 
+- name: Read the TLS group list FWO applied to slapd last
+  slurp:
+    src: "{{ openldap_tls_ecname_state_file }}"
+  register: test_ldap_ecname_state
+  failed_when: false
+  become: true
+
 - name: Decide which key exchange LDAPS must negotiate
   set_fact:
-    test_ldap_ecname_by_fwo: >-
-      {{ (test_ldap_global_config.stdout | regex_replace('\n ', '')
-          | regex_findall('(?m)^olcTLSECName: (.*)$') | first | default('') | trim) == tls_hybrid_pq_groups }}
+    test_ldap_ecname: >-
+      {{ test_ldap_global_config.stdout | regex_replace('\n ', '')
+         | regex_findall('(?m)^olcTLSECName: (.*)$') | first | default('') | trim }}
+    test_ldap_ecname_fwo_last: >-
+      {{ test_ldap_ecname_state.content | b64decode | trim if test_ldap_ecname_state.content is defined else '' }}
     test_ldap_crypto_policy_pq: >-
       {{ 'PQ' in (test_ldap_crypto_policy.stdout | default('') | trim | split(':'))[1:] }}
     test_ldap_endpoint: "{{ ipv4_loopback_address }}:{{ openldap_tls_listener_port }}"
+
+# the same rule as the installer: empty, the current group list or the one FWO applied last is FWO's,
+# any other value is the administrator's and left alone
+- name: Decide whether FWO manages the TLS group list of slapd
+  set_fact:
+    test_ldap_ecname_managed: "{{ test_ldap_ecname in ['', tls_hybrid_pq_groups, test_ldap_ecname_fwo_last] }}"
+    test_ldap_ecname_by_fwo: "{{ test_ldap_ecname == tls_hybrid_pq_groups }}"
 
 - name: Detect hybrid post-quantum TLS support
   include_tasks: "{{ role_path }}/../common/tasks/detect-tls-hybrid-pq.yml"
@@ -34,7 +50,6 @@
   changed_when: false
   failed_when: false
 
-# an olcTLSECName an administrator set is left alone by the installer, so only the FWO value counts
 - name: Assert FWO set the TLS group list of slapd exactly where it applies
   assert:
     that:
@@ -44,10 +59,19 @@
             and tls_hybrid_pq_supported | bool
             and 'libssl.so' in test_ldap_slapd_libraries.stdout | default(''))
     fail_msg: >-
-      olcTLSECName of slapd on {{ inventory_hostname }} is {{ '' if test_ldap_ecname_by_fwo | bool else 'not ' }}
-      the FWO group list, but switch={{ openldap_tls_hybrid_pq_key_exchange }},
+      olcTLSECName of slapd on {{ inventory_hostname }} is "{{ test_ldap_ecname }}", which is
+      {{ '' if test_ldap_ecname_by_fwo | bool else 'not ' }}the FWO group list "{{ tls_hybrid_pq_groups }}",
+      but switch={{ openldap_tls_hybrid_pq_key_exchange }},
       OpenSSL offers X25519MLKEM768={{ tls_hybrid_pq_supported }},
       slapd built with OpenSSL={{ 'libssl.so' in test_ldap_slapd_libraries.stdout | default('') }}.
+  when: test_ldap_ecname_managed | bool
+
+- name: Report a TLS group list of slapd that FWO does not manage
+  debug:
+    msg: >-
+      olcTLSECName of slapd on {{ inventory_hostname }} is "{{ test_ldap_ecname }}", set by an
+      administrator; only the classical-only client is checked.
+  when: not test_ldap_ecname_managed | bool
 
 - name: Connect to LDAPS with a classical-first client
   command:
@@ -67,7 +91,10 @@
   changed_when: false
   failed_when: false
   timeout: 60
-  when: test_ldap_crypto_policy_pq | bool
+  # an administrator's olcTLSECName replaces the groups of the crypto policy for slapd
+  when:
+    - test_ldap_crypto_policy_pq | bool
+    - test_ldap_ecname_managed | bool
 
 - name: Connect to LDAPS with a classical-only client
   command:

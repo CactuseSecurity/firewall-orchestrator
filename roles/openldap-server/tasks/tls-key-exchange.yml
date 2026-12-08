@@ -3,9 +3,10 @@
 # OpenSSL offers X25519MLKEM768 (>= 3.5), since an older one rejects the list and slapd would not start.
 # slapd built with GnuTLS (Debian / Ubuntu) has no such list and keeps its default.
 #
-# Runs on every installation and upgrade and only acts when the configured value is empty or the one FWO
-# writes, and differs from the wanted one: a later OpenSSL upgrade of the host, or switching openldap_tls_hybrid_pq_key_exchange,
-# is picked up by the next run. cn=config is closed to online access, so the value is read with slapcat
+# Runs on every installation and upgrade and only acts when the configured value is FWO's - empty, the
+# current tls_hybrid_pq_groups, or the value FWO applied last (openldap_tls_ecname_state_file) - and differs
+# from the wanted one: a later OpenSSL upgrade of the host, a changed tls_hybrid_pq_groups, or switching
+# openldap_tls_hybrid_pq_key_exchange is picked up by the next run. cn=config is closed to online access, so the value is read with slapcat
 # and changed offline with slapmodify while slapd is stopped, as in upgrade/9.8.6.yml. If slapd does not
 # start with the new value, the previous one is restored, so LDAP is never left down by this step.
 - name: Detect hybrid post-quantum TLS support
@@ -27,6 +28,14 @@
   check_mode: false
   become: true
 
+# the value FWO applied last, so that a later change of tls_hybrid_pq_groups still counts as FWO's own
+- name: Read the TLS group list FWO applied to slapd last
+  slurp:
+    src: "{{ openldap_tls_ecname_state_file }}"
+  register: openldap_tls_ecname_state
+  failed_when: false
+  become: true
+
 # slapcat folds long lines; a continuation line starts with a single space
 - name: Decide on the TLS group list of slapd
   set_fact:
@@ -41,6 +50,13 @@
            and 'libssl.so' in openldap_slapd_libraries.stdout | default('')
         else ''
       }}
+    openldap_tls_ecname_fwo_last: >-
+      {{ openldap_tls_ecname_state.content | b64decode | trim if openldap_tls_ecname_state.content is defined else '' }}
+
+- name: Decide whether FWO manages the TLS group list of slapd
+  set_fact:
+    openldap_tls_ecname_managed: >-
+      {{ openldap_tls_ecname_current in ['', tls_hybrid_pq_groups, openldap_tls_ecname_fwo_last] }}
 
 - name: Report LDAPS without hybrid post-quantum TLS key exchange
   debug:
@@ -60,11 +76,11 @@
       slapd on {{ inventory_hostname }} has olcTLSECName "{{ openldap_tls_ecname_current }}", which FWO
       did not set; it is left as it is. Delete it with slapmodify to let FWO manage the hybrid
       post-quantum TLS key exchange of LDAPS.
-  when: openldap_tls_ecname_current not in ['', tls_hybrid_pq_groups]
+  when: not openldap_tls_ecname_managed | bool
 
 - name: Change the TLS group list of slapd
   when:
-    - openldap_tls_ecname_current in ['', tls_hybrid_pq_groups]
+    - openldap_tls_ecname_managed | bool
     - openldap_tls_ecname_current != openldap_tls_ecname_wanted
   become: true
   block:
@@ -151,3 +167,25 @@
           loop:
             - "{{ openldap_tls_ecname_ldif.path }}"
             - "{{ openldap_tls_ecname_ldif.path }}.revert"
+
+# only reached when slapd runs with the wanted value: the rescue above ends the run otherwise
+- name: Remember the TLS group list FWO applied to slapd
+  copy:
+    content: "{{ openldap_tls_ecname_wanted }}\n"
+    dest: "{{ openldap_tls_ecname_state_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  when:
+    - openldap_tls_ecname_managed | bool
+    - openldap_tls_ecname_wanted | length > 0
+
+- name: Forget the TLS group list FWO no longer applies to slapd
+  file:
+    path: "{{ openldap_tls_ecname_state_file }}"
+    state: absent
+  become: true
+  when:
+    - openldap_tls_ecname_managed | bool
+    - openldap_tls_ecname_wanted | length == 0

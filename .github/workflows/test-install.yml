@@ -35,6 +35,9 @@ concurrency:
 
 # Read-only for every job; the repository default would give each job a write token. Jobs that
 # need more declare their own block, which replaces this one: test-install and report-merge-failure.
+# sync-ruff-required-version keeps this read-only GITHUB_TOKEN but pushes to the Dependabot branch
+# with a GitHub App token (contents: write), see
+# documentation/developer-docs/github/test-install-workflow.md.
 permissions:
   contents: read
 
@@ -97,8 +100,6 @@ jobs:
       startsWith(github.head_ref, 'dependabot/pip/') &&
       needs.plan.outputs.has_ruff_sync_app == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     env:
       REQ_FILE: roles/importer/files/importer/requirements.txt
       PYPROJECT: pyproject.toml

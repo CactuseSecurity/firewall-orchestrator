@@ -175,7 +175,8 @@
     dest: "{{ openldap_tls_ecname_state_file }}"
     owner: root
     group: root
-    mode: "0644"
+    # only read by the installer and the integration test, both as root
+    mode: "0640"
   become: true
   when:
     - openldap_tls_ecname_managed | bool

@@ -110,7 +110,9 @@
     that:
       - item.rc == 0
       - item.stdout is search('New, TLSv1')
-      - item.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
+      # folded: the ": " in the pattern would make a plain scalar a mapping
+      - >-
+        item.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
     fail_msg: >-
       LDAPS {{ test_ldap_endpoint }} did not negotiate the hybrid X25519MLKEM768 key exchange
       (rc {{ item.rc }}):

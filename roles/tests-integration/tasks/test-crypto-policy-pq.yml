@@ -44,7 +44,9 @@
   assert:
     that:
       - test_crypto_policy_handshake.rc == 0
-      - test_crypto_policy_handshake.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
+      # folded: the ": " in the pattern would make a plain scalar a mapping
+      - >-
+        test_crypto_policy_handshake.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
     fail_msg: >-
       With crypto policy {{ test_crypto_policy_current.stdout | trim }} a client with the default groups
       of {{ inventory_hostname }} did not negotiate X25519MLKEM768:

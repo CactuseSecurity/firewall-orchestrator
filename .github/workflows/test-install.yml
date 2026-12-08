@@ -129,6 +129,24 @@ jobs:
       - name: Replace the EC2 apt mirror
         run: sudo scripts/ci/replace_ec2_apt_mirror.sh
 
+      # The Azure mirror is sometimes slow as well: the apt install of the .NET SDK then takes
+      # four to seven minutes instead of seconds. apt only moves to the next mirror of its list when
+      # a download fails, so this step downloads the SDK packages into apt's cache itself, from the
+      # first mirror that is fast enough. The installer still installs them through apt, which checks
+      # them against its signed indexes. Not a cache between runs, which no workflow may use. A
+      # failure here only costs time, apt then downloads the packages itself.
+      - name: Prefetch the .NET SDK packages from a fast apt mirror
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          dotnet_version="$(sed -n 's/^dotnet_version:[[:space:]]*"\{0,1\}\([0-9][0-9.]*\)"\{0,1\}[[:space:]]*$/\1/p' inventory/group_vars/all.yml)"
+          if [ -z "$dotnet_version" ]; then
+            echo "::warning title=apt prefetch::Could not read dotnet_version from inventory/group_vars/all.yml, nothing prefetched"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo python3 scripts/ci/prefetch_apt_packages.py "dotnet-sdk-${dotnet_version}"
+
       # The installer environment of a real installation: a venv of the system's own python3
       # (3.10 on Ubuntu 22.04, 3.12 on 24.04, 3.14 on 26.04), which also decides the pinned
       # Ansible version, see requirements.txt. The importer venv uses the same interpreter.

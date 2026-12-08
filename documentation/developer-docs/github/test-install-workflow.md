@@ -175,7 +175,8 @@ runs for pushes, so it never runs with pull request code.
 
 On a pull request, each install job first checks the version (see
 [Version check before the installs](#version-check-before-the-installs)). Then it replaces
-a slow apt mirror (see [Runners and queueing](#runners-and-queueing)) and runs, in order:
+a slow apt mirror and prefetches the .NET SDK packages (see [Runners and queueing](#runners-and-queueing))
+and runs, in order:
 
 1. the installer environment setup, `source scripts/install-ansible-from-venv.sh`, as an
    installation does it (see [Operating systems, Python and Ansible](#operating-systems-python-and-ansible))
@@ -297,6 +298,19 @@ that installing the .NET SDK takes more than half an hour instead of seconds (#5
 job therefore first runs `scripts/ci/replace_ec2_apt_mirror.sh`, which replaces that mirror by
 `archive.ubuntu.com` in the runner's apt mirror list. Runners on Azure stay unchanged. The
 installer is not involved: it installs the same packages through apt as on any other system.
+
+The Azure mirror `azure.archive.ubuntu.com` is sometimes slow as well: the apt install of the .NET
+SDK (about 150 MB) then takes four to seven minutes instead of seconds. apt only moves on to the next
+mirror of its list when a download fails, never when it is slow. So each install job then runs
+`scripts/ci/prefetch_apt_packages.py` for `dotnet-sdk-<dotnet_version>`: it asks
+`apt-get install --print-uris` which files apt would download and fetches them into apt's package
+cache (`/var/cache/apt/archives`), the largest first and four at a time. A mirror that delivers less
+than 2 MB/s over 10 seconds is given up for the next one of the mirror list; the last one is used at
+any rate. A file goes into the cache only once its size and hash match apt's signed package index,
+and apt checks them again before it installs it. The step log names the mirror and the rate of each
+file. The step never fails the job (`continue-on-error`): whatever it does not deliver, apt downloads
+itself. Where apt has no such package, e.g. on Ubuntu 22.04, which provides no .NET 10 packages, the
+step prefetches nothing and the installer takes its usual fallback.
 
 No workflow uses a dependency cache: `sonarcloud-pr.yml` builds pull request code in the
 privileged `pull_request_target` context, and `scripts/ci/test_workflow_security_policy.py`

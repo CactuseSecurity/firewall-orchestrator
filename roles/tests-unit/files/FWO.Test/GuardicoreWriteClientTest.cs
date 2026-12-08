@@ -110,6 +110,7 @@ namespace FWO.Test
                 Assert.That(JsonNode.Parse(simulation.Requests[0].Body!)!["username"]!.GetValue<string>(), Is.EqualTo("writer"));
                 Assert.That(lookup.QueryParameters["key"], Is.EqualTo("AppRole"));
                 Assert.That(lookup.QueryParameters["value"], Is.EqualTo(kAppRoleName));
+                Assert.That(lookup.QueryParameters["criteria_limit"], Is.EqualTo("100000"), "the label list returns all criteria, not only the first 128");
                 Assert.That(lookup.Headers["Authorization"], Is.EqualTo("Bearer tok"));
                 Assert.That(create.Method, Is.EqualTo(Method.Post));
                 Assert.That(JsonNode.DeepEquals(JsonNode.Parse(create.Body!), JsonNode.Parse(kIssueExampleBody)), Is.True, create.Body);
@@ -489,6 +490,148 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.False);
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
+        }
+
+        /// <summary>A label list whose label holds the given IP criteria while its counter names more.</summary>
+        private static string CutOffLabel(string value, int counted, params string[] subnets)
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel(subnets))!["objects"]![0]!.AsObject();
+            label["value"] = value;
+            label["dynamic_criteria_counter"] = counted;
+            label["static_criteria"] = new JsonArray();
+            label["static_criteria_counter"] = 0;
+            JsonArray objects = [label.DeepClone()];
+            return new JsonObject { ["objects"] = objects }.ToJsonString();
+        }
+
+        /// <summary>
+        /// A label with more criteria than the label list returns by default (128) keeps all of them: the lookup asks for
+        /// all criteria, and the bulk update writes them back.
+        /// </summary>
+        [Test]
+        public async Task GroupModify_OfALabelWithMoreThan128Criteria_KeepsAllOfThem()
+        {
+            SimulatedGuardicore guardicore = new();
+            string[] subnets = [.. Enumerable.Range(0, 200).Select(index => $"10.1.{index}.0/24")];
+            string labelId = guardicore.AddLabel("AppRole", kAppRoleName, subnets);
+
+            ModifyFirewallResult result = await Write(guardicore.Simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1")));
+
+            List<string> arguments = [.. guardicore.Labels[labelId]["dynamic_criteria"]!.AsArray().Select(criterion => criterion!["argument"]!.GetValue<string>())];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(arguments, Has.Count.EqualTo(201));
+                Assert.That(arguments, Is.SupersetOf(subnets));
+                Assert.That(arguments, Does.Contain("10.0.0.1/32"));
+            });
+        }
+
+        /// <summary>A label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
+        [Test]
+        public async Task GroupModify_OfALabelReadWithoutAllItsCriteria_FailsWithoutWriting()
+        {
+            FirewallSimulation simulation = Simulation(CutOffLabel(kAppRoleName, 1500, "10.0.0.1/32", "10.0.0.2/32"));
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.3")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.IsRetryable, Is.False, "a later attempt reads the same criteria");
+                Assert.That(result.Message, Does.Contain("2 of 1500 dynamic_criteria"));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A label with compound criteria cannot be written (the API v4 rejects them, leaving them out would delete them):
+        /// a change fails and names the label, while a label that already is as requested needs no write.
+        /// </summary>
+        [Test]
+        public async Task GroupModify_OfALabelWithCompoundCriteria_FailsWithoutWriting()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string labels = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation changing = Simulation(labels);
+            FirewallSimulation unchanged = Simulation(labels);
+
+            ModifyFirewallResult changed = await Write(changing, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.3")));
+            ModifyFirewallResult kept = await Write(unchanged, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1", action: RequestAction.unchanged)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changed.Success, Is.False);
+                Assert.That(changed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(changed.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message,
+                    Does.Contain($"'AppRole: {kAppRoleName}' has compound criteria"));
+                Assert.That(changing.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+                Assert.That(kept.Success, Is.True, kept.Message);
+            });
+        }
+
+        [Test]
+        public async Task RenamedLabel_ReadWithoutAllItsCriteria_IsNotRenamed()
+        {
+            FirewallSimulation simulation = SimulationWithFormerLabel("10.0.0.1/32");
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == kAppRoleName
+                ? FirewallWriteTestSupport.Ok(CutOffLabel(kAppRoleName, 300, "10.0.0.1/32"))
+                : answer(request);
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged)), RenameContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Message, Does.Contain("'AppRole: AR4711-001'"));
+                Assert.That(simulation.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A label of the former value with compound criteria that would need a write after the rename fails the step before
+        /// the rename, as the write could not follow; one that only needs the rename is renamed.
+        /// </summary>
+        [Test]
+        public async Task RenamedLabel_WithCompoundCriteria_IsOnlyRenamedIfNoWriteFollows()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string compoundLabel = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation needingWrite = SimulationWithCompoundFormerLabel(compoundLabel);
+            FirewallSimulation renameOnly = SimulationWithCompoundFormerLabel(compoundLabel);
+
+            ModifyFirewallResult failed = await Write(needingWrite, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.3")), RenameContext());
+            ModifyFirewallResult renamed = await Write(renameOnly, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged)), RenameContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(needingWrite.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False,
+                    "neither renamed nor written");
+                Assert.That(renamed.Success, Is.True, renamed.Message);
+                Assert.That(renameOnly.Requests.Count(request => request.Method == Method.Put), Is.EqualTo(1), "renamed");
+                Assert.That(renameOnly.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        private static FirewallSimulation SimulationWithCompoundFormerLabel(string compoundLabel)
+        {
+            FirewallSimulation simulation = SimulationWithFormerLabel("10.0.0.1/32");
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == kAppRoleName
+                ? FirewallWriteTestSupport.Ok(compoundLabel)
+                : answer(request);
+            return simulation;
         }
 
         [Test]

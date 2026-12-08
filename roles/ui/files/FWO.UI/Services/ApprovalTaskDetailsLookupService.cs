@@ -1,9 +1,12 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Data.Workflow;
+using FWO.Logging;
+using FWO.Middleware.Client;
 
 namespace FWO.Ui.Services;
 
@@ -12,6 +15,9 @@ namespace FWO.Ui.Services;
 /// </summary>
 internal sealed class ApprovalTaskDetailsLookupService
 {
+    private static readonly IReadOnlyList<string> kZoneResolutionRoles =
+        [.. Roles.ZoneResolutionRolesList.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+
     private readonly ApprovalTaskDetailsEditorContext context;
     private readonly ApprovalTaskDetailsEditorState state;
 
@@ -35,12 +41,6 @@ internal sealed class ApprovalTaskDetailsLookupService
                 ProtocolDisplayHelper.GetSelectableProtocols(protocols),
                 ProtocolDisplayHelper.ParseProtocolNames(context.UserConfig.ReducedProtocolSetProtocols),
                 context.UserConfig.ReducedProtocolSet);
-            if (context.UserConfig.DesignatedZoneMatrixId > 0)
-            {
-                state.NetworkZones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
-                    NetworkZoneQueries.getNetworkZonesForMatrix,
-                    new { criterionId = context.UserConfig.DesignatedZoneMatrixId }) ?? [];
-            }
         }
         catch
         {
@@ -49,6 +49,33 @@ internal sealed class ApprovalTaskDetailsLookupService
             state.Trackings = [];
             state.IpProtocols = [];
             state.SelectableIpProtocols = [];
+        }
+        state.ZoneLookup = new();
+        await ResolveMissingZonesAsync();
+    }
+
+    /// <summary>
+    /// Resolves the zones of the designated zone matrix for the address ranges of the ticket that are not known yet.
+    /// The middleware resolves them, as the workflow roles may not read the zone matrix. Without a designated zone
+    /// matrix, without a middleware client, or for a user who may not resolve zones (e.g. a requester only, see
+    /// <see cref="Roles.ZoneResolutionRolesList"/>) no zones are shown.
+    /// </summary>
+    internal async Task ResolveMissingZonesAsync()
+    {
+        MiddlewareClient? middlewareClient = context.WfHandler.MiddlewareClient;
+        if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null
+            || !context.UserConfig.CanUseAnyRole(kZoneResolutionRoles))
+        {
+            return;
+        }
+        try
+        {
+            await state.ZoneLookup.ResolveMissingAsync(middlewareClient, context.WfHandler.ActTicket.Tasks);
+        }
+        catch (Exception exception)
+        {
+            // The zone columns are informational; the ticket stays usable without them.
+            Log.WriteError("Zone Resolution", "The zones of the ticket's address ranges could not be resolved.", exception);
         }
     }
 

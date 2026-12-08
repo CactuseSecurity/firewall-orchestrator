@@ -10,7 +10,7 @@ namespace FWO.Test
     [Parallelizable]
     internal class GenericItemTableLayoutTest
     {
-        private static readonly GenericKeyConfig kKeyConfig = new() { DevTypId = 33, ReportableFields = ["pool", "vip.address"] };
+        private static readonly GenericKeyConfig kKeyConfig = new() { DevTypId = 1001, ReportableFields = ["pool", "vip.address"] };
 
         private static GenericConfigItem CreateItem()
         {
@@ -114,7 +114,7 @@ namespace FWO.Test
         [Test]
         public void FindKeyConfigAndFormatDate()
         {
-            Assert.That(GenericItemTableLayout.FindKeyConfig([kKeyConfig], 33), Is.SameAs(kKeyConfig));
+            Assert.That(GenericItemTableLayout.FindKeyConfig([kKeyConfig], 1001), Is.SameAs(kKeyConfig));
             Assert.That(GenericItemTableLayout.FindKeyConfig([kKeyConfig], null), Is.Null);
             Assert.That(GenericItemTableLayout.FormatDate(null), Is.Empty);
         }

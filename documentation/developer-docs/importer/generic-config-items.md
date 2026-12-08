@@ -1,6 +1,6 @@
 # Generic (non-firewall) config items
 
-Since 10.1.0 Firewall Orchestrator imports and recertifies rule-like config items of devices that are not firewalls,
+Since 10.2.0 Firewall Orchestrator imports and recertifies rule-like config items of devices that are not firewalls,
 for example proxy or load balancer rules (#5786). This page explains the data model and how to add a new device type.
 
 ## Config item
@@ -53,22 +53,47 @@ Key configuration columns:
 3. All writes go in one mutation (`generic/updateGenericConfigItems.graphql`). A failed import is rolled back by
    `import/rollbackImport.graphql`. Recertification data is never touched by the import.
 
+## Firewall and generic device types
+
+Generic device types are kept apart from firewall device types by their `stm_dev_typ.dev_typ_id`:
+
+| Range | Device types |
+| --- | --- |
+| 1 to 1000 | firewall (and router) device types, rules in the `rule` tables |
+| above 1000 | generic (non-firewall) device types, items in `generic.config_item` |
+
+- Database: check constraints refuse a generic key configuration or responsible type assignment for an id up to 1000.
+- Importer: `common.is_generic_device_type` decides by the id (`fwo_const.MAX_FIREWALL_DEV_TYP_ID`). A management
+  of a generic device type only uses the modules of `get_generic_importer_module_factories` and the generic import
+  step, a firewall management only the modules of `get_importer_module_factories`.
+- API queries: management lists of firewall functions return firewall managements only
+  (`dev_typ_id: { _lte: 1000 }`): `device/getManagementNames`, `device/getDevicesByManagement`,
+  `device/getManagementsForRulebaseReporting`, `device/getManagementsWithRulebases`,
+  `import/getManagementsForRuleHitImport` and `flow/getFlowSelectableManagements`. So rule reports, rule
+  recertification, compliance, modelling, workflow, the rule hit import and the Flow settings do not offer generic
+  managements. Functions for all managements use `device/getAllManagementNames` (monitoring, alerts, removing the
+  demo data) and `device/getAllDevicesByManagement` (tenant settings); the management settings use the unfiltered
+  management detail queries. New management lists are firewall-only unless they serve both kinds.
+
 ## Adding a device type
 
 1. Add the device type to `stm_dev_typ` and its key configuration to `generic.device_type_key_config`
-   (`fworch-fill-stm.sql` for fresh installs, a new upgrade script for existing ones).
+   (`fworch-fill-stm.sql` for fresh installs, a new upgrade script for existing ones). Generic device types use
+   the next free `dev_typ_id` above 1000 (Skyhigh Web Gateway is 1001); ids up to 1000 are reserved for firewall
+   device types. Check constraints on `generic.device_type_key_config` and `generic.responsible_type_dev_type`
+   refuse ids up to 1000.
 2. Create `roles/importer/files/importer/fw_modules/<name><version>/` with a `fwcommon.py` whose class derives from
    `models.fw_common.GenericConfigCommon` and implements `get_config_items`, mapping each device object to the
    core fields of `GenericConfigItem`.
    Use the management's import credential and `import_state.state.verify_certs` for the device connection.
-3. Map the package name to the class in `common.get_generic_module` and add the device type ID to the list of
-   `import_main_loop.py`.
+3. Map the package name to the class in `common.get_generic_importer_module_factories`, not in
+   `get_importer_module_factories` (firewall modules only).
 4. Add unit tests with sample data under `roles/importer/files/importer/test/`.
 
 No UI or report change is needed: reports and the recertification page show the core fields and the reportable
 attributes from the key configuration.
 
-## Skyhigh Web Gateway (device type 35)
+## Skyhigh Web Gateway (device type 1001)
 
 The module `skyhighwebgateway12ff` uses the Konfigurator REST API (`https://<host>:<port>/Konfigurator/REST/`):
 login with basic auth, list the top-level rule sets, export each rule set and log out. Each rule becomes one item:
@@ -125,7 +150,7 @@ settings > Available Modules). Without it:
 - the daily recertification check adds no generic items to its notifications,
 - Settings > Responsibles neither shows nor changes the generic device types of the responsible types.
 
-Fresh installations offer the module. The upgrade to 10.1.0 leaves an existing module list unchanged, so the module
+Fresh installations offer the module. The upgrade to 10.2.0 leaves an existing module list unchanged, so the module
 stays off until an admin enables it; a missing or empty list (meaning "all modules") is pinned to the modules 1-6.
 Import and storage of the items, and their GraphQL permissions, do not depend on the module: it only hides the feature.
 

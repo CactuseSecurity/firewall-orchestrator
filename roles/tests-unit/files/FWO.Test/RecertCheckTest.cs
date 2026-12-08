@@ -470,10 +470,10 @@ namespace FWO.Test
             globalConfig.RecertificationNoticePeriod = 10;
             globalConfig.InitialRecertificationPeriod = 30;
             RecertCheck recertCheck = CreateRecertCheck(new RecertCheckApiConnection(), globalConfig);
-            GenericItemManagement proxy = new() { Id = 1, Name = "proxy", DevTypId = 33 };
+            GenericItemManagement proxy = new() { Id = 1, Name = "proxy", DevTypId = 1001 };
             SimulatedGenericApiConnection genericApi = new()
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 33 }],
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
                 Managements = [proxy],
                 Items =
                 [
@@ -511,10 +511,10 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
             globalConfig.AvailableModules = "[1,2,3,4,5,6]";
             RecertCheck recertCheck = CreateRecertCheck(new RecertCheckApiConnection(), globalConfig);
-            GenericItemManagement proxy = new() { Id = 1, Name = "proxy", DevTypId = 33 };
+            GenericItemManagement proxy = new() { Id = 1, Name = "proxy", DevTypId = 1001 };
             SimulatedGenericApiConnection genericApi = new()
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 33 }],
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
                 Managements = [proxy],
                 Items = [new GenericConfigItem { Id = 1, MgmId = 1, ItemUid = "due", OwnerId = 7, FirstSeen = DateTime.Now.AddDays(-1000), Management = proxy }]
             };

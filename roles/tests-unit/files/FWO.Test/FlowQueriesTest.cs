@@ -111,7 +111,7 @@ namespace FWO.Test
         public void FlowQueries_LoadSelectableManagementsQuery()
         {
             Assert.That(FlowQueries.getFlowSelectableManagements, Does.Contain("query getFlowSelectableManagements"));
-            Assert.That(FlowQueries.getFlowSelectableManagements, Does.Contain("management(order_by: { mgm_name: asc })"));
+            Assert.That(FlowQueries.getFlowSelectableManagements, Does.Contain("where: { dev_typ_id: { _lte: 1000 } } order_by: { mgm_name: asc }"));
         }
 
         [Test]

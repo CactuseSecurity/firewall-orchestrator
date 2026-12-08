@@ -7,7 +7,11 @@ from unittest.mock import MagicMock
 
 import common
 import pytest
+from fw_modules.checkpointR8x.fwcommon import CheckpointR8xCommon
 from fw_modules.skyhighwebgateway12ff.fwcommon import SkyhighWebGateway12ffCommon
+from fwo_const import MAX_FIREWALL_DEV_TYP_ID
+from fwo_exceptions import FwoImporterError
+from model_controllers.management_controller import ManagementController
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,25 +21,91 @@ if TYPE_CHECKING:
 
 MGM_ID = 3
 IMPORT_ID = 77
+SKYHIGH_DEV_TYP_ID = 1001
+CHECKPOINT_DEV_TYP_ID = 9
 
 
-def _set_device_type(import_state_controller: ImportStateController, name: str, version: str) -> None:
+def _set_device_type(import_state_controller: ImportStateController, dev_typ_id: int, name: str, version: str) -> None:
+    import_state_controller.state.mgm_details.device_type_id = dev_typ_id
     import_state_controller.state.mgm_details.device_type_name = name
     import_state_controller.state.mgm_details.device_type_version = version
 
 
 class TestModuleSelection:
     def test_skyhigh_package_name(self, import_state_controller: ImportStateController) -> None:
-        _set_device_type(import_state_controller, "Skyhigh Web Gateway", "12ff")
+        _set_device_type(import_state_controller, SKYHIGH_DEV_TYP_ID, "Skyhigh Web Gateway", "12ff")
 
         assert common.get_module_package_name(import_state_controller.state) == "skyhighwebgateway12ff"
+        assert common.is_generic_device_type(import_state_controller.state)
+        assert common.has_importer_module(import_state_controller.state)
         assert isinstance(common.get_generic_module(import_state_controller.state), SkyhighWebGateway12ffCommon)
         assert isinstance(common.get_module(import_state_controller.state), SkyhighWebGateway12ffCommon)
 
     def test_firewall_types_have_no_generic_module(self, import_state_controller: ImportStateController) -> None:
-        _set_device_type(import_state_controller, "Check Point", "R8x")
+        _set_device_type(import_state_controller, CHECKPOINT_DEV_TYP_ID, "Check Point", "R8x")
 
+        assert not common.is_generic_device_type(import_state_controller.state)
         assert common.get_generic_module(import_state_controller.state) is None
+        assert isinstance(common.get_module(import_state_controller.state), CheckpointR8xCommon)
+
+    @pytest.mark.parametrize(
+        ("dev_typ_id", "expected_generic"),
+        [(MAX_FIREWALL_DEV_TYP_ID, False), (MAX_FIREWALL_DEV_TYP_ID + 1, True), (0, False)],
+    )
+    def test_generic_device_types_start_above_1000(
+        self, import_state_controller: ImportStateController, dev_typ_id: int, expected_generic: bool
+    ) -> None:
+        _set_device_type(import_state_controller, dev_typ_id, "any", "1")
+
+        assert common.is_generic_device_type(import_state_controller.state) is expected_generic
+
+    def test_generic_module_with_firewall_id_is_not_offered(
+        self, import_state_controller: ImportStateController
+    ) -> None:
+        # a generic importer module is only used for a device type id above 1000
+        _set_device_type(import_state_controller, 35, "Skyhigh Web Gateway", "12ff")
+
+        assert not common.has_importer_module(import_state_controller.state)
+        assert common.get_generic_module(import_state_controller.state) is None
+        with pytest.raises(FwoImporterError, match="no firewall importer module"):
+            common.get_module(import_state_controller.state)
+
+    def test_firewall_module_with_generic_id_is_not_offered(
+        self, import_state_controller: ImportStateController
+    ) -> None:
+        _set_device_type(import_state_controller, SKYHIGH_DEV_TYP_ID + 1, "Check Point", "R8x")
+
+        assert not common.has_importer_module(import_state_controller.state)
+        with pytest.raises(FwoImporterError, match="no generic importer module"):
+            common.get_generic_module(import_state_controller.state)
+        with pytest.raises(FwoImporterError, match="no generic importer module"):
+            common.get_module(import_state_controller.state)
+
+    def test_firewall_factories_hold_no_generic_module(self) -> None:
+        generic_packages = set(common.get_generic_importer_module_factories())
+
+        assert generic_packages
+        assert generic_packages.isdisjoint(common.get_importer_module_factories())
+
+
+def test_from_json_reads_device_type_id() -> None:
+    management = ManagementController.from_json(
+        {
+            "id": MGM_ID,
+            "uid": "proxy",
+            "name": "proxy",
+            "deviceType": {"id": SKYHIGH_DEV_TYP_ID, "name": "Skyhigh Web Gateway", "version": "12ff"},
+            "hostname": "proxy.example.invalid",
+            "port": 4712,
+            "import_credential": {"user": "importer", "secret": "secret"},
+            "isSuperManager": False,
+            "subManagers": [],
+            "devices": [],
+            "importDisabled": False,
+        }
+    )
+
+    assert management.device_type_id == SKYHIGH_DEV_TYP_ID
 
 
 class TestGenericImportBranch:
@@ -62,7 +132,7 @@ class TestGenericImportBranch:
         import_state_controller: ImportStateController,
         clear_management_data: bool,
     ) -> None:
-        _set_device_type(import_state_controller, "Skyhigh Web Gateway", "12ff")
+        _set_device_type(import_state_controller, SKYHIGH_DEV_TYP_ID, "Skyhigh Web Gateway", "12ff")
 
         common._import_management(
             MGM_ID, file=None, limit=100, clear_management_data=clear_management_data, suppress_consistency_check=False
@@ -80,7 +150,7 @@ class TestGenericImportBranch:
     def test_firewall_device_does_not_use_generic_import(
         self, mocks: dict[str, MagicMock], import_state_controller: ImportStateController
     ) -> None:
-        _set_device_type(import_state_controller, "Check Point", "R8x")
+        _set_device_type(import_state_controller, CHECKPOINT_DEV_TYP_ID, "Check Point", "R8x")
         mocks["get_config"].return_value = (False, MagicMock())
 
         common._import_management(

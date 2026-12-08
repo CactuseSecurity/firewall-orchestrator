@@ -1,17 +1,17 @@
--- Test of the generic schema of upgrade/10.1.0.sql (#5786). The test task inserts the upgrade file at each
+-- Test of the generic schema of upgrade/10.2.0.sql (#5786). The test task inserts the upgrade file at each
 -- run-upgrade marker below. The first two show that the upgrade can be repeated on a fresh as well as on an
 -- upgraded installation. This probes: the generic tables, constraints and indexes have the same names as in the
 -- creation scripts, the Skyhigh device type and its key configuration exist once, the generic report types are
 -- available, an existing module list is left unchanged while a missing or empty one is pinned to the modules before
--- 10.1.0 (so the generic recertification module stays off), only one active version per item is possible, invalid
+-- 10.2.0 (so the generic recertification module stays off), only one active version per item is possible, invalid
 -- key configurations are rejected, and a device type can be assigned to a responsible type only once.
 -- The transaction is always rolled back.
 \set ON_ERROR_STOP 1
 BEGIN;
 
--- @run-upgrade-10.1.0
+-- @run-upgrade-10.2.0
 
--- @run-upgrade-10.1.0
+-- @run-upgrade-10.2.0
 
 DO $$
 DECLARE
@@ -43,12 +43,12 @@ BEGIN
         RAISE EXCEPTION 'unique index of active generic config items missing';
     END IF;
 
-    IF (SELECT count(*) FROM stm_dev_typ WHERE dev_typ_id = 35 AND dev_typ_name = 'Skyhigh Web Gateway') <> 1 THEN
+    IF (SELECT count(*) FROM stm_dev_typ WHERE dev_typ_id = 1001 AND dev_typ_name = 'Skyhigh Web Gateway') <> 1 THEN
         RAISE EXCEPTION 'Skyhigh device type missing';
     END IF;
     -- Skyhigh rules have no last use and no attributes worth an extra column, the core columns show the rule
     IF (SELECT count(*) FROM generic.device_type_key_config
-        WHERE dev_typ_id = 35 AND owner_match = 'ext_id' AND NOT has_last_used AND reportable_fields = '{}') <> 1 THEN
+        WHERE dev_typ_id = 1001 AND owner_match = 'ext_id' AND NOT has_last_used AND reportable_fields = '{}') <> 1 THEN
         RAISE EXCEPTION 'Skyhigh key configuration missing, duplicated or unexpected';
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -67,27 +67,27 @@ BEGIN
     END IF;
 END $$;
 
--- an installation without module list (meaning "all modules") gets the modules existing before 10.1.0
+-- an installation without module list (meaning "all modules") gets the modules existing before 10.2.0
 DELETE FROM config WHERE config_key = 'availableModules' AND config_user = 0;
 
--- @run-upgrade-10.1.0
+-- @run-upgrade-10.2.0
 
 DO $$
 BEGIN
     IF (SELECT config_value FROM config WHERE config_key = 'availableModules' AND config_user = 0) IS DISTINCT FROM '[1,2,3,4,5,6]' THEN
-        RAISE EXCEPTION 'a missing module list was not pinned to the modules before 10.1.0';
+        RAISE EXCEPTION 'a missing module list was not pinned to the modules before 10.2.0';
     END IF;
 END $$;
 
 -- the same for an empty module list
 UPDATE config SET config_value = '' WHERE config_key = 'availableModules' AND config_user = 0;
 
--- @run-upgrade-10.1.0
+-- @run-upgrade-10.2.0
 
 DO $$
 BEGIN
     IF (SELECT config_value FROM config WHERE config_key = 'availableModules' AND config_user = 0) IS DISTINCT FROM '[1,2,3,4,5,6]' THEN
-        RAISE EXCEPTION 'an empty module list was not pinned to the modules before 10.1.0';
+        RAISE EXCEPTION 'an empty module list was not pinned to the modules before 10.2.0';
     END IF;
 END $$;
 
@@ -107,20 +107,33 @@ BEGIN
         NULL;
     END;
     BEGIN
-        INSERT INTO generic.device_type_key_config (dev_typ_id, owner_match) VALUES (-1, 'anything');
+        INSERT INTO generic.device_type_key_config (dev_typ_id, owner_match) VALUES (1001, 'anything');
         RAISE EXCEPTION 'an unknown owner match was accepted';
     EXCEPTION WHEN check_violation THEN
         NULL;
     END;
-    INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 35);
+    -- generic device types use ids above 1000, firewall device types (e.g. 9, Check Point R8x) are refused
     BEGIN
-        INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 35);
+        INSERT INTO generic.device_type_key_config (dev_typ_id) VALUES (9);
+        RAISE EXCEPTION 'a key configuration for a firewall device type id was accepted';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+    BEGIN
+        INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 9);
+        RAISE EXCEPTION 'a firewall device type id was assigned for generic recertification';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+    INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 1001);
+    BEGIN
+        INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id) VALUES (-1, 1001);
         RAISE EXCEPTION 'a device type was assigned twice to one responsible type';
     EXCEPTION WHEN unique_violation THEN
         NULL;
     END;
     BEGIN
-        INSERT INTO generic.device_type_key_config (dev_typ_id) VALUES (35);
+        INSERT INTO generic.device_type_key_config (dev_typ_id) VALUES (1001);
         RAISE EXCEPTION 'a second key configuration for a device type was accepted';
     EXCEPTION WHEN unique_violation THEN
         NULL;

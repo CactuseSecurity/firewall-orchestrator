@@ -20,7 +20,7 @@ namespace FWO.Test
     internal class UiGenericRecertSectionTest
     {
         private const string kPayload = "<b>x</b>\" onmouseover=\"x'";
-        private static readonly GenericItemManagement kProxy = new() { Id = 1, Name = "proxy-1", DevTypId = 33 };
+        private static readonly GenericItemManagement kProxy = new() { Id = 1, Name = "proxy-1", DevTypId = 1001 };
 
         private readonly List<(Exception? Exception, string Title, string Text)> messages = [];
 
@@ -28,7 +28,7 @@ namespace FWO.Test
         {
             return new SimulatedGenericApiConnection
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 33 }],
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
                 Managements = withManagements ? [kProxy] : [],
                 Items =
                 [
@@ -49,7 +49,7 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = new() { InitialRecertificationPeriod = 30, RecertificationPeriod = 365, CommentRequired = commentRequired };
             userConfig.User.Roles = [role];
             userConfig.User.Dn = "cn=me";
-            userConfig.User.GenericRecertDevTypeIds = [.. allowedDevTypes ?? [33]];
+            userConfig.User.GenericRecertDevTypeIds = [.. allowedDevTypes ?? [1001]];
             context.Services.AddSingleton<UserConfig>(userConfig);
             Action<Exception?, string, string, bool> displayMessage = (exception, title, text, _) => messages.Add((exception, title, text));
             IRenderedComponent<CascadingValue<Action<Exception?, string, string, bool>>> wrapper =
@@ -154,7 +154,7 @@ namespace FWO.Test
         {
             await using BunitContext context = new();
             SimulatedGenericApiConnection api = CreateApi();
-            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, new FwoOwner { Id = 7, Name = "App" }, allowedDevTypes: [40]);
+            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, new FwoOwner { Id = 7, Name = "App" }, allowedDevTypes: [1002]);
 
             await section.InvokeAsync(() => section.Instance.Load(0));
             await InvokePrivate(section, "OpenCommentPopup", true);

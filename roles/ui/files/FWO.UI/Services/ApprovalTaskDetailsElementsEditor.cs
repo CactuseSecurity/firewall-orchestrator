@@ -113,6 +113,7 @@ internal sealed class ApprovalTaskDetailsElementsEditor
         state.ObjectTaskIsExisting = false;
         state.ObjectTaskIsModify = false;
         state.DisplayElementsEditor = state.EditingElementsTask != null;
+        await context.ResolveMissingZones();
         await context.RefreshUi();
     }
 
@@ -270,6 +271,7 @@ internal sealed class ApprovalTaskDetailsElementsEditor
             state.PendingObjectTask = formerObjectTask;
             state.DisplayDeleteObjectTask = true;
         }
+        await context.ResolveMissingZones();
         await context.RefreshUi();
     }
 

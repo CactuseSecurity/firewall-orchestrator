@@ -87,28 +87,28 @@ namespace FWO.Test
         {
             OwnershipApiConnection apiConnection = new()
             {
-                DevTypes = [new() { OwnerResponsibleTypeId = 1, DevTypId = 40 }, new() { OwnerResponsibleTypeId = 2, DevTypId = 33 }, new() { OwnerResponsibleTypeId = 3, DevTypId = 33 }]
+                DevTypes = [new() { OwnerResponsibleTypeId = 1, DevTypId = 1002 }, new() { OwnerResponsibleTypeId = 2, DevTypId = 1001 }, new() { OwnerResponsibleTypeId = 3, DevTypId = 1001 }]
             };
             UiUser user = new()
             {
                 Dn = "uid=user1,ou=users,dc=example,dc=com",
                 Groups = ["cn=group1,ou=groups,dc=example,dc=com"],
-                GenericRecertDevTypeIds = [99]
+                GenericRecertDevTypeIds = [1099]
             };
 
             await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnection, user);
 
             int queryIndex = apiConnection.Queries.IndexOf(GenericQueries.getGenericRecertDevTypesForDns);
             List<string> dns = (List<string>)apiConnection.Variables[queryIndex]!.GetType().GetProperty("dns")!.GetValue(apiConnection.Variables[queryIndex])!;
-            Assert.That(user.GenericRecertDevTypeIds, Is.EqualTo([33, 40]));
+            Assert.That(user.GenericRecertDevTypeIds, Is.EqualTo([1001, 1002]));
             Assert.That(dns, Is.EquivalentTo(["uid=user1,ou=users,dc=example,dc=com", "cn=group1,ou=groups,dc=example,dc=com"]));
         }
 
         [Test]
         public async Task GetOwnershipsFromOwnerLdap_WithoutDnsAllowsNoGenericDevTypes()
         {
-            OwnershipApiConnection apiConnection = new() { DevTypes = [new() { DevTypId = 33 }] };
-            UiUser user = new() { Dn = "", GenericRecertDevTypeIds = [33] };
+            OwnershipApiConnection apiConnection = new() { DevTypes = [new() { DevTypId = 1001 }] };
+            UiUser user = new() { Dn = "", GenericRecertDevTypeIds = [1001] };
 
             await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnection, user);
 

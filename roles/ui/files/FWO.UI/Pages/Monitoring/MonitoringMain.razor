@@ -134,7 +134,7 @@
         {
             if (userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor))
             {
-                managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
+                managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getAllManagementNames);
                 await RefreshAlerts();
             }
             InitComplete = true;
@@ -283,7 +283,7 @@
         // Todo: refresh necessary?
         if (userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor))
         {
-            managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
+            managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getAllManagementNames);
         }
 
         deletedSampleManagements = 0;

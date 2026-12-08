@@ -23,8 +23,8 @@ namespace FWO.Test
             context.Services.AddScoped<DomEventService>();
             context.Services.AddSingleton<ApiConnection>(new SimulatedGenericApiConnection
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 33 }],
-                Managements = [new GenericItemManagement { Id = 1, Name = "proxy-1", DevTypId = 33 }, new GenericItemManagement { Id = 2, Name = "proxy-2", DevTypId = 33 }]
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
+                Managements = [new GenericItemManagement { Id = 1, Name = "proxy-1", DevTypId = 1001 }, new GenericItemManagement { Id = 2, Name = "proxy-2", DevTypId = 1001 }]
             });
             context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
             GenericFilter filter = new() { ManagementIds = [2] };

@@ -30,7 +30,7 @@ UTC = timezone.utc
 MGM_ID = 3
 IMPORT_ID = 42
 FIRST_SEEN = datetime(2026, 1, 1, tzinfo=UTC)
-KEY_CONFIG = GenericKeyConfig(dev_typ_id=35, owner_match="ext_id")
+KEY_CONFIG = GenericKeyConfig(dev_typ_id=1001, owner_match="ext_id")
 
 
 def _item(

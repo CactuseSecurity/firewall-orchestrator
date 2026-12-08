@@ -14,6 +14,13 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.2.0 - 06.12.2026
+- Recertification of generic (non-firewall) config items such as proxy rules: items are imported with versions, reported (items, recertification, unused items) and recertified one by one or per owner, limited to the device types assigned to the owner responsible type. Generic device types use ids above 1000; the first one is Skyhigh Web Gateway.
+
+### 10.1.0 - 04.12.2026
+- The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.
+- Administrators can configure the AI provider and enable the chat and modelling reason check for selected roles. The chat asks for approval before changing data.
+
 ### 10.0.0 — 30.11.2026
 - New **labelling** schema for generic key/value labels (e.g. Guardicore labels, app roles, stages) with a full change history; labels can be assigned to rules, connections, owner networks and access flows.
 - New Akamai Guardicore Segmentation import module (Guardicore Management / Gateway): labels become network object groups, rules are split into rulebases following the Guardicore section order, and imported rules carry their source and destination labels.

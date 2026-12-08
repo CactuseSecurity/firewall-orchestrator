@@ -17,11 +17,11 @@ namespace FWO.Test
 
         private static SimulatedGenericApiConnection CreateApi()
         {
-            GenericItemManagement proxy = new() { Id = 1, Name = "proxy-1", DevTypId = 35 };
-            GenericItemManagement other = new() { Id = 2, Name = "proxy-2", DevTypId = 35 };
+            GenericItemManagement proxy = new() { Id = 1, Name = "proxy-1", DevTypId = 1001 };
+            GenericItemManagement other = new() { Id = 2, Name = "proxy-2", DevTypId = 1001 };
             return new SimulatedGenericApiConnection
             {
-                KeyConfigs = [new GenericKeyConfig { DevTypId = 35, HasLastUsed = true, ReportableFields = ["pool"] }],
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001, HasLastUsed = true, ReportableFields = ["pool"] }],
                 Managements = [proxy, other],
                 Items =
                 [
@@ -106,11 +106,11 @@ namespace FWO.Test
         {
             // the default unused filter has int.MaxValue days, which must not overflow the date calculation
             ReportGenericItems report = CreateReport(ReportType.GenericUnusedItems, new ReportParams { UnusedFilter = new() });
-            List<GenericConfigItem> items = [new GenericConfigItem { ItemUid = "x", Management = new() { DevTypId = 99 } }];
+            List<GenericConfigItem> items = [new GenericConfigItem { ItemUid = "x", Management = new() { DevTypId = 1099 } }];
 
             Assert.That(report.SelectItems(items, []), Is.Empty);
-            Assert.That(report.SelectItems(items, [new GenericKeyConfig { DevTypId = 99 }]), Is.Empty);
-            Assert.That(report.SelectItems(items, [new GenericKeyConfig { DevTypId = 99, HasLastUsed = true }]), Has.Count.EqualTo(1));
+            Assert.That(report.SelectItems(items, [new GenericKeyConfig { DevTypId = 1099 }]), Is.Empty);
+            Assert.That(report.SelectItems(items, [new GenericKeyConfig { DevTypId = 1099, HasLastUsed = true }]), Has.Count.EqualTo(1));
         }
 
         [Test]

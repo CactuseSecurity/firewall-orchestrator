@@ -1,8 +1,9 @@
 --- Generic (non-firewall) config items and their recertification ---
 -- Rule-like config items of devices that are not firewalls (proxy, load balancer, ...).
--- Keep in sync with the generic part of roles/database/files/upgrade/10.1.0.sql.
+-- Keep in sync with the generic part of roles/database/files/upgrade/10.2.0.sql.
 create schema generic;
 
+-- generic device types are the stm_dev_typ entries with dev_typ_id > 1000 (firewall device types stay below 1000)
 -- per device type settings of generic config items; the items themselves have the same core fields for all
 -- device types (uid, name, scope, enabled, match, action, description, owner, attributes, raw)
 -- owner_match: the owner value of an item is an owner name ('name') or external app id ('ext_id')

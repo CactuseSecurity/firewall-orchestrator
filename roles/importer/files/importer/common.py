@@ -15,7 +15,7 @@ from fw_modules.generic.fwcommon import GenericFirewallCommon
 from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRESTCommon
 from fw_modules.opnsense25ff.fwcommon import OPNsense25common
 from fw_modules.skyhighwebgateway12ff.fwcommon import SkyhighWebGateway12ffCommon
-from fwo_const import IMPORTER_BASE_DIR
+from fwo_const import IMPORTER_BASE_DIR, MAX_FIREWALL_DEV_TYP_ID
 from fwo_log import FWOLogger
 from model_controllers.fwconfig_import_rollback import FwConfigImportRollback
 from model_controllers.generic_config_import import import_generic_config
@@ -48,7 +48,7 @@ from services.enums import Services
 from services.service_provider import ServiceProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from fwo_api_call import FwoApiCall
     from model_controllers.import_state_controller import ImportStateController
@@ -331,30 +331,57 @@ def get_importer_module_factories() -> dict[str, Callable[[], FwCommon]]:
         "genericfirewallmanagement1.0": GenericFirewallCommon,
         "azure2022ff": Azure2022ffCommon,
         "guardicoremanagementREST": GuardicoreManagementRESTCommon,
+    }
+
+
+def get_generic_importer_module_factories() -> dict[str, Callable[[], GenericConfigCommon]]:
+    """Return the importer modules of generic (non-firewall) device types by package name."""
+    return {
         "skyhighwebgateway12ff": SkyhighWebGateway12ffCommon,
     }
 
 
+def is_generic_device_type(import_state: ImportState) -> bool:
+    """Return whether the management has a generic (non-firewall) device type, i.e. a device type id above 1000."""
+    return import_state.mgm_details.device_type_id > MAX_FIREWALL_DEV_TYP_ID
+
+
+def get_module_factories(import_state: ImportState) -> Mapping[str, Callable[[], FwCommon]]:
+    """Return the importer modules matching the device type id range (firewall or generic) of the management."""
+    if is_generic_device_type(import_state):
+        return get_generic_importer_module_factories()
+    return get_importer_module_factories()
+
+
 def has_importer_module(import_state: ImportState) -> bool:
     """Return whether a product-specific importer module exists for the device type of the management."""
-    return get_module_package_name(import_state) in get_importer_module_factories()
+    return get_module_package_name(import_state) in get_module_factories(import_state)
 
 
 def get_module(import_state: ImportState) -> FwCommon:
-    # pick product-specific importer:
+    """Return the product-specific importer module, looked up among the modules of the device type id range."""
     pkg_name = get_module_package_name(import_state)
-    module_factory = get_importer_module_factories().get(pkg_name)
+    module_factory = get_module_factories(import_state).get(pkg_name)
     if module_factory is None:
-        raise FwoImporterError(f"import_management - no fwcommon module found for package name {pkg_name}")
+        device_kind = "generic" if is_generic_device_type(import_state) else "firewall"
+        raise FwoImporterError(
+            f"import_management - no {device_kind} importer module found for package name {pkg_name}"
+        )
     return module_factory()
 
 
 def get_generic_module(import_state: ImportState) -> GenericConfigCommon | None:
     """Return the importer module of a generic (non-firewall) device type, or None for firewall device types."""
+    if not is_generic_device_type(import_state):
+        return None
     pkg_name = get_module_package_name(import_state)
-    if pkg_name == "skyhighwebgateway12ff":
-        return SkyhighWebGateway12ffCommon()
-    return None
+    module_factory = get_generic_importer_module_factories().get(pkg_name)
+    if module_factory is None:
+        raise FwoImporterError(
+            f"import_management - no generic importer module found for package name {pkg_name} "
+            f"(device type id {import_state.mgm_details.device_type_id})"
+        )
+    return module_factory()
 
 
 def get_config_from_api(

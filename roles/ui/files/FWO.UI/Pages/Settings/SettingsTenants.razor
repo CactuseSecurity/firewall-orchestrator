@@ -293,7 +293,7 @@
 
     private async Task SyncDeviceSelections()
     {
-        List<ManagementSelect> allDevs = await apiConnection.SendQueryAsync<List<ManagementSelect>>(DeviceQueries.getDevicesByManagement);
+        List<ManagementSelect> allDevs = await apiConnection.SendQueryAsync<List<ManagementSelect>>(DeviceQueries.getAllDevicesByManagement);
 
         InitDevicesToInvisible(allDevs);
         if(!AddTenantMode)

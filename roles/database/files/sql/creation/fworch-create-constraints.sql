@@ -100,3 +100,8 @@ CHECK ( owner_mapping_source_id  != 1 OR matched_objects IS NOT NULL );
 ALTER TABLE generic.device_type_key_config ADD CONSTRAINT generic_device_type_key_config_dev_typ_id_unique UNIQUE (dev_typ_id);
 ALTER TABLE generic.device_type_key_config ADD CONSTRAINT generic_device_type_key_config_owner_match_check
 CHECK ( owner_match IN ('name', 'ext_id') );
+-- generic (non-firewall) device types use ids above 1000, firewall device types stay below
+ALTER TABLE generic.device_type_key_config ADD CONSTRAINT generic_device_type_key_config_dev_typ_id_range_check
+CHECK ( dev_typ_id > 1000 );
+ALTER TABLE generic.responsible_type_dev_type ADD CONSTRAINT generic_responsible_type_dev_type_dev_typ_id_range_check
+CHECK ( dev_typ_id > 1000 );

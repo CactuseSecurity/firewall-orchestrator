@@ -483,10 +483,15 @@ def build_nat_addr_list(
     addr_list: list[str],
     addr_ref_list: list[str],
 ) -> None:
+    """
+    Builds ordered (!) address and reference lists for the source or destination of a NAT rule.
+    IPv4 rules also include Internet Service (ISDB) objects, as build_addr_list does for access rules.
+    """
     if target == "src":
         is_ipv6 = bool(native_rule.get("srcaddr6"))
         source_addrs = native_rule.get("srcaddr6", []) if is_ipv6 else native_rule.get("srcaddr", [])
-        for addr in sorted(source_addrs):
+        source_internet_services: list[str] = [] if is_ipv6 else native_rule.get("internet-service-src-name", [])
+        for addr in sorted(source_addrs) + sorted(source_internet_services):
             addr_list.append(addr)
             addr_ref_list.append(
                 find_addr_ref(
@@ -499,7 +504,8 @@ def build_nat_addr_list(
     if target == "dst":
         is_ipv6 = bool(native_rule.get("dstaddr6"))
         destination_addrs = native_rule.get("dstaddr6", []) if is_ipv6 else native_rule.get("dstaddr", [])
-        for addr in sorted(destination_addrs):
+        destination_internet_services: list[str] = [] if is_ipv6 else native_rule.get("internet-service-name", [])
+        for addr in sorted(destination_addrs) + sorted(destination_internet_services):
             addr_list.append(addr)
             addr_ref_list.append(
                 find_addr_ref(

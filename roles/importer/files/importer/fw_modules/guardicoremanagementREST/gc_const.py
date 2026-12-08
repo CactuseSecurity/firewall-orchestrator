@@ -10,6 +10,11 @@ GC_ASSETS_ENDPOINT = "/api/v4.0/assets"
 GC_PAGE_SIZE = 1000  # the list endpoints return at most 1024 objects per page
 GC_MAX_PAGES = 10000  # guards against an endless paging loop if the API keeps returning full pages
 GC_TOKEN_KEYS = ("access_token", "token")
+# without criteria_limit the label list returns at most 128 criteria per label (Centra v52.8), while the counters
+# (e.g. dynamic_criteria_counter) name the real number; the limit is far above any real label
+GC_LABEL_CRITERIA_LIMIT = 100000
+GC_LABEL_CRITERIA_LISTS = ("dynamic_criteria", "static_criteria", "implicit_criteria")
+GC_CRITERIA_COUNTER_SUFFIX = "_counter"
 
 
 class GcPaging(NamedTuple):
@@ -34,6 +39,9 @@ GC_LABEL_NAME_SEPARATOR = ": "
 GC_AND_LABEL_NAME_SEPARATOR = " & "
 GC_AND_LABEL_UID_SEPARATOR = "&"
 GC_ASSET_UID_PREFIX = "asset:"
+# Centra keeps deleted assets in the asset list with this status and without labels; switched-off assets ("off") keep
+# their labels and still count as members of them
+GC_ASSET_STATUS_DELETED = "deleted"
 GC_ANY_OBJECT_UID = "any"
 GC_ANY_OBJECT_NAME = "Any"
 GC_ANY_SERVICE_UID = "any"
@@ -55,20 +63,35 @@ GC_UNSUPPORTED_COMMENT = "Guardicore rule side field the importer cannot resolve
 
 
 class GcSection(NamedTuple):
-    number: int
+    prefix: str
     name: str
 
 
-# the policy sections in the order Guardicore lists (and evaluates) them; the section number keeps the alphabetical
-# order of the rulebases equal to this order
+# the policy sections in the order the Centra API v4 lists them; the prefix keeps the alphabetical order of the rulebases
+# equal to this order. The rulebase name is the uid of the rulebase, so a prefix must never change: renumbering would
+# move every rule of the section to a new rulebase and record it as changed on the next import. A new section gets a
+# letter after the prefix of the section it follows, as the Authenticate sections did with FWO 10.0.1.
 GC_SECTIONS: dict[str, GcSection] = {
-    "OVERRIDE_ALLOW": GcSection(1, "Override Allow"),
-    "OVERRIDE_ALERT": GcSection(2, "Override Alert"),
-    "OVERRIDE_BLOCK": GcSection(3, "Override Block"),
-    "ALLOW": GcSection(4, "Allow"),
-    "ALERT": GcSection(5, "Alert"),
-    "BLOCK": GcSection(6, "Block"),
+    "OVERRIDE_ALLOW": GcSection("01", "Override Allow"),
+    "OVERRIDE_AUTHENTICATE": GcSection("01a", "Override Authenticate"),
+    "OVERRIDE_ALERT": GcSection("02", "Override Alert"),
+    "OVERRIDE_BLOCK": GcSection("03", "Override Block"),
+    "ALLOW": GcSection("04", "Allow"),
+    "AUTHENTICATE": GcSection("04a", "Authenticate"),
+    "ALERT": GcSection("05", "Alert"),
+    "BLOCK": GcSection("06", "Block"),
 }
+
+# rule states: a rule that is created, modified or deleted in Centra keeps its state until the next policy revision
+GC_RULE_STATE_CREATED = "CREATED"
+GC_RULE_STATE_MODIFIED = "MODIFIED"
+GC_RULE_STATE_DELETED = "DELETED"
+
+# the protocols of a rule that names none, as the Centra API v4 documents the default
+GC_DEFAULT_IP_PROTOCOLS = ("TCP", "UDP")
+# the network profile of a rule that names none: the rule applies in the corporate network
+GC_DEFAULT_NETWORK_PROFILE = "CORPORATE"
+GC_WORKSITE_ATTRIBUTE = "worksite"
 
 GC_ACTION_ALLOW = "ALLOW"
 GC_ACTION_ALLOW_AND_ENCRYPT = "ALLOW_AND_ENCRYPT"

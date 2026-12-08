@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NetTools;
 using NUnit.Framework;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -27,10 +28,15 @@ namespace FWO.Test
             public List<string> SentQueries { get; } = [];
             public List<NetworkZone> NetworkZones { get; } = [];
             public bool ThrowWhenLoadingNetworkZones { get; set; }
+            public string? ThrowOnQuery { get; set; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 SentQueries.Add(query);
+                if (query == ThrowOnQuery)
+                {
+                    throw new InvalidOperationException("Zone mutation failed.");
+                }
                 if (typeof(QueryResponseType) == typeof(List<NetworkZone>))
                 {
                     if (ThrowWhenLoadingNetworkZones)
@@ -61,9 +67,209 @@ namespace FWO.Test
         private static IRenderedComponent<ZonesConfiguration> Render(BunitContext context, Func<Task>? configChanged = null)
         {
             return context.Render<ZonesConfiguration>(parameters => parameters
+                .AddCascadingValue(context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync())
                 .Add(p => p.SelectedMatrix, new ComplianceCriterion { Id = 1, Name = "matrix" })
                 .Add(p => p.ReadonlyMode, false)
                 .Add(p => p.ConfigChanged, configChanged ?? DefaultInit.DoNothing));
+        }
+
+        [Test]
+        public async Task AddingZoneShowsEditableFieldsAndPersistsTheNewZone()
+        {
+            NetworkZone existingZone = new() { Id = 5, CriterionId = 1, Name = "Existing" };
+            NetworkZoneService service = new() { NetworkZones = [existingZone] };
+            ZonesConfigurationApiConnection api = new();
+            int reloads = 0;
+            await using BunitContext context = CreateContext(service, api);
+            context.Services.GetRequiredService<UserConfig>().MatrixAllowNestedZones = true;
+            context.Services.GetRequiredService<UserConfig>().User.Roles = [Roles.Admin];
+            IRenderedComponent<ZonesConfiguration> page = Render(context, () => { reloads++; return Task.CompletedTask; });
+
+            page.Find(".btn-group.mb-1 button.btn-success").Click();
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer #name"), Has.Count.EqualTo(1)));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("#addIpAddress"), Has.Count.EqualTo(1));
+                Assert.That(page.FindAll("#addSubzone"), Has.Count.EqualTo(1));
+                Assert.That(page.Find(".popup-outer #id").GetAttribute("value"), Is.EqualTo("-"));
+            });
+
+            page.Find(".popup-outer #name").Change("New zone");
+            SetField(page.Instance, "ipRangeToAdd", kZoneRange);
+            page.Find("#addIpAddress").Click();
+            NetworkZoneService.AdditionsDeletions changes = GetField<NetworkZoneService.AdditionsDeletions>(page.Instance, "addDel");
+            Assert.That(changes.IpRangesToAdd, Is.EqualTo(new[] { kZoneRange }));
+            Assert.That(page.FindAll("#addSubzone"), Is.Empty);
+
+            page.Find(".popup-outer .custom-modal-footer button.btn-primary").Click();
+            page.WaitForAssertion(() => Assert.That(reloads, Is.EqualTo(1)));
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.addNetworkZone));
+            Assert.That(page.FindAll(".popup-outer"), Is.Empty);
+        }
+
+        [Test]
+        public async Task EditingNestedZoneRendersCommunicationsAndCancelsChanges()
+        {
+            NetworkZone source = new() { Id = 2, Name = "Source" };
+            NetworkZone destination = new() { Id = 3, Name = "Destination" };
+            NetworkZone child = new() { Id = 4, Name = "Child" };
+            NetworkZone parent = new()
+            {
+                Id = 1,
+                Name = "Parent",
+                Subzones = [child],
+                AllowedCommunicationSources = [source],
+                AllowedCommunicationDestinations = [destination]
+            };
+            NetworkZoneService service = new() { NetworkZones = [parent, source, destination, child] };
+            await using BunitContext context = CreateContext(service);
+            context.Services.GetRequiredService<UserConfig>().MatrixAllowNestedZones = true;
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+
+            service.InvokeOnEditZone(parent);
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer #name"), Has.Count.EqualTo(1)));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Find(".popup-outer #id").GetAttribute("value"), Is.EqualTo("1"));
+                Assert.That(page.FindAll("#addIpAddress"), Is.Empty);
+                Assert.That(page.FindAll("#addSubzone"), Has.Count.EqualTo(1));
+                Assert.That(page.Markup, Does.Contain("Source"));
+                Assert.That(page.Markup, Does.Contain("Destination"));
+                Assert.That(page.Markup, Does.Contain("Child"));
+            });
+
+            page.Find(".popup-outer .popup-close").Click();
+            Assert.That(page.FindAll(".popup-outer"), Is.Empty);
+            service.InvokeOnEditZone(parent);
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer #name"), Has.Count.EqualTo(1)));
+            page.Find(".popup-outer .custom-modal-footer button.btn-secondary").Click();
+            Assert.That(page.FindAll(".popup-outer"), Is.Empty);
+        }
+
+        private static void SetField<T>(ZonesConfiguration component, string name, T value) =>
+            typeof(ZonesConfiguration).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(component, value);
+
+        private static T GetField<T>(ZonesConfiguration component, string name) =>
+            (T)typeof(ZonesConfiguration).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(component)!;
+
+        [Test]
+        public async Task AutoCalculatedInternetZoneFailureReloadsAndEnablesRetry()
+        {
+            NetworkZoneService service = new();
+            ZonesConfigurationApiConnection api = new() { ThrowWhenLoadingNetworkZones = true };
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = true };
+            int reloads = 0;
+            await using BunitContext context = CreateContext(service, api, globalConfig);
+            context.Services.GetRequiredService<UserConfig>().User.Roles = [Roles.Admin];
+            IRenderedComponent<ZonesConfiguration> page = Render(context, () => { reloads++; return Task.CompletedTask; });
+
+            page.Find("#add-auto-calculated-internet-zone").Click();
+
+            page.WaitForAssertion(() => Assert.That(reloads, Is.EqualTo(1)));
+            Assert.That(page.Find("#add-auto-calculated-internet-zone").HasAttribute("disabled"), Is.False);
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.getNetworkZonesForMatrix));
+        }
+
+        [Test]
+        public async Task AddingAutoCalculatedInternetZoneReloadsTheMatrix()
+        {
+            NetworkZoneService service = new();
+            ZonesConfigurationApiConnection api = new();
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = true };
+            int reloads = 0;
+            await using BunitContext context = CreateContext(service, api, globalConfig);
+            context.Services.GetRequiredService<UserConfig>().User.Roles = [Roles.Admin];
+            IRenderedComponent<ZonesConfiguration> page = Render(context, () => { reloads++; return Task.CompletedTask; });
+
+            SetField(page.Instance, "addingAutoCalculatedInternetZone", true);
+            await page.InvokeAsync(() => InvokeTask(page.Instance, "AddAutoCalculatedInternetZone"));
+            Assert.That(api.SentQueries, Is.Empty);
+
+            SetField(page.Instance, "addingAutoCalculatedInternetZone", false);
+            page.Find("#add-auto-calculated-internet-zone").Click();
+
+            page.WaitForAssertion(() => Assert.That(reloads, Is.EqualTo(1)));
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.addNetworkZone));
+            Assert.That(page.Find("#add-auto-calculated-internet-zone").HasAttribute("disabled"), Is.False);
+        }
+
+        [Test]
+        public async Task EditingAddressCoverageShowsAutoCalculatedCommunicationWarning()
+        {
+            NetworkZone zone = new() { Id = 5, CriterionId = 1, Name = "Internal" };
+            NetworkZoneService service = new() { NetworkZones = [zone] };
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = true };
+            await using BunitContext context = CreateContext(service, globalConfig: globalConfig);
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+
+            service.InvokeOnEditZone(zone);
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer #name"), Has.Count.EqualTo(1)));
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.IpRangesToAdd.Add(kZoneRange);
+            SetField(page.Instance, "addDel", changes);
+            RenderedComponentRenderExtensions.Render(page, _ => { });
+
+            Assert.That(page.FindAll(".popup-outer .alert-warning"), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task FailedZoneMutationsKeepEditorsAvailable()
+        {
+            NetworkZone existing = new() { Id = 5, CriterionId = 1, Name = "Existing" };
+            NetworkZoneService service = new() { NetworkZones = [existing] };
+            ZonesConfigurationApiConnection api = new() { ThrowOnQuery = NetworkZoneQueries.addNetworkZone };
+            await using BunitContext context = CreateContext(service, api);
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+
+            page.Find(".btn-group.mb-1 button.btn-success").Click();
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer #name"), Has.Count.EqualTo(1)));
+            page.Find(".popup-outer .custom-modal-footer button.btn-primary").Click();
+            Assert.That(page.FindAll(".popup-outer"), Has.Count.EqualTo(1));
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.addNetworkZone));
+
+            service.InvokeOnEditZone(existing);
+            page.WaitForAssertion(() => Assert.That(page.Find(".popup-outer #id").GetAttribute("value"), Is.EqualTo("5")));
+            api.ThrowOnQuery = NetworkZoneQueries.updateNetworkZone;
+            page.Find(".popup-outer .custom-modal-footer button.btn-primary").Click();
+            Assert.That(page.FindAll(".popup-outer"), Has.Count.EqualTo(1));
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.updateNetworkZone));
+
+            service.InvokeOnDeleteZone(existing);
+            api.ThrowOnQuery = NetworkZoneQueries.removeNetworkZone;
+            await page.InvokeAsync(async () => await InvokeTask(page.Instance, "ExecuteNetworkZoneDeletion"));
+            Assert.That(api.SentQueries, Does.Contain(NetworkZoneQueries.removeNetworkZone));
+        }
+
+        [Test]
+        public async Task CommunicationZoneInputAcceptsUniqueZoneAndRejectsDuplicateOrMissingSelection()
+        {
+            NetworkZone zone = new() { Id = 5, Name = "Peer" };
+            await using BunitContext context = CreateContext(new NetworkZoneService());
+            ZonesConfiguration component = Render(context).Instance;
+            List<NetworkZone> selected = [];
+            MethodInfo method = typeof(ZonesConfiguration).GetMethod("AddCommunicationZone", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            object?[] first = [selected, zone, ""];
+            Assert.That(method.Invoke(component, first), Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(selected, Is.EqualTo(new[] { zone }));
+                Assert.That(first[1], Is.Null);
+                Assert.That(first[2], Is.EqualTo("is-valid"));
+            });
+
+            object?[] duplicate = [selected, zone, ""];
+            Assert.That(method.Invoke(component, duplicate), Is.False);
+            Assert.That(duplicate[2], Is.EqualTo("is-invalid"));
+            object?[] missing = [selected, null, ""];
+            Assert.That(method.Invoke(component, missing), Is.False);
+            Assert.That(missing[2], Is.EqualTo("is-invalid"));
+        }
+
+        private static async Task InvokeTask(ZonesConfiguration component, string methodName)
+        {
+            MethodInfo method = typeof(ZonesConfiguration).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)method.Invoke(component, null)!;
         }
 
         [Test]
@@ -317,6 +523,9 @@ namespace FWO.Test
             });
 
             networkZoneService.InvokeOnEditZone(normalZone);
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.IpRangesToAdd.Add(kZoneRange);
+            SetField(page.Instance, "addDel", changes);
             await page.InvokeAsync(async () =>
             {
                 Task updateTask = (Task)typeof(ZonesConfiguration)
@@ -328,6 +537,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.SentQueries.First(), Is.EqualTo(NetworkZoneQueries.updateNetworkZone));
+                Assert.That(apiConnection.SentQueries, Does.Contain(NetworkZoneQueries.getNetworkZonesForMatrix));
                 Assert.That(configChangedCalls, Is.EqualTo(1));
             });
         }

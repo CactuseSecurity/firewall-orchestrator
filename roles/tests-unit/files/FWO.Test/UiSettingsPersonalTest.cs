@@ -70,12 +70,12 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.FindComponents<Dropdown<Language>>(), Has.Count.EqualTo(1));
-                Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null);
-                Assert.That(wrapper.Find("#elementsPerFetch"), Is.Not.Null);
-                Assert.That(wrapper.Find("#recertificationDisplayPeriod"), Is.Not.Null);
-                Assert.That(wrapper.Find("#overviewDisplayLines"), Is.Not.Null);
-                Assert.That(wrapper.Find("label[for='dropdown-input-defaultRulesView']"), Is.Not.Null);
-                Assert.That(wrapper.Find("#dropdown-input-defaultRulesView"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#cbx_personal_iconify"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#elementsPerFetch"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#overviewDisplayLines"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("label[for='dropdown-input-defaultRulesView']"), Is.Not.Empty);
+                Assert.That(wrapper.FindAll("#dropdown-input-defaultRulesView"), Has.Count.EqualTo(1));
             });
         }
 
@@ -88,7 +88,7 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.FindComponents<Dropdown<Language>>(), Has.Count.EqualTo(1));
-                Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#cbx_personal_iconify"), Has.Count.EqualTo(1));
                 Assert.That(wrapper.FindAll("#elementsPerFetch"), Is.Empty);
                 Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Is.Empty);
                 Assert.That(wrapper.FindAll("#overviewDisplayLines"), Is.Empty);
@@ -101,7 +101,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(PrivilegedRoles, out RecordingSettingsApiConn apiConnection, out UserConfig userConfig);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             SetPrivateField(component, "selectedLanguage", new Language { Name = "German", CultureInfo = "de-DE" });
@@ -126,7 +126,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(ModellerRoles, out RecordingSettingsApiConn apiConnection, out _);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
@@ -151,7 +151,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(PrivilegedRoles, out RecordingSettingsApiConn apiConnection, out UserConfig userConfig);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
@@ -177,7 +177,7 @@ namespace FWO.Test
         {
             await using BunitContext context = CreateContext(PrivilegedRoles);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             List<string> openedMarkups = [];
             foreach (string inputId in wrapper.FindAll("input[id^='dropdown-input-']").Select(input => input.Id ?? "").ToList())
@@ -203,7 +203,7 @@ namespace FWO.Test
 
             wrapper.WaitForAssertion(() =>
             {
-                Assert.That(wrapper.Find("#elementsPerFetch"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#elementsPerFetch"), Has.Count.EqualTo(1));
                 Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Is.Empty);
             });
         }
@@ -238,7 +238,7 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(PrivilegedRoles);
             UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             SetPrivateField(component, "selectedLanguage", new Language { Name = "German", CultureInfo = "de-DE" });
 

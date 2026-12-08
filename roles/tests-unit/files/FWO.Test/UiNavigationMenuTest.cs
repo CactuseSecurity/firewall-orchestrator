@@ -209,9 +209,23 @@ namespace FWO.Test
                 Assert.That(menu.FindAll("a[href='/request/ticketsoverview']"), Is.Empty);
             });
 
+            string markupBeforeDispose = menu.Markup;
+            string workflowPageBeforeDispose = GetFirstWorkflowPage(menu);
+            FieldInfo displayedMode = typeof(NavigationMenu).GetField("displayedExecutionMode", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            PropertyInfo modules = typeof(NavigationMenu).GetProperty("availableModules", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.That(displayedMode.GetValue(menu.Instance), Is.EqualTo(Roles.Admin));
             menu.Instance.Dispose();
-            Assert.DoesNotThrow(() => apiConnection.RaiseExecutionModeChanged(Roles.Requester));
-            Assert.DoesNotThrow(() => userConfig.SetExecutionMode(Roles.Admin));
+            userConfig.AvailableModules = JsonSerializer.Serialize(new[] { FWO.Basics.Module.Modelling });
+            userConfig.SetExecutionMode(Roles.Requester);
+            apiConnection.RaiseExecutionModeChanged(Roles.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(menu.Markup, Is.EqualTo(markupBeforeDispose));
+                Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo(workflowPageBeforeDispose));
+                Assert.That(displayedMode.GetValue(menu.Instance), Is.EqualTo(Roles.Admin));
+                Assert.That(modules.GetValue(menu.Instance), Is.EqualTo(new[] { FWO.Basics.Module.Report }));
+            });
         }
 
         [Test]

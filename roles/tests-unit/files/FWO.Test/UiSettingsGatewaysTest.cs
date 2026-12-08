@@ -467,7 +467,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages.Single().Message, Is.EqualTo(userConfig.GetText("U0001")));
-                Assert.That(FindGatewayRow(page, "gw-copy"), Is.Not.Null);
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "gw-copy"), Is.EqualTo(1));
             });
         }
 
@@ -522,7 +522,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages.Single().Title, Is.EqualTo(userConfig.GetText("delete_gateway")));
-                Assert.That(FindGatewayRow(page, "gw-cp"), Is.Not.Null);
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "gw-cp"), Is.EqualTo(1));
                 Assert.That(page.FindComponent<InProgress>().Instance.Display, Is.False);
             });
         }

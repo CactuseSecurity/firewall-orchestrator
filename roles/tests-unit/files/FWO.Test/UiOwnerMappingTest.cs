@@ -86,9 +86,8 @@ namespace FWO.Test
             TaskCompletionSource<bool> completion = new();
             mediator.Handler!(new UpdateRuleOwnerMappingEvent(new UpdateRuleOwnerMappingEventArgs { Completion = completion }));
 
-            // the real handler runs against the test API; it has to report its outcome either way
-            Task finished = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(10)));
-            Assert.That(finished, Is.SameAs(completion.Task));
+            // The default source is disabled, so an incremental mapping run reports no changes.
+            Assert.That(await completion.Task.WaitAsync(TimeSpan.FromSeconds(10)), Is.False);
         }
 
         [Test]

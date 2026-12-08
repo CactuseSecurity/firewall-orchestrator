@@ -45,7 +45,7 @@ namespace FWO.Test
             {
                 Assert.That(filter.Managements[0].Name, Is.EqualTo("Alpha"));
                 Assert.That(component.FindAll("input[type='checkbox']"), Has.Count.EqualTo(1));
-                Assert.That(component.Find("label").ClassList, Does.Contain("text-white"));
+                Assert.That(HasLightTextLabel(component), Is.True);
                 Assert.That(component.FindAll("h5"), Has.Count.EqualTo(1));
             });
 
@@ -55,8 +55,13 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(component.FindAll("h5"), Is.Empty);
-                Assert.That(component.Find("label").ClassList, Does.Not.Contain("text-white"));
+                Assert.That(HasLightTextLabel(component), Is.False);
             });
+        }
+
+        private static bool HasLightTextLabel(IRenderedComponent<ManagementSelection> component)
+        {
+            return component.Find("label").ClassList.Any(className => className is "text-white" or "text-on-nav");
         }
 
         [Test]

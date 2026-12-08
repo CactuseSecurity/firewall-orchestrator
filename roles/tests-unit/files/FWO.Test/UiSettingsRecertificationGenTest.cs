@@ -35,10 +35,10 @@ namespace FWO.Test
 
             wrapper.WaitForAssertion(() =>
             {
-                Assert.That(wrapper.Find("#cbx_rec_check_active"), Is.Not.Null);
-                Assert.That(wrapper.Find("#cbx_rec_refresh_startup"), Is.Not.Null);
-                Assert.That(wrapper.Find("#cbx_rec_refresh_daily"), Is.Not.Null);
-                Assert.That(wrapper.Find("#cbx_rec_auto_create_delete_ticket"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#cbx_rec_check_active"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#cbx_rec_refresh_startup"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#cbx_rec_refresh_daily"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#cbx_rec_auto_create_delete_ticket"), Has.Count.EqualTo(1));
                 Assert.That(wrapper.FindAll("button.btn-info"), Has.Count.EqualTo(1));
             });
         }
@@ -127,7 +127,10 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(new SettingsRecertificationTestApiConnection(), globalConfig, Roles.Admin);
             context.ComponentFactories.AddStub<EditNotifications>();
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#initialRecertifier"), Is.Not.Null));
+            wrapper.WaitForElement("#initialRecertifier");
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            Assert.That(wrapper.FindComponent<Dropdown<DayOfWeek?>>().Find("input").GetAttribute("value"),
+                Is.EqualTo(userConfig.GetText(nameof(DayOfWeek.Friday))));
 
             List<string> openedMarkups = OpenAllDropdowns(wrapper);
 
@@ -140,7 +143,7 @@ namespace FWO.Test
                 Assert.That(wrapper.FindComponent<Stub<EditNotifications>>().Instance.Parameters.Get(p => p.Client), Is.EqualTo(NotificationClient.Recertification));
                 Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(RecertificationMode.OwnersAndRules))), Is.True);
                 Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(SchedulerInterval.Months))), Is.True);
-                Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(DayOfWeek.Saturday))), Is.True);
+                Assert.That(openedMarkups.Any(markup => markup.Contains(nameof(DayOfWeek.Friday))), Is.True);
             });
         }
 
@@ -184,21 +187,23 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(apiConnection, globalConfig, Roles.Admin);
             context.ComponentFactories.AddStub<EditNotifications>();
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_rec_refresh_startup"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_rec_refresh_startup");
 
-            List<string> openedMarkups = OpenAllDropdowns(wrapper);
+            IRenderedComponent<Dropdown<WfPriority>> priorityDropdown = wrapper.FindComponent<Dropdown<WfPriority>>();
+            await wrapper.InvokeAsync(() => priorityDropdown.Find("input").Focus());
+            await wrapper.InvokeAsync(() => priorityDropdown.FindAll("button.dropdown-item").Single(button => button.TextContent.Trim() == "Normal").Click());
+            IRenderedComponent<Dropdown<WfState>> stateDropdown = wrapper.FindComponent<Dropdown<WfState>>();
+            await wrapper.InvokeAsync(() => stateDropdown.Find("input").Focus());
+            await wrapper.InvokeAsync(() => stateDropdown.FindAll("button.dropdown-item").Single(button => button.TextContent.Trim() == "Draft").Click());
             UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
             await wrapper.InvokeAsync(() => wrapper.Find("#recertificationPeriod").Change("400"));
             await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
 
             Assert.Multiple(() =>
             {
-                Assert.That(openedMarkups.Any(markup => markup.Contains("Normal")), Is.True);
-                Assert.That(openedMarkups.Any(markup => markup.Contains("Draft")), Is.True);
                 Assert.That(GetConfigValue(apiConnection.LastUpsertConfigItems, "recertificationPeriod"), Is.EqualTo("400"));
-                // the preselected priority and state are unchanged, so they are not written
-                Assert.That(apiConnection.LastUpsertConfigItems.Select(item => item.Key), Has.None.EqualTo("recDeleteRuleTicketPriority"));
-                Assert.That(apiConnection.LastUpsertConfigItems.Select(item => item.Key), Has.None.EqualTo("recDeleteRuleInitState"));
+                Assert.That(GetConfigValue(apiConnection.LastUpsertConfigItems, "recDeleteRuleTicketPriority"), Is.EqualTo("3"));
+                Assert.That(GetConfigValue(apiConnection.LastUpsertConfigItems, "recDeleteRuleInitState"), Is.EqualTo("1"));
                 Assert.That(messages, Is.EqualTo(new List<string> { $"{userConfig.GetText("change_default")}|{userConfig.GetText("U5301")}|False" }));
             });
         }

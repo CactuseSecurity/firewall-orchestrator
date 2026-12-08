@@ -47,7 +47,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(wrapper.FindAll("#fileUpload"), Is.Empty);
-                Assert.That(wrapper.Find("button[disabled]"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("button[disabled]"), Has.Count.EqualTo(1));
             });
         }
 

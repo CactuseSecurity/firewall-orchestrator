@@ -71,7 +71,7 @@ namespace FWO.Test
         public async Task CustomSortDelegatesToParentWithoutReordering()
         {
             await using BunitContext context = CreateContext(out _);
-            List<SortItem> items = [new() { Id = 2 }, new() { Id = 1 }];
+            List<SortItem> items = [new() { Id = 1 }, new() { Id = 2 }];
             int callbacks = 0;
             IRenderedComponent<OrderByDropdown<SortItem>> component = context.Render<OrderByDropdown<SortItem>>(parameters => parameters
                 .Add(p => p.ElementProperties, ["Id"])
@@ -83,7 +83,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(items.Select(item => item.Id), Is.EqualTo((List<int>)[2, 1]));
+                Assert.That(items.Select(item => item.Id), Is.EqualTo((List<int>)[1, 2]));
                 Assert.That(callbacks, Is.EqualTo(2));
             });
         }

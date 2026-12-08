@@ -631,7 +631,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages.Single().Message, Is.EqualTo(userConfig.GetText("U0001")));
-                Assert.That(FindManagementRow(page, "regular-copy"), Is.Not.Null);
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "regular-copy"), Is.EqualTo(1));
             });
         }
 
@@ -692,7 +692,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages.Single().Title, Is.EqualTo(userConfig.GetText("delete_management")));
-                Assert.That(FindManagementRow(page, "dummy"), Is.Not.Null);
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "dummy"), Is.EqualTo(1));
                 Assert.That(page.FindComponent<InProgress>().Instance.Display, Is.False);
             });
         }
@@ -726,6 +726,11 @@ namespace FWO.Test
         public async Task Page_AutoDiscover_ReportsUnsupportedTypesAndFailedLogins()
         {
             RecordingManagementsApiConnection apiConnection = CreatePageApiConnection();
+            Management azureManagement = apiConnection.Managements.Single(management => management.Name == "azure");
+            azureManagement.CloudTenantId = "tenant";
+            azureManagement.CloudSubscriptionId = "subscription";
+            azureManagement.ConfigPath = "resource-group";
+            azureManagement.ImportCredential = new Credential(kReadCredential) { ImportUser = "" };
             apiConnection.ThrowOnLogEntry = true;
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
@@ -734,13 +739,14 @@ namespace FWO.Test
             await ClickRowButton(page, "legacy-mds", userConfig.GetText("autodiscover"));
             apiConnection.ThrowOnLogEntry = false;
             apiConnection.LogEntryWithoutIds = true;
-            // nothing listens on port 1, so the login of the FortiManager fails; the click awaits the whole discovery
-            await page.InvokeAsync(() => FindRowButtons(page, "fmg", userConfig.GetText("autodiscover")).Single().ClickAsync(new MouseEventArgs()));
+            // Azure rejects the empty client id before opening a network connection.
+            await page.InvokeAsync(() => FindRowButtons(page, "azure", userConfig.GetText("autodiscover")).Single().ClickAsync(new MouseEventArgs()));
 
             Assert.Multiple(() =>
             {
                 Assert.That(messages.Select(message => message.Title), Is.EqualTo(new List<string> { userConfig.GetText("autodiscovery"), userConfig.GetText("E5295") }));
                 Assert.That(messages[0].Exception, Is.InstanceOf<NotSupportedException>());
+                Assert.That(messages[1].Exception, Is.InstanceOf<MailKit.Security.AuthenticationException>());
                 Assert.That(messages[1].Message, Is.EqualTo(userConfig.GetText("E5294")));
                 Assert.That(page.FindComponent<Stub<AutoDiscovery>>().Instance.Parameters.Get(p => p.Display), Is.False);
                 Assert.That(page.FindComponent<InProgress>().Instance.Display, Is.False);

@@ -59,7 +59,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ImportIgnoresMissingSelectionAndRejectsUnsupportedFile()
+        public async Task ImportIgnoresMissingSelectionAndReadsFileOutsideAcceptFilter()
         {
             await using BunitContext context = CreateContext(Roles.Admin, out RecordingEventMediator mediator, out _);
             IRenderedComponent<CascadingAuthenticationState> component = Render(context, Roles.Admin, ".csv", FileUploadCase.Undefined);

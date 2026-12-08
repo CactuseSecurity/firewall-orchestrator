@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -157,12 +158,17 @@ namespace FWO.Test
             await using BunitContext context = CreateContext();
             string? dragged = null;
             int dragEndCount = 0;
+            FieldInfo rangeAnchor = typeof(DraggableList<string>).GetField("lastSelected", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(DraggableList<string>), "lastSelected");
             IRenderedComponent<DraggableList<string>> component = context.Render<DraggableList<string>>(parameters => parameters
                 .Add(p => p.AllElements, ["first"])
                 .Add(p => p.HandleDragStart, (_, element) => { dragged = element; return true; })
                 .Add(p => p.OnDragEndCallback, EventCallback.Factory.Create(this, () => dragEndCount++)));
 
+            component.Find(".draggable-item").Click();
+            Assert.That(rangeAnchor.GetValue(component.Instance), Is.EqualTo(0));
             component.Find(".draggable-item").TriggerEvent("ondragstart", new DragEventArgs());
+            Assert.That(rangeAnchor.GetValue(component.Instance), Is.Null);
             component.Find(".draggable-item").TriggerEvent("ondragend", new DragEventArgs());
 
             Assert.Multiple(() =>

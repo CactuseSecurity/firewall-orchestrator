@@ -71,11 +71,23 @@ namespace FWO.Test
         {
             await using BunitContext context = CreateContext();
             context.JSInterop.Mode = JSRuntimeMode.Strict;
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) =>
+                messages.Add((exception, title, message, isError));
 
             IRenderedComponent<DeviceSelection> component = context.Render<DeviceSelection>(parameters => parameters
-                .Add(p => p.DeviceFilter, CreateFilter()));
+                .Add(p => p.DeviceFilter, CreateFilter())
+                .AddCascadingValue(displayMessage));
 
-            Assert.That(component.FindAll("input[type='checkbox']"), Is.Not.Empty);
+            component.WaitForAssertion(() => Assert.That(context.JSInterop.Invocations["setProperty"], Has.Count.EqualTo(1)));
+            JSRuntimeInvocation invocation = context.JSInterop.Invocations["setProperty"].Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(invocation.Arguments[1], Is.EqualTo("indeterminate"));
+                Assert.That(invocation.Arguments[2], Is.EqualTo(false));
+                Assert.That(component.FindAll("input[type='checkbox']"), Is.Not.Empty);
+                Assert.That(messages, Is.Empty);
+            });
         }
 
         [Test]

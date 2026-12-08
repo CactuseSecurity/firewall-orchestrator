@@ -1,5 +1,4 @@
 # Core runtime
-python-dateutil==2.9.0.post0
 netaddr==1.3.0
 GitPython==3.2.1
 

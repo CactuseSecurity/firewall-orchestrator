@@ -1,8 +1,9 @@
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Modelling;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.ExternalSystems.Tufin.SecureChange;
-using FWO.Services.RulePositioning.CheckPoint;
+using FWO.Services.DeviceSpecificSettings;
 using System.Globalization;
 
 namespace FWO.Ui.Pages.Settings
@@ -16,16 +17,19 @@ namespace FWO.Ui.Pages.Settings
         Text,
         TemplateText,
         StringList,
-        ExtTicketSystem,
+        CheckPointLayerGuardZoneNameReplacements,
+        Credential,
         FirewallEndpoint,
         FirewallTemplate,
-        SecureChangeTemplate
+        SecureChangeTemplate,
+        Number
     }
 
     /// <summary>Section of the settings page a field is shown in.</summary>
     public enum DeviceSpecificFieldSection
     {
         General,
+        ExternalRequests,
         FirewallWrite,
         SecureChange
     }
@@ -70,7 +74,10 @@ namespace FWO.Ui.Pages.Settings
         public bool FirewallWriteOnly { get; init; } = false;
 
         public DeviceSpecificFieldKind Kind { get; init; } = DeviceSpecificFieldKind.SingleSelect;
-        public List<DeviceSpecificFieldOption> Options { get; init; } = [];
+
+        /// <summary>Smallest value of a number field.</summary>
+        public int MinimumNumber { get; init; } = 0;
+        public IReadOnlyList<DeviceSpecificFieldOption> Options { get; init; } = [];
 
         /// <summary>Lowest (most general) scope at which this field is offered.</summary>
         public DeviceSpecificScopeType MinLevel { get; init; } = DeviceSpecificScopeType.Global;
@@ -80,6 +87,9 @@ namespace FWO.Ui.Pages.Settings
 
         /// <summary>Only shown for scopes below a Fortinet device type.</summary>
         public bool FortinetOnly { get; init; } = false;
+
+        /// <summary>Not shown at or below device types that write groups as labels (Guardicore), whose value is fixed.</summary>
+        public bool NotForLabelWriters { get; init; } = false;
 
         /// <summary>Formats the field's value of a resolved settings object for the editor.</summary>
         public required Func<GlobalDeviceSpecificSettings, string> Read { get; init; }
@@ -104,6 +114,7 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>Whether the field is offered on the node's current device path.</summary>
         public bool AppliesTo(DeviceSpecificNode node) => AppliesToLevel(node.Level)
             && (!FortinetOnly || node.IsFortinet || node.Level == DeviceSpecificScopeType.Global)
+            && (!NotForLabelWriters || !node.WritesLabels)
             && (!FirewallWriteOnly || node.Level == DeviceSpecificScopeType.Global || node.SupportsFirewallWrite);
 
         /// <summary>The default shipped for the node's device type, or null if there is none.</summary>
@@ -137,6 +148,9 @@ namespace FWO.Ui.Pages.Settings
 
         /// <summary>True for nodes at or below a device type the firewall write library can write to.</summary>
         public bool SupportsFirewallWrite => DeviceTypeId is int deviceTypeId && FirewallVendors.FromDeviceTypeId(deviceTypeId) != FirewallVendor.Unsupported;
+
+        /// <summary>True for nodes at or below a device type that writes groups as labels (Guardicore).</summary>
+        public bool WritesLabels => DeviceTypeId is int deviceTypeId && FirewallVendors.WritesLabels(deviceTypeId);
 
         public string Id => $"{Level}:{Scope.ObjectKey}";
         public DeviceSpecificScopeType Level => Scope.ScopeType;
@@ -174,13 +188,20 @@ namespace FWO.Ui.Pages.Settings
 
         private const char kListSeparator = ',';
 
+        /// <summary>External ticket systems a level can hand its tasks to; empty means undefined.</summary>
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> ExternalTicketSystemOptions =
+        [
+            new("", "undefined"),
+            new(nameof(ExternalTicketSystemKind.TufinSecureChange), "dss_opt_tufin_securechange")
+        ];
+
         private static readonly Dictionary<string, string> HelpTextKeys = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "dss_implementation_mode", "H5168" },
             { "dss_install_on", "H5169" },
             { "dss_time_object_creation", "H5199a" },
             { "dss_label_creation", "H5199b" },
-            { "dss_implementation_mode_override_for_rules", "H5199c" },
+            { "dss_implementation_mode_for_rules", "H5199c" },
             { "dss_owner_id_custom_field_name", "H5199d" },
             { "dss_change_id_custom_field_name", "H5199e" },
             { "dss_reroute_to_external_ticket_system", "H5199f" },
@@ -191,6 +212,9 @@ namespace FWO.Ui.Pages.Settings
             { "dss_modelling_dyn_ip_labels_visible_as_groups", "H5199k" },
             { "dss_importer_host_name", "H5199l" },
             { "dss_ssh_legacy_key_exchange", "H5199x" },
+            { "dss_request_response_timeout", "H5199z" },
+            { "dss_request_max_attempts", "H5200" },
+            { "dss_request_cycles_between_attempts", "H5200" },
             { "dss_logging", "H5190" },
             { "dss_service_object_creation", "H5191" },
             { "dss_address_object_creation", "H5192" },
@@ -198,11 +222,21 @@ namespace FWO.Ui.Pages.Settings
             { "dss_templates", "H5194" },
             { "dss_positioning_algorithm", "H5195" },
             { "dss_cp_layer_guard_section_name_template", "H5199y" },
+            { "dss_ruleset_name_format", "H5200e" },
+            { "dss_common_service_ruleset_name_format", "H5200f" },
+            { "dss_cp_layer_guard_zone_name_replacements", "H5199ya" },
             { "dss_common_service_separation", "H5196" },
             { "dss_zone_from", "H5198" },
+            { "dss_sc_url", "H5198a" },
+            { "dss_sc_credential", "H5198b" },
+            { "dss_sc_lookup_requester_id", "H5198c" },
             { "dss_zone_to", "H5199" },
             { "dss_modelling_connection_id_field", "H5199m" },
             { "dss_modelling_connection_id_template", "H5199m" },
+            { "dss_provisioning_excluded_object_types", "H5200a" },
+            { "dss_resolve_service_groups", "H5200b" },
+            { "dss_implementation_mode_for_new_rules", "H5200c" },
+            { "dss_auto_complete_planning", "H5200d" },
             { "dss_fw_write_check_certificates", "H5199n" },
             { "dss_fw_write_install_policy", "H5199o" },
             { "dss_fw_write_delete_objects", "H5199t" },
@@ -233,7 +267,7 @@ namespace FWO.Ui.Pages.Settings
             { SecureChangeTemplatePart.IpProtocol, "ext_ip_protocol_template" },
         };
 
-        private static readonly List<DeviceSpecificFieldOption> BoolOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> BoolOptions =
         [
             new(bool.TrueString, "yes"),
             new(bool.FalseString, "no")
@@ -243,11 +277,22 @@ namespace FWO.Ui.Pages.Settings
         /// Implementation modes for rules: an external ticket system takes over whole managements, so a gateway offers
         /// automatic and manual only.
         /// </summary>
-        private static readonly List<DeviceSpecificFieldOption> RuleImplementationModeOptions =
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> RuleImplementationModeOptions =
         [
             new(nameof(ProvisioningRuleImplementationMode.Automatic), "dss_opt_automatic"),
             new(nameof(ProvisioningRuleImplementationMode.Manual), "dss_opt_manual"),
             new(nameof(ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem), "dss_opt_reroute", DeviceSpecificScopeType.Management)
+        ];
+
+        /// <summary>
+        /// Implementation modes for new rules: empty follows the implementation mode for rules; an external ticket system
+        /// takes over all rules of a management, so it is not offered here.
+        /// </summary>
+        private static readonly IReadOnlyList<DeviceSpecificFieldOption> NewRuleImplementationModeOptions =
+        [
+            new("", "dss_opt_as_for_rules"),
+            new(nameof(ProvisioningNewRuleImplementationMode.Automatic), "dss_opt_automatic"),
+            new(nameof(ProvisioningNewRuleImplementationMode.Manual), "dss_opt_manual")
         ];
 
         /// <summary>Localized editors; config may store deeper overrides than the UI offers (MaxLevel).</summary>
@@ -265,8 +310,13 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningPositioningAlgorithm.CheckPointEndOfAppSectionDistinguishCommonServices, "dss_opt_cp_end_of_app_section_common_svc"),
                     (ProvisioningPositioningAlgorithm.DefaultEndOfRulebase, "dss_opt_default_end_of_rulebase"),
                     (ProvisioningPositioningAlgorithm.CheckPointLayerGuardEndOfZonePairSection, "dss_opt_cp_layer_guard_end_of_zone_pair_section"),
-                    (ProvisioningPositioningAlgorithm.AllowCategoryEndOfAppSectionDistinguishCommonServices, "dss_opt_allow_category"))),
+                    (ProvisioningPositioningAlgorithm.AllowCategoryEndOfAppSectionDistinguishCommonServices, "dss_opt_allow_category"),
+                    (ProvisioningPositioningAlgorithm.GuardicoreEndOfAppRulesetDistinguishCommonServices, "dss_opt_gc_end_of_app_ruleset_common_svc"))),
             CheckPointLayerGuardSectionNameTemplateField(),
+            RulesetNameFormatField(DeviceSpecificSettingKeys.RulesetNameFormat, "dss_ruleset_name_format", s => s.RulesetNameFormat),
+            RulesetNameFormatField(DeviceSpecificSettingKeys.CommonServiceRulesetNameFormat, "dss_common_service_ruleset_name_format",
+                s => s.CommonServiceRulesetNameFormat),
+            CheckPointLayerGuardZoneNameReplacementsField(),
             EnumField(DeviceSpecificSettingKeys.RuleLoggingOverride, "dss_logging", s => s.RuleLoggingOverride,
                 EnumOptions(
                     (ProvisioningLoggingMode.Log, "dss_opt_log"),
@@ -309,16 +359,27 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningImplementationMode.Automatic, "dss_opt_automatic"),
                     (ProvisioningImplementationMode.Manual, "dss_opt_manual"),
                     (ProvisioningImplementationMode.RerouteToExternalTicketSystem, "dss_opt_reroute")), maxLevel: DeviceSpecificScopeType.Management),
-            EnumField(DeviceSpecificSettingKeys.ImplementationModeOverrideForRules, "dss_implementation_mode_override_for_rules", s => s.ImplementationModeOverrideForRules,
+            EnumField(DeviceSpecificSettingKeys.ImplementationModeForRules, "dss_implementation_mode_for_rules", s => s.ImplementationModeForRules,
                 RuleImplementationModeOptions),
+            new()
+            {
+                Key = DeviceSpecificSettingKeys.ImplementationModeForNewRules,
+                LabelTextKey = "dss_implementation_mode_for_new_rules",
+                HelpTextKey = HelpKey("dss_implementation_mode_for_new_rules"),
+                Kind = DeviceSpecificFieldKind.SingleSelect,
+                Options = NewRuleImplementationModeOptions,
+                Read = ReadNewRuleImplementationMode,
+                SetOverride = SetNewRuleImplementationModeOverride
+            },
             new()
             {
                 Key = DeviceSpecificSettingKeys.RerouteToExternalTicketSystem,
                 LabelTextKey = "dss_reroute_to_external_ticket_system",
                 HelpTextKey = HelpKey("dss_reroute_to_external_ticket_system"),
-                Kind = DeviceSpecificFieldKind.ExtTicketSystem,
+                Kind = DeviceSpecificFieldKind.SingleSelect,
+                Options = ExternalTicketSystemOptions,
                 MaxLevel = DeviceSpecificScopeType.Management,
-                Read = s => s.RerouteToExternalTicketSystem?.ToString(CultureInfo.InvariantCulture) ?? "",
+                Read = s => s.RerouteToExternalTicketSystem == ExternalTicketSystemKind.Undefined ? "" : s.RerouteToExternalTicketSystem.ToString(),
                 SetOverride = SetExtTicketSystemOverride
             },
             new()
@@ -340,6 +401,7 @@ namespace FWO.Ui.Pages.Settings
                 DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.AutoPlanImplementation, "dss_auto_plan_implementation", s => s.AutoPlanImplementation),
             BoolField(DeviceSpecificSettingKeys.AutoPlanImplementationForRules, "dss_auto_plan_implementation_for_rules", s => s.AutoPlanImplementationForRules),
+            BoolField(DeviceSpecificSettingKeys.AutoCompletePlanning, "dss_auto_complete_planning", s => s.AutoCompletePlanning),
             BoolField(DeviceSpecificSettingKeys.ModellingCreateAppZones, "dss_modelling_create_app_zones", s => s.ModellingCreateAppZones,
                 DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.ModellingImplementNetworkAreaObjects, "dss_modelling_implement_network_area_objects", s => s.ModellingImplementNetworkAreaObjects,
@@ -353,9 +415,14 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningConnectionIdField.CustomField, "dss_opt_custom_field")), maxLevel: DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.ModellingConnectionIdTemplate, "dss_modelling_connection_id_template", s => s.ModellingConnectionIdTemplate,
                 maxLevel: DeviceSpecificScopeType.Management),
+            ExcludedObjectTypesField(),
+            BoolField(DeviceSpecificSettingKeys.ResolveServiceGroups, "dss_resolve_service_groups", s => s.ResolveServiceGroups,
+                DeviceSpecificScopeType.Management, notForLabelWriters: true),
             TextField(DeviceSpecificSettingKeys.Templates, "dss_templates", s => s.Templates, DeviceSpecificFieldKind.TemplateText,
                 minLevel: DeviceSpecificScopeType.DeviceType, maxLevel: DeviceSpecificScopeType.DeviceType),
+            .. RequestFields(),
             .. FirewallWriteFields(),
+            .. SecureChangeConnectionFields(),
             .. SecureChangeTemplateFields(),
         ];
 
@@ -381,6 +448,17 @@ namespace FWO.Ui.Pages.Settings
         }
 
         /// <summary>
+        /// Fields of the external requests of a management: response timeout and retries, for Tufin SecureChange and
+        /// firewall writes alike. Requests run per management, so they are set up to the management.
+        /// </summary>
+        private static List<DeviceSpecificFieldDefinition> RequestFields() =>
+        [
+            NumberField(DeviceSpecificSettingKeys.RequestResponseTimeout, "dss_request_response_timeout", s => s.RequestResponseTimeout),
+            NumberField(DeviceSpecificSettingKeys.RequestMaxAttempts, "dss_request_max_attempts", s => s.RequestMaxAttempts),
+            NumberField(DeviceSpecificSettingKeys.RequestCyclesBetweenAttempts, "dss_request_cycles_between_attempts", s => s.RequestCyclesBetweenAttempts)
+        ];
+
+        /// <summary>
         /// Fields of the firewall write library: certificate checks, policy installation and object deletion, then endpoint and body
         /// template per operation. Endpoints and templates show the default shipped for the device type while empty.
         /// </summary>
@@ -404,6 +482,37 @@ namespace FWO.Ui.Pages.Settings
             }
             return fields;
         }
+
+        /// <summary>
+        /// Fields of the connection to Tufin SecureChange, offered from Global down to the management like the templates.
+        /// </summary>
+        private static List<DeviceSpecificFieldDefinition> SecureChangeConnectionFields() =>
+        [
+            new()
+            {
+                Key = DeviceSpecificSettingKeys.ScUrl,
+                LabelTextKey = "dss_sc_url",
+                HelpTextKey = HelpKey("dss_sc_url"),
+                Kind = DeviceSpecificFieldKind.Text,
+                Section = DeviceSpecificFieldSection.SecureChange,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                Read = s => s.ScUrl,
+                SetOverride = (changes, value) => changes.Set(DeviceSpecificSettingKeys.ScUrl, value.Trim())
+            },
+            new()
+            {
+                Key = DeviceSpecificSettingKeys.ScCredential,
+                LabelTextKey = "dss_sc_credential",
+                HelpTextKey = HelpKey("dss_sc_credential"),
+                Kind = DeviceSpecificFieldKind.Credential,
+                Section = DeviceSpecificFieldSection.SecureChange,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                Read = s => s.ScCredential?.ToString(CultureInfo.InvariantCulture) ?? "",
+                SetOverride = SetScCredentialOverride
+            },
+            BoolField(DeviceSpecificSettingKeys.ScLookupRequesterId, "dss_sc_lookup_requester_id", s => s.ScLookupRequesterId,
+                DeviceSpecificScopeType.Management, DeviceSpecificFieldSection.SecureChange)
+        ];
 
         /// <summary>
         /// Fields of the Tufin SecureChange ticket templates: one per task type and template part, offered from Global down to
@@ -448,19 +557,16 @@ namespace FWO.Ui.Pages.Settings
                 MinLevel = DeviceSpecificScopeType.DeviceType,
                 ShippedDefault = shippedDefault,
                 Read = s => store(s).GetValueOrDefault(operation, ""),
-                SetOverride = (changes, value) => changes.Set(key, ValidateFirewallWriteValue(kind, value))
+                SetOverride = (changes, value) => changes.Set(key, ValidateFirewallWriteValue(key, value))
             };
         }
 
-        /// <summary>Endpoints must have the form "METHOD path"; an empty value stands for the shipped default.</summary>
-        private static string ValidateFirewallWriteValue(DeviceSpecificFieldKind kind, string value)
-        {
-            if (kind == DeviceSpecificFieldKind.FirewallEndpoint && !string.IsNullOrWhiteSpace(value))
-            {
-                return FirewallWriteEndpoint.Parse(value).ToString();
-            }
-            return value;
-        }
+        /// <summary>
+        /// Endpoints must have the form "METHOD path"; an empty value stands for the shipped default. Checked by the value
+        /// rules shared with the import.
+        /// </summary>
+        private static string ValidateFirewallWriteValue(DeviceSpecificSettingKey<string> key, string value) =>
+            (string)DeviceSpecificSettingValueRules.Normalize(key, value);
 
         /// <summary>
         /// The endpoint value after its method or path was changed in the editor. While the value is empty, the part that
@@ -572,7 +678,7 @@ namespace FWO.Ui.Pages.Settings
             DeviceSpecificSettingKey<TEnum> key,
             string textKey,
             Func<GlobalDeviceSpecificSettings, TEnum> get,
-            List<DeviceSpecificFieldOption> options,
+            IReadOnlyList<DeviceSpecificFieldOption> options,
             DeviceSpecificScopeType minLevel = DeviceSpecificScopeType.Global,
             DeviceSpecificScopeType maxLevel = DeviceSpecificScopeType.Gateway) where TEnum : struct, Enum => new()
             {
@@ -607,6 +713,36 @@ namespace FWO.Ui.Pages.Settings
                 SetOverride = (changes, value) => changes.Set(key, value)
             };
 
+        /// <summary>
+        /// Creates the field of the modelling object types excluded from the variance analysis and from provisioning, one
+        /// type name per row; unknown names are refused.
+        /// </summary>
+        private static DeviceSpecificFieldDefinition ExcludedObjectTypesField() => new()
+        {
+            Key = DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes,
+            LabelTextKey = "dss_provisioning_excluded_object_types",
+            HelpTextKey = HelpKey("dss_provisioning_excluded_object_types"),
+            Kind = DeviceSpecificFieldKind.StringList,
+            MaxLevel = DeviceSpecificScopeType.Management,
+            Read = s => string.Join(kListSeparator, s.ProvisioningExcludedObjectTypes),
+            SetOverride = (changes, value) => changes.Set(DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes,
+                ValidateObjectTypeNames(ParseStringList(value).Where(entry => entry.Length > 0).Distinct().ToList()))
+        };
+
+        /// <summary>Checks that every entry is the name of a modelling object type that can be excluded from provisioning.</summary>
+        /// <exception cref="ArgumentException">Thrown for an entry that names no excludable modelling object type.</exception>
+        public static List<string> ValidateObjectTypeNames(List<string> entries)
+        {
+            List<string> allowed = [.. GlobalDeviceSpecificSettings.ExcludableObjectTypes.Select(objectType => objectType.ToString())];
+            List<string> invalid = [.. entries.Where(entry => !allowed.Contains(entry, StringComparer.Ordinal))];
+            if (invalid.Count > 0)
+            {
+                throw new ArgumentException($"Object types that cannot be excluded: {string.Join(", ", invalid)}. Allowed: {string.Join(", ", allowed)}.",
+                    DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes.DatabaseKey);
+            }
+            return entries;
+        }
+
         /// <summary>Creates the LayerGuard section name field with its template validation.</summary>
         private static DeviceSpecificFieldDefinition CheckPointLayerGuardSectionNameTemplateField() => new()
         {
@@ -620,22 +756,46 @@ namespace FWO.Ui.Pages.Settings
                 ValidateCheckPointLayerGuardSectionNameTemplate(value))
         };
 
-        private static string ValidateCheckPointLayerGuardSectionNameTemplate(string value)
-        {
-            if (!CheckPointSectionNameTemplate.Parse(value).IsSuccess)
+        /// <summary>
+        /// Creates a ruleset name format field ({name}, {id} of the app), set from Global down to the management, with the
+        /// format validation shared with the import.
+        /// </summary>
+        private static DeviceSpecificFieldDefinition RulesetNameFormatField(DeviceSpecificSettingKey<string> key, string textKey,
+            Func<GlobalDeviceSpecificSettings, string> get) => new()
             {
-                throw new ArgumentException("The Check Point LayerGuard section name template is invalid.",
-                    DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate.DatabaseKey);
-            }
-            return value;
-        }
+                Key = key,
+                LabelTextKey = textKey,
+                HelpTextKey = HelpKey(textKey),
+                Kind = DeviceSpecificFieldKind.Text,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                Read = get,
+                SetOverride = (changes, value) => changes.Set(key, (string)DeviceSpecificSettingValueRules.Normalize(key, value))
+            };
+        /// <summary>Creates the LayerGuard zone-name substring replacement field.</summary>
+        private static DeviceSpecificFieldDefinition CheckPointLayerGuardZoneNameReplacementsField() => new()
+        {
+            Key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+            LabelTextKey = "dss_cp_layer_guard_zone_name_replacements",
+            HelpTextKey = HelpKey("dss_cp_layer_guard_zone_name_replacements"),
+            Kind = DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements,
+            Read = settings => CheckPointLayerGuardZoneNameReplacementsEditorValue.Serialize(
+                settings.CheckPointLayerGuardZoneNameReplacements),
+            SetOverride = (changes, value) => changes.Set(
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements,
+                CheckPointLayerGuardZoneNameReplacementsEditorValue.ToDictionary(value))
+        };
+
+        /// <summary>Checks the template with the value rules shared with the import.</summary>
+        private static string ValidateCheckPointLayerGuardSectionNameTemplate(string value) =>
+            (string)DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate, value);
 
         private static DeviceSpecificFieldDefinition BoolField(
             DeviceSpecificSettingKey<bool> key,
             string textKey,
             Func<GlobalDeviceSpecificSettings, bool> get,
             DeviceSpecificScopeType maxLevel = DeviceSpecificScopeType.Gateway,
-            DeviceSpecificFieldSection section = DeviceSpecificFieldSection.General) => new()
+            DeviceSpecificFieldSection section = DeviceSpecificFieldSection.General,
+            bool notForLabelWriters = false) => new()
             {
                 Key = key,
                 LabelTextKey = textKey,
@@ -645,9 +805,44 @@ namespace FWO.Ui.Pages.Settings
                 MaxLevel = maxLevel,
                 Section = section,
                 FirewallWriteOnly = section == DeviceSpecificFieldSection.FirewallWrite,
+                NotForLabelWriters = notForLabelWriters,
                 Read = s => get(s).ToString(),
                 SetOverride = (changes, value) => changes.Set(key, bool.Parse(value))
             };
+
+        /// <summary>A whole number of at least the minimum of the shared value rules, set from Global down to the management.</summary>
+        private static DeviceSpecificFieldDefinition NumberField(
+            DeviceSpecificSettingKey<int> key,
+            string textKey,
+            Func<GlobalDeviceSpecificSettings, int> get) => NumberField(key, textKey, get, DeviceSpecificSettingValueRules.MinimumNumber(key));
+
+        private static DeviceSpecificFieldDefinition NumberField(
+            DeviceSpecificSettingKey<int> key,
+            string textKey,
+            Func<GlobalDeviceSpecificSettings, int> get,
+            int minimum) => new()
+            {
+                Key = key,
+                LabelTextKey = textKey,
+                HelpTextKey = HelpKey(textKey),
+                Kind = DeviceSpecificFieldKind.Number,
+                Section = DeviceSpecificFieldSection.ExternalRequests,
+                MinimumNumber = minimum,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                Read = s => get(s).ToString(CultureInfo.InvariantCulture),
+                SetOverride = (changes, value) => changes.Set(key, ParseNumber(key, value, minimum))
+            };
+
+        /// <summary>Parses the editor value of a number field.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">The value is no whole number of at least the minimum.</exception>
+        public static int ParseNumber(DeviceSpecificSettingKey key, string value, int minimum)
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) || number < minimum)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"Setting '{key.DatabaseKey}' requires a whole number of at least {minimum}.");
+            }
+            return number;
+        }
 
         /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>
         private static void SetExtTicketSystemOverride(DeviceSpecificSettingsChangeSet changes, string value)
@@ -658,18 +853,50 @@ namespace FWO.Ui.Pages.Settings
             }
             else
             {
-                changes.Set(DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, (int?)int.Parse(value, CultureInfo.InvariantCulture));
+                changes.Set(DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, Enum.Parse<ExternalTicketSystemKind>(value));
+            }
+        }
+
+        /// <summary>Undefined, which follows the implementation mode for rules, is shown as the empty option.</summary>
+        private static string ReadNewRuleImplementationMode(GlobalDeviceSpecificSettings settings)
+        {
+            return settings.ImplementationModeForNewRules == ProvisioningNewRuleImplementationMode.Undefined
+                ? ""
+                : settings.ImplementationModeForNewRules.ToString();
+        }
+
+        /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>
+        private static void SetNewRuleImplementationModeOverride(DeviceSpecificSettingsChangeSet changes, string value)
+        {
+            if (value.Length == 0)
+            {
+                changes.Remove(DeviceSpecificSettingKeys.ImplementationModeForNewRules);
+                return;
+            }
+            changes.Set(DeviceSpecificSettingKeys.ImplementationModeForNewRules, Enum.Parse<ProvisioningNewRuleImplementationMode>(value));
+        }
+
+        /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>
+        private static void SetScCredentialOverride(DeviceSpecificSettingsChangeSet changes, string value)
+        {
+            if (value.Length == 0)
+            {
+                changes.Remove(DeviceSpecificSettingKeys.ScCredential);
+            }
+            else
+            {
+                changes.Set(DeviceSpecificSettingKeys.ScCredential, (int?)int.Parse(value, CultureInfo.InvariantCulture));
             }
         }
 
         /// <summary>
-        /// Selectable external ticket systems as (ID, display name). A stored ID no longer configured stays selectable
-        /// so the editor still shows it.
+        /// Selectable credentials as (ID, display name), without key pairs, which cannot log in with a password. A stored
+        /// ID that is not offered, e.g. not readable for the user, stays selectable so the editor still shows it.
         /// </summary>
-        public static List<(string Value, string Name)> ExtTicketSystemOptions(string? configuredTicketSystems, string currentValue)
+        public static List<(string Value, string Name)> CredentialOptions(IEnumerable<Credential> credentials, string currentValue)
         {
-            List<(string Value, string Name)> options = [.. ExternalTicketSystem.ParseConfigured(configuredTicketSystems)
-                .Select(system => (system.Id.ToString(CultureInfo.InvariantCulture), $"{system.Name} ({system.Id})"))];
+            List<(string Value, string Name)> options = [.. credentials.Where(credential => !credential.IsKeyPair)
+                .Select(credential => (credential.Id.ToString(CultureInfo.InvariantCulture), credential.Name))];
             if (currentValue.Length > 0 && !options.Any(option => option.Value == currentValue))
             {
                 options.Add((currentValue, currentValue));

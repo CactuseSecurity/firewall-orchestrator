@@ -93,6 +93,28 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisposeAsync_ReleasesTheConfigSubscriptionAndCanBeCalledTwice()
+        {
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            CapturingApiConnection baseApiConnection = new();
+            CapturingApiConnection dailyCheckApiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+            SubscriptionDrivenTestSchedulerService baseScheduler = new(schedulerFactory, baseApiConnection, new SimulatedGlobalConfig(), appLifetime);
+            DailyCheckSchedulerService dailyCheckScheduler = new(schedulerFactory, dailyCheckApiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => baseApiConnection.ConfigUpdateHandler != null && dailyCheckApiConnection.ConfigUpdateHandler != null);
+
+            await baseScheduler.DisposeAsync();
+            await dailyCheckScheduler.DisposeAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(async () => await baseScheduler.DisposeAsync(), Throws.Nothing);
+                Assert.That(async () => await dailyCheckScheduler.DisposeAsync(), Throws.Nothing);
+            });
+        }
+
+        [Test]
         public async Task ConfigEmissionWithUnchangedSchedule_DoesNotRescheduleQuartzJob()
         {
             IScheduler scheduler = Substitute.For<IScheduler>();
@@ -229,6 +251,37 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task RuleHitImportScheduler_SchedulesTriggerWithConfiguredUnit()
+        {
+            IScheduler scheduler = Substitute.For<IScheduler>();
+            ConfigureQuartzScheduler(scheduler);
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            schedulerFactory.GetScheduler().Returns(_ => new ValueTask<IScheduler>(scheduler));
+            CapturingApiConnection apiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+            DateTime configuredStart = DateTime.Now.Date.AddDays(1);
+
+            _ = new ImportRuleHitsSchedulerService(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+
+            apiConnection.Emit(CreateRuleHitImportConfig(2, "Days", configuredStart));
+            await WaitUntil(async () => await ScheduleTriggerCallCount(scheduler) == 1);
+
+            ICalendarIntervalTrigger scheduledTrigger = scheduler.ReceivedCalls()
+                .Where(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob))
+                .Select(call => call.GetArguments()[0])
+                .OfType<ICalendarIntervalTrigger>()
+                .Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(scheduledTrigger.RepeatInterval, Is.EqualTo(2));
+                Assert.That(scheduledTrigger.RepeatIntervalUnit, Is.EqualTo(IntervalUnit.Day));
+                Assert.That(scheduledTrigger.StartTimeUtc, Is.EqualTo(new DateTimeOffset(configuredStart)));
+            });
+        }
+
+        [Test]
         public async Task ReportSchedulerService_StartsAndSchedulesRecurringTrigger()
         {
             IScheduler scheduler = Substitute.For<IScheduler>();
@@ -296,6 +349,16 @@ namespace FWO.Test
             [
                 new() { Key = "externalRequestSleepTime", Value = sleepTime.ToString(CultureInfo.InvariantCulture) },
                 new() { Key = "externalRequestStartAt", Value = startAt.ToString("O", CultureInfo.InvariantCulture) }
+            ];
+        }
+
+        private static List<ConfigItem> CreateRuleHitImportConfig(int sleepTime, string sleepTimeUnit, DateTime startAt)
+        {
+            return
+            [
+                new() { Key = "importRuleHitsSleepTime", Value = sleepTime.ToString(CultureInfo.InvariantCulture) },
+                new() { Key = "importRuleHitsSleepTimeUnit", Value = sleepTimeUnit },
+                new() { Key = "importRuleHitsStartAt", Value = startAt.ToString("O", CultureInfo.InvariantCulture) }
             ];
         }
 

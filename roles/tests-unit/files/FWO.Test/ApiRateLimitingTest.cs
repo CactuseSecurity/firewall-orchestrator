@@ -21,6 +21,7 @@ namespace FWO.Test
         private static readonly List<(Type Controller, string Method)> kExpensiveEndpoints =
         [
             (typeof(FlowComplianceController), nameof(FlowComplianceController.GetFlowComplianceState)),
+            (typeof(WorkflowController), nameof(WorkflowController.CheckRequestTaskCompliance)),
             (typeof(ApplicationAddressesController), nameof(ApplicationAddressesController.Get)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAvailableInterfacesForApp)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAppRolesPerApp)),
@@ -35,6 +36,7 @@ namespace FWO.Test
             (typeof(PathAnalysisController), nameof(PathAnalysisController.ResolvePathDevices)),
             (typeof(ReportController), nameof(ReportController.Get)),
             (typeof(RuleController), nameof(RuleController.GetRulesByFilter)),
+            (typeof(RuleController), nameof(RuleController.GetRuleLastHits)),
             (typeof(OwnersController), nameof(OwnersController.Get)),
             (typeof(WorkflowChangeHistoryController), nameof(WorkflowChangeHistoryController.GetAuditProofCriticalChanges)),
             (typeof(UserController), nameof(UserController.Get)),
@@ -42,6 +44,7 @@ namespace FWO.Test
             (typeof(GroupController), nameof(GroupController.Get)),
             (typeof(GroupController), nameof(GroupController.GetMembers)),
             (typeof(GroupController), nameof(GroupController.GetMemberships)),
+            (typeof(GroupController), nameof(GroupController.GetOwnMemberships)),
             (typeof(GroupController), nameof(GroupController.ResolveMembers)),
             (typeof(WorkflowController), nameof(WorkflowController.ExecuteActions))
         ];

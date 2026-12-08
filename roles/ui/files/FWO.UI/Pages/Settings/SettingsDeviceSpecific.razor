@@ -1,5 +1,6 @@
 @using FWO.Ui.Pages.Settings
 @using FWO.Data.DeviceSpecificSettings
+@using FWO.Services.DeviceSpecificSettings
 
 @page "/settings/devicespecificsettings"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -14,7 +15,27 @@
     <HelpLink Page="settings/devicespecificsettings" />
 </div>
 @(userConfig.GetText("dss_settings_intro"))
+<ExecutionModeAuthorizeView Roles="@Roles.Admin">
+    <Authorized>
+        <div class="btn-group mt-2">
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(root == null || exporting)" @onclick="Export"
+                    data-toggle="tooltip" title="@(userConfig.PureLine("H5170a"))">
+                @(DisplayService.DisplayButton(userConfig, "export", Icons.Export))
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(root == null || form?.HasChanges == true)" @onclick="OpenImport"
+                    data-toggle="tooltip" title="@(userConfig.PureLine("H5170b"))">
+                @(DisplayService.DisplayButton(userConfig, "import", Icons.Import))
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(root == null || form?.HasChanges == true)" @onclick="() => showSnapshots = true"
+                    data-toggle="tooltip" title="@(userConfig.PureLine("H5170e"))">
+                @(DisplayService.DisplayButton(userConfig, "dss_snapshots", Icons.ShowHistory))
+            </button>
+        </div>
+    </Authorized>
+</ExecutionModeAuthorizeView>
 <hr />
+<DeviceSpecificSettingsImport @bind-Display="showImport" Package="importPackage" PackageName="@importPackageName" Imported="ReloadAfterImport" />
+<DeviceSpecificSettingsSnapshots @bind-Display="showSnapshots" ApplySnapshot="OpenSnapshotImport" />
 
 @if (root == null)
 {
@@ -64,6 +85,7 @@ else
                     {
                         @RenderField(state, form)
                     }
+                    @RenderSection(form, DeviceSpecificFieldSection.ExternalRequests, "dss_request_section", "dss_request_section_intro")
                     @RenderSection(form, DeviceSpecificFieldSection.FirewallWrite, "dss_fw_write_section", "dss_fw_write_section_intro")
                     @RenderSection(form, DeviceSpecificFieldSection.SecureChange, "dss_sc_template_section", "dss_sc_template_section_intro")
                 </form>
@@ -108,6 +130,12 @@ else
     private AutoPlanSettingsCheckResult? autoPlanCheck;
     private ImplementationModeSettingsCheckResult? implementationModeCheck;
     private List<Management> managements = [];
+    private List<Credential> credentials = [];
+    private bool exporting;
+    private bool showImport;
+    private bool showSnapshots;
+    private DeviceSpecificSettingsPackage? importPackage;
+    private string importPackageName = "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -116,12 +144,30 @@ else
             service = new DeviceSpecificSettingsService(new DeviceSpecificSettingsManager(apiConnection));
             managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementDetailsWithoutSecrets) ?? [];
             root = await service.LoadHierarchyAsync(managements);
+            credentials = await LoadCredentials();
             await SelectNode(root);
             await RefreshAutoPlanCheck();
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), userConfig.GetText("E5301"), true);
+        }
+    }
+
+    /// <summary>
+    /// Credentials offered for the Tufin SecureChange connection. Without the right to read them the page still works;
+    /// a stored credential is then shown by its ID.
+    /// </summary>
+    private async Task<List<Credential>> LoadCredentials()
+    {
+        try
+        {
+            return await apiConnection.SendQueryAsync<List<Credential>>(DeviceQueries.getCredentialsWithoutSecrets) ?? [];
+        }
+        catch (Exception exception)
+        {
+            Log.WriteWarning("Device Specific Settings", $"Credentials not readable for the SecureChange connection: {exception.Message}");
+            return [];
         }
     }
 
@@ -334,6 +380,74 @@ else
         }
     }
 
+    /// <summary>Downloads the stored settings as a package file; levels and values that could not be exported are reported.</summary>
+    private async Task Export()
+    {
+        exporting = true;
+        try
+        {
+            DeviceSpecificSettingsTransferService transferService = new(apiConnection, new DeviceSpecificSettingsManager(apiConnection), globalConfig.ProductVersion);
+            DeviceSpecificSettingsExportResult export = await transferService.ExportAsync();
+            byte[] content = System.Text.Encoding.UTF8.GetBytes(DeviceSpecificSettingsPackageJson.Serialize(export.Package));
+            await JsRuntime.InvokeVoidAsync("DownloadFile", DeviceSpecificSettingsExporter.FileName(export.Package.ExportedAt ?? DateTimeOffset.UtcNow),
+                "application/json", content);
+            if (export.Warnings.Count > 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("export"), $"{userConfig.GetText("dss_export_warnings")} {string.Join(" ", export.Warnings)}", true);
+            }
+        }
+        catch (Exception exception) when (DeviceSpecificSettingsSnapshots.IsExportLimitExceeded(exception))
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("export"), DeviceSpecificSettingsSnapshots.ExportLimitMessage(userConfig), true);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("export"), "", true);
+        }
+        finally
+        {
+            exporting = false;
+        }
+    }
+
+    /// <summary>Opens the import for a file chosen by the user.</summary>
+    private void OpenImport()
+    {
+        importPackage = null;
+        importPackageName = "";
+        showImport = true;
+    }
+
+    /// <summary>Opens the import preview for the package of a snapshot.</summary>
+    private void OpenSnapshotImport((DeviceSpecificSettingsPackage Package, string Name) snapshot)
+    {
+        importPackage = snapshot.Package;
+        importPackageName = snapshot.Name;
+        showImport = true;
+    }
+
+    /// <summary>Reloads the tree, the selected level and the hints after an import changed the stored settings.</summary>
+    private async Task ReloadAfterImport()
+    {
+        if (service == null)
+        {
+            return;
+        }
+        try
+        {
+            DeviceSpecificNode? selected = form?.Node;
+            root = await service.LoadHierarchyAsync(managements);
+            form = null;
+            DeviceSpecificNode reselected = selected == null ? root : DeviceSpecificSettingsData.FindNode(root, selected.Scope) ?? root;
+            await SelectNode(reselected);
+            await RefreshAutoPlanCheck();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), userConfig.GetText("E5301"), true);
+        }
+    }
+
     private async Task Save()
     {
         if (saving || service == null || form == null)
@@ -355,6 +469,15 @@ else
         {
             DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5302"), true);
         }
+        catch (ArgumentException exception) when (exception.ParamName ==
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5306"), true);
+        }
+        catch (ArgumentException exception) when (IsRulesetNameFormatKey(exception.ParamName))
+        {
+            DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5307"), true);
+        }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), "", true);
@@ -364,6 +487,10 @@ else
             saving = false;
         }
     }
+
+    /// <summary>Whether an error of the shared value rules names a ruleset name format as its parameter.</summary>
+    private static bool IsRulesetNameFormatKey(string? key) =>
+        DeviceSpecificSettingValueRules.RulesetNameFormatKeys.Any(formatKey => formatKey.DatabaseKey == key);
 
     /// <summary>
     /// Checks the auto plan settings of all levels against the path analysis algorithm and the planning phases. A
@@ -412,6 +539,7 @@ else
         @<div>
             @RenderNodeHint("U5506", check.ExternalModeWithoutSystem)
             @RenderNodeHint("U5507", check.SystemWithoutExternalMode)
+            @RenderNodeHint("U5510", check.SecureChangeWithoutConnection)
             @RenderNodeHint("U5508", check.GatewayDiffersInExternalMode)
             @foreach (ObjectCreationFinding finding in check.ObjectCreationFindings)
             {
@@ -558,7 +686,7 @@ else
                 builder.CloseElement();
                 break;
 
-            case DeviceSpecificFieldKind.ExtTicketSystem:
+            case DeviceSpecificFieldKind.Credential:
                 builder.OpenElement(0, "select");
                 builder.AddAttribute(1, "class", "form-select form-select-sm w-auto");
                 builder.AddAttribute(2, "value", value);
@@ -568,7 +696,7 @@ else
                 builder.AddAttribute(6, "value", "");
                 builder.AddContent(7, userConfig.GetText("undefined"));
                 builder.CloseElement();
-                foreach ((string optionValue, string name) in DeviceSpecificSettingsData.ExtTicketSystemOptions(userConfig.ExtTicketSystems, value))
+                foreach ((string optionValue, string name) in DeviceSpecificSettingsData.CredentialOptions(credentials, value))
                 {
                     builder.OpenElement(8, "option");
                     builder.AddAttribute(9, "value", optionValue);
@@ -607,6 +735,27 @@ else
 
             case DeviceSpecificFieldKind.StringList:
                 builder.AddContent(0, RenderStringList(value, disabled, onChange));
+                break;
+
+            case DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements:
+                builder.OpenComponent<CheckPointLayerGuardZoneNameReplacementsEditor>(0);
+                builder.AddAttribute(1, nameof(CheckPointLayerGuardZoneNameReplacementsEditor.Value), value);
+                builder.AddAttribute(2, nameof(CheckPointLayerGuardZoneNameReplacementsEditor.Disabled), disabled);
+                builder.AddAttribute(3, nameof(CheckPointLayerGuardZoneNameReplacementsEditor.ValueChanged),
+                    Microsoft.AspNetCore.Components.EventCallback.Factory.Create<string>(this, onChange));
+                builder.CloseComponent();
+                break;
+
+            case DeviceSpecificFieldKind.Number:
+                builder.OpenElement(0, "input");
+                builder.AddAttribute(1, "type", "number");
+                builder.AddAttribute(2, "class", "form-control form-control-sm w-auto");
+                builder.AddAttribute(3, "min", field.MinimumNumber);
+                builder.AddAttribute(4, "step", 1);
+                builder.AddAttribute(5, "value", value);
+                builder.AddAttribute(6, "onchange", changeCallback);
+                builder.AddAttribute(7, "disabled", disabled);
+                builder.CloseElement();
                 break;
 
             default:

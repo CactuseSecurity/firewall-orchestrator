@@ -52,6 +52,7 @@ namespace FWO.Basics
         public const string kCertification = "Certification";
         public const string kImportAppData = "importAppData";
         public const string kImportLogData = "importLogData";
+        public const string kImportRuleHits = "importRuleHits";
         public const string kAdjustAppServerNames = "adjustAppServerNames";
         public const string kImportAreaSubnetData = "importAreaSubnetData";
         public const string kImportZoneMatrixData = "importZoneMatrixData";
@@ -103,6 +104,8 @@ namespace FWO.Basics
         public const string kStyleHighlightedGreen = "color: green;";
         public const string kStyleDeleted = "color: red; text-decoration: line-through red;";
         public const string kStyleAdded = "color: green; text-decoration: bold;";
+        public const string kStyleMissing = kStyleHighlightedRed;
+        public const string kStyleSurplus = "color: #b45309;";
 
         // root owned, outside the fworch home; keep in step with fworch_browser_dir (inventory/group_vars/all.yml)
         public const string ChromeBinPathLinux = "/usr/local/lib/fworch";
@@ -177,6 +180,9 @@ namespace FWO.Basics
         public const string ManagementId = "management_id";
         public const string RuleIds = "ruleIds";
         public const string RuleId = "rule_id";
+        public const string NwObjIds = "nwObjIds";
+        public const string SvcIds = "svcIds";
+        public const string UserIds = "userIds";
         public const string RulebaseIds = "rulebaseIds";
     }
 
@@ -225,6 +231,7 @@ namespace FWO.Basics
         public const string SERVICENAME = "@@SERVICENAME@@";
         public const string SERVICES = "@@SERVICES@@";
         public const string SOURCES = "@@SOURCES@@";
+        public const string STATECHANGE_COMMENT = "@@STATECHANGE_COMMENT@@";
         public const string STATUS = "@@STATUS@@";
         public const string TASKCOMMENT = "@@TASKCOMMENT@@";
         public const string TASKS = "@@TASKS@@";

@@ -226,7 +226,7 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
             [new RuleAction { Id = 3, Name = "allow" }],
             [new Tracking { Id = 4, Name = "log" }],
             [],
-            [],
+            new ApprovalTaskZoneLookup(),
             false);
 
         Assert.Multiple(() =>
@@ -550,6 +550,50 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
             Assert.That(cut.Markup, Does.Not.Contain("reason:"));
             Assert.That(cut.Markup, Does.Not.Contain("free_text:"));
             Assert.That(cut.FindAll("button.btn-warning"), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_HidesConfiguredTitleHandlerAndAssignedOfAccessTasks()
+    {
+        await using BunitContext context = CreateContext();
+        SimulatedUserConfig userConfig = (SimulatedUserConfig)context.Services.GetRequiredService<UserConfig>();
+        userConfig.ReqTicketFieldVisibility = new TicketFieldVisibilityConfig
+        {
+            AccessTask = new AccessTaskFieldVisibilityConfig { ShowTitle = false, ShowHandler = false, ShowAssigned = false }
+        }.ToConfigValue();
+
+        WfReqTask accessTask = new() { Id = 24, StateId = 1, Title = "Hidden access title", TaskType = WfTaskType.access.ToString() };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [accessTask] } };
+
+        IRenderedComponent<ApprovalTaskDetailsView> cut = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.WfHandler, handler));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Markup, Does.Not.Contain("Hidden access title"));
+            Assert.That(cut.Markup, Does.Not.Contain("handler:"));
+            Assert.That(cut.Markup, Does.Not.Contain("assigned:"));
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_ShowsTitleHandlerAndAssignedByDefault()
+    {
+        await using BunitContext context = CreateContext();
+        WfReqTask task = new() { Id = 26, StateId = 1, Title = "Shown access title", TaskType = WfTaskType.access.ToString() };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [task] } };
+
+        IRenderedComponent<ApprovalTaskDetailsView> cut = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.WfHandler, handler));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Markup, Does.Contain("Shown access title"));
+            Assert.That(cut.Markup, Does.Contain("handler:"));
+            Assert.That(cut.Markup, Does.Contain("assigned:"));
         });
     }
 
@@ -932,13 +976,13 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
         WfReqTask task = new()
         {
             StateId = 49,
-            Approvals = new List<WfApproval> { new() { StateId = 49 } }
+            Approvals = [new() { StateId = 49 }]
         };
         ApprovalTaskDetailsView component = new();
         UiRequestWorkflowTest.SetMember(component, nameof(ApprovalTaskDetailsView.WfHandler), handler);
 
         MethodInfo method = typeof(ApprovalTaskDetailsView).GetMethod("InitializeNewObjectTaskState", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        List<object> arguments = new() { task };
+        List<object> arguments = [task];
         method.Invoke(component, arguments.ToArray());
 
         Assert.Multiple(() =>

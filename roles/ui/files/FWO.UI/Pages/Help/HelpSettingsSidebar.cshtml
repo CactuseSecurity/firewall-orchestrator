@@ -73,6 +73,9 @@
                 <a class="nav-link" href="/help/settings/modelling/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Modelling"></span> @(userConfig.GetText("modelling_general_settings"))
                 </a>
+                <a class="nav-link" href="/help/settings/labels/?lang=@($"{userConfig.GetUserLanguage()}")">
+                    <span class="@Icons.Role"></span> @(userConfig.GetText("labels"))
+                </a>
                 <a class="nav-link" href="/help/settings/modellingnotifications/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Email"></span> @(userConfig.GetText("notifications"))
                 </a>
@@ -121,6 +124,9 @@
                 <a class="nav-link" href="/help/settings/email/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Email"></span> @(userConfig.GetText("email_settings"))
                 </a>
+                <a class="nav-link" href="/help/settings/ai/?lang=@($"{userConfig.GetUserLanguage()}")">
+                    <span class="@Icons.AiCheck"></span> @(userConfig.GetText("ai_settings"))
+                </a>
                 <a class="nav-link" href="/help/settings/importer/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Import"></span> @(userConfig.GetText("importer_settings"))
                 </a>
@@ -139,14 +145,8 @@
                 </a>
                 <p></p>
                 <h5>@(userConfig.GetText("fwconfigchange"))</h5>
-                <a class="nav-link" href="/help/settings/fwconfigchangegeneral/?lang=@($"{userConfig.GetUserLanguage()}")">
-                    <span class="@Icons.Settings"></span> @(userConfig.GetText("fwconfigchangegeneral"))
-                </a>
                 <a class="nav-link" href="/help/settings/devicespecificsettings/?lang=@($"{userConfig.GetUserLanguage()}")">
                     <span class="@Icons.Settings"></span> @(userConfig.GetText("dss_settings"))
-                </a>
-                <a class="nav-link" href="/help/settings/exttickettemplates/?lang=@($"{userConfig.GetUserLanguage()}")">
-                    <span class="@Icons.Tickets"></span> @(userConfig.GetText("ext_ticket_templates"))
                 </a>
                 <p></p>
                 <h5>@(userConfig.GetText("personal"))</h5>

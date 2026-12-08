@@ -46,7 +46,6 @@ namespace FWO.Test
         [Test]
         public void GetFromCustomField_KeyOne_ReturnsCorrectValue()
         {
-            RuleViewData rvd = new RuleViewData();
             Rule rule = new Rule
             {
                 CustomFields = "{'field-2':'Change123','field-3':'Ado456'}"
@@ -60,7 +59,6 @@ namespace FWO.Test
         [Test]
         public void GetFromCustomField_KeyTwo_ReturnsCorrectValue()
         {
-            RuleViewData rvd = new RuleViewData();
             Rule rule = new Rule
             {
                 CustomFields = "{'ChangeID':'Change123','AdoIT':'Ado456'}"
@@ -74,7 +72,6 @@ namespace FWO.Test
         [Test]
         public void GetFromCustomField_Example_ReturnsCorrectValue()
         {
-            RuleViewData rvd = new RuleViewData();
             Rule rule = new Rule
             {
                 CustomFields = "{'AdoIT': \"Infr-AdoIT:X\", 'Datum-Regelpruefung': 'dd.mm.yyyy'}"
@@ -210,8 +207,7 @@ namespace FWO.Test
             {
                 CustomFields = "{'field-2':'invalid', 'Datum-Regelpruefung':'Change123'}"
             };
-
-            var result = CustomFieldResolver.ExtractCustomFieldValue<string>(rule, "[\"field-2\",\"Datum-Regelpruefung\"]", out var errorMessage);
+            _ = CustomFieldResolver.ExtractCustomFieldValue<string>(rule, "[\"field-2\",\"Datum-Regelpruefung\"]", out var errorMessage);
 
             Assert.That(errorMessage, Is.Null);
         }
@@ -344,6 +340,20 @@ namespace FWO.Test
             RuleDisplayHtml ruleDisplay = new RuleDisplayHtml(userConfig);
 
             Assert.That(ruleDisplay.DisplayRuleTime(rule), Is.EqualTo(""));
+        }
+
+        [TestCase("gw-a", "Gateway A")]
+        [TestCase("gw-a | gw-unknown", "Gateway A | gw-unknown")]
+        [TestCase("gw-unknown", "gw-unknown")]
+        public void RuleViewData_ResolvesInstallOnToDeviceNames(string installOn, string expectedInstallOn)
+        {
+            Rule rule = new() { InstallOn = installOn };
+            List<Device> devices = [new Device { Uid = "gw-a", Name = "Gateway A" }];
+            NatRuleDisplayHtml ruleDisplay = new(new UserConfig());
+
+            RuleViewData viewData = new(rule, ruleDisplay, OutputLocation.report, true, devices);
+
+            Assert.That(viewData.InstallOn, Is.EqualTo(expectedInstallOn));
         }
 
         [Test]

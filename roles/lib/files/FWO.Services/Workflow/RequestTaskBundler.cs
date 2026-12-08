@@ -7,13 +7,30 @@ namespace FWO.Services.Workflow
     public class RequestTaskBundler
     {
         private const string BundleIdPrefix = "bundle-";
+        private static readonly IReadOnlyDictionary<string, List<IPAddressRange>> kNoCatalogGroupRanges = new Dictionary<string, List<IPAddressRange>>();
 
+        /// <summary>What zone keys are computed from: the ticket's tasks, the zones, and the resolved catalog groups.</summary>
+        private sealed record ZoneContext(List<WfReqTask> TicketTasks, bool CleanZones, List<NetworkZone> NetworkZones,
+            IReadOnlyDictionary<string, List<IPAddressRange>> CatalogGroupRanges);
+
+        /// <summary>
+        /// Assigns the request tasks that can be bundled to bundle ids.
+        /// </summary>
+        /// <param name="requestTasks">All tasks of the ticket, including the object and group tasks access elements refer to.</param>
+        /// <param name="bundleType">The bundling rule.</param>
+        /// <param name="cleanZones">Whether bundled tasks must have the same source and destination zones.</param>
+        /// <param name="networkZones">The zones compared with clean zones.</param>
+        /// <param name="catalogGroupRanges">Member ranges of Flow catalog groups the elements refer to without an address of
+        /// their own, see <see cref="RequestElementRanges.ResolveCatalogGroupsAsync"/>; null if none were resolved.</param>
+        /// <returns>The bundle id per request task id.</returns>
         public Dictionary<long, string> BuildBundleAssignments(IEnumerable<WfReqTask> requestTasks, BundleTaskType bundleType,
-            bool cleanZones = false, IEnumerable<NetworkZone>? networkZones = null)
+            bool cleanZones = false, IEnumerable<NetworkZone>? networkZones = null,
+            IReadOnlyDictionary<string, List<IPAddressRange>>? catalogGroupRanges = null)
         {
+            ZoneContext zoneContext = new([.. requestTasks], cleanZones, networkZones?.ToList() ?? [], catalogGroupRanges ?? kNoCatalogGroupRanges);
             return bundleType switch
             {
-                BundleTaskType.TwoOutOfThree => BuildTwoOutOfThreeAssignments(requestTasks, cleanZones, networkZones),
+                BundleTaskType.TwoOutOfThree => BuildTwoOutOfThreeAssignments(zoneContext),
                 _ => []
             };
         }
@@ -21,30 +38,32 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Returns clean-zone bundling candidate task ids whose source or destination IPs do not resolve to configured zones.
         /// </summary>
+        /// <param name="requestTasks">All tasks of the ticket, including the object and group tasks access elements refer to.</param>
+        /// <param name="cleanZones">Whether bundled tasks must have the same source and destination zones.</param>
+        /// <param name="networkZones">The zones compared with clean zones.</param>
+        /// <param name="catalogGroupRanges">Member ranges of Flow catalog groups, see <see cref="BuildBundleAssignments"/>.</param>
         public List<long> FindTasksWithUnresolvedCleanZones(IEnumerable<WfReqTask> requestTasks, bool cleanZones,
-            IEnumerable<NetworkZone>? networkZones = null)
+            IEnumerable<NetworkZone>? networkZones = null, IReadOnlyDictionary<string, List<IPAddressRange>>? catalogGroupRanges = null)
         {
-            List<NetworkZone> zoneList = networkZones?.ToList() ?? [];
-            if (!cleanZones || zoneList.Count == 0)
+            ZoneContext zoneContext = new([.. requestTasks], cleanZones, networkZones?.ToList() ?? [], catalogGroupRanges ?? kNoCatalogGroupRanges);
+            if (!cleanZones || zoneContext.NetworkZones.Count == 0)
             {
                 return [];
             }
 
-            return [.. requestTasks
-                .Select(task => RequestTaskBundleSignature.FromTask(task, cleanZones, zoneList))
+            return [.. zoneContext.TicketTasks
+                .Select(task => RequestTaskBundleSignature.FromTask(task, zoneContext))
                 .Where(signature => signature.HasUnresolvedCleanZones())
                 .SelectMany(signature => signature.RequestTaskIds)
                 .Distinct()
                 .Order()];
         }
 
-        private Dictionary<long, string> BuildTwoOutOfThreeAssignments(IEnumerable<WfReqTask> requestTasks, bool cleanZones,
-            IEnumerable<NetworkZone>? networkZones)
+        private static Dictionary<long, string> BuildTwoOutOfThreeAssignments(ZoneContext zoneContext)
         {
             Dictionary<long, string> assignments = [];
-            List<NetworkZone> zoneList = networkZones?.ToList() ?? [];
-            foreach (RequestTaskBundleSignature signature in BundleTwoOutOfThree(requestTasks.Select(task =>
-                    RequestTaskBundleSignature.FromTask(task, cleanZones, zoneList)))
+            foreach (RequestTaskBundleSignature signature in BundleTwoOutOfThree(zoneContext.TicketTasks.Select(task =>
+                    RequestTaskBundleSignature.FromTask(task, zoneContext)))
                 .Where(signature => signature.RequestTaskIds.Count > 1))
             {
                 List<long> taskIds = [.. signature.RequestTaskIds.Distinct().Order()];
@@ -115,7 +134,7 @@ namespace FWO.Services.Workflow
             public HashSet<string> SourceZoneKeys { get; private set; } = [];
             public HashSet<string> DestinationZoneKeys { get; private set; } = [];
 
-            public static RequestTaskBundleSignature FromTask(WfReqTask task, bool cleanZones, List<NetworkZone> networkZones)
+            public static RequestTaskBundleSignature FromTask(WfReqTask task, ZoneContext zoneContext)
             {
                 return new RequestTaskBundleSignature
                 {
@@ -131,9 +150,9 @@ namespace FWO.Services.Workflow
                     SourceKeys = ElementKeys(task.Elements, ElemFieldType.source),
                     DestinationKeys = ElementKeys(task.Elements, ElemFieldType.destination),
                     ServiceKeys = ElementKeys(task.Elements, ElemFieldType.service),
-                    CleanZones = cleanZones,
-                    SourceZoneKeys = ZoneKeys(task.Elements, ElemFieldType.source, cleanZones, networkZones),
-                    DestinationZoneKeys = ZoneKeys(task.Elements, ElemFieldType.destination, cleanZones, networkZones)
+                    CleanZones = zoneContext.CleanZones,
+                    SourceZoneKeys = ZoneKeys(task, ElemFieldType.source, zoneContext),
+                    DestinationZoneKeys = ZoneKeys(task, ElemFieldType.destination, zoneContext)
                 };
             }
 
@@ -222,21 +241,24 @@ namespace FWO.Services.Workflow
                 return [.. elements.Where(element => element.Field == field.ToString() && IsMeaningfulElement(element)).Select(ElementKey)];
             }
 
-            private static HashSet<string> ZoneKeys(IEnumerable<WfReqElement> elements, ElemFieldType field, bool cleanZones,
-                List<NetworkZone> networkZones)
+            /// <summary>
+            /// Returns the zones of one side of a task. Elements without an address of their own (references to object or
+            /// group tasks, groups of the ticket, Flow catalog groups) count with the ranges they stand for.
+            /// </summary>
+            private static HashSet<string> ZoneKeys(WfReqTask task, ElemFieldType field, ZoneContext zoneContext)
             {
-                if (!cleanZones || networkZones.Count == 0)
+                if (!zoneContext.CleanZones || zoneContext.NetworkZones.Count == 0)
                 {
                     return [];
                 }
 
-                List<IPAddressRange> ranges = WfReqElement.GetIpRanges(elements, field);
+                List<IPAddressRange> ranges = RequestElementRanges.SideRanges(task, field, zoneContext.TicketTasks, zoneContext.CatalogGroupRanges);
                 if (ranges.Count == 0)
                 {
                     return [];
                 }
 
-                return [.. networkZones
+                return [.. zoneContext.NetworkZones
                     .Where(zone => zone.OverlapExists(ranges, CloneUnseenRanges(ranges)))
                     .Select(ZoneKey)];
             }

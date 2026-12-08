@@ -48,6 +48,17 @@
                                 </div>
                             </div>
                         </div>
+                        @if (Phase == WorkflowPhases.review)
+                        {
+                            <div class="col-sm-6">
+                                <div class="form-group row">
+                                    <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("implemented_rule_uids")):</label>
+                                    <div class="col-sm-9">
+                                        <label class="col-sm-12 h-100 border bg-secondary">@(PlanningImplTaskDisplayLogic.ImplementedRuleUids(WfHandler.ActImplTask))</label>
+                                    </div>
+                                </div>
+                            </div>
+                        }
                     }
                     else if(WfObjectTaskHelper.IsManagementObjectTask(WfHandler.ActImplTask.TaskType))
                     {
@@ -59,6 +70,16 @@
                                 </div>
                             </div>
                         </div>
+                        @if(PlanningImplTaskDisplayLogic.ShowsGroupName(WfHandler.ActImplTask))
+                        {
+                            @* group tasks are management object tasks, they show the group besides the management *@
+                            <div class="col-sm-6">
+                                <div class="form-group row">
+                                    <label class="col-sm-2 col-form-label col-form-label-sm">@(userConfig.GetText("name"))*:</label>
+                                    <label class="col-sm-10 border bg-secondary">@actGrpName</label>
+                                </div>
+                            </div>
+                        }
                     }
                     else if(WfHandler.ActImplTask.TaskType == WfTaskType.new_interface.ToString())
                     {
@@ -100,16 +121,6 @@
                                         </div>
                                     }
                                 }
-                            </div>
-                        </div>
-                    }
-                    else if(WfHandler.ActImplTask.TaskType == WfTaskType.group_create.ToString()
-                        || WfHandler.ActImplTask.TaskType == WfTaskType.group_modify.ToString())
-                    {
-                        <div class="col-sm-6">
-                            <div class="form-group row">
-                                <label class="col-sm-2 col-form-label col-form-label-sm">@(userConfig.GetText("name"))*:</label>
-                                <label class="col-sm-10 border bg-secondary">@actGrpName</label>
                             </div>
                         </div>
                     }
@@ -267,8 +278,8 @@
                     {
                         <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Implementer}, {Roles.Reviewer}")">
                             <Authorized>
-                                @* a reviewer opening the implementation phase read-only must not promote the task *@
-                                <button type="button" class="btn btn-sm btn-primary" disabled="@WfHandler.ReadOnlyMode" @onclick:preventDefault @onclick="InitPromoteImplTask">@(DisplayService.DisplayButton(userConfig, "change_state", Icons.ChangeState))</button>
+                                @* a reviewer opening the implementation phase read-only must not promote the task, nor anyone an outdated one *@
+                                <button type="button" class="btn btn-sm btn-primary" disabled="@(!CanPromoteImplTask())" @onclick:preventDefault @onclick="InitPromoteImplTask">@(DisplayService.DisplayButton(userConfig, "change_state", Icons.ChangeState))</button>
                             </Authorized>
                             <NotAuthorized>
                                 <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "change_state", Icons.ChangeState))</button>
@@ -399,7 +410,8 @@
                 actOwner = WfHandler.ActReqTask.Owners.FirstOrDefault()?.Owner;
                 oldOwner = actOwner;
                 newOwnerAssigned = false;
-                actGrpName = WfHandler.ActReqTask.GetAddInfoValue(AdditionalInfoKeys.GrpName);
+                // as in the planning views: the group of the elements, else the group ordered by the request task
+                actGrpName = PlanningImplTaskDisplayLogic.GroupName(WfHandler.ActImplTask, WfHandler.ActReqTask);
             }
         }
         catch (Exception exception)
@@ -646,6 +658,11 @@
                 DisplayMessageInUi(null, userConfig.GetText("save_task"), userConfig.GetText("U0001"), true);
             }
             WfHandler.ActImplTask.DeviceId = actDevice?.Id;
+            if (actDevice?.Management?.Id > 0)
+            {
+                // a task on a gateway targets the management of the gateway, see WfImplTaskTargetManagementResolver
+                WfHandler.ActImplTask.ManagementId = actDevice.Management.Id;
+            }
             WfHandler.ActImplTask.RuleAction = actRuleAction?.Id;
             WfHandler.ActImplTask.Tracking = actTracking?.Id;
             if(WfHandler.ActImplTask.TaskType == WfTaskType.rule_delete.ToString())
@@ -733,9 +750,19 @@
         targetDatesValid = datesValid;
     }
 
+    /// <summary>
+    /// Returns whether the implementation task may be promoted: not by a read-only user and not if the ticket is outdated
+    /// after a failed reload, as the promotion would start from the old state.
+    /// </summary>
+    private bool CanPromoteImplTask()
+    {
+        return !WfHandler.ReadOnlyMode && !WfHandler.ActTicketOutdated;
+    }
+
+    /// <summary>Opens the promotion of the implementation task, if it may be promoted.</summary>
     private void InitPromoteImplTask()
     {
-        if (WfHandler.ReadOnlyMode)
+        if (!CanPromoteImplTask())
         {
             return;
         }

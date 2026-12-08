@@ -317,7 +317,11 @@
             return "-";
         }
         List<string> implementationProps = CollectImplementationProps(connection);
-        return connection.GetBoolProperty(ConState.VarianceChecked.ToString()) ? (implementationProps.Count > 0 ? string.Join(",", implementationProps) : Ok("C9024")) : Question();
+        if (!connection.GetBoolProperty(ConState.VarianceChecked.ToString()))
+        {
+            return Question();
+        }
+        return implementationProps.Count > 0 ? string.Join(",", implementationProps) : Ok("C9024");
     }
 
     private bool IsVisibleToOwner(ModellingConnection interf)
@@ -381,6 +385,9 @@
                         break;
                     case nameof(ConState.ForeignNonProdObjects):
                         relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9030")}\">{Exclamation()}</span>");
+                        break;
+                    case nameof(ConState.LabelsNotFittingMode):
+                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9035")}\">{Exclamation()}</span>");
                         break;
                     default:
                         break;

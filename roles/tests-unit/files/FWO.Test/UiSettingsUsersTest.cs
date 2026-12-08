@@ -25,6 +25,41 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsUsersTest
     {
+        private const string kGlobalTenantName = "Global Tenant";
+
+        [Test]
+        public void DisplayTenantName_ShowsTheGlobalTenantNameOnlyForTenant0()
+        {
+            UiUser withoutTenant = new() { Tenant = null };
+            UiUser tenant0 = new()
+            {
+                Tenant = new Tenant { Id = GlobalConst.kTenant0Id, Name = "tenant0" },
+                LdapConnection = new UiLdapConnection { GlobalTenantName = kGlobalTenantName }
+            };
+            UiUser tenant0WithoutGlobalName = new() { Tenant = new Tenant { Id = GlobalConst.kTenant0Id, Name = "tenant0" } };
+            UiUser otherTenant = new()
+            {
+                Tenant = new Tenant { Id = 5, Name = "tenant5" },
+                LdapConnection = new UiLdapConnection { GlobalTenantName = kGlobalTenantName }
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokeDisplayTenantName(withoutTenant), Is.Empty);
+                Assert.That(InvokeDisplayTenantName(tenant0), Is.EqualTo(kGlobalTenantName));
+                Assert.That(InvokeDisplayTenantName(tenant0WithoutGlobalName), Is.EqualTo("tenant0"));
+                Assert.That(InvokeDisplayTenantName(otherTenant), Is.EqualTo("tenant5"));
+            });
+        }
+
+        private static string InvokeDisplayTenantName(UiUser user)
+        {
+            MethodInfo method = typeof(SettingsUsers).GetMethod("DisplayTenantName", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(nameof(SettingsUsers), "DisplayTenantName");
+            object?[] arguments = [user];
+            return (string)method.Invoke(null, arguments)!;
+        }
+
         [Test]
         public async Task SettingsUsers_InitializesAndRendersAdminActions()
         {
@@ -92,7 +127,7 @@ namespace FWO.Test
         private static SimulatedUserConfig CreateUserConfig()
         {
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = new List<string> { Roles.Admin };
+            userConfig.User.Roles = [Roles.Admin];
             userConfig.AllowManualOwnerAdmin = true;
             userConfig.ModIconify = false;
             return userConfig;
@@ -118,9 +153,9 @@ namespace FWO.Test
 
         private sealed class RecordingUsersPageApiConnection : SimulatedApiConnection
         {
-            public List<string> Queries { get; } = new();
-            public List<UiLdapConnection> ConnectedLdaps { get; set; } = new();
-            public List<Tenant> Tenants { get; set; } = new();
+            public List<string> Queries { get; } = [];
+            public List<UiLdapConnection> ConnectedLdaps { get; set; } = [];
+            public List<Tenant> Tenants { get; set; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -180,9 +215,8 @@ namespace FWO.Test
 
             public LocalizedString this[string name, params object[] arguments] => new(name, string.Format(name, arguments), resourceNotFound: true);
 
-            public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => new List<LocalizedString>();
+            public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
 
-            public EmptyStringLocalizer<T> WithCulture(System.Globalization.CultureInfo culture) => this;
         }
     }
 }

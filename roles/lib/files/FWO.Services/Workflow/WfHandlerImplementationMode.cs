@@ -6,8 +6,9 @@ using FWO.Logging;
 namespace FWO.Services.Workflow
 {
     /// <summary>
-    /// Applies the device specific settings implementationMode (objects) and implementationModeOverrideForRules
-    /// (rules) to the creation of implementation tasks: only targets with implementation mode Automatic get one.
+    /// Applies the device specific settings implementationMode (objects), implementationModeForRules (rules) and
+    /// implementationModeForNewRules (access tasks) to the creation of implementation tasks: only targets with
+    /// implementation mode Automatic get one.
     /// Manual gets none. External ticket system gets none either, the request task is handed to that system instead.
     /// </summary>
     public partial class WfHandler
@@ -26,20 +27,12 @@ namespace FWO.Services.Workflow
         /// <param name="reqTask">Request task to check.</param>
         private async Task<bool> IsHandedToExternalTicketSystem(WfReqTask reqTask)
         {
-            bool isRuleTask = IsRuleTaskType(reqTask.TaskType);
-            if ((!isRuleTask && !WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
-                || reqTask.ManagementId is not int managementId || managementId <= 0)
+            (GlobalDeviceSpecificSettings Settings, int ManagementId)? resolved = await ResolveExternalTicketSystemSettings(reqTask);
+            if (resolved is not (GlobalDeviceSpecificSettings settings, int managementId))
             {
                 return false;
             }
-            List<int> managementIds = [managementId];
-            await EnsureAutoPlanSettings(kNoIds, managementIds);
-            GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
-            if (!settings.UsesExternalTicketSystem(isRuleTask))
-            {
-                return false;
-            }
-            if (settings.RerouteToExternalTicketSystem == null)
+            if (settings.RerouteToExternalTicketSystem == ExternalTicketSystemKind.Undefined)
             {
                 await ReportUnimplementedTarget(reqTask, managementId, null, NoExternalTicketSystemSelectedReason(managementId));
             }
@@ -51,10 +44,51 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Keeps the gateways of a rule task whose implementation mode for rules is Automatic. A null entry stands for
+        /// Returns whether a task type orders a new rule, so that the implementation mode for new rules applies to it.
+        /// </summary>
+        public static bool IsNewRuleTaskType(string taskType)
+        {
+            return taskType == nameof(WfTaskType.access);
+        }
+
+        /// <summary>
+        /// Returns whether a request task is handed to an external ticket system that is selected for its management,
+        /// see <see cref="IsHandedToExternalTicketSystem"/>; nothing is reported.
+        /// </summary>
+        /// <param name="reqTask">Request task to check.</param>
+        private async Task<bool> IsHandedToSelectedExternalTicketSystem(WfReqTask reqTask)
+        {
+            (GlobalDeviceSpecificSettings Settings, int ManagementId)? resolved = await ResolveExternalTicketSystemSettings(reqTask);
+            return resolved?.Settings.RerouteToExternalTicketSystem is ExternalTicketSystemKind kind && kind != ExternalTicketSystemKind.Undefined;
+        }
+
+        /// <summary>
+        /// The settings of the management of a rule or object request task whose implementation mode for its kind of
+        /// task is external ticket system; null for any other request task.
+        /// </summary>
+        private async Task<(GlobalDeviceSpecificSettings Settings, int ManagementId)?> ResolveExternalTicketSystemSettings(WfReqTask reqTask)
+        {
+            bool isRuleTask = IsRuleTaskType(reqTask.TaskType);
+            if ((!isRuleTask && !WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
+                || reqTask.ManagementId is not int managementId || managementId <= 0)
+            {
+                return null;
+            }
+            List<int> managementIds = [managementId];
+            await EnsureAutoPlanSettings(kNoIds, managementIds);
+            GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
+            return settings.UsesExternalTicketSystem(isRuleTask) ? (settings, managementId) : null;
+        }
+
+        /// <summary>
+        /// Keeps the gateways of a rule task whose implementation mode for rules, for an access task the implementation
+        /// mode for new rules, is Automatic. A null entry stands for
         /// one implementation task without gateway and follows the global settings. A gateway set to external ticket
         /// system is left to that system when the ticket hands a rule task of the gateway's management to it;
         /// otherwise nobody implements it yet, see <see cref="HandleExternalTicketSystemGatewayWithoutRequestTask"/>.
+        /// A gateway set to manual gets none either; if other gateways of the rule task get one, it is reported with an
+        /// alert, as the request task is finished once those are and nobody would notice the manual gateway. A rule task
+        /// with manual gateways only is not reported: it stays open and is waited for as a whole.
         /// </summary>
         /// <param name="reqTask">Rule task the gateways were determined for.</param>
         /// <param name="targets">Gateways determined for the rule task.</param>
@@ -67,11 +101,13 @@ namespace FWO.Services.Workflow
             }
             List<int> gatewayManagementIds = [.. deviceIds.Select(GetManagementIdOfDevice).OfType<int>().Distinct()];
             await EnsureAutoPlanSettings(deviceIds, gatewayManagementIds);
+            bool isNewRule = IsNewRuleTaskType(reqTask.TaskType);
             List<int?> automaticTargets = [];
+            List<int?> manualTargets = [];
             foreach (int? deviceId in targets)
             {
-                ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetImplementationMode(true);
-                if (mode == ProvisioningImplementationMode.Automatic)
+                ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Gateway, deviceId).GetRuleImplementationMode(isNewRule);
+                if (IsImplementedByFwo(mode))
                 {
                     automaticTargets.Add(deviceId);
                 }
@@ -82,6 +118,16 @@ namespace FWO.Services.Workflow
                 else
                 {
                     Log.WriteDebug(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id} on gateway {deviceId}: implementation mode manual.");
+                    manualTargets.Add(deviceId);
+                }
+            }
+            if (automaticTargets.Count > 0)
+            {
+                foreach (int? deviceId in manualTargets)
+                {
+                    await ReportUnimplementedTarget(reqTask, deviceId is int id ? GetManagementIdOfDevice(id) : null, deviceId,
+                        $"gateway {deviceId?.ToString() ?? "(none)"} is set to manual, while other gateways of the request task get implementation tasks; " +
+                        "implement the rule on it by hand.");
                 }
             }
             return automaticTargets;
@@ -90,7 +136,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Keeps the target managements of an object task whose implementation mode is Automatic. A target set to
         /// external ticket system is left to that system when the ticket hands an object task of that management to
-        /// it; otherwise nobody implements it, which is reported with an alert like for gateways.
+        /// it; otherwise nobody implements it, which is reported with an alert like for gateways. A target set to manual
+        /// gets none either; if other targets of the object task get one, it is reported with an alert, as for gateways.
         /// </summary>
         /// <param name="reqTask">Object task the targets were determined for.</param>
         /// <param name="targets">Target managements of the object task.</param>
@@ -99,10 +146,11 @@ namespace FWO.Services.Workflow
             List<int> targetManagementIds = [.. targets.Select(target => target.Id)];
             await EnsureAutoPlanSettings(kNoIds, targetManagementIds);
             List<Management> automaticTargets = [];
+            List<Management> manualTargets = [];
             foreach (Management target in targets)
             {
                 ProvisioningImplementationMode mode = GetResolvedSettings(DeviceSpecificScopeType.Management, target.Id).GetImplementationMode(false);
-                if (mode == ProvisioningImplementationMode.Automatic)
+                if (IsImplementedByFwo(mode))
                 {
                     automaticTargets.Add(target);
                 }
@@ -115,9 +163,32 @@ namespace FWO.Services.Workflow
                 {
                     Log.WriteDebug(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id} on management {target.Id}: " +
                         "implementation mode manual or handed to an external ticket system.");
+                    if (mode == ProvisioningImplementationMode.Manual)
+                    {
+                        manualTargets.Add(target);
+                    }
+                }
+            }
+            if (automaticTargets.Count > 0)
+            {
+                foreach (Management target in manualTargets)
+                {
+                    await ReportUnimplementedTarget(reqTask, target.Id, null,
+                        $"target management {target.Id} is set to manual, while other target managements of the request task get implementation tasks; " +
+                        "implement it there by hand.");
                 }
             }
             return automaticTargets;
+        }
+
+        /// <summary>
+        /// Whether a target with the given implementation mode gets an implementation task: Automatic, and Manual as well
+        /// while a person creates the implementation tasks by a button.
+        /// </summary>
+        private bool IsImplementedByFwo(ProvisioningImplementationMode mode)
+        {
+            return mode == ProvisioningImplementationMode.Automatic
+                || (implTaskCreationByButton && mode == ProvisioningImplementationMode.Manual);
         }
 
         private async Task HandleExternalTicketSystemGateway(WfReqTask reqTask, int? deviceId)
@@ -142,7 +213,7 @@ namespace FWO.Services.Workflow
         private bool IsHandedToExternalTicketSystemByTicket(int managementId, bool isRuleTask)
         {
             GlobalDeviceSpecificSettings settings = GetResolvedSettings(DeviceSpecificScopeType.Management, managementId);
-            return settings.UsesExternalTicketSystem(isRuleTask) && settings.RerouteToExternalTicketSystem != null
+            return settings.UsesExternalTicketSystem(isRuleTask) && settings.RerouteToExternalTicketSystem != ExternalTicketSystemKind.Undefined
                 && ActTicket.Tasks.Any(task => task.ManagementId == managementId
                     && (isRuleTask ? IsRuleTaskType(task.TaskType) : WfObjectTaskHelper.IsManagementObjectTask(task.TaskType)));
         }
@@ -173,7 +244,7 @@ namespace FWO.Services.Workflow
         /// <param name="managementId">Management of the gateway or object target.</param>
         private string? GetMissingExternalTicketSystemReason(int managementId)
         {
-            return GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).RerouteToExternalTicketSystem == null
+            return GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).RerouteToExternalTicketSystem == ExternalTicketSystemKind.Undefined
                 ? NoExternalTicketSystemSelectedReason(managementId)
                 : null;
         }

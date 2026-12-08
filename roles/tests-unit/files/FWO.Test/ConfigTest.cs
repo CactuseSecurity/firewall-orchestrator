@@ -146,6 +146,51 @@ namespace FWO.Test
             Assert.That(userConfig.ReqDeviceInput, Is.EqualTo(ReqDeviceInputOptions.never));
         }
 
+        /// <summary>Planner task details view is opt-in to preserve the classic default.</summary>
+        [Test]
+        public void ConfigData_DefaultsPlannerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqPlannerEditMode, Is.EqualTo(PlannerEditMode.Classic));
+        }
+
+        /// <summary>The list view of the planning starts with all tasks, those of implementation and review with the implementation tasks.</summary>
+        [Test]
+        public void ConfigData_DefaultsTheListStartToThePreviousBehaviour()
+        {
+            ConfigData configData = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.ReqPlannerListWithRequestTasks, Is.True);
+                Assert.That(configData.ReqImplementerListWithRequestTasks, Is.False);
+                Assert.That(configData.ReqReviewerListWithRequestTasks, Is.False);
+            });
+        }
+
+        [Test]
+        public void ConfigData_DefaultsImplementerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqImplementerEditMode, Is.EqualTo(ImplementerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqReviewerEditMode, Is.EqualTo(ReviewerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewFourEyesToOff()
+        {
+            Assert.That(new ConfigData().ReqReviewFourEyes, Is.False);
+        }
+
+        [Test]
+        public void ConfigData_DisablesPlannerOwnerChangesByDefault()
+        {
+            Assert.That(new ConfigData().ReqAllowOwnerChangesByPlanner, Is.False);
+        }
+
         [Test]
         public void Constructor_AppliesGlobalConfigToScheduledUserConfig()
         {
@@ -530,6 +575,30 @@ namespace FWO.Test
             ConfigData configData = new();
 
             Assert.That(configData.ImportLogDataSleepTimeUnit, Is.EqualTo(LogDataImportIntervalUnit.Hours));
+        }
+
+        [Test]
+        public void RuleHitImportSubscription_ContainsTheSchedule()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsSleepTime"));
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsSleepTimeUnit"));
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsStartAt"));
+            });
+        }
+
+        [Test]
+        public void ConfigData_RequestsRuleHitImportsDailyAtMidnightByDefault()
+        {
+            ConfigData configData = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.ImportRuleHitsSleepTime, Is.EqualTo(1));
+                Assert.That(configData.ImportRuleHitsSleepTimeUnit, Is.EqualTo(RuleHitImportIntervalUnit.Days));
+                Assert.That(configData.ImportRuleHitsStartAt.TimeOfDay, Is.EqualTo(TimeSpan.Zero));
+            });
         }
 
         [Test]

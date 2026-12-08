@@ -368,6 +368,8 @@ namespace FWO.Test
             {
                 Assert.That(component.Markup, Does.Contain("srv_web01"));
                 Assert.That(component.Markup, Does.Contain("10.1.1.5"));
+                Assert.That(component.FindAll("label.object-task-element-label"), Has.Count.EqualTo(1));
+                Assert.That(component.Markup, Does.Not.Contain("min-width: 10rem"));
                 Assert.That(component.Markup, Does.Not.Contain("requested_state"));
                 Assert.That(component.FindAll(".list-group-item"), Has.Count.EqualTo(1));
             });
@@ -726,6 +728,32 @@ namespace FWO.Test
                 Assert.That(task.Elements[0].EndTime, Is.EqualTo(kTimeEnd));
                 Assert.That(task.Elements[0].TimeObjId, Is.Null);
                 Assert.That(WfObjectTaskHelper.HasValidElementStructure(task), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task ApplyToTask_CreatesAnEndOnlyTimeElementWithoutStartInput()
+        {
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly }.ToConfigValue()
+            };
+            await using BunitContext context = CreateContext(userConfig: userConfig);
+            WfReqTask task = new() { TaskType = WfTaskType.object_create.ToString() };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId);
+            component.Find("#objKindTime").Change(true);
+            SetMember(component.Instance, "objectName", "until end");
+            component.Find("#objEndDate").Input("2026-11-30");
+            component.Find("#objEndTime").Input("18:00");
+
+            string? error = component.Instance.ApplyToTask();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.FindAll("#objStartDate"), Is.Empty);
+                Assert.That(error, Is.Null);
+                Assert.That(task.Elements.Single().StartTime, Is.Null);
+                Assert.That(task.Elements.Single().EndTime, Is.EqualTo(kTimeEnd));
             });
         }
 

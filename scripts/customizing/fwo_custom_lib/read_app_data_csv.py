@@ -4,12 +4,15 @@ import argparse
 import csv
 import re
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from netaddr import IPAddress, IPNetwork
+from scripts.customizing.fwo_custom_lib.app_ip_line_parser import parse_single_ip_line
+from scripts.customizing.fwo_custom_lib.app_server_labels import find_label_columns, get_line_labels, is_label_column
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Callable
 
     from scripts.customizing.fwo_custom_lib.app_data_models import Appip, Owner
 
@@ -474,7 +477,8 @@ def _find_header_index(
     required: bool = True,
 ) -> int:
     for i, header in enumerate(headers):
-        if pattern.search(header):
+        # label columns such as "label:IP-Zone" would otherwise match the app data patterns
+        if not is_label_column(header) and pattern.search(header):
             return i
     if not required:
         return -1
@@ -897,7 +901,7 @@ def read_ip_data_from_csv(
     logger: logging.Logger,
     column_patterns: dict[str, str] | None = None,
     csv_separator: str = ",",
-) -> tuple[list[list[str]], int, int] | None:
+) -> tuple[list[list[str]], int, int, dict[int, str]] | None:
     try:
         header_patterns: dict[str, str] = {**DEFAULT_IP_HEADER_PATTERNS, **(column_patterns or {})}
         all_rows: list[list[str]] = _read_csv_rows_with_fallback_encodings(csv_filename, csv_separator, logger)
@@ -919,84 +923,7 @@ def read_ip_data_from_csv(
         logger.exception("error while trying to read csv file %s", csv_filename)
         return None
 
-    return ip_data, app_id_column_no, ip_column_no
-
-
-def parse_ip(
-    line: list[str],
-    app_id: str,
-    ip_column_no: int,
-    app_dict: dict[str, Owner],
-    count_skips: int,
-    app_ip_cls: type[Appip],
-    logger: logging.Logger,
-    debug_level: int,
-) -> int:
-    app_server_ip_string: str = line[ip_column_no]
-    if app_server_ip_string != "":
-        try:
-            ip_range: IPNetwork = IPNetwork(app_server_ip_string)
-        except Exception:
-            if debug_level > 1:
-                logger.warning(
-                    "error parsing IP/network %s for app %s, skipping this entry",
-                    app_server_ip_string,
-                    app_id,
-                )
-            count_skips += 1
-            return count_skips
-        if ip_range.size > 1:
-            ip_type: str = "network"
-        else:
-            ip_type = "host"
-
-        ip_start: IPAddress = IPAddress(ip_range.first)
-        ip_end: IPAddress = IPAddress(ip_range.last)
-        ip_obj_name: str = f"{ip_type}_{app_server_ip_string}".replace("/", "_")
-        app_server_ip: Appip = app_ip_cls(
-            app_id_external=app_id, ip_start=ip_start, ip_end=ip_end, ip_type=ip_type, name=ip_obj_name
-        )
-        if app_server_ip not in app_dict[app_id].app_servers:
-            app_dict[app_id].app_servers.append(app_server_ip)
-    else:
-        count_skips += 1
-
-    return count_skips
-
-
-def parse_single_ip_line(
-    line: list[str],
-    app_id_column_no: int,
-    ip_column_no: int,
-    app_dict: dict[str, Owner],
-    valid_app_id_prefixes: list[str],
-    app_ip_cls: type[Appip],
-    logger: logging.Logger,
-    debug_level: int,
-) -> int:
-    count_skips: int = 0
-    if len(line) - 1 < app_id_column_no:
-        return 1
-
-    app_id: str = line[app_id_column_no]
-    app_id_prefix: str = app_id.split("-", maxsplit=1)[0].lower() + "-"
-    # TODO: deal with apps without prefix'
-
-    if len(valid_app_id_prefixes) == 0 or app_id_prefix in valid_app_id_prefixes:
-        if app_id in app_dict:
-            count_skips = parse_ip(line, app_id, ip_column_no, app_dict, count_skips, app_ip_cls, logger, debug_level)
-        else:
-            if debug_level > 1:
-                logger.debug(
-                    "ignoring line from csv file as the app_id is not part of the app_list: %s inactive?",
-                    app_id,
-                )
-            return 1
-    else:
-        if debug_level > 1:
-            logger.info("ignoring line from csv file: %s - inconclusive appId", app_id)
-        return 1
-    return count_skips
+    return ip_data, app_id_column_no, ip_column_no, find_label_columns(headers)
 
 
 def extract_ip_data_from_csv(
@@ -1015,17 +942,19 @@ def extract_ip_data_from_csv(
 
     csv_file_path: str = base_dir + "/" + csv_filename  # add directory to csv files
 
-    ip_data_result: tuple[list[list[str]], int, int] | None = read_ip_data_from_csv(
+    ip_data_result: tuple[list[list[str]], int, int, dict[int, str]] | None = read_ip_data_from_csv(
         csv_file_path, logger, column_patterns, csv_separator
     )
     if ip_data_result is None:
         return
-    ip_data, app_id_column_no, ip_column_no = ip_data_result
+    ip_data, app_id_column_no, ip_column_no, label_columns = ip_data_result
 
     count_skips: int = 0
     for line in ip_data:
+        # the labels of the line go to every app server created from it
+        line_app_ip_cls: Callable[..., Appip] = partial(app_ip_cls, labels=get_line_labels(line, label_columns))
         line_skip_count: int = parse_single_ip_line(
-            line, app_id_column_no, ip_column_no, app_dict, valid_app_id_prefixes, app_ip_cls, logger, debug_level
+            line, app_id_column_no, ip_column_no, app_dict, valid_app_id_prefixes, line_app_ip_cls, logger, debug_level
         )
         count_skips += line_skip_count
     if debug_level > 0:

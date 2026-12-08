@@ -1,9 +1,12 @@
+using FWO.Basics.OAuth;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using RestSharp;
+using System.Collections.Specialized;
 using System.Net;
+using System.Web;
 
 namespace FWO.Test
 {
@@ -35,9 +38,12 @@ namespace FWO.Test
         }
     }
 
-    internal sealed class SimulatedCheckPointWriteClient(Management management, FirewallSimulation simulation) : CheckPointWriteClient(management, true)
+    internal sealed class SimulatedCheckPointWriteClient(Management management, FirewallSimulation simulation, int? responseTimeout = null)
+        : CheckPointWriteClient(management, true, responseTimeout)
     {
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+
+        protected override Task WaitBeforeNextPoll() => Task.CompletedTask;
     }
 
     internal sealed class SimulatedFortiManagerWriteClient(Management management, FirewallSimulation simulation) : FortiManagerWriteClient(management, true)
@@ -58,9 +64,44 @@ namespace FWO.Test
     internal sealed class SimulatedAzureWriteClient(Management management, FirewallSimulation simulation) : AzureWriteClient(management, true)
     {
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+
+        protected override OAuthTokenClient CreateTokenClient() => new(new SimulatedTokenEndpoint(simulation));
+    }
+
+    /// <summary>
+    /// Passes the token requests of the Entra ID login to the simulation as form post to the token URL, so that the tests
+    /// see and answer them like the other calls. A simulated answer without status is a connection failure.
+    /// </summary>
+    internal sealed class SimulatedTokenEndpoint(FirewallSimulation simulation) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RestRequest restRequest = new(request.RequestUri?.AbsoluteUri ?? "", Method.Post);
+            string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            NameValueCollection formParameters = HttpUtility.ParseQueryString(body);
+            foreach (string? name in formParameters.AllKeys)
+            {
+                restRequest.AddParameter(name ?? "", formParameters[name] ?? "");
+            }
+            RestResponse response = simulation.Answer(restRequest);
+            if (response.ResponseStatus == ResponseStatus.TimedOut)
+            {
+                throw new TaskCanceledException(response.ErrorMessage);
+            }
+            if (response.StatusCode == 0)
+            {
+                throw new HttpRequestException(response.ErrorMessage, response.ErrorException);
+            }
+            return new HttpResponseMessage(response.StatusCode) { Content = new StringContent(response.Content ?? "") };
+        }
     }
 
     /// <summary>Creates simulated clients for every vendor, all answering through one simulation.</summary>
+    internal sealed class SimulatedGuardicoreWriteClient(Management management, FirewallSimulation simulation) : GuardicoreWriteClient(management, true)
+    {
+        protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+    }
+
     internal sealed class SimulatedFirewallWriteClientFactory(FirewallSimulation simulation) : IFirewallWriteClientFactory
     {
         public int CreatedClients { get; private set; }
@@ -75,6 +116,7 @@ namespace FWO.Test
                 FirewallVendor.FortiOs => new SimulatedFortiOsWriteClient(context.Management, simulation),
                 FirewallVendor.OpnSense => new SimulatedOpnSenseWriteClient(context.Management, simulation),
                 FirewallVendor.Azure => new SimulatedAzureWriteClient(context.Management, simulation),
+                FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation),
                 _ => throw new NotSupportedException()
             };
         }

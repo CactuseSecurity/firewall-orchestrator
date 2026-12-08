@@ -270,6 +270,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public void InitPromoteImplTask_IgnoresOutdatedTicket()
+        {
+            DisplayImplementationTask component = new();
+            WfHandler handler = new() { ActImplTask = new WfImplTask(), ActTicket = new WfTicket { Id = 10 }, ImplementImplTaskMode = true };
+            // like after a failed reload of the ticket
+            SetMember(handler, "outdatedTicket", handler.ActTicket);
+            SetMember(component, nameof(DisplayImplementationTask.WfHandler), handler);
+            SetMember(component, "userConfig", CreateUserConfig());
+
+            GetPrivateMethod(typeof(DisplayImplementationTask), "InitPromoteImplTask").Invoke(component, kNoArgs);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActTicketOutdated, Is.True);
+                Assert.That(handler.DisplayPromoteImplTaskMode, Is.False);
+            });
+        }
+
+        [Test]
         public async Task ReadOnlyPhaseView_OffersOnlyReadOnlyActionsAndBlocksWrites()
         {
             DisplayImplementationTask component = new();
@@ -431,6 +450,50 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// Choosing a gateway of another management moves the task to that management, so the stored management never
+        /// contradicts the gateway, which the provisioning would reject as inconsistent.
+        /// </summary>
+        [Test]
+        public async Task DisplayImplementationTask_SaveImplTask_TakesTheManagementOfTheChosenGateway()
+        {
+            WfReqTask reqTask = new() { Id = 20, TaskType = WfTaskType.generic.ToString(), ManagementId = 5 };
+            WfImplTask implTask = new()
+            {
+                Id = 30,
+                TaskNumber = 1,
+                ReqTaskId = reqTask.Id,
+                TaskType = WfTaskType.generic.ToString(),
+                Title = "Implementation task",
+                FreeText = "instructions",
+                ManagementId = 5,
+                DeviceId = 50
+            };
+            reqTask.ImplementationTasks = [implTask];
+            WfHandler handler = new()
+            {
+                DisplayImplTaskMode = true,
+                EditImplTaskMode = true,
+                ActReqTask = reqTask,
+                ActImplTask = implTask,
+                ActTicket = new WfTicket { Tasks = [reqTask] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayImplementationTask> component = RenderDisplayImplementationTask(context, handler,
+                new WfStateDict(), Roles.Implementer);
+            SetMember(component.Instance, "actDevice", new Device { Id = 60, Name = "gw-other", Management = new Management { Id = 6 } });
+
+            await component.InvokeAsync(() => InvokePrivateTask(typeof(DisplayImplementationTask), component.Instance,
+                "SaveImplTask"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(implTask.DeviceId, Is.EqualTo(60));
+                Assert.That(implTask.ManagementId, Is.EqualTo(6));
+            });
+        }
+
         [Test]
         public async Task DisplayImplementationTask_ConfAddComment_UpdatesCommentsThroughNormalPath()
         {
@@ -524,6 +587,40 @@ namespace FWO.Test
             FieldInfo field = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)!;
             ((StateMatrixDict)field.GetValue(handler)!).Matrices[taskType] = matrix;
         }
+        [TestCase(WorkflowPhases.review, true)]
+        [TestCase(WorkflowPhases.implementation, false)]
+        public async Task DisplayImplementationTask_ShowsImplementedRuleUidsOnlyInReview(WorkflowPhases phase, bool expected)
+        {
+            WfReqTask reqTask = CreateAccessTask(12, "10.0.0.1", "10.0.1.1", 80);
+            WfImplTask implTask = new(reqTask)
+            {
+                Id = 22,
+                DeviceId = 1,
+                Title = "Reviewed",
+                TaskType = WfTaskType.access.ToString(),
+                ImplementedRuleUids = ["<i class=\"injected\">uid-1</i>", "uid-2"]
+            };
+            WfHandler handler = new()
+            {
+                DisplayImplTaskMode = true,
+                EditImplTaskMode = false,
+                ActReqTask = reqTask,
+                ActImplTask = implTask,
+                Devices = [new Device { Id = 1, Name = "FW-1" }]
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayImplementationTask> component = RenderDisplayImplementationTaskInPhase(context, handler,
+                new WfStateDict(), phase, Roles.Reviewer);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup.Contains("implemented_rule_uids"), Is.EqualTo(expected));
+                Assert.That(component.Markup.Contains("uid-2"), Is.EqualTo(expected));
+                Assert.That(component.FindAll("i.injected"), Is.Empty);
+            });
+        }
+
         [Test]
         public async Task DisplayImplementationTask_AccessTaskWithAllDevicesDisplaysAll()
         {

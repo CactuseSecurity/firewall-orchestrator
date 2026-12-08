@@ -40,7 +40,7 @@ insert into config (config_key, config_value, config_user) VALUES ('dailyCheckMo
 insert into config (config_key, config_value, config_user) VALUES ('autoDiscoverStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('autoDiscoverSleepTime', '24', 0);
 insert into config (config_key, config_value, config_user) VALUES ('minCollapseAllDevices', '15', 0);
-insert into config (config_key, config_value, config_user) VALUES ('pwMinLength', '10', 0);
+insert into config (config_key, config_value, config_user) VALUES ('pwMinLength', '15', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwUpperCaseRequired', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwLowerCaseRequired', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('pwNumberRequired', 'False', 0);
@@ -59,17 +59,36 @@ insert into config (config_key, config_value, config_user) VALUES ('reqCreateObj
 insert into config (config_key, config_value, config_user) VALUES ('reqOwnerBased', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqVisibilityBased', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqUseFlowDb', 'False', 0);
-insert into config (config_key, config_value, config_user) VALUES ('reqFlowIntegration', '{"select_objects":"Both","select_services":"Both","select_time_objects":"Both","time_object_precision":"seconds"}', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqFlowIntegration', '{"select_objects":"Both","select_services":"Both","select_time_objects":"Both","time_object_precision":"seconds","time_object_bounds":"start_and_end"}', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqTimeObjectOriginSuffixes', '{"requester":"","approver":""}', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqAllowManualOwnerAdmin', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqActivatePathAnalysis', 'True', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqShowCompliance', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqImplicitApprovalComment', 'Automatically approved because the request task was promoted beyond the approval phase.', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqPreWorkflowTicketReferenceLabel', '', 0);
 insert into config (config_key, config_value, config_user) VALUES ('unusedTolerance', '400', 0);
 insert into config (config_key, config_value, config_user) VALUES ('creationTolerance', '90', 0);
 insert into config (config_key, config_value, config_user) VALUES ('ruleOwnershipMode', 'mixed', 0);
 insert into config (config_key, config_value, config_user) VALUES ('allowServerInConn', 'True', 0);
 insert into config (config_key, config_value, config_user) VALUES ('allowServiceInConn', 'True', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiProvider', 'None', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiModel', '', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiEndpoint', '', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiCredentialId', '0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiContextWindowTokens', '0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiMaxOutputTokens', '0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiRequestTimeoutSeconds', '600', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiReasoningEffort', 'ProviderDefault', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiMaxIterationsPerRequest', '10', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiMaxConsecutiveErrorsPerRequest', '3', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiCompactionReserveTokens', '0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiAuthMethod', 'ApiKey', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiTokenUrl', '', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiCustomHeaders', '[]', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiChat', 'False', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiReasonCheck', 'False', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiChatRoles', '[]', 0);
+insert into config (config_key, config_value, config_user) VALUES ('aiReasonCheckRoles', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importAppDataStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importAppDataSleepTime', '0', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importSubnetDataStartAt', '00:00:00', 0);
@@ -81,6 +100,9 @@ insert into config (config_key, config_value, config_user) VALUES ('importLogDat
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataSleepTimeUnit', 'Hours', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('importLogDataMaxEntries', '1000', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsSleepTime', '1', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsSleepTimeUnit', 'Days', 0);
+insert into config (config_key, config_value, config_user) VALUES ('importRuleHitsStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('logDataRetentionDays', '90', 0);
 insert into config (config_key, config_value, config_user) VALUES ('allowLogDataPortWithoutProtocol', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('resolveLogDataDns', 'True', 0);
@@ -100,7 +122,6 @@ insert into config (config_key, config_value, config_user) VALUES ('modIntegrati
 insert into config (config_key, config_value, config_user) VALUES ('modIntegrationStates', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modIntegrationStateMarker', 'ImplementationState', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutActive', 'true', 0);
-insert into config (config_key, config_value, config_user) VALUES ('modRolloutResolveServiceGroups', 'true', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutBundleTasks', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutNatHeuristic', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutRemovedAppServers', 'false', 0);
@@ -130,6 +151,7 @@ insert into config (config_key, config_value, config_user) VALUES ('impChangeNot
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestSleepTime', '0', 0);
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestWaitCycles', '0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modExtraConfigs', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modSpecUserAreas', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modUpdatableObjAreas', '[]', 0);
@@ -196,6 +218,26 @@ insert into config (config_key, config_value, config_user) VALUES ('reqCreateReq
 INSERT INTO config (config_key, config_value, config_user) VALUES ('pathAnalysisAlgorithm', '1', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('allowFullRollback', 'false', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('designatedZoneMatrix', '0', 0);
+-- key of the App label; Hasura restricts modellers to App labels of their own apps by this entry
+INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelKey', 'App', 0);
+-- format of the values of the App labels and of the labels of app roles, app zones and network areas ({name}, {id})
+INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelValueFormat', '{id}', 0);
+INSERT INTO config (config_key, config_value, config_user) VALUES ('groupLabelValueFormat', '{id}', 0);
+INSERT INTO config (config_key, config_value, config_user) VALUES ('labelModellingMode', 'Standard', 0);
+
+-- keys of personal settings (properties marked [UserConfigData] in ConfigData.cs)
+INSERT INTO config_user_key (config_key) VALUES ('maxMessages');
+INSERT INTO config_user_key (config_key) VALUES ('elementsPerFetch');
+INSERT INTO config_user_key (config_key) VALUES ('defaultManagementRulebaseView');
+INSERT INTO config_user_key (config_key) VALUES ('unusedTolerance');
+INSERT INTO config_user_key (config_key) VALUES ('creationTolerance');
+INSERT INTO config_user_key (config_key) VALUES ('recertificationDisplayPeriod');
+INSERT INTO config_user_key (config_key) VALUES ('minCollapseAllDevices');
+INSERT INTO config_user_key (config_key) VALUES ('messageViewTime');
+INSERT INTO config_user_key (config_key) VALUES ('overviewDisplayLines');
+INSERT INTO config_user_key (config_key) VALUES ('modIconify');
+INSERT INTO config_user_key (config_key) VALUES ('resolveNetworkAreas');
+INSERT INTO config_user_key (config_key) VALUES ('reportingPersonalPreferredCollapseState');
 
 INSERT INTO device_specific_config_node (node_type, object_key, display_name, sort_order)
 VALUES ('global', 'global', 'Global', 0)

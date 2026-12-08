@@ -25,6 +25,8 @@ namespace FWO.Test
         private const int kSecondGatewayId = 2;
         private const int kUnknownGatewayId = 99;
         private const int kUnknownManagementId = 98;
+        private const int kOtherManagementId = 21;
+        private const int kOtherManagementGatewayId = 3;
         private const int kOpenStateId = 4;
         private const int kCompletedStateId = 10;
 
@@ -38,6 +40,10 @@ namespace FWO.Test
         private static readonly List<int?> kFirstGatewayTask = [kFirstGatewayId];
         private static readonly List<int?> kBothGatewayTasks = [kFirstGatewayId, kSecondGatewayId];
         private static readonly List<int?> kTaskWithoutGateway = [null];
+        private static readonly List<int> kOtherManagementGateway = [kOtherManagementGatewayId];
+        private static readonly List<int?> kOtherManagementGatewayTask = [kOtherManagementGatewayId];
+        private static readonly List<int> kFirstAndOtherManagementGateway = [kFirstGatewayId, kOtherManagementGatewayId];
+        private static readonly List<int?> kFirstAndOtherManagementGatewayTasks = [kFirstGatewayId, kOtherManagementGatewayId];
         private static readonly List<int> kRequestedManagements = [kManagementId, kUnknownManagementId];
         private static readonly List<int> kNoIds = [];
         private static readonly List<Device> kNoGateways = [];
@@ -140,6 +146,39 @@ namespace FWO.Test
             ((StateMatrixDict)field.GetValue(handler)!).Matrices[taskType] = matrix;
         }
 
+        private static WfReqTask CreateGroupTask()
+        {
+            return new() { Id = 7, TaskType = WfTaskType.group_create.ToString(), StateId = kOpenStateId, Title = "Group", ManagementId = kManagementId };
+        }
+
+        private static WfHandler CreateGroupTaskHandler(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            WfHandler handler = CreateHandler(api);
+            SetMatrix(handler, WfTaskType.group_create.ToString(), new StateMatrix { MinTicketCompleted = kCompletedStateId });
+            return handler;
+        }
+
+        /// <summary>
+        /// Handler whose loaded gateways include one of another management, with rules planned automatically everywhere.
+        /// </summary>
+        private static WfHandler CreateHandlerWithOtherManagementGateway(int taskManagementDeviceTypeId = DeviceTypeIds.kGuardicoreManagement)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
+            WfHandler handler = CreateHandler(api);
+            Management taskManagement = api.Managements.Single(management => management.Id == kManagementId);
+            taskManagement.DeviceType = new DeviceType { Id = taskManagementDeviceTypeId };
+            handler.Devices.ForEach(device => device.Management = taskManagement);
+            Management otherManagement = new()
+            {
+                Id = kOtherManagementId,
+                Name = "other-mgm",
+                DeviceType = new DeviceType { Id = kDeviceTypeId, Name = "Check Point", Version = "R8x" }
+            };
+            handler.Devices.Add(new Device { Id = kOtherManagementGatewayId, Name = "gw-other", Management = otherManagement });
+            return handler;
+        }
+
         private static List<int?> DeviceIds(WfReqTask reqTask)
         {
             return [.. reqTask.ImplementationTasks.Select(implTask => implTask.DeviceId)];
@@ -236,6 +275,83 @@ namespace FWO.Test
             Assert.That(DeviceIds(reqTask), Is.EqualTo(kTaskWithoutGateway));
         }
 
+        /// <summary>
+        /// A management that writes labels (Guardicore) has no gateway in a network path: the access task gets exactly one
+        /// implementation task, on the first gateway of its management, without path analysis.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_OfLabelWriter_GetsOneTaskOnTheGatewayOfItsManagement()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            FixedPathAnalyzer analyzer = new(kFirstAndOtherManagementGateway);
+            handler.PathAnalyzerOverride = analyzer;
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstGatewayTask));
+                Assert.That(analyzer.Requests, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_OfOtherVendor_KeepsAlgorithmGatewaysOfAllManagements()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            handler.PathAnalyzerOverride = new FixedPathAnalyzer(kFirstAndOtherManagementGateway);
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+        }
+
+        [Test]
+        public async Task AccessTask_OfLabelWriterWithoutGateway_CreatesFallbackTaskWithoutGateway()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            Management labelWriter = handler.Devices.First(device => device.Id == kFirstGatewayId).Management;
+            handler.Devices.RemoveAll(device => device.Management.Id == kManagementId);
+            handler.Managements = [labelWriter];
+            FixedPathAnalyzer analyzer = new(kOtherManagementGateway);
+            handler.PathAnalyzerOverride = analyzer;
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kTaskWithoutGateway));
+                Assert.That(analyzer.Requests, Is.Empty, "the path analysis cannot find a host based firewall");
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_WithoutManagement_KeepsAlgorithmGatewaysOfAllManagements()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            handler.PathAnalyzerOverride = new FixedPathAnalyzer(kFirstAndOtherManagementGateway);
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+            reqTask.ManagementId = null;
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+        }
+
+        [Test]
+        public async Task AccessTask_EnteredGatewayOfOtherManagement_IsKept()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            WfReqTask reqTask = CreateAccessTask(kOtherManagementGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(kOtherManagementGatewayTask));
+        }
+
         [Test]
         public async Task AccessTask_NoTargetWhileRulesPlannedManually_CreatesNoFallback()
         {
@@ -286,6 +402,37 @@ namespace FWO.Test
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
             Assert.That(DeviceIds(reqTask), Is.EqualTo(kBothGatewayTasks));
+        }
+
+        [Test]
+        public async Task AccessTask_ImplementationTasksGetTheManagementOfTheirGateway()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
+            WfReqTask reqTask = CreateAccessTask(kBothGateways);
+            reqTask.ManagementId = null;
+
+            await InvokeAutoCreateImplTasks(CreateHandler(api), reqTask);
+
+            Assert.That(reqTask.ImplementationTasks.Select(implTask => implTask.ManagementId), Is.All.EqualTo(kManagementId));
+        }
+
+        [Test]
+        public async Task RuleModifyTask_GetsTheGatewayAndManagementOfTheRule()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
+            WfReqTask reqTask = new() { Id = 10, TaskType = WfTaskType.rule_modify.ToString(), StateId = kOpenStateId, Title = "Modify" };
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.rule.ToString(), DeviceId = kFirstGatewayId, RuleUid = "uid-1" });
+
+            await InvokeAutoCreateImplTasks(CreateHandler(api), reqTask);
+
+            WfImplTask implTask = reqTask.ImplementationTasks.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(implTask.DeviceId, Is.EqualTo(kFirstGatewayId));
+                Assert.That(implTask.ManagementId, Is.EqualTo(kManagementId));
+            });
         }
 
         [Test]
@@ -369,6 +516,58 @@ namespace FWO.Test
             {
                 Assert.That(manualCount, Is.EqualTo(0), "rules are planned manually by default");
                 Assert.That(automaticCount, Is.EqualTo(kBothGateways.Count));
+            });
+        }
+
+        [Test]
+        public async Task CreateMissingImplTasksForTicket_ByButton_CreatesTasksPlannedManually()
+        {
+            WfHandler handler = CreateHandler(CreateApi());
+            SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { MinTicketCompleted = kCompletedStateId });
+            WfTicket ticket = new() { Id = 5, Tasks = [CreateAccessTask(kBothGateways)] };
+
+            int count = await handler.CreateMissingImplTasksForTicket(ticket, null, true);
+
+            Assert.That(count, Is.EqualTo(kBothGateways.Count), "a person pressing the button decides, not the auto plan setting");
+        }
+
+        [Test]
+        public async Task CreateMissingImplTasksForTicket_ByButton_CreatesTasksOnManualButNotOnExternalTargets()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection manualApi = CreateApi();
+            manualApi.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.AutoPlanImplementation, false);
+            manualApi.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ImplementationMode, ProvisioningImplementationMode.Manual);
+            InMemoryDeviceSpecificSettingsApiConnection externalApi = CreateApi();
+            externalApi.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ImplementationMode, ProvisioningImplementationMode.RerouteToExternalTicketSystem);
+            WfTicket manualTicket = new() { Id = 5, Tasks = [CreateGroupTask()] };
+            WfTicket externalTicket = new() { Id = 6, Tasks = [CreateGroupTask()] };
+
+            int manualCount = await CreateGroupTaskHandler(manualApi).CreateMissingImplTasksForTicket(manualTicket, null, true);
+            int externalCount = await CreateGroupTaskHandler(externalApi).CreateMissingImplTasksForTicket(externalTicket, null, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(manualCount, Is.EqualTo(1));
+                Assert.That(externalCount, Is.EqualTo(0), "external ticket system targets are never written by FWO");
+            });
+        }
+
+        [Test]
+        public async Task CreateMissingImplTasksForTicket_WithoutButton_SkipsManualTargets()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ImplementationMode, ProvisioningImplementationMode.Manual);
+            WfHandler handler = CreateGroupTaskHandler(api);
+            WfTicket ticket = new() { Id = 5, Tasks = [CreateGroupTask()] };
+
+            int firstCount = await handler.CreateMissingImplTasksForTicket(ticket, null, true);
+            ticket.Tasks[0].ImplementationTasks.Clear();
+            int secondCount = await handler.CreateMissingImplTasksForTicket(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstCount, Is.EqualTo(1));
+                Assert.That(secondCount, Is.EqualTo(0), "the release of a button run must not outlast it");
             });
         }
 

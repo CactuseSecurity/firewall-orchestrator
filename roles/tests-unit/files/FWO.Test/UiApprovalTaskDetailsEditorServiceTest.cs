@@ -227,6 +227,45 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
     }
 
     [Test]
+    public async Task TimeObjectEditor_HidesBeginDateWhenTimeObjectsAreEndOnly()
+    {
+        WfReqTask accessTask = new()
+        {
+            Id = 41,
+            StateId = 3,
+            TaskType = WfTaskType.access.ToString(),
+            TargetBeginDate = new DateTime(2026, 11, 1, 8, 0, 0),
+            TargetEndDate = new DateTime(2026, 11, 1, 17, 0, 0)
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 6, Tasks = [accessTask] } };
+        SimulatedUserConfig userConfig = new()
+        {
+            ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly }.ToConfigValue()
+        };
+        ApprovalTaskDetailsEditorService service = new();
+        service.Configure(handler, userConfig, () => Task.CompletedTask);
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new();
+        context.Configure(handler, userConfig, () => Task.CompletedTask);
+        ApprovalTaskDetailsLookupService lookup = new(context, state);
+        ApprovalTaskDetailsTimeObjectEditor editor = new(context, state, lookup, (_, _) => true,
+            () => Task.CompletedTask);
+
+        await editor.OpenTargetDatesEditor(accessTask, WorkflowEditableFieldKeys.ValidTo);
+        await editor.OpenCreateTimeObjectTaskEditor();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(service.AccessTaskVisibility.ShowValidFrom, Is.False);
+            Assert.That(service.AccessTaskVisibility.ShowValidTo, Is.True);
+            Assert.That(state.TargetDatesEditorModel.ShowBeginDate, Is.False);
+            Assert.That(state.NewTimeObjectTaskModel.ShowBeginDate, Is.False);
+            Assert.That(state.NewTimeObjectTaskModel.BeginDate, Is.Null);
+            Assert.That(state.NewTimeObjectTaskModel.EndDate, Is.EqualTo(accessTask.TargetEndDate));
+        });
+    }
+
+    [Test]
     public async Task TimeObjectEditor_OpensExistingObjectAndCreateEditors()
     {
         WfReqTask accessTask = new()
@@ -716,7 +755,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             context,
             state,
             () => Task.CompletedTask,
-            task => ApprovalTaskBundleHelper.GetTasksToUpdate(handler.ActTicket.Tasks, task, config));
+            task => TaskBundleHelper.GetTasksToUpdate(handler.ActTicket.Tasks, task, config));
 
         await editor.SaveOwnerCore(newOwner);
 
@@ -858,7 +897,8 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         ApprovalTaskDetailsEditorService service = new();
         service.Configure(handler, config, () => Task.CompletedTask);
 
-        service.networkZones = [new NetworkZone { Id = 1, Name = "zone" }];
+        ApprovalTaskZoneLookup zoneLookup = new();
+        service.zoneLookup = zoneLookup;
         service.ipProtocols = [new IpProtocol { Id = 6, Name = "tcp" }];
         service.selectableIpProtocols = service.ipProtocols;
         service.ruleActions = [new RuleAction { Id = 2, Name = "allow" }];
@@ -909,7 +949,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         {
             Assert.That(service.WfHandler, Is.SameAs(handler));
             Assert.That(service.userConfig, Is.SameAs(config));
-            Assert.That(service.networkZones, Has.Count.EqualTo(1));
+            Assert.That(service.zoneLookup, Is.SameAs(zoneLookup));
             Assert.That(service.ipProtocols[0].Name, Is.EqualTo("tcp"));
             Assert.That(service.ruleActions[0].Name, Is.EqualTo("allow"));
             Assert.That(service.trackings[0].Name, Is.EqualTo("log"));

@@ -1,22 +1,27 @@
 using Bunit;
+using FWO.Ai.Client;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Config.File;
 using FWO.Data;
+using FWO.Data.Ai;
 using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using FWO.Middleware.Server;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.IdentityModel.Tokens;
+using NSubstitute;
 using NUnit.Framework;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
@@ -31,25 +36,10 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsCredentialsTest
     {
+        private const string kSettingsLevel = "Global";
+        private const int kAiCredentialId = 3;
+        private const string kHarnessReason = "The secret of the credential 3 of the AI provider could not be decrypted.";
         private static readonly List<int> kRemainingCredentialIds = [1, 3];
-        private static readonly List<string> kAdditionalCredentialChoices = ["", "3"];
-        private static readonly FieldInfo JwtPublicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingFieldException(typeof(ConfigFile).FullName, "jwtPublicKey");
-
-        private RsaSecurityKey? originalJwtPublicKey;
-
-        [OneTimeSetUp]
-        public void OneTimeSetUp()
-        {
-            originalJwtPublicKey = (RsaSecurityKey?)JwtPublicKeyField.GetValue(null);
-        }
-
-        [OneTimeTearDown]
-        public void OneTimeTearDown()
-        {
-            JwtPublicKeyField.SetValue(null, originalJwtPublicKey);
-        }
-
         [Test]
         public async Task OnInitializedAsync_LoadsCredentialsAndShowsCleanupButtonForAdmin()
         {
@@ -83,17 +73,41 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Refresh_ShowsErrorWhenAccessTokenIsMissing()
+        public async Task Refresh_LoadsCredentialsWhenTokenStoreIsEmpty()
         {
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
-            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages, withToken: false);
+            TokenService revokedTokenStore = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
+            await revokedTokenStore.RevokeTokens();
+
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages, revokedTokenStore);
 
             Assert.Multiple(() =>
             {
-                Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0].Title, Is.EqualTo("Fetch credentials"));
-                Assert.That(messages[0].IsError, Is.True);
-                Assert.That(messages[0].Exception, Is.TypeOf<AuthenticationException>());
+                Assert.That(messages, Is.Empty);
+                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentials }));
+                Assert.That(GetMember<List<Credential>>(setup.Component, "credentials"), Has.Count.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task Refresh_LoadsCredentialsWithoutSecretsWhenStoredAccessTokenIsExpired()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            TokenService staleTokenStore = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
+            await staleTokenStore.SetTokenPair(new TokenPair
+            {
+                AccessToken = "expired-access-token",
+                RefreshToken = "",
+                AccessTokenExpires = DateTime.UtcNow.AddHours(-1),
+                RefreshTokenExpires = DateTime.UtcNow.AddHours(-1)
+            });
+
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Auditor, messages, staleTokenStore);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentialsWithoutSecrets }));
             });
         }
 
@@ -128,7 +142,7 @@ namespace FWO.Test
             SettingsCredentials component = setup.Component;
             Credential credential = GetMember<List<Credential>>(component, "credentials")[0];
             apiConnection.ManagementsUsingCred[credential.Id] = [new Management { Id = 5, Name = "mgmt-a" }];
-            SetTicketSystemsUsingCredential(component, credential.Id);
+            apiConnection.LevelsUsingCred[credential.Id] = [kSettingsLevel];
 
             await setup.Rendered.InvokeAsync(() => InvokePrivateTask(component, "RequestDelete", credential));
 
@@ -136,7 +150,7 @@ namespace FWO.Test
             {
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].Message, Is.EqualTo($"Credential is used by managements ({credential.Name}: mgmt-a) " +
-                    $"Credential is used by external ticket systems ({credential.Name}: tufin)"));
+                    $"Credential is used by external ticket systems ({credential.Name}: {kSettingsLevel})"));
                 Assert.That(GetMember<bool>(component, "DeleteMode"), Is.False);
                 Assert.That(apiConnection.Queries, Does.Not.Contain(DeviceQueries.deleteCredential));
             });
@@ -149,7 +163,7 @@ namespace FWO.Test
             await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages);
             RecordingCredentialsApiConnection apiConnection = setup.ApiConnection;
             SettingsCredentials component = setup.Component;
-            SetTicketSystemsUsingCredential(component, 1);
+            apiConnection.LevelsUsingCred[1] = [kSettingsLevel];
 
             InvokePrivateVoid(component, "RequestRemoveSampleData");
             await setup.Rendered.InvokeAsync(() => InvokePrivateTask(component, "RemoveSampleData"));
@@ -160,7 +174,7 @@ namespace FWO.Test
                 Assert.That(GetMember<List<Credential>>(component, "credentials").Select(credential => credential.Id),
                     Is.EquivalentTo(kRemainingCredentialIds));
                 Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0].Message, Is.EqualTo("Credential is used by external ticket systems (cred-one_demo: tufin)"));
+                Assert.That(messages[0].Message, Is.EqualTo($"Credential is used by external ticket systems (cred-one_demo: {kSettingsLevel})"));
             });
         }
 
@@ -246,6 +260,43 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// An empty name, also one that is empty after sanitizing, is reported specifically and nothing is saved.
+        /// </summary>
+        [TestCase("")]
+        [TestCase("   ")]
+        public async Task Save_ShowsEmptyNameMessageWhenNameMissing(string name)
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages);
+            RecordingCredentialsApiConnection apiConnection = setup.ApiConnection;
+            SettingsCredentials component = setup.Component;
+            InvokePrivateVoid(component, "Add");
+            SetMember(component, "actCredential", new Credential
+            {
+                Name = name,
+                ImportUser = "import-user",
+                Secret = "",
+                IsKeyPair = false
+            });
+
+            await component.Save();
+
+            UserConfig userConfig = GetMember<UserConfig>(component, "userConfig");
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Any(message => message.Message == userConfig.GetText("U0001")), Is.False);
+                Assert.That(messages.Any(message =>
+                    message.Title == "Save credential" &&
+                    message.Message == userConfig.GetText("E5131") &&
+                    message.IsError), Is.True);
+                Assert.That(apiConnection.Queries.Any(query => query == DeviceQueries.newCredential || query == DeviceQueries.updateCredential), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A missing username is reported as missing mandatory field and nothing is saved.
+        /// </summary>
         [Test]
         public async Task Save_ShowsValidationWhenRequiredFieldsMissing()
         {
@@ -256,8 +307,8 @@ namespace FWO.Test
             InvokePrivateVoid(component, "Add");
             SetMember(component, "actCredential", new Credential
             {
-                Name = "",
-                ImportUser = "import-user",
+                Name = "cred-name",
+                ImportUser = "",
                 Secret = "",
                 IsKeyPair = false
             });
@@ -284,8 +335,19 @@ namespace FWO.Test
 
             setup.Rendered.FindAll("button").First(button => button.TextContent.Trim() == "Edit").Click();
 
-            Assert.That(setup.Rendered.FindAll("#additionalCredential option").Select(option => option.GetAttribute("value")),
-                Is.EquivalentTo(kAdditionalCredentialChoices));
+            Dropdown<int?> additionalCredentialDropdown = setup.Rendered.FindComponent<Dropdown<int?>>().Instance;
+            List<int?> expectedCredentialIds = [3];
+            Assert.Multiple(() =>
+            {
+                Assert.That(additionalCredentialDropdown.NoneSelectedText, Is.EqualTo("None"));
+                Assert.That(additionalCredentialDropdown.Elements, Is.EquivalentTo(expectedCredentialIds));
+                Assert.That(setup.Rendered.Find("label[for='dropdown-input-additionalCredential']"), Is.Not.Null);
+                Assert.That(setup.Rendered.Find("#dropdown-input-additionalCredential"), Is.Not.Null);
+            });
+            setup.Rendered.FindComponent<Dropdown<int?>>().Find("input").Focus();
+            Assert.That(setup.Rendered.FindAll("button.dropdown-item").Select(item => item.TextContent.Trim()),
+                Does.Contain("cred-three"));
+            Assert.That(additionalCredentialDropdown.ElementToString(99), Is.Empty);
         }
 
         /// <summary>
@@ -352,6 +414,94 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task RequestDelete_ShowsAiSettingsUsage()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages);
+            Credential credential = GetMember<List<Credential>>(setup.Component, "credentials")[2];
+            GetMember<UserConfig>(setup.Component, "userConfig").AiCredentialId = credential.Id;
+
+            await setup.Rendered.InvokeAsync(() => InvokePrivateTask(setup.Component, "RequestDelete", credential));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Single().Message, Is.EqualTo($"Credential is used by the AI settings ({credential.Name})"));
+                Assert.That(messages.Single().IsError, Is.True);
+                Assert.That(GetMember<bool>(setup.Component, "DeleteMode"), Is.False);
+                Assert.That(setup.ApiConnection.Queries, Does.Not.Contain(DeviceQueries.deleteCredential));
+            });
+        }
+
+        /// <summary>
+        /// Saving the credential the AI settings reference has the AI harness read them at once, and its reason why it
+        /// cannot use them is shown as warning.
+        /// </summary>
+        [Test]
+        public async Task Save_OfCredentialOfAiSettings_HasHarnessApplyThemAndShowsResult()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingCredentialsApiConnection apiConnection = CreateApiConnection();
+            apiConnection.UpdateCredentialResult = new ReturnId { UpdatedId = kAiCredentialId };
+            IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Invalid(kHarnessReason));
+            await using RenderSetup setup = await CreateRenderedSetup(apiConnection, Roles.Admin, messages, refreshClient: refreshClient);
+            GetMember<UserConfig>(setup.Component, "userConfig").AiCredentialId = kAiCredentialId;
+            SetMember(setup.Component, "actCredential", CreateEditedCredential(kAiCredentialId));
+
+            await setup.Rendered.InvokeAsync(() => setup.Component.Save());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.updateCredential));
+                Assert.That(refreshClient.ReceivedCalls().Count(), Is.EqualTo(1));
+                Assert.That(messages.Single().Exception, Is.Null);
+                Assert.That(messages.Single().IsError, Is.True);
+                Assert.That(messages.Single().Message, Does.StartWith(AiSettingsApplyService.kInvalidTextKey).And.EndWith(kHarnessReason));
+                Assert.That(GetMember<bool>(setup.Component, "workInProgress"), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// Saving a credential the AI settings do not reference does not involve the AI harness.
+        /// </summary>
+        [Test]
+        public async Task Save_OfOtherCredential_DoesNotAskHarness()
+        {
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingCredentialsApiConnection apiConnection = CreateApiConnection();
+            apiConnection.UpdateCredentialResult = new ReturnId { UpdatedId = kAiCredentialId };
+            IAiSettingsRefreshClient refreshClient = CreateRefreshClient(AiSettingsApplyResult.Applied);
+            await using RenderSetup setup = await CreateRenderedSetup(apiConnection, Roles.Admin, messages, refreshClient: refreshClient);
+            GetMember<UserConfig>(setup.Component, "userConfig").AiCredentialId = 1;
+            SetMember(setup.Component, "actCredential", CreateEditedCredential(kAiCredentialId));
+
+            await setup.Rendered.InvokeAsync(() => setup.Component.Save());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.updateCredential));
+                Assert.That(refreshClient.ReceivedCalls(), Is.Empty);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// Returns the credential with the given id of <see cref="CreateApiConnection"/> with a changed secret, as edited.
+        /// </summary>
+        private static Credential CreateEditedCredential(int credentialId)
+        {
+            return new Credential
+            {
+                Id = credentialId,
+                Name = "cred-three",
+                ImportUser = "import-three",
+                Secret = "new-secret",
+                IsKeyPair = false
+            };
+        }
+
         private static RecordingCredentialsApiConnection CreateApiConnection()
         {
             return new RecordingCredentialsApiConnection
@@ -391,7 +541,8 @@ namespace FWO.Test
             RecordingCredentialsApiConnection apiConnection,
             string role,
             List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null,
-            bool withToken = true)
+            TokenService? tokenStore = null,
+            IAiSettingsRefreshClient? refreshClient = null)
         {
             BunitContext context = new();
             try
@@ -405,13 +556,13 @@ namespace FWO.Test
                 context.Services.AddSingleton<ApiConnection>(apiConnection);
                 context.Services.AddSingleton<UserConfig>(CreateUserConfig(role));
                 context.Services.AddSingleton<MiddlewareClient>(new MockMiddlewareClient());
+                context.Services.AddSingleton(new AiSettingsApplyService(refreshClient ?? CreateRefreshClient(AiSettingsApplyResult.Applied),
+                    Substitute.For<IAccessTokenSource>()));
 
-                TokenService tokenService = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
-                if (withToken)
+                if (tokenStore != null)
                 {
-                    await tokenService.SetTokenPair(CreateTokenPair(role));
+                    context.Services.AddSingleton(tokenStore);
                 }
-                context.Services.AddSingleton(tokenService);
 
                 IRenderedComponent<CascadingAuthenticationState> rendered = context.Render<CascadingAuthenticationState>(parameters => parameters
                     .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
@@ -422,14 +573,11 @@ namespace FWO.Test
                         .AddChildContent<SettingsCredentials>()));
 
                 await rendered.InvokeAsync(() => Task.CompletedTask);
-                if (withToken)
+                rendered.WaitForAssertion(() =>
                 {
-                    rendered.WaitForAssertion(() =>
-                    {
-                        SettingsCredentials component = rendered.FindComponent<SettingsCredentials>().Instance;
-                        Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(apiConnection.Credentials.Count));
-                    });
-                }
+                    SettingsCredentials component = rendered.FindComponent<SettingsCredentials>().Instance;
+                    Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(apiConnection.Credentials.Count));
+                });
 
                 return new RenderSetup(context, rendered, rendered.FindComponent<SettingsCredentials>().Instance, apiConnection);
             }
@@ -440,15 +588,6 @@ namespace FWO.Test
             }
         }
 
-        private static void SetTicketSystemsUsingCredential(SettingsCredentials component, int credentialId)
-        {
-            GetMember<UserConfig>(component, "userConfig").ExtTicketSystems = System.Text.Json.JsonSerializer.Serialize(new List<ExternalTicketSystem>
-            {
-                new() { Id = 1, Name = "tufin", CredentialId = credentialId },
-                new() { Id = 2, Name = "other", CredentialId = credentialId + 100 }
-            });
-        }
-
         private static SimulatedUserConfig CreateUserConfig(string role)
         {
             SimulatedUserConfig userConfig = new();
@@ -456,29 +595,14 @@ namespace FWO.Test
             return userConfig;
         }
 
-        private static TokenPair CreateTokenPair(string role)
+        /// <summary>
+        /// Creates a refresh client of the AI harness returning the given result.
+        /// </summary>
+        private static IAiSettingsRefreshClient CreateRefreshClient(AiSettingsApplyResult result)
         {
-            using RSA rsa = RSA.Create(2048);
-            RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
-            RsaSecurityKey publicKey = new(rsa.ExportParameters(false));
-            JwtPublicKeyField.SetValue(null, publicKey);
-
-            JwtWriter jwtWriter = new(privateKey);
-            string accessToken = jwtWriter.CreateJWT(new UiUser
-            {
-                Name = "settings-credentials",
-                DbId = 7,
-                Dn = "uid=settings-credentials,ou=people,dc=fworch,dc=internal",
-                Roles = [role]
-            }, TimeSpan.FromHours(1));
-
-            return new TokenPair
-            {
-                AccessToken = accessToken,
-                RefreshToken = "",
-                AccessTokenExpires = DateTime.UtcNow.AddHours(1),
-                RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
-            };
+            IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
+            refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>()).Returns(result);
+            return refreshClient;
         }
 
         private static void SetMember<T>(object instance, string memberName, T value)
@@ -539,6 +663,7 @@ namespace FWO.Test
             public List<string> Queries { get; } = [];
             public List<Credential> Credentials { get; set; } = [];
             public Dictionary<int, List<Management>> ManagementsUsingCred { get; } = [];
+            public Dictionary<int, List<string>> LevelsUsingCred { get; } = [];
             public ReturnIdWrapper NewCredentialResult { get; set; } = new() { ReturnIds = [new ReturnId { NewId = 10 }] };
             public ReturnId UpdateCredentialResult { get; set; } = new() { UpdatedId = 1 };
             public ReturnId DeleteCredentialResult { get; set; } = new() { DeletedId = 1 };
@@ -558,6 +683,15 @@ namespace FWO.Test
                 {
                     List<Credential> sanitized = Credentials.Select(item => new Credential(item) { Secret = "" }).ToList();
                     return Task.FromResult((QueryResponseType)(object)sanitized);
+                }
+
+                if (query == DeviceSpecificSettingsQueries.getNodesUsingCredential && typeof(QueryResponseType) == typeof(List<DeviceSpecificConfigNodeData>))
+                {
+                    PropertyInfo? credentialIdProperty = variables?.GetType().GetProperty("credentialId");
+                    int credentialId = credentialIdProperty == null ? 0 : Convert.ToInt32(credentialIdProperty.GetValue(variables));
+                    List<DeviceSpecificConfigNodeData> nodes = [.. (LevelsUsingCred.TryGetValue(credentialId, out List<string>? levels) ? levels : [])
+                        .Select(level => new DeviceSpecificConfigNodeData { DisplayName = level })];
+                    return Task.FromResult((QueryResponseType)(object)nodes);
                 }
 
                 if (query == DeviceQueries.getManagementsUsingCredential && typeof(QueryResponseType) == typeof(List<Management>))
@@ -629,7 +763,6 @@ namespace FWO.Test
             public LocalizedString this[string name] => new(name, name, resourceNotFound: true);
             public LocalizedString this[string name, params object[] arguments] => new(name, string.Format(name, arguments), resourceNotFound: true);
             public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
-            public EmptyStringLocalizer<T> WithCulture(System.Globalization.CultureInfo culture) => this;
         }
     }
 }

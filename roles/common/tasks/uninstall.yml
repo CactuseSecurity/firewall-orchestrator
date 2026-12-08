@@ -95,6 +95,20 @@
     enabled: no
   ignore_errors: true
 
+- name: stop and disable {{ ai_mcp_service_name }}
+  service:
+    name: "{{ ai_mcp_service_name }}"
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
+- name: stop and disable {{ ai_harness_service_name }}
+  service:
+    name: "{{ ai_harness_service_name }}"
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
 - name: stop and disable current Hasura API service
   service:
     name: "{{ api_service_name }}"
@@ -115,6 +129,13 @@
     path: "/usr/local/share/ca-certificates/{{ internalca_peer_ca_trust_anchor }}"
     state: absent
   register: internalca_debian_peer_ca_anchor_removed
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Remove the second internal CA of a rotation from Debian trust store
+  file:
+    path: "/usr/local/share/ca-certificates/{{ internalca_ca_rotation_trust_anchor }}"
+    state: absent
   become: true
   when: ansible_facts['os_family'] == 'Debian'
 
@@ -143,6 +164,13 @@
     path: "/etc/pki/ca-trust/source/anchors/{{ internalca_peer_ca_trust_anchor }}"
     state: absent
   register: internalca_redhat_peer_ca_anchor_removed
+  become: true
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Remove the second internal CA of a rotation from RedHat trust store
+  file:
+    path: "/etc/pki/ca-trust/source/anchors/{{ internalca_ca_rotation_trust_anchor }}"
+    state: absent
   become: true
   when: ansible_facts['os_family'] == 'RedHat'
 

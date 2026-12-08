@@ -67,23 +67,40 @@ public static class DeviceSpecificSettingValueSerializer
             return new JArray(values);
         }
 
+        if (key.ValueType == typeof(Dictionary<string, string>))
+        {
+            return SerializeStringMap(key, (Dictionary<string, string>)value);
+        }
+
         if (key.ValueType == typeof(bool))
         {
             return new JValue((bool)value);
         }
 
-        if (key.ValueType == typeof(int?))
+        if (key.ValueType == typeof(int) || key.ValueType == typeof(int?))
         {
-            int id = (int)value;
-            if (id <= 0)
-            {
-                throw new ArgumentException($"Setting '{key.DatabaseKey}' requires a positive ID.", nameof(value));
-            }
-            return new JValue(id);
+            return SerializeNumber(key, (int)value);
         }
 
         throw new NotSupportedException(
             $"Device specific setting type '{key.ValueType.Name}' has no JSONB serializer.");
+    }
+
+    /// <summary>
+    /// Converts a number setting: a count (int) must not be negative, the ID of a referenced object (nullable int) must be
+    /// positive.
+    /// </summary>
+    private static JValue SerializeNumber(DeviceSpecificSettingKey key, int value)
+    {
+        if (key.ValueType == typeof(int?) && value <= 0)
+        {
+            throw new ArgumentException($"Setting '{key.DatabaseKey}' requires a positive ID.", nameof(value));
+        }
+        if (value < 0)
+        {
+            throw new ArgumentException($"Setting '{key.DatabaseKey}' requires a non-negative number.", nameof(value));
+        }
+        return new JValue(value);
     }
 
     /// <summary>Converts a stored JSONB value back to the typed setting value.</summary>
@@ -121,9 +138,19 @@ public static class DeviceSpecificSettingValueSerializer
             return DeserializeStringList(key, value);
         }
 
+        if (key.ValueType == typeof(Dictionary<string, string>))
+        {
+            return DeserializeStringMap(key, value);
+        }
+
         if (key.ValueType == typeof(bool))
         {
             return DeserializeBool(key, value);
+        }
+
+        if (key.ValueType == typeof(int))
+        {
+            return DeserializeNonNegativeNumber(key, value);
         }
 
         if (key.ValueType == typeof(int?))
@@ -157,12 +184,63 @@ public static class DeviceSpecificSettingValueSerializer
         return array.Select(item => item.Value<string>()!).ToList();
     }
 
+    /// <summary>Writes a JSON object with nonblank keys and values that are unique ignoring case.</summary>
+    private static JObject SerializeStringMap(
+        DeviceSpecificSettingKey key,
+        Dictionary<string, string> values)
+    {
+        HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
+        JObject serialized = [];
+        foreach ((string mapKey, string mapValue) in values)
+        {
+            if (string.IsNullOrWhiteSpace(mapKey) || string.IsNullOrWhiteSpace(mapValue) || !keys.Add(mapKey))
+            {
+                throw new ArgumentException(
+                    $"Setting '{key.DatabaseKey}' requires nonblank keys and values with unique keys ignoring case.",
+                    nameof(values));
+            }
+            serialized.Add(mapKey, mapValue);
+        }
+        return serialized;
+    }
+
+    /// <summary>Reads a JSON object with nonblank keys and values that are unique ignoring case.</summary>
+    private static Dictionary<string, string> DeserializeStringMap(DeviceSpecificSettingKey key, JToken value)
+    {
+        if (value is not JObject stored)
+        {
+            throw InvalidValue(key, value, "a JSON object containing only string values is required");
+        }
+
+        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        foreach (JProperty property in stored.Properties())
+        {
+            string? mapValue = property.Value.Type == JTokenType.String
+                ? property.Value.Value<string>()
+                : null;
+            if (string.IsNullOrWhiteSpace(property.Name) || string.IsNullOrWhiteSpace(mapValue)
+                || !result.TryAdd(property.Name, mapValue))
+            {
+                throw InvalidValue(key, value, "nonblank string values with unique keys ignoring case are required");
+            }
+        }
+        return result;
+    }
+
     /// <summary>Reads a JSON boolean value.</summary>
     private static bool DeserializeBool(DeviceSpecificSettingKey key, JToken value)
     {
         return value.Type == JTokenType.Boolean
             ? value.Value<bool>()
             : throw InvalidValue(key, value, "a JSON boolean is required");
+    }
+
+    /// <summary>Reads a non-negative JSON integer that fits into an <see cref="int"/>.</summary>
+    private static int DeserializeNonNegativeNumber(DeviceSpecificSettingKey key, JToken value)
+    {
+        return value.Type == JTokenType.Integer && value.Value<long>() is >= 0 and <= int.MaxValue
+            ? value.Value<int>()
+            : throw InvalidValue(key, value, "a non-negative JSON integer is required");
     }
 
     /// <summary>Reads a positive JSON integer that fits into an <see cref="int"/>.</summary>

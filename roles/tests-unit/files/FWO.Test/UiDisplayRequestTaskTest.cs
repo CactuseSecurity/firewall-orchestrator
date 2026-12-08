@@ -113,6 +113,25 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void EndOnlyTimeObjectsHideValidFromOfAccessTask()
+        {
+            DisplayRequestTask component = new();
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly }.ToConfigValue()
+            };
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, "actTaskType", WfTaskType.access);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidFrom), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidTo), Is.True);
+                Assert.That(TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility).AccessTask.ShowValidFrom, Is.True);
+            });
+        }
+
         [TestCase(StateActionTypes.AutoPromote, true, true)]
         [TestCase(StateActionTypes.AutoPromote, false, false)]
         [TestCase(StateActionTypes.TrafficPathAnalysis, false, true)]
@@ -201,6 +220,43 @@ namespace FWO.Test
             await InvokePrivateTask(component, "SaveApprovalTaskChanges");
 
             Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.True);
+        }
+
+        [TestCase(WfTaskType.group_create, "create")]
+        [TestCase(WfTaskType.group_modify, "addAfterCreation")]
+        public async Task DisplayRequestTask_ReadOnlyGroupShowsMembersLabelAlignedWithGroupName(WfTaskType taskType, string requestAction)
+        {
+            WfReqTask task = new() { Id = 5, TaskNumber = 1, Title = "Group", TaskType = taskType.ToString() };
+            task.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.source.ToString(),
+                RequestAction = requestAction,
+                GroupName = "grp_web",
+                Name = "srv_web01",
+                IpString = "10.1.1.5"
+            });
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ReadOnlyMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+
+            AngleSharp.Dom.IElement membersLabel = component.FindAll("label")
+                .First(label => label.TextContent.Trim() == $"{userConfig.GetText("members")}:");
+            AngleSharp.Dom.IElement groupLabel = component.FindAll("label")
+                .First(label => label.TextContent.Trim() == $"{userConfig.GetText("network_group")}:");
+            Assert.Multiple(() =>
+            {
+                Assert.That(membersLabel.ClassName, Is.EqualTo(groupLabel.ClassName));
+                Assert.That(membersLabel.NextElementSibling?.ClassList, Does.Contain("list-group"));
+                Assert.That(membersLabel.NextElementSibling?.TextContent, Does.Contain("srv_web01"));
+            });
         }
 
         [Test]
@@ -697,6 +753,32 @@ namespace FWO.Test
             SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
 
             Assert.That(InvokePrivate<int>(component, "GetBundledTaskCount"), Is.EqualTo(2));
+        }
+
+        [TestCase(false, 2, TestName = "Displayed ticket of the request phase")]
+        [TestCase(true, 0, TestName = "Edited ticket of the request phase")]
+        public void GetBundledTaskCount_InTheRequestPhaseCountsTheBundleUnlessTheTicketIsEdited(bool editTicket, int expectedCount)
+        {
+            WfReqTask activeTask = new() { Id = 1, StateId = 2 };
+            activeTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask bundledTask = new() { Id = 2, StateId = 2 };
+            bundledTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqConsiderBundling = true,
+                ReqDisplayBundledTasksAsOne = true
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = activeTask,
+                ActTicket = new WfTicket { Tasks = [activeTask, bundledTask] },
+                EditTicketMode = editTicket
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.request);
+
+            Assert.That(InvokePrivate<int>(component, "GetBundledTaskCount"), Is.EqualTo(expectedCount));
         }
 
         [Test]

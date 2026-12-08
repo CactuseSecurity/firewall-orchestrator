@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report;
 using Microsoft.AspNetCore.Components;
@@ -121,6 +122,44 @@ namespace FWO.Ui.Display
                 case 'I': return OutputHtmlAdded(DisplayName(userChange.NewUser));
                 case 'C': return DisplayDiff(DisplayName(userChange.OldUser), DisplayName(userChange.NewUser));
                 default: ThrowErrorUnknowChangeAction(userChange.ChangeAction); return "";
+            }
+        }
+
+        /// <summary>
+        /// Cell of the source labels column of a rule change, empty if the column is not shown.
+        /// </summary>
+        public string DisplaySourceLabelsCell(RuleChange ruleChange)
+        {
+            return ShowSourceLabelColumn ? $"<td>{DisplayLabelChange(ruleChange, DisplaySourceLabels)}</td>" : "";
+        }
+
+        /// <summary>
+        /// Cell of the destination labels column of a rule change, empty if the column is not shown.
+        /// </summary>
+        public string DisplayDestinationLabelsCell(RuleChange ruleChange)
+        {
+            return ShowDestinationLabelColumn ? $"<td>{DisplayLabelChange(ruleChange, DisplayDestinationLabels)}</td>" : "";
+        }
+
+        /// <summary>
+        /// Cell of the rule labels column of a rule change, empty if the column is not shown.
+        /// </summary>
+        public string DisplayRuleLabelsCell(RuleChange ruleChange)
+        {
+            return ShowRuleLevelLabels ? $"<td>{DisplayLabelChange(ruleChange, DisplayRuleLabels)}</td>" : "";
+        }
+
+        /// <summary>
+        /// Encoded labels of the changed rule: the old ones if it was deleted, the new ones if it was inserted, else the difference.
+        /// </summary>
+        public string DisplayLabelChange(RuleChange ruleChange, Func<FWO.Data.Rule, string> displayLabels)
+        {
+            switch (ruleChange.ChangeAction)
+            {
+                case 'D': return OutputHtmlDeleted(displayLabels(ruleChange.OldRule));
+                case 'I': return OutputHtmlAdded(displayLabels(ruleChange.NewRule));
+                case 'C': return DisplayDiff(displayLabels(ruleChange.OldRule), displayLabels(ruleChange.NewRule));
+                default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
 

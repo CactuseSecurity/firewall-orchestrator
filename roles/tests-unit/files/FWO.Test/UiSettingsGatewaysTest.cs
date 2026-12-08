@@ -24,29 +24,12 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsGatewaysTest
     {
-        private static readonly FieldInfo JwtPublicKeyField = typeof(ConfigFile).GetField("jwtPublicKey", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingFieldException(typeof(ConfigFile).FullName, "jwtPublicKey");
-
-        private RsaSecurityKey? originalJwtPublicKey;
-
-        [SetUp]
-        public void SetUp()
-        {
-            originalJwtPublicKey = (RsaSecurityKey?)JwtPublicKeyField.GetValue(null);
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            JwtPublicKeyField.SetValue(null, originalJwtPublicKey);
-        }
-
         [Test]
         public async Task OnInitializedAsync_LoadsDevicesTypesAndManagementsForAdmin()
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService());
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
 
@@ -67,7 +50,7 @@ namespace FWO.Test
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(Roles.Auditor));
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Auditor);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
 
@@ -82,13 +65,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public void SettingsGateways_DoesNotDependOnTheTokenStore()
+        {
+            bool injectsTokenService = typeof(SettingsGateways)
+                .GetProperties(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                .Any(property => property.PropertyType == typeof(TokenService));
+
+            Assert.That(injectsTokenService, Is.False);
+        }
+
+        [Test]
         public async Task OnInitializedAsync_ShowsMessageWhenDeviceLoadFails()
         {
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
             apiConnection.ThrowOnDeviceQuery = true;
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
 
@@ -106,7 +99,7 @@ namespace FWO.Test
         public void Edit_SwitchesDeviceTypeToMatchingManufacturer()
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
-            SettingsGateways component = CreateComponent(apiConnection, new TokenService(new MockMiddlewareClient(), new MockProtectedSessionStorage()));
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             SetMember(component, "deviceTypes", new List<DeviceType>
             {
@@ -142,7 +135,7 @@ namespace FWO.Test
         public void Add_PreparesNewGatewayFromFirstEntries()
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
-            SettingsGateways component = CreateComponent(apiConnection, new TokenService(new MockMiddlewareClient(), new MockProtectedSessionStorage()));
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             SetMember(component, "deviceTypes", new List<DeviceType>
             {
@@ -169,7 +162,7 @@ namespace FWO.Test
         public void Clone_CreatesEditableCopyWithResetId()
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
-            SettingsGateways component = CreateComponent(apiConnection, new TokenService(new MockMiddlewareClient(), new MockProtectedSessionStorage()));
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             SetMember(component, "deviceTypes", new List<DeviceType>
             {
@@ -205,9 +198,9 @@ namespace FWO.Test
         [Test]
         public async Task Save_ShowsValidationWhenNameMissing()
         {
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             InvokePrivateVoid(component, "Add");
@@ -234,13 +227,13 @@ namespace FWO.Test
         [Test]
         public async Task Save_AllowsLegacyGatewayNameWithSpaces()
         {
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
             apiConnection.NewDeviceResult = new ReturnIdWrapper
             {
                 ReturnIds = new ReturnId[] { new ReturnId { NewId = 88 } }
             };
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             InvokePrivateVoid(component, "Add");
@@ -272,7 +265,7 @@ namespace FWO.Test
                 ReturnIds = new ReturnId[] { new ReturnId { NewId = 77 } }
             };
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService());
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             InvokePrivateVoid(component, "Add");
@@ -302,14 +295,14 @@ namespace FWO.Test
         [Test]
         public async Task Save_AddMode_ShowsMessageWhenInsertFails()
         {
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
             apiConnection.NewDeviceResult = new ReturnIdWrapper
             {
                 ReturnIds = null
             };
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             InvokePrivateVoid(component, "Add");
@@ -339,7 +332,7 @@ namespace FWO.Test
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
             apiConnection.UpdateDeviceResult = new ReturnId { UpdatedId = 1 };
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService());
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             InvokePrivateVoid(component, "Edit", GetMember<List<Device>>(component, "devices")[0]);
@@ -367,9 +360,9 @@ namespace FWO.Test
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
             apiConnection.UpdateDeviceResult = new ReturnId { UpdatedId = 999 };
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = new();
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
 
-            SettingsGateways component = CreateComponent(apiConnection, await CreateAuthorizedTokenService(), messages);
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
 
             await InvokePrivateTask(component, "OnInitializedAsync");
             List<Device> devices = GetMember<List<Device>>(component, "devices");
@@ -402,8 +395,8 @@ namespace FWO.Test
         {
             return new RecordingGatewaysApiConnection
             {
-                Devices = new List<Device>
-                {
+                Devices =
+                [
                     new Device
                     {
                         Id = 1,
@@ -424,22 +417,22 @@ namespace FWO.Test
                         ImportDisabled = true,
                         HideInUi = true
                     }
-                },
-                DeviceTypes = new List<DeviceType>
-                {
+                ],
+                DeviceTypes =
+                [
                     BuildDeviceType(10, "FortiGate", "7", "Fortinet"),
                     BuildDeviceType(12, "FortiManager", "7", "Fortinet"),
                     BuildDeviceType(20, "Cisco FTD", "7", "Cisco")
-                },
-                Managements = new List<Management>
-                {
+                ],
+                Managements =
+                [
                     BuildManagement(1, "fortinet-mgr", 12, "Fortinet"),
                     BuildManagement(2, "cisco-mgr", 20, "Cisco")
-                }
+                ]
             };
         }
 
-        private static SettingsGateways CreateComponent(RecordingGatewaysApiConnection apiConnection, TokenService tokenService, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)
+        private static SettingsGateways CreateComponent(RecordingGatewaysApiConnection apiConnection, string role, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)
         {
             SettingsGateways component = new();
             SetMember(component, "apiConnection", apiConnection);
@@ -448,43 +441,14 @@ namespace FWO.Test
                 User =
                 {
                     DbId = 7,
-                    Roles = new List<string> { Roles.Admin }
+                    Roles = [role]
                 }
             });
-            SetMember(component, "tokenService", tokenService);
             SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, message, isError) =>
             {
                 messages?.Add((exception, title, message, isError));
             }));
             return component;
-        }
-
-        private static async Task<TokenService> CreateAuthorizedTokenService(string role = Roles.Admin)
-        {
-            using RSA rsa = RSA.Create(2048);
-            RsaSecurityKey privateKey = new(rsa.ExportParameters(true));
-            RsaSecurityKey publicKey = new(rsa.ExportParameters(false));
-            JwtPublicKeyField.SetValue(null, publicKey);
-
-            JwtWriter jwtWriter = new(privateKey);
-            TokenService tokenService = new(new MockMiddlewareClient(), new MockProtectedSessionStorage());
-            string accessToken = jwtWriter.CreateJWT(new UiUser
-            {
-                Name = "settings-admin",
-                DbId = 7,
-                Dn = "uid=settings-admin,ou=people,dc=fworch,dc=internal",
-                Roles = new List<string> { role }
-            }, TimeSpan.FromHours(1));
-
-            await tokenService.SetTokenPair(new TokenPair
-            {
-                AccessToken = accessToken,
-                RefreshToken = "",
-                AccessTokenExpires = DateTime.UtcNow.AddHours(1),
-                RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
-            });
-
-            return tokenService;
         }
 
         private static Management BuildManagement(int id, string name, int deviceTypeId, string manufacturer)
@@ -604,11 +568,11 @@ namespace FWO.Test
 
         private sealed class RecordingGatewaysApiConnection : SimulatedApiConnection
         {
-            public List<string> Queries { get; } = new();
-            public List<object?> Variables { get; } = new();
-            public List<Device> Devices { get; set; } = new();
-            public List<DeviceType> DeviceTypes { get; set; } = new();
-            public List<Management> Managements { get; set; } = new();
+            public List<string> Queries { get; } = [];
+            public List<object?> Variables { get; } = [];
+            public List<Device> Devices { get; set; } = [];
+            public List<DeviceType> DeviceTypes { get; set; } = [];
+            public List<Management> Managements { get; set; } = [];
             public ReturnIdWrapper NewDeviceResult { get; set; } = new();
             public ReturnId UpdateDeviceResult { get; set; } = new();
             public ReturnId DeleteDeviceResult { get; set; } = new();

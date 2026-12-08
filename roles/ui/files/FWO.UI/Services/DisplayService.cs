@@ -1,6 +1,6 @@
-using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data.Workflow;
+using FWO.Encoders;
 using Microsoft.AspNetCore.Components;
 using System.Net;
 
@@ -67,6 +67,11 @@ namespace FWO.Ui.Services
             if (state.Id == ConditionalStateId)
             {
                 return userConfig.GetText("Conditional");
+            }
+
+            if (state.Id == WfStateAction.RemainStateId)
+            {
+                return userConfig.GetText("remain_in_state");
             }
 
             return state.Name;

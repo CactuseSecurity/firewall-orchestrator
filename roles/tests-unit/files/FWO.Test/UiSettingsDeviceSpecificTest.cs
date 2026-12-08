@@ -26,20 +26,20 @@ internal sealed class UiSettingsDeviceSpecificTest
     private static readonly string kLoggingSwitchSelector = $"#dss-override-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey}";
     private static readonly string kLoggingSelectSelector = $"#dss-field-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey} select";
 
-    /// <summary>Admin can pick a configured external ticket system, which is stored by its ID.</summary>
+    /// <summary>Admin can pick Tufin SecureChange as external ticket system, which is stored by its storage name.</summary>
     [Test]
     public async Task Admin_CanSelectExternalTicketSystem()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
-        await using BunitContext context = CreateContext(Roles.Admin, api, "[{\"Id\":3,\"Name\":\"Ticketing\"}]");
+        await using BunitContext context = CreateContext(Roles.Admin, api);
         IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
         string key = DeviceSpecificSettingKeys.RerouteToExternalTicketSystem.DatabaseKey;
         page.Find($"#dss-override-{key}").Change(true);
-        Assert.That(page.FindAll($"#dss-field-{key} select option").Select(option => option.TextContent),
-            Does.Contain("Ticketing (3)"));
-        page.Find($"#dss-field-{key} select").Change("3");
+        Assert.That(page.FindAll($"#dss-field-{key} select option").Select(option => option.GetAttribute("value")),
+            Does.Contain(nameof(ExternalTicketSystemKind.TufinSecureChange)));
+        page.Find($"#dss-field-{key} select").Change(nameof(ExternalTicketSystemKind.TufinSecureChange));
         await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.RerouteToExternalTicketSystem)?.ToObject<int>(), Is.EqualTo(3));
+        Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.RerouteToExternalTicketSystem)?.ToObject<string>(), Is.EqualTo("tufinSecureChange"));
     }
 
     /// <summary>Boolean settings are edited as yes/no and stored as JSON booleans.</summary>
@@ -112,6 +112,134 @@ internal sealed class UiSettingsDeviceSpecificTest
             Assert.That(message, Is.EqualTo("E5302"));
             Assert.That(isError, Is.True);
         }
+    }
+
+    [Test]
+    public async Task Admin_CanSaveLayerGuardZoneNameReplacementsAndSeeThemAtGateway()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        string key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey;
+        List<(string Search, string Replacement)> mappings =
+        [
+            ("DC-INTERN", "DCI"),
+            ("DC-EXTERN", "DCE"),
+            ("DC-CLOUD", "DCC"),
+            ("SERVICES", "SVE")
+        ];
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        for (int index = 0; index < mappings.Count; index++)
+        {
+            await page.Find($"#dss-field-{key} .dss-string-map-add")
+                .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        }
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page.Find($"#dss-field-{key} .dss-string-map-key").GetAttribute("aria-label"),
+                Is.EqualTo("dss_zone_name_substring"));
+            Assert.That(page.Find($"#dss-field-{key} .dss-string-map-value").GetAttribute("aria-label"),
+                Is.EqualTo("dss_zone_name_replacement"));
+        }
+        for (int index = 0; index < mappings.Count; index++)
+        {
+            await page.FindAll($"#dss-field-{key} .dss-string-map-key")[index]
+                .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = mappings[index].Search });
+            await page.FindAll($"#dss-field-{key} .dss-string-map-value")[index]
+                .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = mappings[index].Replacement });
+        }
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        Dictionary<string, string>? stored = api.ReadValue(kGlobalNodeId,
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements)?.ToObject<Dictionary<string, string>>();
+        Assert.That(stored, Is.EquivalentTo(mappings.ToDictionary(mapping => mapping.Search, mapping => mapping.Replacement)));
+
+        await TreeButton(page, "Check Point R8x").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        page.WaitForAssertion(() => TreeButton(page, "cp-mgr"));
+        await TreeButton(page, "cp-mgr").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        page.WaitForAssertion(() => TreeButton(page, "cp-gw-a"));
+        await TreeButton(page, "cp-gw-a").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        page.WaitForAssertion(() =>
+        {
+            List<IElement> keys = [.. page.FindAll($"#dss-field-{key} .dss-string-map-key")];
+            List<IElement> values = [.. page.FindAll($"#dss-field-{key} .dss-string-map-value")];
+            Dictionary<string, string?> inheritedMappings = keys
+                .Select((input, index) => (Search: input.GetAttribute("value"), Replacement: values[index].GetAttribute("value")))
+                .ToDictionary(mapping => mapping.Search!, mapping => mapping.Replacement);
+            Assert.That(inheritedMappings,
+                Is.EquivalentTo(mappings.ToDictionary(mapping => mapping.Search, mapping => (string?)mapping.Replacement)));
+        });
+    }
+
+    [TestCase("", "OTHER")]
+    [TestCase("DC-INTERN", "dc-intern")]
+    public async Task Admin_RejectsInvalidLayerGuardZoneNameReplacementRows(
+        string firstSearch,
+        string secondSearch)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        List<(Exception? Exception, string Message, bool IsError)> displayedMessages = [];
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context,
+            (exception, _, message, isError) => displayedMessages.Add((exception, message, isError)));
+        string key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey;
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await page.Find($"#dss-field-{key} .dss-string-map-add")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await page.Find($"#dss-field-{key} .dss-string-map-add")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await page.FindAll($"#dss-field-{key} .dss-string-map-key")[0]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = firstSearch });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-value")[0]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "DCI" });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-key")[1]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = secondSearch });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-value")[1]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "replacement" });
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(api.ReadValue(kGlobalNodeId,
+                DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements), Is.Null);
+            Assert.That(displayedMessages.Select(message => message.Message), Is.EqualTo(["E5306"]));
+            Assert.That(displayedMessages.Single().IsError, Is.True);
+        }
+    }
+
+    [Test]
+    public async Task Admin_CanDeleteLayerGuardZoneNameReplacementBeforeSaving()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        string key = DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements.DatabaseKey;
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await page.Find($"#dss-field-{key} .dss-string-map-add")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await page.Find($"#dss-field-{key} .dss-string-map-add")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await page.FindAll($"#dss-field-{key} .dss-string-map-key")[0]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "REMOVE" });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-value")[0]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "R" });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-key")[1]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "KEEP" });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-value")[1]
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "K" });
+        await page.FindAll($"#dss-field-{key} .dss-string-map-delete")[0]
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        Dictionary<string, string>? stored = api.ReadValue(kGlobalNodeId,
+            DeviceSpecificSettingKeys.CheckPointLayerGuardZoneNameReplacements)?.ToObject<Dictionary<string, string>>();
+        Assert.That(stored, Is.EquivalentTo(new Dictionary<string, string> { ["KEEP"] = "K" }));
     }
 
     /// <summary>Install-on targets are restricted to the two contract values.</summary>
@@ -375,13 +503,12 @@ internal sealed class UiSettingsDeviceSpecificTest
         return api;
     }
 
-    private static BunitContext CreateContext(string role, InMemoryDeviceSpecificSettingsApiConnection? api = null, string extTicketSystems = "")
+    private static BunitContext CreateContext(string role, InMemoryDeviceSpecificSettingsApiConnection? api = null)
     {
         api ??= CreateApi();
 
         SimulatedUserConfig userConfig = new();
-        userConfig.User.Roles = new List<string> { role };
-        userConfig.ExtTicketSystems = extTicketSystems;
+        userConfig.User.Roles = [role];
 
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -396,7 +523,7 @@ internal sealed class UiSettingsDeviceSpecificTest
 
     private sealed class RoleAuthStateProvider(string role) : AuthenticationStateProvider
     {
-        private readonly List<Claim> claims = new() { new Claim(ClaimTypes.Role, role) };
+        private readonly List<Claim> claims = [new Claim(ClaimTypes.Role, role)];
 
         private AuthenticationState authenticationState => new(new ClaimsPrincipal(new ClaimsIdentity(
             claims, authenticationType: "Test", nameType: ClaimTypes.Name, roleType: ClaimTypes.Role)));

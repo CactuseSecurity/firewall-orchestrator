@@ -107,7 +107,9 @@ namespace FWO.Ui.Services
             {
                 CancellationToken = CancellationToken
             };
-            await varianceAnalysis.AnalyseConnsForStatus([.. connections.Where(x => !x.IsDocumentationOnly())], allowWait: true);
+            // The page token only cancels the wait for the mapping run (see CancellationToken above).
+            // The analysis itself is not cancelled, so a page closing mid-run does not surface an error.
+            await varianceAnalysis.AnalyseConnsForStatus(connections, dummyAppRoleId, allowWait: true, cancellationToken: CancellationToken.None);
         }
 
         public static async Task<WfTicket?> GetLatestFWRequestTicket(FwoOwner application, ApiConnection apiConnection)
@@ -203,9 +205,14 @@ namespace FWO.Ui.Services
             return ModellingRequestConnectionSelector.ForRegularRequests(Connections, userConfig, dummyAppRoleId);
         }
 
+        /// <summary>
+        /// Checks the connection for modelling issues blocking a recertification. Deleted app servers always
+        /// count here, even with the setting "rollout removed app servers": the connections have to be
+        /// adjusted before recertification.
+        /// </summary>
         public bool HasModellingIssues(ModellingConnection conn)
         {
-            return !conn.IsRelevantForVarianceAnalysis(dummyAppRoleId);
+            return !conn.IsRelevantForVarianceAnalysis(dummyAppRoleId, rolloutRemoved: false);
         }
 
         public async Task AddConnection()

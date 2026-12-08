@@ -20,10 +20,11 @@ internal sealed class UiApprovalTaskEditorsTest
 {
     private sealed class EditorApiConnection : SimulatedApiConnection
     {
-        public List<FlowNwObject> NetworkObjects { get; } = new();
-        public List<FlowSvcObject> ServiceObjects { get; } = new();
-        public List<FlowNwGroup> NetworkGroups { get; } = new();
-        public List<FlowSvcGroup> ServiceGroups { get; } = new();
+        public List<FlowNwObject> NetworkObjects { get; } = [];
+        public List<FlowSvcObject> ServiceObjects { get; } = [];
+        public List<FlowNwGroup> NetworkGroups { get; } = [];
+        public List<FlowSvcGroup> ServiceGroups { get; } = [];
+        public bool FailGroupQueries { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
             string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
@@ -35,6 +36,10 @@ internal sealed class UiApprovalTaskEditorsTest
             if (typeof(QueryResponseType) == typeof(List<FlowSvcObject>))
             {
                 return Task.FromResult((QueryResponseType)(object)ServiceObjects);
+            }
+            if (FailGroupQueries && (query == FlowQueries.getFlowAddressGroups || query == FlowQueries.getFlowServiceGroups))
+            {
+                throw new InvalidOperationException("field 'flow_nwgroup' not found in type: 'query_root'");
             }
             if (typeof(QueryResponseType) == typeof(List<FlowNwGroup>))
             {
@@ -61,7 +66,7 @@ internal sealed class UiApprovalTaskEditorsTest
     public async Task ApprovalObjectTaskEditor_OnlyShowsTheFixedServiceEditor()
     {
         await using BunitContext context = CreateContext(new EditorApiConnection());
-        List<IpProtocol> protocols = new() { new IpProtocol { Id = 6, Name = "tcp" } };
+        List<IpProtocol> protocols = [new IpProtocol { Id = 6, Name = "tcp" }];
         IRenderedComponent<ApprovalObjectTaskEditor> cut = context.Render<ApprovalObjectTaskEditor>(parameters => parameters
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.ObjectKind, ObjectTaskKind.Service)
@@ -103,8 +108,8 @@ internal sealed class UiApprovalTaskEditorsTest
         IRenderedComponent<ApprovalObjectTaskEditor> cut = context.Render<ApprovalObjectTaskEditor>(parameters => parameters
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.ObjectKind, ObjectTaskKind.Service)
-            .Add(parameter => parameter.SelectableIpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } })
-            .Add(parameter => parameter.DisplayIpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } })
+            .Add(parameter => parameter.SelectableIpProtos, [new() { Id = 6, Name = "tcp" }])
+            .Add(parameter => parameter.DisplayIpProtos, [new() { Id = 6, Name = "tcp" }])
             .Add(parameter => parameter.Task, task)
             .Add(parameter => parameter.Saved, value =>
             {
@@ -137,7 +142,7 @@ internal sealed class UiApprovalTaskEditorsTest
         IRenderedComponent<ApprovalObjectTaskEditor> cut = context.Render<ApprovalObjectTaskEditor>(parameters => parameters
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.ObjectKind, ObjectTaskKind.Service)
-            .Add(parameter => parameter.SelectableIpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } })
+            .Add(parameter => parameter.SelectableIpProtos, [new() { Id = 6, Name = "tcp" }])
             .Add(parameter => parameter.Task, new WfReqTask())
             .Add(parameter => parameter.Saved, value =>
             {
@@ -252,7 +257,7 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, currentTask)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
-            .Add(parameter => parameter.TicketTasks, new List<WfReqTask> { currentTask, ticketTask }));
+            .Add(parameter => parameter.TicketTasks, [currentTask, ticketTask]));
 
         await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
         IElement[] choices = cut.FindAll("button.dropdown-item").ToArray();
@@ -283,6 +288,41 @@ internal sealed class UiApprovalTaskEditorsTest
     }
 
     [Test]
+    public async Task ApprovalTaskElementsEditor_InitializesAndReportsErrorWhenGroupQueriesFail()
+    {
+        EditorApiConnection apiConnection = new() { FailGroupQueries = true };
+        apiConnection.NetworkObjects.Add(new FlowNwObject
+        {
+            Id = 16,
+            Name = "flow-source",
+            IpStart = "198.51.100.16",
+            ShowInRequestModule = true,
+            State = FlowState.Requested
+        });
+        List<(Exception? Exception, string Title, bool IsError)> messages = [];
+        Action<Exception?, string, string, bool> displayMessage = (exception, title, _, isError) => messages.Add((exception, title, isError));
+        WfReqTask currentTask = new() { Id = 12 };
+
+        await using BunitContext context = CreateContext(apiConnection);
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .AddCascadingValue(displayMessage)
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "InitComplete"), Is.True);
+            Assert.That(messages, Has.Count.EqualTo(1));
+            Assert.That(messages[0].Exception, Is.TypeOf<InvalidOperationException>());
+            Assert.That(messages[0].IsError, Is.True);
+            Assert.That(cut.FindAll("button.dropdown-item").Single().TextContent, Does.Contain("flow-source (198.51.100.16)"));
+        });
+    }
+
+    [Test]
     public async Task ApprovalTaskElementsEditor_RemovesPendingTicketElementFromTheList()
     {
         EditorApiConnection apiConnection = new();
@@ -298,7 +338,7 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, currentTask)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
-            .Add(parameter => parameter.TicketTasks, new List<WfReqTask> { currentTask, ticketTask }));
+            .Add(parameter => parameter.TicketTasks, [currentTask, ticketTask]));
 
         await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
         cut.FindAll("button.dropdown-item")
@@ -333,7 +373,7 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, currentTask)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
-            .Add(parameter => parameter.TicketTasks, new List<WfReqTask> { currentTask, groupTask, accessTask }));
+            .Add(parameter => parameter.TicketTasks, [currentTask, groupTask, accessTask]));
 
         await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
         Assert.That(cut.FindAll("button.dropdown-item").Any(option => option.TextContent.Contains("web-group (member-one (192.0.2.31))", StringComparison.Ordinal)), Is.True);
@@ -365,8 +405,8 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, currentTask)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Services)
-            .Add(parameter => parameter.IpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } })
-            .Add(parameter => parameter.TicketTasks, new List<WfReqTask> { currentTask, groupTask, accessTask }));
+            .Add(parameter => parameter.IpProtos, [new() { Id = 6, Name = "tcp" }])
+            .Add(parameter => parameter.TicketTasks, [currentTask, groupTask, accessTask]));
 
         await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
         Assert.That(cut.FindAll("button.dropdown-item").Any(option => option.TextContent.Contains("web-services (https", StringComparison.Ordinal)), Is.True);
@@ -429,7 +469,7 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, currentTask)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Services)
-            .Add(parameter => parameter.IpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } })
+            .Add(parameter => parameter.IpProtos, [new() { Id = 6, Name = "tcp" }])
             .Add(parameter => parameter.Saved, (field, _, _, services) =>
             {
                 savedField = field;
@@ -467,6 +507,19 @@ internal sealed class UiApprovalTaskEditorsTest
         await cut.InvokeAsync(() => cut.Find("button.btn-secondary").Click());
 
         Assert.That(displayChanged, Is.False);
+    }
+
+    [Test]
+    public async Task ApprovalTaskElementsEditor_HidesCreateObjectTaskButtonWhenDisabled()
+    {
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, new WfReqTask { TaskType = WfTaskType.access.ToString() })
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
+            .Add(parameter => parameter.ShowCreateObjectTask, false));
+
+        Assert.That(cut.FindAll("button.btn-success"), Is.Empty);
     }
 
     [Test]
@@ -535,7 +588,7 @@ internal sealed class UiApprovalTaskEditorsTest
             .Add(parameter => parameter.Display, true)
             .Add(parameter => parameter.Task, task)
             .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Services)
-            .Add(parameter => parameter.IpProtos, new List<IpProtocol> { new() { Id = 6, Name = "tcp" } }));
+            .Add(parameter => parameter.IpProtos, [new() { Id = 6, Name = "tcp" }]));
 
         MethodInfo toggle = UiRequestWorkflowTest.GetPrivateMethod(typeof(ApprovalTaskElementsEditor), "ToggleServiceRemoval");
         toggle.Invoke(cut.Instance, [service]);

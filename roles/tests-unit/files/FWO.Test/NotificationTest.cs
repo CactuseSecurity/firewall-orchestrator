@@ -505,7 +505,7 @@ namespace FWO.Test
                 NotificationClient.InterfaceRequest,
                 localConfig,
                 bundledApiConnection,
-                new List<UserGroup>());
+                []);
             FwoOwner owner = new() { Name = "Owner", ExtAppId = "1" };
 
             FwoNotification bundledA = notificationService.Notifications[0];
@@ -526,7 +526,7 @@ namespace FWO.Test
                 EmailBody = "single body"
             };
 
-            List<FwoNotification> bundledNotifications = new() { bundledA, bundledB, standalone };
+            List<FwoNotification> bundledNotifications = [bundledA, bundledB, standalone];
             int emailsSent = await notificationService.SendBundledNotifications(bundledNotifications, owner, "body");
             int updatedNotifications = await notificationService.UpdateNotificationsLastSent();
             List<int> expectedUpdatedNotificationIds = [bundledA.Id, bundledB.Id, standalone.Id];
@@ -548,7 +548,7 @@ namespace FWO.Test
                 NotificationClient.InterfaceRequest,
                 localConfig,
                 apiConnection,
-                new List<UserGroup>());
+                []);
             FwoNotification sendable = notificationService.Notifications[0];
             sendable.BundleType = BundleType.Attachments;
             sendable.BundleId = "mixed-bundle";
@@ -710,10 +710,10 @@ namespace FWO.Test
                 NotificationClient.InterfaceRequest,
                 globalConfig,
                 apiConnection,
-                new List<UserGroup>());
+                []);
             FwoOwner owner = new() { Name = "Owner", ExtAppId = "1" };
 
-            List<FwoNotification> noNotifications = new();
+            List<FwoNotification> noNotifications = [];
             int emailsSent = await notificationService.SendBundledNotifications(noNotifications, owner, "body");
             int updatedNotifications = await notificationService.UpdateNotificationsLastSent();
 
@@ -735,7 +735,7 @@ namespace FWO.Test
             MethodInfo? prepareBundledEmail = typeof(NotificationService).GetMethod("PrepareBundledEmail", BindingFlags.Instance | BindingFlags.NonPublic);
             ClassicAssert.IsNotNull(prepareBundledEmail);
 
-            List<FwoNotification> notifications = new() { notification };
+            List<FwoNotification> notifications = [notification];
             object?[] invokeArgs = new object?[] { notifications, null, owner, null, "" };
             Task<FWO.Mail.MailData> task = (Task<FWO.Mail.MailData>)(prepareBundledEmail?.Invoke(notificationService, invokeArgs)
                 ?? throw new InvalidOperationException("PrepareBundledEmail returned null task."));
@@ -757,7 +757,7 @@ namespace FWO.Test
             MethodInfo? prepareBundledEmail = typeof(NotificationService).GetMethod("PrepareBundledEmail", BindingFlags.Instance | BindingFlags.NonPublic);
             ClassicAssert.IsNotNull(prepareBundledEmail);
 
-            List<FwoNotification> notifications = new() { notification };
+            List<FwoNotification> notifications = [notification];
             object?[] invokeArgs = new object?[] { notifications, null, owner, new TestReport(), "" };
             Task<FWO.Mail.MailData> task = (Task<FWO.Mail.MailData>)(prepareBundledEmail?.Invoke(notificationService, invokeArgs)
                 ?? throw new InvalidOperationException("PrepareBundledEmail returned null task."));
@@ -1037,6 +1037,41 @@ namespace FWO.Test
         public void OfferedDeadlineOptions_ReturnsOnlyNone_ForInterfaceDecomm()
         {
             CollectionAssert.AreEqual(kNoneDeadline, FwoNotification.OfferedDeadlineOptions(NotificationClient.InterfaceDecomm));
+        }
+
+        /// <summary>
+        /// A csv layout for a report type without csv export must not abort sending (e.g. import change notifications,
+        /// which would otherwise be resent on every run), the notification is sent without attachment instead.
+        /// </summary>
+        [TestCase(Basics.ReportType.Changes)]
+        [TestCase(Basics.ReportType.NatChanges)]
+        public async Task BuildAttachment_CsvLayoutForReportWithoutCsvExport_ReturnsNoAttachment(Basics.ReportType reportType)
+        {
+            FwoNotification notification = new() { Id = 1, Layout = NotificationLayout.CsvAsAttachment, NotificationClient = NotificationClient.ImportNatChange };
+            ReportChanges report = new(new DynGraphqlQuery(""), new SimulatedUserConfig(), reportType, new TimeFilter(), false);
+
+            Microsoft.AspNetCore.Http.FormFile? attachment = await InvokeBuildAttachment(notification, report);
+
+            Assert.That(attachment, Is.Null);
+        }
+
+        [Test]
+        public async Task BuildAttachment_JsonLayoutForChangesReport_ReturnsAttachment()
+        {
+            FwoNotification notification = new() { Id = 1, Layout = NotificationLayout.JsonAsAttachment, NotificationClient = NotificationClient.ImportNatChange };
+            ReportChanges report = new(new DynGraphqlQuery(""), new SimulatedUserConfig(), Basics.ReportType.NatChanges, new TimeFilter(), false);
+
+            Microsoft.AspNetCore.Http.FormFile? attachment = await InvokeBuildAttachment(notification, report);
+
+            Assert.That(attachment, Is.Not.Null);
+        }
+
+        private static async Task<Microsoft.AspNetCore.Http.FormFile?> InvokeBuildAttachment(FwoNotification notification, ReportBase report)
+        {
+            MethodInfo buildAttachment = typeof(NotificationService).GetMethod("BuildAttachment", BindingFlags.Static | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("BuildAttachment not found.");
+            object?[] arguments = [notification, report, "Subject"];
+            return await (Task<Microsoft.AspNetCore.Http.FormFile?>)buildAttachment.Invoke(null, arguments)!;
         }
 
         [Test]

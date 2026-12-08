@@ -54,7 +54,7 @@
                         {
                             <ExecutionModeAuthorizeView Roles="@($"{Roles.Modeller}, {Roles.Requester}, {Roles.Implementer}, {Roles.Admin}, {Roles.Auditor}")">
                                 <Authorized>
-                                    @if (IsModellingWriteAllowedForSelectedApp())
+                                    @if (IsModellingInteractionAllowedForSelectedApp())
                                     {
                                         <button type="button" class="btn btn-sm btn-primary" @onclick="RequestFwChange">
                                             @(DisplayService.DisplayButtonWithTooltip(userConfig, "request_fw_change", Icons.RequestFwChange, UserConfig.PureLineStat(ChangeStatus)))
@@ -231,7 +231,7 @@ else
     private string RecertStatus = "";
     private GraphQlApiSubscription<List<WfTicket>>? actTicketSubscription;
     private ExtStateHandler? extStateHandler;
-    private WfStateDict states = new();
+    private readonly WfStateDict states = new();
     private bool firstErrorMessage = true;
     private bool workInProgress = false;
     private bool InitDone = false;
@@ -243,6 +243,10 @@ else
         userConfig.OnChange += OnUserConfigChanged;
         extStateHandler = new(apiConnection);
         await states.Init(apiConnection);
+        if (disposed)
+        {
+            return;
+        }
         await InitAppList();
         InitDone = true;
     }
@@ -276,7 +280,11 @@ else
     {
         try
         {
-            apps = await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi, true);
+            apps = await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageIfActive, true);
+            if (disposed)
+            {
+                return;
+            }
             recertifiableOwnerIds = userConfig.User.RecertOwnerships.ToHashSet();
 
             if (apps.Count == 0)
@@ -298,7 +306,7 @@ else
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            DisplayMessageIfActive(exception, userConfig.GetText("fetch_data"), "", true);
         }
     }
 
@@ -325,12 +333,19 @@ else
 
     private async Task InitApp(FwoOwner newApp)
     {
+        // the page may have been left while an earlier await was pending: the token source is disposed then
+        if (disposed)
+        {
+            return;
+        }
         workInProgress = true;
         try
         {
             appSelected = false;
+            // the ticket of the previously selected app must no longer update the change status
+            DisposeTicketSubscription();
             selectedApp = newApp;
-            appHandler = new ModellingAppHandler(apiConnection, userConfig, selectedApp, DisplayMessageInUi, IsModellingInteractionAllowedForApp(newApp))
+            appHandler = new ModellingAppHandler(apiConnection, userConfig, selectedApp, DisplayMessageIfActive, IsModellingInteractionAllowedForApp(newApp))
             {
                 ActWidth = sidebarLeftWidth,
                 StartCollapsed = firstInit,
@@ -338,29 +353,65 @@ else
             };
             firstInit = false;
             await appHandler.Init();
+            if (disposed)
+            {
+                return;
+            }
             appActive = selectedApp.Active;
             appSelected = true;
             tabSelected = false;
             await SetChangeStatus();
+            if (disposed)
+            {
+                return;
+            }
             SetRecertStatus();
             await InitConn();
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            DisplayMessageIfActive(exception, userConfig.GetText("fetch_data"), "", true);
         }
         workInProgress = false;
+    }
+
+    /// <summary>
+    /// Shows a message in the UI, unless the page has already been left. Messages after disposal mostly come from
+    /// loading that was still pending, so they are logged instead of raising a misleading UI error and alert.
+    /// The handlers created by the page report through this wrapper as well, as they catch their own errors.
+    /// As a write that was still pending may also fail after disposal, errors are logged as warnings.
+    /// </summary>
+    /// <param name="exception">Exception to report, if any.</param>
+    /// <param name="title">Title of the message.</param>
+    /// <param name="message">Text of the message.</param>
+    /// <param name="error">True for an error message.</param>
+    private void DisplayMessageIfActive(Exception? exception, string title, string message, bool error)
+    {
+        if (disposed)
+        {
+            string logText = $"Not shown, as the page was left: {title}: {exception?.Message ?? message}";
+            if (exception != null || error)
+            {
+                Log.WriteWarning("Network Modelling", logText);
+            }
+            else
+            {
+                Log.WriteDebug("Network Modelling", logText);
+            }
+            return;
+        }
+        DisplayMessageInUi(exception, title, message, error);
     }
 
     private async Task InitConn()
     {
         if (appHandler != null && ConnId != null && int.TryParse(ConnId, out int connectionId))
         {
-            ModellingConnection? selectedConn = appHandler?.Connections.FirstOrDefault(c => c.Id == connectionId);
+            ModellingConnection? selectedConn = appHandler.Connections.FirstOrDefault(c => c.Id == connectionId);
             if (selectedConn != null)
             {
                 tabSelected = true;
-                appHandler?.InitActiveTab(selectedConn);
+                appHandler.InitActiveTab(selectedConn);
                 if (IsModellingInteractionAllowedForSelectedApp())
                 {
                     await appHandler!.EditConn(selectedConn);
@@ -395,7 +446,7 @@ else
 
     private void RequestFwChange()
     {
-        if (!IsModellingWriteAllowedForSelectedApp())
+        if (!IsModellingInteractionAllowedForSelectedApp())
         {
             DisplayMessageInUi(null, userConfig.GetText("request_fw_change"), userConfig.GetText("E9104"), true);
             return;
@@ -479,17 +530,12 @@ else
 
     private bool CanOpenRecertificationPopup()
     {
-        return userConfig.CanUseAnyRole(Roles.Admin) || CanRecertifySelectedApp();
+        return userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor) || CanRecertifySelectedApp();
     }
 
     private string GetRecertificationDisabledTooltip()
     {
         return userConfig.PureLine(HasRecertWriteAccess() ? "C9032" : "C9031");
-    }
-
-    private bool IsModellingWriteAllowedForSelectedApp()
-    {
-        return IsModellingWriteAllowedForApp(selectedApp);
     }
 
     /// <summary>
@@ -586,6 +632,12 @@ else
     private async Task SubscribeAndSetStatusFromTicket(WfTicket intTicket)
     {
         await SetStatusFromTicket(intTicket);
+        if (disposed)
+        {
+            // Dispose() has already run, so a subscription created now would never be disposed
+            return;
+        }
+        DisposeTicketSubscription();
         actTicketSubscription = apiConnection.GetSubscription<List<WfTicket>>(HandleSubscriptionError, OnTicketUpdate, RequestQueries.subscribeTicketStateChanges, new {intTicket.Id});
     }
 
@@ -687,10 +739,19 @@ else
     {
         disposed = true;
         userConfig.OnChange -= OnUserConfigChanged;
-        actTicketSubscription?.Dispose();
+        DisposeTicketSubscription();
         // stops a variance analysis that is waiting for the rule_owner mapping run
         varianceTokenSource.Cancel();
         varianceTokenSource.Dispose();
+    }
+
+    /// <summary>
+    /// Ends the ticket state subscription of the currently selected app, if there is one.
+    /// </summary>
+    private void DisposeTicketSubscription()
+    {
+        actTicketSubscription?.Dispose();
+        actTicketSubscription = null;
     }
 
     /// <summary>

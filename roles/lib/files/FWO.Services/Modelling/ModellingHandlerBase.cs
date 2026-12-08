@@ -3,7 +3,9 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
+using FWO.Encoders;
 using FWO.Logging;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Security.Claims;
@@ -80,7 +82,7 @@ namespace FWO.Services.Modelling
             string textToDisplay = (app.Active ? textMarkerEmptyApp : "!") + app.Display(userConfig.GetText("common_service"));
             string classEmptyApp = app.ConnectionCount.Aggregate.Count > 0 ? "" : "text-success";
             string textClass = app.Active ? classEmptyApp : "text-danger";
-            return $"<span class=\"{textClass}\" {tooltip}>{(app.Active ? "" : "<i>")}{textToDisplay}{(app.Active ? "" : "</i>")}</span>";
+            return $"<span class=\"{textClass}\" {tooltip}>{(app.Active ? "" : "<i>")}{HtmlOutputEncoder.EncodeText(textToDisplay)}{(app.Active ? "" : "</i>")}</span>";
         }
 
         public static string DisplayReqInt(UserConfig userConfig, long? ticketId, bool otherOwner, bool rejected = false)
@@ -239,8 +241,8 @@ namespace FWO.Services.Modelling
                     List<ModellingConnection> interf = await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getConnectionById, new { id = conn.UsedInterfaceId });
                     if (interf.Count > 0)
                     {
-                        conn.SrcFromInterface = interf[0].SourceFilled();
-                        conn.DstFromInterface = interf[0].DestinationFilled();
+                        conn.SrcFromInterface = interf[0].SourceFilledOrLabelled();
+                        conn.DstFromInterface = interf[0].DestinationFilledOrLabelled();
                         conn.InterfaceIsDecommissioned = interf[0].GetBoolProperty(ConState.Decommissioned.ToString());
                         conn.InterfaceNoPermission = EvaluateInterfaceNoPermission(interf[0], conn.AppId ?? Application.Id);
                         if (interf[0].IsRequested)
@@ -266,15 +268,17 @@ namespace FWO.Services.Modelling
 
         private static string ExtractFullInterface(ModellingConnection conn, ModellingConnection interf)
         {
-            if (interf.SourceFilled())
+            if (interf.SourceFilledOrLabelled())
             {
+                conn.SourceLabels = interf.SourceLabels;
                 conn.SourceAppServers = interf.SourceAppServers;
                 conn.SourceAppRoles = interf.SourceAppRoles;
                 conn.SourceAreas = interf.SourceAreas;
                 conn.SourceOtherGroups = interf.SourceOtherGroups;
             }
-            if (interf.DestinationFilled())
+            if (interf.DestinationFilledOrLabelled())
             {
+                conn.DestinationLabels = interf.DestinationLabels;
                 conn.DestinationAppServers = interf.DestinationAppServers;
                 conn.DestinationAppRoles = interf.DestinationAppRoles;
                 conn.DestinationAreas = interf.DestinationAreas;
@@ -412,6 +416,7 @@ namespace FWO.Services.Modelling
                 appServer.TooltipText = userConfig.GetText(DeactMsg);
             }
             names.AddRange(appServers.ConvertAll(s => s.DisplayWithIcon(conn.SrcFromInterface, conn.InterfaceIsDecommissioned)));
+            AddLabelNames(names, conn.SourceLabels);
             return names;
         }
 
@@ -455,7 +460,19 @@ namespace FWO.Services.Modelling
                 appServer.TooltipText = userConfig.GetText(DeactMsg);
             }
             names.AddRange(appServers.ConvertAll(s => s.DisplayWithIcon(conn.DstFromInterface, conn.InterfaceIsDecommissioned)));
+            AddLabelNames(names, conn.DestinationLabels);
             return names;
+        }
+
+        /// <summary>
+        /// Adds the labels of a connection side as one encoded entry with icon, e.g. "(Stage: Prod AND OS: Linux) OR (Stage: Test)".
+        /// </summary>
+        private static void AddLabelNames(List<string> names, List<ConnectionLabel> labels)
+        {
+            if (labels.Count > 0)
+            {
+                names.Add($"<span class=\"{Icons.Role}\"></span> {HtmlOutputEncoder.EncodeText(ConnectionLabelFormatter.Format(labels))}");
+            }
         }
 
         public static List<string> GetSvcNames(ModellingConnection conn, UserConfig userConfig)
@@ -498,31 +515,65 @@ namespace FWO.Services.Modelling
                 }
                 else
                 {
-                    string? username = authenticationStateTask.Result.User.Identity?.Name;
-                    bool usedClaimFallback = false;
-                    // Prefer ownerships already prepared during login; only fall back to claim parsing if needed.
-                    if (userConfig.User.Ownerships.Count == 0)
-                    {
-                        usedClaimFallback = true;
-                        UpdateOwnerships(authenticationStateTask, userConfig);
-                        if (userConfig.User.Ownerships.Count == 0)
-                        {
-                            // Mitigate timing issues where user config hydration lags behind page initialization.
-                            await Task.Delay(100);
-                            UpdateOwnerships(authenticationStateTask, userConfig);
-                        }
-                    }
-                    Log.WriteDebug("GetOwnApps", $"User={username ?? "unknown"}, usedClaimFallback={usedClaimFallback}, ownershipCount={userConfig.User.Ownerships.Count}, withConn={withConn}");
-
-                    string query = withConn ? OwnerQueries.getEditableOwnersWithConn : OwnerQueries.getEditableOwners;
-                    apps = await apiConnection.SendQueryAsync<List<FwoOwner>>(query, new { appIds = userConfig.User.Ownerships.ToArray() });
-                    Log.WriteDebug("GetOwnApps", $"User={username ?? "unknown"}, editableAppsCount={apps.Count}, withConn={withConn}");
+                    apps = await LoadResponsibleApps(authenticationStateTask, userConfig, apiConnection, withConn);
                 }
             }
             catch (Exception exception)
             {
                 DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
             }
+            return apps;
+        }
+
+        /// <summary>
+        /// Gets the apps the user is responsible for. Unlike <see cref="GetOwnApps"/>, roles that may read all apps
+        /// (admin, auditor, reporter-viewall) do not widen the result, so it can decide whose tickets a user may change.
+        /// </summary>
+        public static async Task<List<FwoOwner>> GetResponsibleApps(Task<AuthenticationState> authenticationStateTask, UserConfig userConfig,
+            ApiConnection apiConnection, Action<Exception?, string, string, bool> DisplayMessageInUi)
+        {
+            try
+            {
+                if (userConfig.User.Ownerships.Count == 0)
+                {
+                    // the login claims decide at once, so neither waiting nor querying helps users without apps
+                    UpdateOwnerships(authenticationStateTask, userConfig);
+                }
+                if (userConfig.User.Ownerships.Count == 0)
+                {
+                    return [];
+                }
+                return await LoadResponsibleApps(authenticationStateTask, userConfig, apiConnection, false);
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
+            return [];
+        }
+
+        private static async Task<List<FwoOwner>> LoadResponsibleApps(Task<AuthenticationState> authenticationStateTask, UserConfig userConfig,
+            ApiConnection apiConnection, bool withConn)
+        {
+            string? username = authenticationStateTask.Result.User.Identity?.Name;
+            bool usedClaimFallback = false;
+            // Prefer ownerships already prepared during login; only fall back to claim parsing if needed.
+            if (userConfig.User.Ownerships.Count == 0)
+            {
+                usedClaimFallback = true;
+                UpdateOwnerships(authenticationStateTask, userConfig);
+                if (userConfig.User.Ownerships.Count == 0)
+                {
+                    // Mitigate timing issues where user config hydration lags behind page initialization.
+                    await Task.Delay(100);
+                    UpdateOwnerships(authenticationStateTask, userConfig);
+                }
+            }
+            Log.WriteDebug(nameof(LoadResponsibleApps), $"User={username ?? "unknown"}, usedClaimFallback={usedClaimFallback}, ownershipCount={userConfig.User.Ownerships.Count}, withConn={withConn}");
+
+            string query = withConn ? OwnerQueries.getEditableOwnersWithConn : OwnerQueries.getEditableOwners;
+            List<FwoOwner> apps = await apiConnection.SendQueryAsync<List<FwoOwner>>(query, new { appIds = userConfig.User.Ownerships.ToArray() });
+            Log.WriteDebug(nameof(LoadResponsibleApps), $"User={username ?? "unknown"}, editableAppsCount={apps.Count}, withConn={withConn}");
             return apps;
         }
 

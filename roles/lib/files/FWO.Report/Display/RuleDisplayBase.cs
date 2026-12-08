@@ -1,7 +1,10 @@
 using System.Text;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Labelling;
+using FWO.Data.Report;
 using FWO.Config.Api;
+using FWO.Encoders;
 using FWO.Report;
 using FWO.Report.Filter;
 
@@ -10,6 +13,128 @@ namespace FWO.Ui.Display
     public class RuleDisplayBase(UserConfig userConfig)
     {
         protected UserConfig userConfig = userConfig;
+
+        // whether the reported rules carry labels; until a report sets them, the label columns are shown
+        private bool hasSourceLabels = true;
+        private bool hasDestinationLabels = true;
+        private bool hasRuleLabels = true;
+        private static readonly RuleChange[] kNoRuleChanges = [];
+
+        /// <summary>
+        /// True if the source and destination labels get own columns.
+        /// </summary>
+        public bool ShowSideLabelColumns => userConfig.RuleLabelDisplayMode == RuleLabelDisplayMode.LabelColumns;
+
+        /// <summary>
+        /// True if the source labels column (html) or field (csv, json) is shown: according to the settings, and only
+        /// if a reported rule has source labels, so that reports without labels stay unchanged.
+        /// </summary>
+        public bool ShowSourceLabelColumn => ShowSideLabelColumns && hasSourceLabels;
+
+        /// <summary>
+        /// True if the destination labels column (html) is shown, see <see cref="ShowSourceLabelColumn"/>.
+        /// </summary>
+        public bool ShowDestinationLabelColumn => ShowSideLabelColumns && hasDestinationLabels;
+
+        /// <summary>
+        /// True if csv and json contain the source labels.
+        /// </summary>
+        public bool ShowSourceLabelField => ShowSideLabelFields && hasSourceLabels;
+
+        /// <summary>
+        /// True if csv and json contain the destination labels.
+        /// </summary>
+        public bool ShowDestinationLabelField => ShowSideLabelFields && hasDestinationLabels;
+
+        /// <summary>
+        /// Notes which kinds of labels the reported rules carry, so that only label columns with content are shown.
+        /// </summary>
+        /// <param name="rules">All rules of the report.</param>
+        public void SetLabelPresence(IEnumerable<Rule> rules)
+        {
+            List<Rule> reportedRules = [.. rules];
+            hasSourceLabels = reportedRules.Exists(rule => rule.SourceLabels is { Count: > 0 });
+            hasDestinationLabels = reportedRules.Exists(rule => rule.DestinationLabels is { Count: > 0 });
+            hasRuleLabels = reportedRules.Exists(rule => rule.RuleLabels is { Count: > 0 });
+        }
+
+        /// <summary>
+        /// Notes which kinds of labels the rules before and after the reported changes carry.
+        /// </summary>
+        /// <param name="ruleChanges">All rule changes of the report.</param>
+        public void SetLabelPresence(IEnumerable<RuleChange> ruleChanges)
+        {
+            List<RuleChange> changes = [.. ruleChanges];
+            SetLabelPresence(changes.Select(change => change.OldRule).Concat(changes.Select(change => change.NewRule)));
+        }
+
+        /// <summary>
+        /// All rules of the given managements.
+        /// </summary>
+        public static IEnumerable<Rule> RulesOf(IEnumerable<ManagementReport> managements)
+        {
+            return managements.SelectMany(management => management.Rulebases).SelectMany(rulebase => rulebase.Rules);
+        }
+
+        /// <summary>
+        /// All rule changes of the given managements.
+        /// </summary>
+        public static IEnumerable<RuleChange> RuleChangesOf(IEnumerable<ManagementReport> managements)
+        {
+            return managements.SelectMany(management => management.RuleChanges ?? kNoRuleChanges);
+        }
+
+        /// <summary>
+        /// True if the source and destination labels are shown below the objects of their cell.
+        /// </summary>
+        public bool ShowSideLabelsWithObjects => userConfig.RuleLabelDisplayMode == RuleLabelDisplayMode.LabelsWithObjects;
+
+        /// <summary>
+        /// True if the source and destination labels replace the objects built from them in their cell.
+        /// </summary>
+        public bool ReplaceLabelObjects => userConfig.RuleLabelDisplayMode == RuleLabelDisplayMode.LabelsReplaceObjects;
+
+        /// <summary>
+        /// True if the source and destination labels are shown in the cell of their side (with or instead of the label objects).
+        /// </summary>
+        public bool ShowSideLabelsInCell => ShowSideLabelsWithObjects || ReplaceLabelObjects;
+
+        /// <summary>
+        /// Returns the network locations of a rule side to show: all of them, or, if the labels replace the label objects,
+        /// all but the groups built from the labels of the side.
+        /// </summary>
+        /// <param name="locations">The network locations of the side.</param>
+        /// <param name="labels">The ORed AND-groups of labels of the side.</param>
+        /// <returns>The network locations to show.</returns>
+        public NetworkLocation[] DisplayedNetworkLocations(NetworkLocation[] locations, List<Dictionary<string, List<string>>>? labels)
+        {
+            if (!ReplaceLabelObjects || labels is not { Count: > 0 })
+            {
+                return locations;
+            }
+            HashSet<string> labelObjectNames = RuleLabelFormatter.LabelObjectNames(labels);
+            return [.. locations.Where(location => !IsLabelObject(location.Object, labelObjectNames))];
+        }
+
+        private static bool IsLabelObject(NetworkObject networkObject, HashSet<string> labelObjectNames)
+        {
+            return networkObject.Type.Name == ObjectType.Group && labelObjectNames.Contains(networkObject.Name);
+        }
+
+        /// <summary>
+        /// True if csv and json contain the source and destination labels (as own fields in every mode but objects only).
+        /// </summary>
+        public bool ShowSideLabelFields => userConfig.RuleLabelDisplayMode != RuleLabelDisplayMode.ObjectsOnly;
+
+        /// <summary>
+        /// True if the labels of the rule as a whole get an own column.
+        /// </summary>
+        public bool ShowRuleLevelLabels => userConfig.ShowRuleLevelLabels && hasRuleLabels;
+
+        /// <summary>
+        /// Number of additional label columns of the html tables.
+        /// </summary>
+        public int LabelColumnCount => (ShowSourceLabelColumn ? 1 : 0) + (ShowDestinationLabelColumn ? 1 : 0) + (ShowRuleLevelLabels ? 1 : 0);
 
         private readonly CustomFieldKeyCache changeIdKeyCache = new();
 
@@ -89,7 +214,7 @@ namespace FWO.Ui.Display
                     violationDetails += "<br>";
                 }
 
-                violationDetails += violation.Details;
+                violationDetails += HtmlOutputEncoder.EncodeText(violation.Details);
                 notFirst = true;
             }
 
@@ -132,7 +257,7 @@ namespace FWO.Ui.Display
                         ruleZones += "<br>";
                     }
 
-                    ruleZones += zoneWrapper.Content.Name;
+                    ruleZones += HtmlOutputEncoder.EncodeText(zoneWrapper.Content.Name);
                     notFirst = true;
                 }
                 return ruleZones;
@@ -157,7 +282,7 @@ namespace FWO.Ui.Display
                         ruleZones += "<br>";
                     }
 
-                    ruleZones += zoneWrapper.Content.Name;
+                    ruleZones += HtmlOutputEncoder.EncodeText(zoneWrapper.Content.Name);
                     notFirst = true;
                 }
                 return ruleZones;
@@ -234,8 +359,6 @@ namespace FWO.Ui.Display
 
         public static StringBuilder RemoveLastChars(StringBuilder s, int count)
         {
-            string x = s.ToString();
-            x = x.Remove(x.ToString().Length - count, count).ToString();
             return s.Remove(s.ToString().Length - count, count);
         }
 
@@ -253,7 +376,7 @@ namespace FWO.Ui.Display
                 {
                     foreach (GroupFlat<NetworkObject> nwObject in networkObject.Object.ObjectGroupFlats)
                     {
-                        if (nwObject.Object != null && nwObject.Object.Type.Name != ObjectType.Group || networkObject.Object.ObjectGroupFlats.Count() == 1)    // leave out group level altogether, except for empty groups
+                        if (nwObject.Object != null && nwObject.Object.Type.Name != ObjectType.Group || networkObject.Object.ObjectGroupFlats.Length == 1)    // leave out group level altogether, except for empty groups
                         {
                             collectedUserNetworkObjects.Add(new NetworkLocation(networkObject.User, nwObject.Object));
                         }
@@ -282,7 +405,7 @@ namespace FWO.Ui.Display
                     }
                 }
 
-                if (!service.Content.ServiceGroupFlats.Any())
+                if (service.Content.ServiceGroupFlats.Length == 0)
                 {
                     collectedServices.Add(service.Content);
                 }
@@ -319,6 +442,44 @@ namespace FWO.Ui.Display
                     added.Add(newItem);
                 }
             }
+        }
+
+        /// <summary>
+        /// Renders a network location as html. Names are encoded, unless the caller passes already rendered
+        /// html for them, such as a link built by <see cref="ReportBase.ConstructLink"/>.
+        /// </summary>
+        /// <param name="networkLocation">The user and object to display.</param>
+        /// <param name="reportType">Report type deciding which parts are shown.</param>
+        /// <param name="userHtml">Rendered html for the user, or null to show the encoded user name.</param>
+        /// <param name="objectHtml">Rendered html for the object, or null to show the encoded object name.</param>
+        /// <returns>Html that is safe to place between tags.</returns>
+        protected static string DisplayNetworkLocationHtml(NetworkLocation networkLocation, ReportType reportType, string? userHtml = null, string? objectHtml = null)
+        {
+            return DisplayNetworkLocation(networkLocation, reportType,
+                userHtml ?? HtmlOutputEncoder.EncodeText(networkLocation.User?.Name),
+                objectHtml ?? HtmlOutputEncoder.EncodeText(networkLocation.Object.Name)).ToString();
+        }
+
+        /// <summary>
+        /// Renders a service as html. The name is encoded, unless the caller passes already rendered html for it.
+        /// </summary>
+        /// <param name="service">The service to display.</param>
+        /// <param name="reportType">Report type deciding which parts are shown.</param>
+        /// <param name="serviceNameHtml">Rendered html for the service name, or null to show the encoded name.</param>
+        /// <returns>Html that is safe to place between tags.</returns>
+        protected static string DisplayServiceHtml(NetworkService service, ReportType reportType, string? serviceNameHtml = null)
+        {
+            StringBuilder result = new();
+            if (reportType.IsTechReport())
+            {
+                result.Append(HtmlOutputEncoder.EncodeText(DisplayBase.DisplayService(service, true).ToString()));
+            }
+            else
+            {
+                result.Append(serviceNameHtml ?? HtmlOutputEncoder.EncodeText(service.Name));
+                result.Append(HtmlOutputEncoder.EncodeText(DisplayBase.DisplayServiceDetails(service)));
+            }
+            return (reportType == ReportType.VarianceAnalysis ? DisplayWithIcon(result, ObjCategory.nsrv, service.Type.Name) : result).ToString();
         }
 
         private static StringBuilder DisplayWithIcon(StringBuilder outputString, ObjCategory? objCategory, string? objType)

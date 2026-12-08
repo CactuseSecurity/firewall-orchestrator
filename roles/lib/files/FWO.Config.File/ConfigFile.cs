@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace FWO.Config.File
 {
-    public class ConfigFile
+    public sealed class ConfigFile
     {
         private const string configPathEnvVar = "FWO_CONFIG_FILE_PATH";
         private const string jwtPublicKeyPathEnvVar = "FWO_JWT_PUBLIC_KEY_PATH";
@@ -42,16 +42,16 @@ namespace FWO.Config.File
             /// Uri of the middleware server (http)
             /// </summary>
             [JsonPropertyName("middleware_native_uri")]
-            public string? MiddlewareServerNativeUri { get; set; }
+            public string? MiddlewareServerNativeUriSetting { get; set; }
 
             /// <summary>
             /// Uri of the middleware server reverse proxy (https)
             /// </summary>
             [JsonPropertyName("middleware_uri")]
-            public string? MiddlewareServerUri { get; set; }
+            public string? MiddlewareServerUriSetting { get; set; }
 
             [JsonPropertyName("api_uri")]
-            public string? ApiServerUri { get; set; }
+            public string? ApiServerUriSetting { get; set; }
 
             // Suffixed with Path so they do not shadow the outer class' properties of
             // the same name (S3218). The wire format is pinned by the attributes, so
@@ -69,10 +69,10 @@ namespace FWO.Config.File
             public string? InternalCaCertificatePath { get; set; }
 
             [JsonPropertyName("remote_addresses")]
-            public string[]? RemoteAddresses { get; set; }
+            public string[]? RemoteAddressesSetting { get; set; }
 
             [JsonPropertyName("product_version")]
-            public string? ProductVersion { get; set; }
+            public string? ProductVersionSetting { get; set; }
 
             // Suffixed with Setting for the same reason as the certificate paths above (S3218).
             // The login settings may be edited by hand: they are read as raw values, so that a value of the wrong
@@ -126,7 +126,7 @@ namespace FWO.Config.File
         {
             get
             {
-                return CriticalConfigValueLoaded(Data.ApiServerUri);
+                return CriticalConfigValueLoaded(Data.ApiServerUriSetting);
             }
         }
 
@@ -169,7 +169,7 @@ namespace FWO.Config.File
         {
             get
             {
-                return CriticalConfigValueLoaded(Data.MiddlewareServerNativeUri);
+                return CriticalConfigValueLoaded(Data.MiddlewareServerNativeUriSetting);
             }
         }
 
@@ -177,7 +177,7 @@ namespace FWO.Config.File
         {
             get
             {
-                return CriticalConfigValueLoaded(Data.MiddlewareServerUri);
+                return CriticalConfigValueLoaded(Data.MiddlewareServerUriSetting);
             }
         }
 
@@ -185,7 +185,7 @@ namespace FWO.Config.File
         {
             get
             {
-                return CriticalConfigValueLoaded(Data.ProductVersion);
+                return CriticalConfigValueLoaded(Data.ProductVersionSetting);
             }
         }
 
@@ -217,7 +217,7 @@ namespace FWO.Config.File
         {
             get
             {
-                return CriticalConfigValueLoaded(Data.RemoteAddresses);
+                return CriticalConfigValueLoaded(Data.RemoteAddressesSetting);
             }
         }
 

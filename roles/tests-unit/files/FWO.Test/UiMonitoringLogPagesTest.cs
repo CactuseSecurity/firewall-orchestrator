@@ -6,6 +6,8 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Middleware.Client;
 using FWO.Ui.Pages.Monitoring;
+using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -13,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 
@@ -32,6 +35,46 @@ namespace FWO.Test
             return (T)field.GetValue(component)!;
         }
 
+        private static void SetPrivateField(object component, string fieldName, object? value)
+        {
+            FieldInfo? field = component.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+            if (field == null)
+            {
+                throw new MissingFieldException(component.GetType().FullName, fieldName);
+            }
+            field.SetValue(component, value);
+        }
+
+        private static T GetPrivateProperty<T>(object component, string propertyName)
+        {
+            PropertyInfo? property = component.GetType().GetProperty(propertyName, BindingFlags.NonPublic | BindingFlags.Instance);
+            if (property == null)
+            {
+                throw new MissingMemberException(component.GetType().FullName, propertyName);
+            }
+            return (T)property.GetValue(component)!;
+        }
+
+        private static void SetPrivateProperty(object component, string propertyName, object? value)
+        {
+            PropertyInfo? property = component.GetType().GetProperty(propertyName, BindingFlags.NonPublic | BindingFlags.Instance);
+            if (property == null)
+            {
+                throw new MissingMemberException(component.GetType().FullName, propertyName);
+            }
+            property.SetValue(component, value);
+        }
+
+        private static async Task InvokePrivateAsync(object component, string methodName, params object?[] parameters)
+        {
+            MethodInfo? method = component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance);
+            if (method == null)
+            {
+                throw new MissingMethodException(component.GetType().FullName, methodName);
+            }
+            await (Task)method.Invoke(component, parameters)!;
+        }
+
         private static MonitorTestApiConn RenderApiConn()
         {
             return new MonitorTestApiConn();
@@ -42,6 +85,7 @@ namespace FWO.Test
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<DomEventService>();
             context.Services.AddAuthorizationCore();
             context.Services.AddLocalization();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
@@ -52,7 +96,8 @@ namespace FWO.Test
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<TComponent>());
-            return new TestSetup<TComponent>(context, component.FindComponent<TComponent>().Instance);
+            IRenderedComponent<TComponent> renderedComponent = component.FindComponent<TComponent>();
+            return new TestSetup<TComponent>(context, renderedComponent.Instance, renderedComponent);
         }
 
         [Test]
@@ -89,7 +134,167 @@ namespace FWO.Test
                 Assert.That(apiConn.NotificationLogOffset, Is.Zero);
                 Assert.That(GetPrivateField<List<NotificationLogEntry>>(setup.Component, "notificationLogEntries"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+                Assert.That(setup.Rendered.Find("label[for='dropdown-input-notification-log-type']"), Is.Not.Null);
+                Assert.That(setup.Rendered.Find("#dropdown-input-notification-log-type"), Is.Not.Null);
+                Assert.That(setup.Rendered.Find("label[for='dropdown-input-notification-log-status']"), Is.Not.Null);
+                Assert.That(setup.Rendered.Find("#dropdown-input-notification-log-status"), Is.Not.Null);
             });
+            Dropdown<string> typeDropdown = setup.Rendered.FindComponents<Dropdown<string>>()
+                .Single(dropdown => dropdown.Instance.Id == "notification-log-type").Instance;
+            Dropdown<string> statusDropdown = setup.Rendered.FindComponents<Dropdown<string>>()
+                .Single(dropdown => dropdown.Instance.Id == "notification-log-status").Instance;
+            Assert.Multiple(() =>
+            {
+                Assert.That(typeDropdown.Elements, Does.Contain("InterfaceRequest"));
+                Assert.That(typeDropdown.Elements, Does.Not.Contain("None"));
+            });
+            setup.Rendered.Find("#dropdown-input-notification-log-type").Focus();
+            Assert.That(setup.Rendered.FindAll("button.dropdown-item").Select(item => item.TextContent.Trim()),
+                Does.Contain("Interface notification"));
+            setup.Rendered.Find("#dropdown-input-notification-log-status").Focus();
+            Assert.That(setup.Rendered.FindAll("button.dropdown-item").Select(item => item.TextContent.Trim()),
+                Does.Contain("Failed notification"));
+            foreach (IRenderedComponent<Dropdown<string>> dropdown in setup.Rendered.FindComponents<Dropdown<string>>())
+            {
+                dropdown.Find("input").Focus();
+            }
+            Assert.That(setup.Rendered.FindAll("button.dropdown-item"), Is.Not.Empty);
+        }
+
+        [Test]
+        public void MonitorEmailLog_AppliesNotificationLogFilters()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+
+            SetPrivateField(setup.Component, "notificationIdFilter", 42);
+            SetPrivateField(setup.Component, "notificationTypeFilter", "InterfaceRequest");
+            SetPrivateField(setup.Component, "statusFilter", "Failed");
+            SetPrivateField(setup.Component, "errorFilter", "timeout");
+            MethodInfo buildWhereFilter = setup.Component.GetType().GetMethod("BuildWhereFilter", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Dictionary<string, object> where = (Dictionary<string, object>)buildWhereFilter.Invoke(setup.Component, null)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetFilterValue(where, "notification_id"), Is.EqualTo(42));
+                Assert.That(GetFilterValue(where, "notification_type"), Is.EqualTo("InterfaceRequest"));
+                Assert.That(GetFilterValue(where, "status"), Is.EqualTo("Failed"));
+                Assert.That(GetFilterValue(where, "error"), Is.EqualTo("%timeout%"));
+            });
+        }
+
+        [Test]
+        public void MonitorEmailLog_EscapesErrorLikeWildcards()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+
+            SetPrivateField(setup.Component, "errorFilter", "folder_100%\\done");
+            MethodInfo buildWhereFilter = setup.Component.GetType().GetMethod("BuildWhereFilter", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Dictionary<string, object> where = (Dictionary<string, object>)buildWhereFilter.Invoke(setup.Component, null)!;
+
+            Assert.That(GetFilterValue(where, "error"), Is.EqualTo("%folder\\_100\\%\\\\done%"));
+        }
+
+        [Test]
+        public async Task MonitorEmailLog_PaginatesAndUpdatesPageSize()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            AddNotificationLogEntries(apiConn, 21);
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+
+            await InvokePrivateAsync(setup.Component, "NextPage");
+            Assert.That(GetPrivateProperty<int>(setup.Component, "CurrentPage"), Is.EqualTo(1));
+            Assert.That(apiConn.NotificationLogOffset, Is.EqualTo(20));
+
+            await InvokePrivateAsync(setup.Component, "PreviousPage");
+            Assert.That(GetPrivateProperty<int>(setup.Component, "CurrentPage"), Is.Zero);
+            Assert.That(apiConn.NotificationLogOffset, Is.Zero);
+
+            await InvokePrivateAsync(setup.Component, "UpdatePageSize", 10);
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(10));
+            Assert.That(GetPrivateField<List<NotificationLogEntry>>(setup.Component, "notificationLogEntries"), Has.Count.EqualTo(10));
+            int queryCountAfterPageSizeUpdate = apiConn.NotificationLogQueryCount;
+
+            await InvokePrivateAsync(setup.Component, "UpdatePageSize", 10);
+            Assert.That(apiConn.NotificationLogQueryCount, Is.EqualTo(queryCountAfterPageSizeUpdate));
+
+            await InvokePrivateAsync(setup.Component, "UpdatePageSize", 0);
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(20));
+        }
+
+        [Test]
+        public async Task MonitorEmailLog_ApplyAndClearFiltersResetPage()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+
+            SetPrivateField(setup.Component, "notificationIdFilter", 42);
+            SetPrivateField(setup.Component, "notificationTypeFilter", "InterfaceRequest");
+            SetPrivateField(setup.Component, "statusFilter", "Failed");
+            SetPrivateField(setup.Component, "errorFilter", "timeout");
+            SetPrivateProperty(setup.Component, "CurrentPage", 2);
+
+            await InvokePrivateAsync(setup.Component, "ApplyFilters");
+            Assert.That(GetPrivateProperty<int>(setup.Component, "CurrentPage"), Is.Zero);
+            Assert.That(apiConn.NotificationLogQueryCount, Is.EqualTo(2));
+
+            await InvokePrivateAsync(setup.Component, "ClearFilters");
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<int?>(setup.Component, "notificationIdFilter"), Is.Null);
+                Assert.That(GetPrivateField<string?>(setup.Component, "notificationTypeFilter"), Is.Null);
+                Assert.That(GetPrivateField<string?>(setup.Component, "statusFilter"), Is.Null);
+                Assert.That(GetPrivateField<string>(setup.Component, "errorFilter"), Is.Empty);
+                Assert.That(GetPrivateProperty<int>(setup.Component, "CurrentPage"), Is.Zero);
+                Assert.That(apiConn.NotificationLogQueryCount, Is.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task MonitorEmailLog_DoesNothingAtPaginationBoundaries()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+            int initialQueryCount = apiConn.NotificationLogQueryCount;
+
+            await InvokePrivateAsync(setup.Component, "PreviousPage");
+            await InvokePrivateAsync(setup.Component, "NextPage");
+
+            Assert.That(apiConn.NotificationLogQueryCount, Is.EqualTo(initialQueryCount));
+        }
+
+        [Test]
+        public void MonitorEmailLog_HandlesNotificationLogQueryFailure()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.ThrowNotificationLogQuery = true;
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(apiConn.NotificationLogQueryCount, Is.EqualTo(1));
+            });
+        }
+
+        private static object GetFilterValue(Dictionary<string, object> where, string fieldName)
+        {
+            Dictionary<string, object> filter = (Dictionary<string, object>)where[fieldName];
+            return filter.Values.Single();
+        }
+
+        private static void AddNotificationLogEntries(MonitorTestApiConn apiConn, int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                apiConn.NotificationLogEntries.Add(CreateNotificationLogEntry("InterfaceRequest", $"to{index}@example.test"));
+            }
         }
 
         [Test]
@@ -229,12 +434,12 @@ namespace FWO.Test
 
     internal sealed class MonitorTestApiConn : SimulatedApiConnection
     {
-        public List<LogEntry> LogEntries { get; } = new();
-        public List<NotificationLogEntry> NotificationLogEntries { get; } = new();
-        public List<Alert> Alerts { get; } = new();
-        public List<UiUser> UiUsers { get; } = new();
-        public List<Management> Managements { get; } = new();
-        public List<string> LastQueries { get; } = new();
+        public List<LogEntry> LogEntries { get; } = [];
+        public List<NotificationLogEntry> NotificationLogEntries { get; } = [];
+        public List<Alert> Alerts { get; } = [];
+        public List<UiUser> UiUsers { get; } = [];
+        public List<Management> Managements { get; } = [];
+        public List<string> LastQueries { get; } = [];
 
         public int LogQueryCount { get; private set; }
         public int NotificationLogQueryCount { get; private set; }
@@ -245,6 +450,7 @@ namespace FWO.Test
         public int ManagementQueryCount { get; private set; }
         public string? LastQuery { get; private set; }
         public string? LastSource { get; private set; }
+        public bool ThrowNotificationLogQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -266,6 +472,10 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(List<NotificationLogEntry>) && query == MonitorQueries.getNotificationLogEntrys)
             {
                 NotificationLogQueryCount++;
+                if (ThrowNotificationLogQuery)
+                {
+                    throw new InvalidOperationException("notification log query failed");
+                }
                 NotificationLogLimit = GetVariable<int>(variables, "limit");
                 NotificationLogOffset = GetVariable<int>(variables, "offset");
                 return Task.FromResult((QueryResponseType)(object)NotificationLogEntries);
@@ -311,12 +521,12 @@ namespace FWO.Test
         }
     }
 
-    internal sealed record TestSetup<TComponent>(BunitContext Context, TComponent Component) : IDisposable
+    internal sealed record TestSetup<TComponent>(BunitContext Context, TComponent Component, IRenderedComponent<TComponent> Rendered) : IDisposable
         where TComponent : class, IComponent
     {
         public void Dispose()
         {
-            Context.Dispose();
+            Context.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 }

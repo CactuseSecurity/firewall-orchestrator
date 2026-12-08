@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
 using System.Text.Json;
@@ -24,7 +25,7 @@ namespace FWO.Services.Workflow
                     await AddApproval();
                 }
                 ActApproval = ActReqTask.Approvals.FirstOrDefault(x => x.StateId < ActStateMatrix.LowestEndState)
-                    ?? ActReqTask.Approvals.Last() ?? new();  // todo: select own approvals
+                    ?? ActReqTask.Approvals.LastOrDefault() ?? new();  // todo: select own approvals
             }
         }
 
@@ -85,13 +86,14 @@ namespace FWO.Services.Workflow
 
         public async Task ApproveTask(WfStatefulObject approval)
         {
+            using IDisposable stateChangeCommentScope = BeginStateChangeComment(approval.OptComment());
             try
             {
                 ActApproval.StateId = approval.StateId;
                 if (ActApproval.StateId >= ActStateMatrix.LowestEndState)
                 {
                     ActApproval.ApprovalDate = DateTime.Now;
-                    ActApproval.ApproverDn = userConfig.User.Dn;
+                    ActApproval.ApproverDn = CurrentUserDn();
                 }
                 if (approval.OptComment() != null && approval.OptComment() != "")
                 {
@@ -177,7 +179,13 @@ namespace FWO.Services.Workflow
                 {
                     approvalStates.Add(approval.StateId);
                 }
-                ActReqTask.StateId = ActStateMatrix.getDerivedStateFromSubStates(approvalStates);
+                int derivedState = ActStateMatrix.getDerivedStateFromSubStates(approvalStates);
+                // An approval action must not downgrade a request task that
+                // has already entered a later workflow phase.
+                if (derivedState > ActReqTask.StateId)
+                {
+                    ActReqTask.StateId = derivedState;
+                }
             }
             await UpdateActReqTaskState(triggerActions);
 
@@ -196,6 +204,62 @@ namespace FWO.Services.Workflow
                     await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket);
                 }
             }
+        }
+
+        /// <summary>
+        /// Moves pending approvals of the given request tasks to the approval outcome that matches the current request task state.
+        /// Approvals that are already completed, or not behind their request task, are left untouched.
+        /// </summary>
+        private async Task SyncPendingApprovalsToReqTaskStates(List<WfReqTask> reqTasks)
+        {
+            foreach (WfReqTask reqTask in reqTasks)
+            {
+                StateMatrix reqTaskMatrix = stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? configuredMatrix)
+                    ? configuredMatrix
+                    : ActStateMatrix;
+                await UpdateReqTaskAndApprovalStatesFromTicket(reqTask, reqTaskMatrix, reqTask.StateId);
+            }
+        }
+
+        private async Task AddImplicitApprovalComment(WfApproval approval)
+        {
+            string commentText = userConfig.ReqImplicitApprovalComment;
+            if (string.IsNullOrWhiteSpace(commentText))
+            {
+                return;
+            }
+            await AddApprovalComment(approval, commentText, SystemCommentUser());
+        }
+
+        private static UiUser SystemCommentUser()
+        {
+            return new UiUser
+            {
+                DbId = 0,
+                Name = GlobalConst.kSystemUser,
+                Dn = GlobalConst.kSystemUser
+            };
+        }
+
+        private async Task AddApprovalComment(WfApproval approval, string commentText, UiUser? creator = null)
+        {
+            WfComment comment = new()
+            {
+                Scope = WfObjectScopes.Approval.ToString(),
+                CreationDate = DateTime.Now,
+                Creator = creator ?? userConfig.User,
+                CommentText = commentText
+            };
+
+            if (dbAcc != null && approval.Id > 0)
+            {
+                long commentId = await dbAcc.AddCommentToDb(comment);
+                if (commentId != 0)
+                {
+                    await dbAcc.AssignCommentToApprovalInDb(approval.Id, commentId);
+                }
+            }
+            approval.Comments.Add(new WfCommentDataHelper(comment) { });
         }
     }
 }

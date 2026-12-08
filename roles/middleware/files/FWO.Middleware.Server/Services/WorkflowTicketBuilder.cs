@@ -29,14 +29,18 @@ internal sealed class WorkflowTicketBuilder
     /// <summary>
     /// Builds the ticket object that is persisted through the existing whole-ticket insert path.
     /// </summary>
-    public WfTicket Build(CreateTicketRequest request, int ticketStateId, int requesterId, Dictionary<int, FwoOwner> ownersById,
-        Dictionary<string, int> ruleActionIds, Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences)
+    public WfTicket Build(CreateTicketRequest request, int ticketStateId, int requesterId, RuleTaskLookups lookups,
+        Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences)
     {
         TicketBuildContext context = new();
-        Dictionary<long, WorkflowTicketEntity> entities = BuildEntityIndex(request, protocolIds, context);
+        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes =
+            TimeObjectNamingHelper.ParseSuffixes(globalConfig.ReqTimeObjectOriginSuffixes);
+        Dictionary<long, WorkflowTicketEntity> entities =
+            BuildEntityIndex(request, protocolIds, context, timeObjectOriginSuffixes);
         List<WfReqTask> tasks = [];
+        tasks.AddRange(BuildObjectTasks(request, entities, ticketStateId, context));
         tasks.AddRange(BuildGroupTasks(request, entities, ticketStateId, flowReferences, context));
-        tasks.AddRange(BuildRuleTasks(request, entities, ticketStateId, ownersById, ruleActionIds, flowReferences, context));
+        tasks.AddRange(BuildRuleTasks(request, entities, ticketStateId, lookups, flowReferences, context));
         if (context.ValidationErrors.Count > 0)
         {
             throw new CreateTicketValidationException(context.ValidationErrors);
@@ -47,38 +51,124 @@ internal sealed class WorkflowTicketBuilder
         return new WfTicket
         {
             Title = request.Title,
+            Reason = request.Notes,
             PreWorkflowTicketReference = request.PreWorkflowTicketReference,
             StateId = ticketStateId,
-            Requester = BuildRequester(request, requesterId),
-            Reason = BuildRequestReason(request),
+            Requester = BuildRequester(requesterId),
+            AdditionalInfo = BuildTicketAdditionalInfo(request),
             Locked = true,
             Tasks = tasks
         };
     }
 
+    private static List<WfReqTask> BuildObjectTasks(CreateTicketRequest request,
+        Dictionary<long, WorkflowTicketEntity> entities, int ticketStateId, TicketBuildContext context)
+    {
+        List<WfReqTask> tasks = [];
+        foreach (CreateTicketRequest.CreateAddressObjectRequest addressObject in request.AddressObjects)
+        {
+            AddObjectTask(tasks, entities, addressObject.Id, ticketStateId, context);
+        }
+        foreach (CreateTicketRequest.CreateServiceObjectRequest serviceObject in request.ServiceObjects)
+        {
+            AddObjectTask(tasks, entities, serviceObject.Id, ticketStateId, context);
+        }
+        foreach (CreateTicketRequest.CreateTimeObjectRequest timeObject in request.TimeObjects)
+        {
+            AddObjectTask(tasks, entities, timeObject.Id, ticketStateId, context);
+        }
+        return tasks;
+    }
+
+    private static void AddObjectTask(List<WfReqTask> tasks, Dictionary<long, WorkflowTicketEntity> entities,
+        long entityId, int ticketStateId, TicketBuildContext context)
+    {
+        if (!entities.TryGetValue(entityId, out WorkflowTicketEntity? entity))
+        {
+            return;
+        }
+
+        tasks.Add(new WfReqTask
+        {
+            WorkflowEntityId = entity.Id,
+            Title = entity.DisplayName,
+            TaskNumber = context.TaskNumber++,
+            TaskType = WfTaskType.object_create.ToString(),
+            RequestAction = RequestAction.create.ToString(),
+            StateId = ticketStateId,
+            AdditionalInfo = null,
+            Elements = [BuildObjectElement(entity)],
+            Approvals = [BuildApproval(ticketStateId)],
+            Locked = true
+        });
+    }
+
+    private static WfReqElement BuildObjectElement(WorkflowTicketEntity entity)
+    {
+        return entity.Kind switch
+        {
+            WorkflowTicketEntityKind.AddressObject => new WfReqElement
+            {
+                ObjectTaskEntityId = entity.Id,
+                Field = ElemFieldType.source.ToString(),
+                RequestAction = entity.LeafRequestAction,
+                Name = entity.DisplayName,
+                IpString = entity.IpStart,
+                IpEnd = entity.IpEnd
+            },
+            WorkflowTicketEntityKind.ServiceObject => new WfReqElement
+            {
+                ObjectTaskEntityId = entity.Id,
+                Field = ElemFieldType.service.ToString(),
+                RequestAction = entity.LeafRequestAction,
+                Name = entity.DisplayName,
+                Port = entity.PortStart,
+                PortEnd = entity.PortEnd,
+                ProtoId = entity.ProtocolId
+            },
+            WorkflowTicketEntityKind.TimeObject => new WfReqElement
+            {
+                ObjectTaskEntityId = entity.Id,
+                Field = ElemFieldType.time.ToString(),
+                RequestAction = RequestAction.create.ToString(),
+                Name = entity.DisplayName,
+                StartTime = entity.TimeStart,
+                EndTime = entity.TimeEnd,
+                TimeObjId = null,
+                TimeObjectEntityId = entity.Id < 0 ? entity.Id : null,
+                FlowTimeObjectId = entity.Id > 0 ? entity.Id : null
+            },
+            _ => throw new ArgumentException($"Entity kind {entity.Kind} cannot be emitted as an object task.")
+        };
+    }
+
     /// <summary>
-    /// Resolves the requestor into a user object used by the database insert.
+    /// Resolves the authenticated caller into the user object used by the database insert.
     /// </summary>
-    private static UiUser BuildRequester(CreateTicketRequest request, int requesterId)
+    private static UiUser BuildRequester(int requesterId)
     {
         return new UiUser
         {
-            Name = request.RequestorName,
-            Dn = request.RequestorId,
             DbId = requesterId
         };
     }
 
-    private static string BuildRequestReason(CreateTicketRequest request)
+    private static string BuildTicketAdditionalInfo(CreateTicketRequest request)
     {
-        return $"{request.RuleContactName} ({request.RuleContactId})";
+        Dictionary<string, string> additionalInfo = [];
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactName, request.RuleContactName);
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactId, request.RuleContactId);
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorName, request.RequestorName);
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorId, request.RequestorId);
+        return JsonSerializer.Serialize(additionalInfo);
     }
 
     /// <summary>
     /// Builds all group/entity lookup entries and checks for duplicate ids.
     /// </summary>
     private static Dictionary<long, WorkflowTicketEntity> BuildEntityIndex(CreateTicketRequest request,
-        Dictionary<string, int> protocolIds, TicketBuildContext context)
+        Dictionary<string, int> protocolIds, TicketBuildContext context,
+        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
     {
         Dictionary<long, WorkflowTicketEntity> entities = [];
 
@@ -140,13 +230,31 @@ internal sealed class WorkflowTicketBuilder
             }
         }
 
+        AddTimeObjectEntities(request, entities, context, timeObjectOriginSuffixes);
+
+        return entities;
+    }
+
+    private static void AddTimeObjectEntities(CreateTicketRequest request,
+        Dictionary<long, WorkflowTicketEntity> entities, TicketBuildContext context,
+        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
+    {
         for (int index = 0; index < request.TimeObjects.Count; index++)
         {
             try
             {
                 CreateTicketRequest.CreateTimeObjectRequest timeObject = request.TimeObjects[index];
                 long entityId = ParseLocalEntityId(timeObject.Id, "time object");
-                AddEntity(entities, entityId, WorkflowTicketEntity.FromTimeObject(entityId, timeObject));
+                WorkflowTicketEntity entity = WorkflowTicketEntity.FromTimeObject(entityId, timeObject);
+                if (entityId < 0)
+                {
+                    entity = entity with
+                    {
+                        DisplayName = TimeObjectNamingHelper.BuildDisplayName(
+                            entity.DisplayName, TimeObjectOrigin.Requester, timeObjectOriginSuffixes)
+                    };
+                }
+                AddEntity(entities, entityId, entity);
             }
             catch (ArgumentException exception)
             {
@@ -154,16 +262,12 @@ internal sealed class WorkflowTicketBuilder
                 AddValidationError(context.ValidationErrors, $"timeObjects[{index}]", exception);
             }
         }
-
-        return entities;
     }
 
     private static List<WfReqTask> BuildRuleTasks(CreateTicketRequest request, Dictionary<long, WorkflowTicketEntity> entities,
-        int ticketStateId, Dictionary<int, FwoOwner> ownersById, Dictionary<string, int> ruleActionIds,
-        FlowReferenceCatalog flowReferences, TicketBuildContext context)
+        int ticketStateId, RuleTaskLookups lookups, FlowReferenceCatalog flowReferences, TicketBuildContext context)
     {
         List<WfReqTask> tasks = [];
-        RuleTaskLookups lookups = new(ownersById, ruleActionIds);
         for (int index = 0; index < request.Rules.Count; index++)
         {
             WorkflowTicketRuleTaskContext taskContext = new(entities, ticketStateId, lookups, flowReferences,
@@ -186,7 +290,7 @@ internal sealed class WorkflowTicketBuilder
         {
             try
             {
-                tasks.Add(BuildNetworkGroupTask(request, request.AddressGroups[index], taskContext, context.TaskNumber++,
+                tasks.Add(BuildNetworkGroupTask(request.AddressGroups[index], taskContext, context.TaskNumber++,
                     $"addressGroups[{index}]"));
             }
             catch (ArgumentException exception)
@@ -199,7 +303,7 @@ internal sealed class WorkflowTicketBuilder
         {
             try
             {
-                tasks.Add(BuildServiceGroupTask(request, request.ServiceGroups[index], taskContext, context.TaskNumber++,
+                tasks.Add(BuildServiceGroupTask(request.ServiceGroups[index], taskContext, context.TaskNumber++,
                     $"serviceGroups[{index}]"));
             }
             catch (ArgumentException exception)
@@ -210,7 +314,7 @@ internal sealed class WorkflowTicketBuilder
         return tasks;
     }
 
-    private static WfReqTask BuildNetworkGroupTask(CreateTicketRequest request, CreateTicketRequest.CreateAddressGroupRequest group,
+    private static WfReqTask BuildNetworkGroupTask(CreateTicketRequest.CreateAddressGroupRequest group,
         WorkflowTicketTaskContext taskContext, int taskNumber, string groupPath)
     {
         WorkflowTicketEntity groupEntity = GetEntity(taskContext.Entities, group.Id);
@@ -220,12 +324,13 @@ internal sealed class WorkflowTicketBuilder
         }
         return new WfReqTask
         {
+            WorkflowEntityId = group.Id,
             Title = groupEntity.DisplayName,
             TaskNumber = taskNumber,
             TaskType = WfTaskType.group_create.ToString(),
             RequestAction = RequestAction.create.ToString(),
             StateId = taskContext.TicketStateId,
-            AdditionalInfo = BuildGroupAdditionalInfo(request, groupEntity.DisplayName, group.Id),
+            AdditionalInfo = BuildGroupAdditionalInfo(groupEntity.DisplayName, group.Id),
             Elements = WorkflowTicketElementValidation.BuildGroupMemberElements(group.MemberIds,
                 CreateElementContext(taskContext, $"{groupPath}.memberIds",
                     memberId => BuildGroupMemberElement(memberId, taskContext.Entities, ElemFieldType.source, taskContext.FlowReferences))),
@@ -234,7 +339,7 @@ internal sealed class WorkflowTicketBuilder
         };
     }
 
-    private static WfReqTask BuildServiceGroupTask(CreateTicketRequest request, CreateTicketRequest.CreateServiceGroupRequest group,
+    private static WfReqTask BuildServiceGroupTask(CreateTicketRequest.CreateServiceGroupRequest group,
         WorkflowTicketTaskContext taskContext, int taskNumber, string groupPath)
     {
         WorkflowTicketEntity groupEntity = GetEntity(taskContext.Entities, group.Id);
@@ -244,12 +349,13 @@ internal sealed class WorkflowTicketBuilder
         }
         return new WfReqTask
         {
+            WorkflowEntityId = group.Id,
             Title = groupEntity.DisplayName,
             TaskNumber = taskNumber,
             TaskType = WfTaskType.group_create.ToString(),
             RequestAction = RequestAction.create.ToString(),
             StateId = taskContext.TicketStateId,
-            AdditionalInfo = BuildGroupAdditionalInfo(request, groupEntity.DisplayName, group.Id),
+            AdditionalInfo = BuildGroupAdditionalInfo(groupEntity.DisplayName, group.Id),
             Elements = WorkflowTicketElementValidation.BuildGroupMemberElements(group.MemberIds,
                 CreateElementContext(taskContext, $"{groupPath}.memberIds",
                     memberId => BuildGroupMemberElement(memberId, taskContext.Entities, ElemFieldType.service, taskContext.FlowReferences))),
@@ -292,6 +398,16 @@ internal sealed class WorkflowTicketBuilder
             AddValidationError(taskContext.Validation.ValidationErrors, $"{rulePath}.action", exception);
         }
 
+        int trackingId = 0;
+        try
+        {
+            trackingId = ResolveTrackingId(rule.Logging, taskContext.Lookups.TrackingIds);
+        }
+        catch (ArgumentException exception)
+        {
+            AddValidationError(taskContext.Validation.ValidationErrors, $"{rulePath}.logging", exception);
+        }
+
         FwoOwner? taskOwner = null;
         try
         {
@@ -317,6 +433,22 @@ internal sealed class WorkflowTicketBuilder
             return null;
         }
 
+        if (timeEntity != null)
+        {
+            elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                RequestAction = RequestAction.create.ToString(),
+                Name = timeEntity.DisplayName,
+                StartTime = timeEntity.TimeStart,
+                EndTime = timeEntity.TimeEnd,
+                ObjectTaskEntityId = timeEntity.Id,
+                TimeObjId = null,
+                TimeObjectEntityId = timeEntity.Id < 0 ? timeEntity.Id : null,
+                FlowTimeObjectId = timeEntity.Id > 0 ? timeEntity.Id : null
+            });
+        }
+
         return new WfReqTask
         {
             Title = string.IsNullOrWhiteSpace(rule.Name) ? request.Title : rule.Name,
@@ -325,16 +457,32 @@ internal sealed class WorkflowTicketBuilder
             RequestAction = requestAction,
             StateId = taskContext.TicketStateId,
             RuleAction = ruleActionId,
-            Tracking = 1,
-            Reason = rule.ViolationJustification,
+            Tracking = trackingId,
+            Reason = BuildTaskReason(rule),
+            FreeText = rule.Description,
             TargetBeginDate = timeEntity?.TimeStart,
             TargetEndDate = timeEntity?.TimeEnd,
-            AdditionalInfo = BuildAdditionalInfo(request.RuleContactName, request.RuleContactId, request.RequestorName, request.RequestorId, timeEntity),
+            AdditionalInfo = null,
             Elements = elements,
             Approvals = [BuildApproval(taskContext.TicketStateId)],
             Owners = taskOwner == null ? [] : [new() { Owner = taskOwner }],
             Locked = true
         };
+    }
+
+    private static string BuildTaskReason(CreateTicketRequest.CreateTicketRuleRequest rule)
+    {
+        if (string.IsNullOrWhiteSpace(rule.ViolationJustification))
+        {
+            return rule.Reason ?? string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(rule.Reason))
+        {
+            return rule.ViolationJustification;
+        }
+
+        return rule.ViolationJustification + "\n" + rule.Reason;
     }
 
     private static FwoOwner? ResolveRuleOwner(int ownerId, Dictionary<int, FwoOwner> ownersById)
@@ -366,6 +514,22 @@ internal sealed class WorkflowTicketBuilder
         }
 
         throw new ArgumentException($"Unknown rule action '{action}'.");
+    }
+
+    private static int ResolveTrackingId(string logging, Dictionary<string, int> trackingIds)
+    {
+        if (string.IsNullOrWhiteSpace(logging))
+        {
+            throw new ArgumentException("'logging' must not be empty.");
+        }
+
+        logging = logging.Trim();
+        if (trackingIds.TryGetValue(logging, out int trackingId))
+        {
+            return trackingId;
+        }
+
+        throw new ArgumentException($"Unknown rule logging '{logging}'.");
     }
 
     private static WorkflowTicketEntity? ResolveTimeObject(long timeObjectId, Dictionary<long, WorkflowTicketEntity> entities,
@@ -443,6 +607,7 @@ internal sealed class WorkflowTicketBuilder
             {
                 WorkflowTicketEntityKind.ServiceObject => new WfReqElement
                 {
+                    ObjectTaskEntityId = entity.Id,
                     Field = field.ToString(),
                     RequestAction = entity.LeafRequestAction,
                     Name = entity.DisplayName,
@@ -452,6 +617,7 @@ internal sealed class WorkflowTicketBuilder
                 },
                 WorkflowTicketEntityKind.ServiceGroup => new WfReqElement
                 {
+                    ObjectTaskEntityId = entity.Id,
                     Field = field.ToString(),
                     RequestAction = RequestAction.create.ToString(),
                     Name = entity.DisplayName,
@@ -467,6 +633,7 @@ internal sealed class WorkflowTicketBuilder
             {
                 WorkflowTicketEntityKind.AddressObject => new WfReqElement
                 {
+                    ObjectTaskEntityId = entity.Id,
                     Field = field.ToString(),
                     RequestAction = entity.LeafRequestAction,
                     Name = entity.DisplayName,
@@ -475,6 +642,7 @@ internal sealed class WorkflowTicketBuilder
                 },
                 WorkflowTicketEntityKind.AddressGroup => new WfReqElement
                 {
+                    ObjectTaskEntityId = entity.Id,
                     Field = field.ToString(),
                     RequestAction = RequestAction.create.ToString(),
                     Name = entity.DisplayName,
@@ -508,6 +676,7 @@ internal sealed class WorkflowTicketBuilder
         {
             WorkflowTicketEntityKind.AddressObject => new WfReqElement
             {
+                ObjectTaskEntityId = entity.Id,
                 Field = field.ToString(),
                 RequestAction = entity.LeafRequestAction,
                 Name = entity.DisplayName,
@@ -516,6 +685,7 @@ internal sealed class WorkflowTicketBuilder
             },
             WorkflowTicketEntityKind.ServiceObject => new WfReqElement
             {
+                ObjectTaskEntityId = entity.Id,
                 Field = field.ToString(),
                 RequestAction = entity.LeafRequestAction,
                 Name = entity.DisplayName,
@@ -527,35 +697,22 @@ internal sealed class WorkflowTicketBuilder
         };
     }
 
-    private static string BuildGroupAdditionalInfo(CreateTicketRequest request, string groupName, long groupId)
+    private static string BuildGroupAdditionalInfo(string groupName, long groupId)
     {
-        Dictionary<string, string> additionalInfo = BuildRequestContactInfo(request.RuleContactName, request.RuleContactId, request.RequestorName, request.RequestorId);
-        additionalInfo[AdditionalInfoKeys.GrpName] = groupName;
-        additionalInfo[AdditionalInfoKeys.GroupId] = groupId.ToString(CultureInfo.InvariantCulture);
+        Dictionary<string, string> additionalInfo = new()
+        {
+            [AdditionalInfoKeys.GrpName] = groupName,
+            [AdditionalInfoKeys.GroupId] = groupId.ToString(CultureInfo.InvariantCulture)
+        };
         return JsonSerializer.Serialize(additionalInfo);
     }
 
-    private static Dictionary<string, string> BuildRequestContactInfo(string? requestContactName, string? requestContactId, string? requestorName, string? requestorId)
+    private static void AddAdditionalInfoValue(Dictionary<string, string> additionalInfo, string key, string? value)
     {
-        Dictionary<string, string> additionalInfo = new();
-        if (!string.IsNullOrWhiteSpace(requestContactName))
+        if (!string.IsNullOrWhiteSpace(value))
         {
-            additionalInfo[AdditionalInfoKeys.RequestContactName] = requestContactName;
+            additionalInfo[key] = value;
         }
-        if (!string.IsNullOrWhiteSpace(requestContactId))
-        {
-            additionalInfo[AdditionalInfoKeys.RequestContactId] = requestContactId;
-        }
-        if (!string.IsNullOrWhiteSpace(requestorName))
-        {
-            additionalInfo[AdditionalInfoKeys.RequestorName] = requestorName;
-        }
-        if (!string.IsNullOrWhiteSpace(requestorId))
-        {
-            additionalInfo[AdditionalInfoKeys.RequestorId] = requestorId;
-        }
-
-        return additionalInfo;
     }
 
     private static void AddEntity(Dictionary<long, WorkflowTicketEntity> entities, long id, WorkflowTicketEntity entity)
@@ -593,17 +750,6 @@ internal sealed class WorkflowTicketBuilder
             StateId = stateId,
             InitialApproval = true
         };
-    }
-
-    private static string BuildAdditionalInfo(string requestContactName, string requestContactId, string requestorName, string requestorId,
-        WorkflowTicketEntity? timeEntity)
-    {
-        Dictionary<string, string> additionalInfo = BuildRequestContactInfo(requestContactName, requestContactId, requestorName, requestorId);
-        if (timeEntity != null)
-        {
-            additionalInfo[AdditionalInfoKeys.TimeObjectId] = timeEntity.Id.ToString(CultureInfo.InvariantCulture);
-        }
-        return JsonSerializer.Serialize(additionalInfo);
     }
 
     private static long ParseLocalEntityId(long id, string entityType)

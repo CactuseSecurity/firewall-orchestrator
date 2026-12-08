@@ -2,7 +2,7 @@
 @typeparam ElementType
 @inject KeyboardInputService keyboardInputService
 
-<div class="bg-secondary col-sm-12 border @CssClass" style="max-height: calc( @(MaxHeight) * 1vh);"
+<div class="bg-secondary col-sm-12 @(Bordered ? "border" : "") @CssClass" style="max-height: calc( @(MaxHeight) * 1vh);"
      tabindex="0">
     @for (int i = 0; i < AllElements.Count; i++)
     {
@@ -42,11 +42,15 @@
     [Parameter]
     public string CssClass { get; set; } = "overflow-x-clip overflow-y-auto";
 
+    /// <summary>Whether the list is framed by a border; turn it off where the surrounding container already frames it.</summary>
+    [Parameter]
+    public bool Bordered { get; set; } = true;
+
     [Parameter]
     public EventCallback OnDragEndCallback { get; set; }
 
     private int? lastSelected;
-    private List<int> lastSelectedRange = new();
+    private readonly List<int> lastSelectedRange = new();
 
     private void ToggleSelect(int index)
     {
@@ -57,7 +61,7 @@
         if (!Multiselect || (!shiftPressed && !ctrlPressed))
         {
             // if only one is selected deselect on click
-            if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count() == 1)
+            if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1)
             {
                 Deselect(index);
             }
@@ -75,7 +79,7 @@
             }
             else
             {
-                if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count() == 1)
+                if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1)
                 {
                     Deselect(index);
                 }
@@ -151,12 +155,6 @@
         lastSelected = null;
     }
 
-    private void DeselectRange()
-    {
-        SelectedElements.Clear();
-        lastSelected = null;
-    }
-
     /// <summary>
     /// Invokes OnDragEnd EventCallback (only if it has a delegate)
     /// </summary>
@@ -169,7 +167,10 @@
             {
                 await OnDragEndCallback.InvokeAsync();
             }
-            catch (Exception){ }
+            catch (Exception exception)
+            {
+                Log.WriteError("Drag and drop", "Drag end callback failed.", exception);
+            }
         }
     }
 

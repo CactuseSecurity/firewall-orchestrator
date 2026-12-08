@@ -62,7 +62,6 @@ Create table "management" -- contains an entry for each firewall management syst
 	"config_path" Varchar,
 	"domain_uid" Varchar,
 	"hide_in_gui" Boolean NOT NULL Default false,
-	"importer_hostname" Varchar,
 	"debug_level" Integer,
 	"multi_device_manager_id" integer,		-- if this manager belongs to another multi_device_manager, then this id points to it
 	"is_super_manager" BOOLEAN DEFAULT FALSE,
@@ -82,8 +81,7 @@ create table credential
     username varchar NOT NULL,
     secret text NOT NULL,
 	public_key Text,
-	cloud_client_id VARCHAR,
-	cloud_client_secret VARCHAR
+	additional_credential_id integer
 );
 
 
@@ -106,6 +104,7 @@ Create table "uiuser"
 	"uiuser_last_password_change" Timestamp with time zone,
 	"uiuser_pwd_history" Text,
 	"ldap_connection_id" BIGINT,
+	"directory_object_id" Varchar,
  primary key ("uiuser_id")
 );
 
@@ -210,6 +209,14 @@ Create table "import_control"
 	"security_relevant_changes_counter" INTEGER NOT NULL Default 0,
 	"flow_sync_done" Boolean NOT NULL Default FALSE,
  primary key ("control_id")
+);
+
+-- pending rule hit import runs: written by the middleware scheduler, removed by the importer handling the run
+Create table "rule_hit_import_request"
+(
+	"mgm_id" Integer NOT NULL,
+	"requested_at" Timestamp with time zone NOT NULL Default now(),
+ primary key ("mgm_id")
 );
 
 -- temporary table for storing the fw-relevant config during import
@@ -338,7 +345,9 @@ create table notification
 	recipient_bcc Varchar,
 	email_address_bcc Varchar,
 	logging Varchar NOT NULL DEFAULT 'send_only',
-	active Boolean NOT NULL DEFAULT TRUE
+	active Boolean NOT NULL DEFAULT TRUE,
+	email_priority Varchar NOT NULL DEFAULT 'Normal'
+		CONSTRAINT notification_email_priority_valid CHECK (email_priority IN ('Normal', 'Low', 'High'))
   );
 
 create table notification_log
@@ -365,7 +374,7 @@ create index if not exists notification_log_timestamp_id_idx
 Create table "ldap_connection"
 (
 	"ldap_connection_id" BIGSERIAL,
-	"ldap_server" Varchar NOT NULL,
+	"ldap_server" Varchar[] NOT NULL,
 	"ldap_port" Integer NOT NULL Default 636,
 	"ldap_tls" Boolean NOT NULL Default TRUE,
 	"ldap_searchpath_for_users" Varchar NOT NULL,
@@ -394,7 +403,23 @@ Create table "config"
 	primary key ("config_key","config_user")
 );
 
-Create table "provisioning_config_node"
+-- Config keys a user may set personally (config_user other than 0). They are the
+-- properties marked [UserConfigData] in ConfigData.cs; all other keys are global only.
+Create table "config_user_key"
+(
+	"config_key" VARCHAR NOT NULL,
+	primary key ("config_key")
+);
+
+-- Upgrade snapshots contain restricted device specific settings data. Keep this archive
+-- outside Hasura metadata; administrators can inspect it through PostgreSQL.
+Create table "device_specific_config_backup"
+(
+    "version" Varchar PRIMARY KEY,
+    "config_values" Jsonb NOT NULL
+);
+
+Create table "device_specific_config_node"
 (
 	"id" BIGSERIAL,
 	"node_type" Varchar NOT NULL,
@@ -403,12 +428,12 @@ Create table "provisioning_config_node"
 	"display_name" Varchar NOT NULL Default '',
 	"sort_order" Integer,
 	primary key ("id"),
-	CONSTRAINT provisioning_config_node_node_type_object_key_key UNIQUE ("node_type", "object_key"),
-	CONSTRAINT provisioning_config_node_node_type_check CHECK ("node_type" IN ('global', 'device_type', 'management', 'gateway')),
-	CONSTRAINT provisioning_config_node_parent_check CHECK (("node_type" = 'global') = ("parent_id" IS NULL))
+	CONSTRAINT device_specific_config_node_node_type_object_key_key UNIQUE ("node_type", "object_key"),
+	CONSTRAINT device_specific_config_node_node_type_check CHECK ("node_type" IN ('global', 'device_type', 'management', 'gateway')),
+	CONSTRAINT device_specific_config_node_parent_check CHECK (("node_type" = 'global') = ("parent_id" IS NULL))
 );
 
-Create table "provisioning_config_value"
+Create table "device_specific_config_value"
 (
 	"node_id" BIGINT NOT NULL,
 	"config_key" Varchar NOT NULL,
@@ -416,18 +441,16 @@ Create table "provisioning_config_value"
 	primary key ("node_id","config_key")
 );
 
-create table time_object
+-- named versions of the device specific settings, each a portable export package (applied through the import)
+Create table "device_specific_config_snapshot"
 (
-    time_obj_id BIGSERIAL PRIMARY KEY,
-    mgm_id Integer NOT NULL,
-    time_obj_uid Varchar,
-    time_obj_name Varchar,
-    start_time TIMESTAMP WITH TIME ZONE,
-    end_time TIMESTAMP WITH TIME ZONE,
-    created BIGINT,
-    removed BIGINT,
-	flow_timeobj_id BIGINT,
-	flow_active BOOLEAN NOT NULL Default FALSE
+	"id" BIGSERIAL PRIMARY KEY,
+	"name" Varchar NOT NULL,
+	"description" Varchar,
+	"fwo_version" Varchar NOT NULL Default '',
+	"created" Timestamp with time zone NOT NULL Default now(),
+	"content" Jsonb NOT NULL,
+	CONSTRAINT device_specific_config_snapshot_name_key UNIQUE ("name")
 );
 
 -- central, append-only history for modelling and workflow changes

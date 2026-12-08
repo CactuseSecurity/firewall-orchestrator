@@ -1,9 +1,11 @@
 // source: https://blog.christian-schou.dk/send-emails-with-asp-net-core-with-mailkit/
 
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
 using Microsoft.AspNetCore.Http;
+using FWO.Basics.Enums;
 using FWO.Encryption;
 using FWO.Logging;
 
@@ -32,6 +34,9 @@ namespace FWO.Mail
         public string? Body { get; set; }
 
         public IFormFileCollection? Attachments { get; set; }
+
+        // Priority headers, none for Normal
+        public EmailPriority Priority { get; set; } = EmailPriority.Normal;
     }
 
     public interface IMailService
@@ -43,7 +48,7 @@ namespace FWO.Mail
     {
         private const string kTlsLogCategory = "Email TLS";
         private static readonly HashSet<string> uncheckedServersWarned = [];
-        private static readonly object uncheckedServerLock = new();
+        private static readonly Lock uncheckedServerLock = new();
 
         /// <summary>
         /// Applies the certificate checking setting of the email connection to the SMTP client.
@@ -100,6 +105,7 @@ namespace FWO.Mail
         )
         {
             MailData pendingMail = CopyMailData(mailData);
+            RemoveUnparseableRecipients(pendingMail);
             using var smtp = new SmtpClient();
             smtp.Timeout = 5000;
 
@@ -192,8 +198,31 @@ namespace FWO.Mail
                 ReplyTo = source.ReplyTo,
                 ReplyToName = source.ReplyToName,
                 Body = source.Body,
-                Attachments = source.Attachments
+                Attachments = source.Attachments,
+                Priority = source.Priority
             };
+        }
+
+        /// <summary>
+        /// Drops recipients that are no valid address, so that one bad entry does not stop the mail to all others,
+        /// just as a recipient the SMTP server rejects does not.
+        /// </summary>
+        /// <param name="mailData">Mail whose recipient lists are cleaned.</param>
+        private static void RemoveUnparseableRecipients(MailData mailData)
+        {
+            int removedCount = RemoveUnparseableRecipients(mailData.To)
+                + RemoveUnparseableRecipients(mailData.Cc)
+                + RemoveUnparseableRecipients(mailData.Bcc);
+            if (removedCount > 0)
+            {
+                // the addresses themselves are not logged: they are free text and may carry line breaks
+                Log.WriteWarning("Send Email", $"Ignored {removedCount} recipient(s) that are no valid email address.");
+            }
+        }
+
+        private static int RemoveUnparseableRecipients(List<string> recipients)
+        {
+            return recipients.RemoveAll(address => IsAddressPresent(address) && !MailboxAddress.TryParse(address.Trim(), out _));
         }
 
         private static bool HasRecipients(MailData mailData)
@@ -246,7 +275,7 @@ namespace FWO.Mail
             // Receiver
             foreach (string mailAddress in mailData.To.Where(x => !string.IsNullOrWhiteSpace(x)))
             {
-                mail.To.Add(MailboxAddress.Parse(mailAddress));
+                mail.To.Add(MailboxAddress.Parse(mailAddress.Trim()));
             }
 
             // Set Reply to if specified in mail data
@@ -280,7 +309,9 @@ namespace FWO.Mail
         private static async Task AddContent(MailData mailData, MimeMessage mail, bool mailFormatHtml)
         {
             var body = new BodyBuilder();
-            mail.Subject = mailData.Subject;
+            // placeholder values in the subject are free text; a line break must not reach the header
+            mail.Subject = mailData.Subject.ReplaceLineEndings(" ");
+            ApplyPriority(mail, mailData.Priority);
             if (mailFormatHtml)
             {
                 body.HtmlBody = mailData.Body;
@@ -293,6 +324,35 @@ namespace FWO.Mail
                 await AddAttachments(mailData, body);
             }
             mail.Body = body.ToMessageBody(); // correction compared to source code
+        }
+
+        /// <summary>
+        /// Sets the priority headers of the message. There is no single standard, so all three common headers are written:
+        /// Importance and Priority (RFC 2156 / RFC 4021) and the de-facto standard X-Priority. Normal writes none of them,
+        /// since a missing header means normal priority to all clients.
+        /// </summary>
+        /// <param name="mail">The message to set the headers on.</param>
+        /// <param name="priority">The requested priority.</param>
+        public static void ApplyPriority(MimeMessage mail, EmailPriority priority)
+        {
+            switch (priority)
+            {
+                case EmailPriority.High:
+                    mail.Importance = MessageImportance.High;
+                    mail.Priority = MessagePriority.Urgent;
+                    mail.XPriority = XMessagePriority.Highest;
+                    break;
+                case EmailPriority.Low:
+                    mail.Importance = MessageImportance.Low;
+                    mail.Priority = MessagePriority.NonUrgent;
+                    mail.XPriority = XMessagePriority.Lowest;
+                    break;
+                default:
+                    mail.Headers.Remove(HeaderId.Importance);
+                    mail.Headers.Remove(HeaderId.Priority);
+                    mail.Headers.Remove(HeaderId.XPriority);
+                    break;
+            }
         }
 
         private static async Task AddAttachments(MailData mailData, MimeKit.BodyBuilder body)

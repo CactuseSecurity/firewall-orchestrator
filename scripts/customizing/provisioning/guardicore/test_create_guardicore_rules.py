@@ -11,12 +11,13 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType, TracebackType
-    from typing import Self
 
     from _pytest.monkeypatch import MonkeyPatch
+    from typing_extensions import Self
 
 EXPECTED_PROTOCOL_PAYLOADS = 2
 EXPECTED_PUBLISH_TIMEOUT = 15
+REVISION_NUMBER = 21
 EXPECTED_SECOND_OFFSET = 2
 EXPECTED_PAGINATED_LABEL_COUNT = 3
 TEST_GUARDICORE_TOKEN = (
@@ -139,7 +140,7 @@ def fetch_approle_map_for_payload(
         module,
         get_handler=get_handler,
     )
-    return module.fetch_guardicore_approle_map(build_guardicore_config(module))
+    return module.fetch_guardicore_approle_map(build_guardicore_config(module), module.GuardicoreRuleProvisioningError)
 
 
 def test_resolve_approle_labels_returns_ids_and_missing_labels():
@@ -281,46 +282,6 @@ def test_strip_app_id_prefix_removes_leading_prefix_until_first_digit():
     assert module.strip_app_id_prefix("APP-5630") == "5630"
     assert module.strip_app_id_prefix("A_42") == "42"
     assert module.strip_app_id_prefix("5630") == "5630"
-
-
-def test_extract_connection_policy_groups_uses_used_interface_when_direct_lists_are_empty():
-    module = load_module()
-    connection: dict[str, Any] = {
-        "source_approles": [],
-        "source_areas": [],
-        "used_interface": {
-            "source_approles": [{"nwgroup": {"name": "SrcRole", "id_string": "AR-SRC"}}],
-            "source_areas": [{"nwgroup": {"name": "Area A", "id_string": "NA-1"}}],
-        },
-    }
-
-    source_groups = module.extract_connection_policy_groups(connection, "source")
-
-    assert source_groups == [
-        {"nwgroup": {"name": "SrcRole", "id_string": "AR-SRC"}},
-        {"nwgroup": {"name": "Area A", "id_string": "NA-1"}},
-    ]
-
-
-def test_extract_services_uses_used_interface_when_direct_lists_are_empty():
-    module = load_module()
-    connection: dict[str, Any] = {
-        "services": [],
-        "service_groups": [],
-        "used_interface": {
-            "services": [{"service": {"name": "HTTPS", "port": 443, "port_end": 443}}],
-            "service_groups": [
-                {"service_group": {"services": [{"service": {"name": "DNS", "port": 53, "port_end": 53}}]}}
-            ],
-        },
-    }
-
-    services = module.extract_services(connection)
-
-    assert services == [
-        {"name": "HTTPS", "port": 443, "port_end": 443},
-        {"name": "DNS", "port": 53, "port_end": 53},
-    ]
 
 
 def test_build_rule_payload_uses_used_interface_for_empty_connection_objects():
@@ -500,69 +461,6 @@ def test_build_missing_approle_warning_details_contains_all_approles_and_connect
     assert '"name": "DEV - Admin Zugriff to NeMo Entwicklungsumgebung"' in details
 
 
-def test_collect_ports_and_protocols_uses_default_protocol_for_empty_services():
-    module = load_module()
-
-    ports, port_ranges, protocols = module.collect_ports_and_protocols([], "TCP")
-
-    assert ports == []
-    assert port_ranges == []
-    assert protocols == ["TCP"]
-
-
-def test_build_graphql_query_hardcodes_filters_and_uses_appids_variable():
-    module = load_module()
-
-    query = module.build_graphql_query(filter_by_app_ids=True)
-    variables = module.build_graphql_variables(app_ids=["APP-1"])
-
-    assert "removed: { _eq: false }" in query
-    assert "is_interface: { _eq: false }" in query
-    assert "source_areas: nwgroup_connections" in query
-    assert "destination_areas: nwgroup_connections" in query
-    assert "group_type: { _eq: 20 }" in query
-    assert "group_type: { _eq: 23 }" in query
-    assert "used_interface: connection" in query
-    assert "$appIds" in query
-    assert "owner: { app_id_external: { _in: $appIds } }" in query
-    assert "id_string" in query
-    assert variables == {"appIds": ["APP-1"]}
-
-
-def test_build_graphql_query_omits_owner_filter_when_no_app_ids_provided():
-    module = load_module()
-
-    query = module.build_graphql_query(filter_by_app_ids=False)
-    variables = module.build_graphql_variables(app_ids=None)
-
-    assert "removed: { _eq: false }" in query
-    assert "is_interface: { _eq: false }" in query
-    assert "source_areas: nwgroup_connections" in query
-    assert "destination_areas: nwgroup_connections" in query
-    assert "group_type: { _eq: 20 }" in query
-    assert "group_type: { _eq: 23 }" in query
-    assert "used_interface: connection" in query
-    assert "$appIds" not in query
-    assert "owner: { app_id_external: { _in: $appIds } }" not in query
-    assert variables == {}
-
-
-def test_extract_id_string_from_label_value_parses_trailing_parentheses():
-    module = load_module()
-
-    parsed = module.extract_id_string_from_label_value("My App (APP-1) - Role Name (AR-1234)")
-
-    assert parsed == "AR-1234"
-
-
-def test_extract_nwgroup_name_from_label_value_parses_fwo_style_value():
-    module = load_module()
-
-    parsed = module.extract_nwgroup_name_from_label_value("My App (APP-1) - NeMo-All_Nemo_Servers (AR-1234)")
-
-    assert parsed == "NeMo-All_Nemo_Servers"
-
-
 def test_fetch_guardicore_approle_map_adds_name_and_id_aliases(monkeypatch: MonkeyPatch):
     module = load_module()
     approle_map, stats = fetch_approle_map_for_payload(
@@ -608,17 +506,6 @@ def test_fetch_guardicore_approle_map_reads_nested_label_shape(monkeypatch: Monk
     )
 
 
-def test_is_guardicore_policy_label_key_accepts_spacing_and_case_variants():
-    module = load_module()
-
-    assert module.is_guardicore_policy_label_key("AppRole")
-    assert module.is_guardicore_policy_label_key(" app role ")
-    assert module.is_guardicore_policy_label_key("APP_ROLE:")
-    assert module.is_guardicore_policy_label_key("NetworkArea")
-    assert module.is_guardicore_policy_label_key(" network area ")
-    assert not module.is_guardicore_policy_label_key("AppZone")
-
-
 def test_fetch_guardicore_approle_map_accepts_spaced_approle_key(monkeypatch: MonkeyPatch):
     module = load_module()
     approle_map, stats = fetch_approle_map_for_payload(
@@ -640,14 +527,6 @@ def test_fetch_guardicore_approle_map_accepts_spaced_approle_key(monkeypatch: Mo
     )
 
 
-def test_is_probable_policy_label_accepts_ar_or_na_suffix_when_key_is_not_policy_key():
-    module = load_module()
-
-    assert module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Entwicklung (AR5005630-006)")
-    assert module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Entwicklung (NA5005630-006)")
-    assert not module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Zone (AZ5005630-001)")
-
-
 def test_fetch_guardicore_approle_map_accepts_networkarea_key(monkeypatch: MonkeyPatch):
     module = load_module()
     approle_map, stats = fetch_approle_map_for_payload(
@@ -667,6 +546,17 @@ def test_fetch_guardicore_approle_map_accepts_networkarea_key(monkeypatch: Monke
         role_name="NeMo Entwicklung",
         label_id="label-na-1",
     )
+
+
+def test_fetch_guardicore_approle_map_raises_the_given_error_on_a_failed_label_query(monkeypatch: MonkeyPatch):
+    module = load_module()
+
+    def get_handler(_kwargs: dict[str, Any]) -> StaticJsonResponse:
+        raise module.requests.exceptions.ConnectionError("unreachable")
+
+    install_session_stub(monkeypatch, module, get_handler=get_handler)
+    with pytest.raises(module.GuardicoreRuleProvisioningError, match="Guardicore label query failed: unreachable"):
+        module.fetch_guardicore_approle_map(build_guardicore_config(module), module.GuardicoreRuleProvisioningError)
 
 
 def test_fetch_guardicore_approle_map_paginates_without_total_count(monkeypatch: MonkeyPatch):
@@ -695,7 +585,9 @@ def test_fetch_guardicore_approle_map_paginates_without_total_count(monkeypatch:
         return StaticJsonResponse({"objects": []})
 
     install_session_stub(monkeypatch, module, get_handler=get_handler)
-    approle_map, stats = module.fetch_guardicore_approle_map(build_guardicore_config(module))
+    approle_map, stats = module.fetch_guardicore_approle_map(
+        build_guardicore_config(module), module.GuardicoreRuleProvisioningError
+    )
 
     assert approle_map["AR-1"] == ["label-1"]
     assert approle_map["AR-2"] == ["label-2"]
@@ -710,41 +602,6 @@ def test_fetch_guardicore_approle_map_paginates_without_total_count(monkeypatch:
     assert stats.approle_candidates_seen == EXPECTED_PAGINATED_LABEL_COUNT
 
 
-def test_collect_ports_and_protocols_by_protocol_uses_proto_id_fallback_for_udp():
-    module = load_module()
-    services = [
-        {"port": 53, "port_end": 53, "proto_id": 17, "protocol": None},
-        {"port": 80, "port_end": 80, "proto_id": 6, "protocol": None},
-    ]
-
-    by_protocol = module.collect_ports_and_protocols_by_protocol(services, "TCP")
-
-    assert by_protocol["UDP"] == ([53], [])
-    assert by_protocol["TCP"] == ([80], [])
-
-
-def test_collect_ports_and_protocols_by_protocol_uses_string_proto_id_fallback():
-    module = load_module()
-    services = [
-        {"port": 53, "port_end": 53, "proto_id": "17", "protocol": None},
-    ]
-
-    by_protocol = module.collect_ports_and_protocols_by_protocol(services, "TCP")
-
-    assert by_protocol["UDP"] == ([53], [])
-
-
-def test_collect_ports_and_protocols_by_protocol_uses_protocol_object_id_fallback():
-    module = load_module()
-    services = [
-        {"port": 53, "port_end": 53, "proto_id": None, "protocol": {"id": "17", "name": None}},
-    ]
-
-    by_protocol = module.collect_ports_and_protocols_by_protocol(services, "TCP")
-
-    assert by_protocol["UDP"] == ([53], [])
-
-
 def test_post_guardicore_revision_skips_http_call_for_empty_rulesets(monkeypatch: MonkeyPatch):
     module = load_module()
 
@@ -756,7 +613,7 @@ def test_post_guardicore_revision_skips_http_call_for_empty_rulesets(monkeypatch
     module.post_guardicore_revision(build_guardicore_config(module), [], "comment")
 
 
-def test_post_guardicore_revision_posts_once_with_comment_only(monkeypatch: MonkeyPatch):
+def test_post_guardicore_revision_posts_once_with_the_created_rulesets(monkeypatch: MonkeyPatch):
     module = load_module()
     captured_calls: list[dict[str, Any]] = []
 
@@ -774,7 +631,19 @@ def test_post_guardicore_revision_posts_once_with_comment_only(monkeypatch: Monk
     assert len(captured_calls) == 1
     assert captured_calls[0]["endpoint"] == "https://gc.local/api/v4.0/visibility/policy/revisions"
     assert captured_calls[0]["timeout"] == EXPECTED_PUBLISH_TIMEOUT
-    assert captured_calls[0]["json"] == {"comments": "published rules by NeMo"}
+    assert captured_calls[0]["json"] == {"comments": "published rules by NeMo", "rulesets": ["FWOC3", "FWOC4"]}
+
+
+def test_post_guardicore_revision_returns_the_revision_number(monkeypatch: MonkeyPatch):
+    module = load_module()
+
+    def post_handler(endpoint: str, json: dict[str, Any], timeout: int) -> StaticJsonResponse:
+        del endpoint, json, timeout
+        return StaticJsonResponse({"revision": REVISION_NUMBER})
+
+    install_session_stub(monkeypatch, module, post_handler=post_handler)
+
+    assert module.post_guardicore_revision(build_guardicore_config(module), ["FWOC3"], "c") == REVISION_NUMBER
 
 
 def test_auth_validation_and_token_helpers(monkeypatch: MonkeyPatch):
@@ -869,41 +738,6 @@ def test_fetch_connections_from_fwo_filters_invalid_payloads(monkeypatch: Monkey
     assert module.fetch_connections_from_fwo(config, None) == []
     assert module.fetch_connections_from_fwo(config, None) == []
     assert module.fetch_connections_from_fwo(config, ["APP-1"]) == [{"id": 1}]
-
-
-def test_label_candidate_and_pagination_helpers():
-    module = load_module()
-    item = {"id": 1, "key": "AppRole", "value": "App (APP-1) - Role (AR-1)"}
-    nested_item = {"label": {"id": "2", "key": "NetworkArea", "value": "Area (NA-1)"}}
-    state = module.AppRoleMapBuildState(
-        app_role_map={},
-        full_value_keys=set(),
-        role_name_keys=set(),
-        role_id_keys=set(),
-        label_ids_seen=set(),
-        approle_full_value_counter=module.Counter(),
-    )
-
-    assert module.parse_existing_labels({"objects": [item]}) == [item]
-    assert module.extract_label_id_key_value_candidates({"id": "", "key": "AppRole", "value": "Role"}) == []
-    assert module.extract_label_id_key_value_candidates(nested_item) == [("2", "NetworkArea", "Area (NA-1)")]
-    assert module.build_guardicore_label_query_params({}, "offset", 5, 2) == {"start_at": 5, "offset": 5}
-    assert module.build_guardicore_label_query_params({}, "page", 5, 2) == {"page": 2}
-    with pytest.raises(module.GuardicoreRuleProvisioningError, match="Unknown pagination mode"):
-        module.build_guardicore_label_query_params({}, "bad", 0, 0)
-
-    module.update_approle_map_state(state, [item, nested_item, {"id": "3", "key": "AppZone", "value": "Zone (AZ-1)"}])
-
-    assert state.app_role_map["AR-1"] == ["1"]
-    assert state.app_role_map["NA-1"] == ["2"]
-    assert module.extract_page_objects("bad") == (None, [])
-    assert module.extract_page_objects({"objects": "bad"}) == ({"objects": "bad"}, [])
-    assert module.determine_page_progress("page", {}, [], 0, 1) == module.PageProgress(0, 2, True)
-    assert module.determine_page_progress("offset", {"next_offset": 10}, [{}], 0, 1) == module.PageProgress(10, 1, True)
-
-    stats = module.build_approle_map_stats(state, page_count=1, pagination_mode="page", page_start=1)
-    assert stats.total_approle_labels == 2
-    assert stats.pagination_mode == "page:1"
 
 
 def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch):

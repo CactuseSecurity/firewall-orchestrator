@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import fwo_api
+import fwo_const
 import fwo_http_retry
 import pytest
 import requests
@@ -65,14 +66,17 @@ class TestRollBackOrphanedImports:
         _call(api_call).assert_called_once()
         cast("MagicMock", api_call.create_data_issue).assert_not_called()
 
-    def test_query_only_selects_config_imports_of_this_host(self, api_call: FwoApiCall, mocker: MockerFixture) -> None:
+    def test_query_selects_config_and_rule_hit_imports_of_this_host(
+        self, api_call: FwoApiCall, mocker: MockerFixture
+    ) -> None:
         mocker.patch("orphaned_imports.gethostname", return_value=THIS_HOST)
         _call(api_call).return_value = _orphans()
 
         roll_back_orphaned_imports(api_call)
 
+        # a killed rule hit import holds the management's lock just like a config import
         assert _call(api_call).call_args.kwargs["query_variables"] == {
-            "importTypeId": 1,
+            "importTypeIds": [fwo_const.IMPORT_TYPE_RULE, fwo_const.IMPORT_TYPE_RULE_HIT],
             "importerHostname": THIS_HOST,
         }
 

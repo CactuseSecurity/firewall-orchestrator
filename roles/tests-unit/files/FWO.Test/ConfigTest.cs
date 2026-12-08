@@ -1,5 +1,6 @@
 using System.Reflection;
 using FWO.Api.Client;
+using FWO.Basics;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
@@ -18,6 +19,15 @@ namespace FWO.Test
     [Parallelizable]
     internal partial class ConfigTest
     {
+        private static readonly ConfigItem[] kCreateObjectsSeparatelyItems =
+        [
+            new() { Key = "reqCreateObjectsSeparately", Value = "True", User = 0 }
+        ];
+        private static readonly ConfigItem[] kChangedPathAnalysisItems =
+        [
+            new() { Key = "pathAnalysisAlgorithm", Value = "3", User = 0 },
+            new() { Key = "reqDeviceInput", Value = "oneTaskForAllDevices", User = 0 }
+        ];
         private static readonly ConfigItem[] ModIconifyFalseConfigItem =
         [
             new() { Key = "modIconify", Value = "false", User = 50 }
@@ -123,17 +133,62 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Update_KeepsDefaultEnum_WhenConfigContainsUnknownAutoCreateImplTaskOption()
+        public void Update_KeepsDefaultEnum_WhenConfigContainsUnknownDeviceInputOption()
         {
             SimulatedUserConfig userConfig = new();
-            userConfig.ReqAutoCreateImplTasks = AutoCreateImplTaskOptions.never;
+            userConfig.ReqDeviceInput = ReqDeviceInputOptions.never;
 
             InvokeUpdate(userConfig,
             [
-                new() { Key = "reqAutoCreateImplTasks", Value = "999", User = 0 }
+                new() { Key = "reqDeviceInput", Value = "999", User = 0 }
             ]);
 
-            Assert.That(userConfig.ReqAutoCreateImplTasks, Is.EqualTo(AutoCreateImplTaskOptions.never));
+            Assert.That(userConfig.ReqDeviceInput, Is.EqualTo(ReqDeviceInputOptions.never));
+        }
+
+        /// <summary>Planner task details view is opt-in to preserve the classic default.</summary>
+        [Test]
+        public void ConfigData_DefaultsPlannerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqPlannerEditMode, Is.EqualTo(PlannerEditMode.Classic));
+        }
+
+        /// <summary>The list view of the planning starts with all tasks, those of implementation and review with the implementation tasks.</summary>
+        [Test]
+        public void ConfigData_DefaultsTheListStartToThePreviousBehaviour()
+        {
+            ConfigData configData = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.ReqPlannerListWithRequestTasks, Is.True);
+                Assert.That(configData.ReqImplementerListWithRequestTasks, Is.False);
+                Assert.That(configData.ReqReviewerListWithRequestTasks, Is.False);
+            });
+        }
+
+        [Test]
+        public void ConfigData_DefaultsImplementerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqImplementerEditMode, Is.EqualTo(ImplementerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewerEditModeToClassic()
+        {
+            Assert.That(new ConfigData().ReqReviewerEditMode, Is.EqualTo(ReviewerEditMode.Classic));
+        }
+
+        [Test]
+        public void ConfigData_DefaultsReviewFourEyesToOff()
+        {
+            Assert.That(new ConfigData().ReqReviewFourEyes, Is.False);
+        }
+
+        [Test]
+        public void ConfigData_DisablesPlannerOwnerChangesByDefault()
+        {
+            Assert.That(new ConfigData().ReqAllowOwnerChangesByPlanner, Is.False);
         }
 
         [Test]
@@ -212,6 +267,26 @@ namespace FWO.Test
 
             Assert.That(userConfig.ReqOwnerBased, Is.True);
             Assert.That(userConfig.ReqVisibilityBased, Is.True);
+        }
+
+        [Test]
+        public async Task WithCurrentConfigItems_ReadsChangedValuesAndKeepsLanguageData()
+        {
+            using GlobalConfig startupConfig = new();
+            using UserConfigApiConnection apiConnection = new(kChangedPathAnalysisItems);
+
+            using (GlobalConfig currentConfig = await startupConfig.WithCurrentConfigItemsAsync(apiConnection))
+            {
+                Assert.Multiple(() =>
+                {
+                    Assert.That(currentConfig.PathAnalysisAlgorithm, Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmForEachDevice));
+                    Assert.That(currentConfig.ReqDeviceInput, Is.EqualTo(ReqDeviceInputOptions.oneTaskForAllDevices));
+                    Assert.That(currentConfig.LangDict, Is.SameAs(startupConfig.LangDict));
+                    Assert.That(startupConfig.PathAnalysisAlgorithm, Is.EqualTo(GlobalConst.kPathAnalysisAlgorithmNone), "startup config unchanged");
+                });
+            }
+
+            Assert.That(apiConnection.IsDisposed, Is.False);
         }
 
         [Test]
@@ -503,6 +578,30 @@ namespace FWO.Test
         }
 
         [Test]
+        public void RuleHitImportSubscription_ContainsTheSchedule()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsSleepTime"));
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsSleepTimeUnit"));
+                Assert.That(ConfigQueries.subscribeImportRuleHitsConfigChanges, Does.Contain("importRuleHitsStartAt"));
+            });
+        }
+
+        [Test]
+        public void ConfigData_RequestsRuleHitImportsDailyAtMidnightByDefault()
+        {
+            ConfigData configData = new();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(configData.ImportRuleHitsSleepTime, Is.EqualTo(1));
+                Assert.That(configData.ImportRuleHitsSleepTimeUnit, Is.EqualTo(RuleHitImportIntervalUnit.Days));
+                Assert.That(configData.ImportRuleHitsStartAt.TimeOfDay, Is.EqualTo(TimeSpan.Zero));
+            });
+        }
+
+        [Test]
         public void ConfigData_EnablesLogDataReplacementByDefault()
         {
             ConfigData configData = new();
@@ -566,11 +665,118 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ConfigData_DefaultsReqCreateObjectsSeparatelyToFalse()
+        {
+            ConfigData configData = new();
+
+            Assert.That(configData.ReqCreateObjectsSeparately, Is.False);
+        }
+
+        [Test]
+        public void Update_ParsesReqCreateObjectsSeparately()
+        {
+            SimulatedUserConfig userConfig = new();
+
+            InvokeUpdate(userConfig, kCreateObjectsSeparatelyItems);
+
+            Assert.That(userConfig.ReqCreateObjectsSeparately, Is.True);
+        }
+
+        [Test]
         public void ConfigData_DefaultsReqVisibilityBasedToFalse()
         {
             ConfigData configData = new();
 
             Assert.That(configData.ReqVisibilityBased, Is.False);
+        }
+
+        [Test]
+        public void TicketFieldVisibilityConfig_DefaultsAllFieldsToVisible()
+        {
+            TicketFieldVisibilityConfig config = TicketFieldVisibilityConfig.Parse(null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(config.ShowRequester, Is.True);
+                Assert.That(config.ShowPriority, Is.True);
+                Assert.That(config.ShowDeadline, Is.True);
+                Assert.That(config.ShowReason, Is.True);
+                Assert.That(config.ShowComments, Is.False);
+                Assert.That(config.HandlerDisplayMode, Is.EqualTo(TicketHandlerDisplayMode.None));
+                Assert.That(config.AccessTask.ShowManagement, Is.True);
+                Assert.That(config.AccessTask.ShowOwner, Is.True);
+                Assert.That(config.AccessTask.ShowRuleAction, Is.True);
+                Assert.That(config.AccessTask.ShowTracking, Is.True);
+                Assert.That(config.AccessTask.ShowValidFrom, Is.True);
+                Assert.That(config.AccessTask.ShowValidTo, Is.True);
+                Assert.That(config.AccessTask.ShowReason, Is.True);
+                Assert.That(config.AccessTask.ShowFreeText, Is.False);
+                Assert.That(config.AccessTask.ShowComments, Is.True);
+            });
+        }
+
+        [Test]
+        public void TicketFieldVisibilityConfig_ParsesConfiguredFields()
+        {
+            TicketFieldVisibilityConfig config = TicketFieldVisibilityConfig.Parse(
+                "{\"requester\":false,\"priority\":false,\"deadline\":true,\"reason\":false,\"comments\":true}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(config.ShowRequester, Is.False);
+                Assert.That(config.ShowPriority, Is.False);
+                Assert.That(config.ShowDeadline, Is.True);
+                Assert.That(config.ShowReason, Is.False);
+                Assert.That(config.ShowComments, Is.True);
+                Assert.That(TicketFieldVisibilityConfig.Parse(config.ToConfigValue()).ShowComments, Is.True);
+            });
+        }
+
+        [Test]
+        public void TicketFieldVisibilityConfig_ParsesHandlerDisplayMode()
+        {
+            TicketFieldVisibilityConfig config = TicketFieldVisibilityConfig.Parse(
+                "{\"handlerDisplayMode\":2}");
+
+            Assert.That(config.HandlerDisplayMode, Is.EqualTo(TicketHandlerDisplayMode.AllActiveTasks));
+            Assert.That(TicketFieldVisibilityConfig.Parse(config.ToConfigValue()).HandlerDisplayMode,
+                Is.EqualTo(TicketHandlerDisplayMode.AllActiveTasks));
+        }
+
+        [Test]
+        public void TicketFieldVisibilityConfig_ParsesAccessTaskFields()
+        {
+            TicketFieldVisibilityConfig config = TicketFieldVisibilityConfig.Parse(
+                "{\"accessTask\":{\"management\":false,\"owner\":false,\"ruleAction\":false,\"tracking\":false,\"validFrom\":false,\"validTo\":true,\"reason\":false,\"freeText\":true,\"comments\":false}}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(config.AccessTask.ShowReason, Is.False);
+                Assert.That(config.AccessTask.ShowManagement, Is.False);
+                Assert.That(config.AccessTask.ShowOwner, Is.False);
+                Assert.That(config.AccessTask.ShowRuleAction, Is.False);
+                Assert.That(config.AccessTask.ShowTracking, Is.False);
+                Assert.That(config.AccessTask.ShowValidFrom, Is.False);
+                Assert.That(config.AccessTask.ShowValidTo, Is.True);
+                Assert.That(config.AccessTask.ShowFreeText, Is.True);
+                Assert.That(config.AccessTask.ShowComments, Is.False);
+                Assert.That(TicketFieldVisibilityConfig.Parse(config.ToConfigValue()).AccessTask.ShowFreeText, Is.True);
+            });
+        }
+
+        [Test]
+        public void TicketFieldVisibilityConfig_InvalidJsonUsesDefaults()
+        {
+            TicketFieldVisibilityConfig config = TicketFieldVisibilityConfig.Parse("not-json");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(config.ShowRequester, Is.True);
+                Assert.That(config.ShowPriority, Is.True);
+                Assert.That(config.ShowDeadline, Is.True);
+                Assert.That(config.ShowReason, Is.True);
+                Assert.That(config.ShowComments, Is.False);
+            });
         }
 
         [Test]

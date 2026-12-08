@@ -1,6 +1,6 @@
 namespace FWO.Data.Middleware
 {
-    public class GroupGetParameters
+    public class GroupGetParameters : PagingParameters
     {
         public int LdapId { get; set; }
         public string SearchPattern { get; set; } = "";
@@ -10,7 +10,7 @@ namespace FWO.Data.Middleware
     {
         public string GroupDn { get; set; } = "";
         public bool OwnerGroup { get; set; } = false;
-        public List<string> Members { get; set; } = new List<string>();
+        public List<string> Members { get; set; } = [];
     }
 
     public class GroupAddDeleteParameters
@@ -31,19 +31,19 @@ namespace FWO.Data.Middleware
         public string GroupDn { get; set; } = "";
     }
 
-    public class GroupMemberGetParameters
+    public class GroupMemberGetParameters : PagingParameters
     {
         public string GroupDn { get; set; } = "";
     }
 
-    public class GroupMembershipGetParameters
+    public class GroupMembershipGetParameters : PagingParameters
     {
         public string UserDn { get; set; } = "";
         public string UserName { get; set; } = "";
     }
 
-    public class GroupResolveParameters
+    public class GroupResolveParameters : PagingParameters
     {
-        public List<string> Dns { get; set; } = new();
+        public List<string> Dns { get; set; } = [];
     }
 }

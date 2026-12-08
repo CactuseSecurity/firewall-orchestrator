@@ -3,6 +3,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
+using FWO.Encoders;
 using FWO.Report.Filter;
 using FWO.Ui.Display;
 using System.Text;
@@ -232,8 +233,8 @@ namespace FWO.Report
             {
                 report.AppendLine($"<td>{FormatHtmlCell(OwnerRecertDisplay.FormatNextRecertDate(owner, userConfig))}</td>");
             }
-            report.AppendLine($"<td>{owner.ExtAppId}</td>");
-            report.AppendLine($"<td>{owner.Name}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(owner.ExtAppId)}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(owner.Name)}</td>");
             report.AppendLine($"<td>{FormatHtmlCell(OwnerRecertDisplay.FormatMainResponsibles(owner))}</td>");
             if (includeRecertData)
             {

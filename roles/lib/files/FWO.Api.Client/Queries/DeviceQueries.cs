@@ -10,6 +10,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getManagementNames;
         public static readonly string getManagementsDetails;
         public static readonly string getManagementDetailsWithoutSecrets;
+        public static readonly string getManagementHierarchy;
         public static readonly string getManagementsWithRulebases;
         public static readonly string getDeviceTypeDetails;
         public static readonly string newManagement;
@@ -19,6 +20,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string changeManagementState;
         public static readonly string deleteManagement;
         public static readonly string getDeviceDetails;
+        public static readonly string getImplementationTaskGatewayTarget;
         public static readonly string getDevicesWithRulebaseLinks;
         public static readonly string newDevice;
         public static readonly string getGatewayId;
@@ -35,6 +37,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getManagementsUsingCredential;
         public static readonly string getUsedMgmDeviceTypes;
         public static readonly string getManagementById;
+        public static readonly string getGatewayRulebaseLinks;
         public static readonly string getMgmIdsBySuperMgmId;
 
 
@@ -55,6 +58,8 @@ namespace FWO.Api.Client.Queries
                                         + GetQueryText("device/fragments/managementDetailsWithoutSecrets.graphql")
                                         + GetQueryText("device/fragments/deviceTypeDetails.graphql")
                                         + GetQueryText("device/fragments/importCredentialsWithoutSecrets.graphql");
+                getManagementHierarchy = GetQueryText("device/getManagementHierarchy.graphql")
+                                        + GetQueryText("device/fragments/deviceTypeDetails.graphql");
                 getManagementsWithRulebases = GetQueryText("device/getManagementsWithRulebases.graphql");
                 getDeviceTypeDetails = GetQueryText("device/getDeviceTypeDetails.graphql")
                                         + GetQueryText("device/fragments/deviceTypeDetails.graphql");
@@ -67,6 +72,7 @@ namespace FWO.Api.Client.Queries
                 getDeviceDetails = GetQueryText("device/getDeviceDetails.graphql")
                                     + GetQueryText("device/fragments/deviceDetails.graphql")
                                     + GetQueryText("device/fragments/deviceTypeDetails.graphql");
+                getImplementationTaskGatewayTarget = GetQueryText("device/getImplementationTaskGatewayTarget.graphql");
                 getDevicesWithRulebaseLinks = GetQueryText("device/getDevicesWithRulebaseLinks.graphql");
                 newDevice = GetQueryText("device/newDevice.graphql");
                 updateDevice = GetQueryText("device/updateDevice.graphql");
@@ -86,6 +92,7 @@ namespace FWO.Api.Client.Queries
                 deleteCredential = GetQueryText("device/deleteCredential.graphql");
                 getManagementsUsingCredential = GetQueryText("device/getManagementsUsingCredential.graphql");
                 getUsedMgmDeviceTypes = GetQueryText("device/getUsedMgmDeviceTypes.graphql");
+                getGatewayRulebaseLinks = GetQueryText("device/getGatewayRulebaseLinks.graphql");
                 getManagementById = GetQueryText("device/getManagementById.graphql")
                     + GetQueryText("device/fragments/subManagements.graphql")
                     + GetQueryText("device/fragments/managementDetails.graphql")

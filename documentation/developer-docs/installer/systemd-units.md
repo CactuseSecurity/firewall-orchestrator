@@ -15,6 +15,8 @@ The following units are managed:
 | `fworch-middleware.service` | `roles/middleware` |
 | `fworch-ui.service` | `roles/ui` |
 | `fworch-importer-api.service` | `roles/importer` |
+| `fworch-ai-mcp.service` | `roles/ai` |
+| `fworch-ai-harness.service` | `roles/ai` |
 
 The relevant variables are defined in `inventory/group_vars/all.yml`:
 
@@ -31,7 +33,9 @@ The relevant variables are defined in `inventory/group_vars/all.yml`:
 | `fworch_ui_memory_max_percent` | UI memory ceiling as a percentage of the host's RAM, `0` to leave uncapped |
 | `fworch_middleware_memory_max_percent` | same for the middleware server |
 | `fworch_importer_memory_max_percent` | same for the importer |
-| `fworch_ui_memory_max` / `_middleware_` / `_importer_` | the percentages resolved against `ansible_memtotal_mb`, rendered into `MemoryMax=` |
+| `fworch_ai_mcp_memory_max_percent` | same for the AI (MCP) server |
+| `fworch_ai_harness_memory_max_percent` | same for the AI harness |
+| `fworch_ui_memory_max` / `_middleware_` / `_importer_` / `_ai_mcp_` / `_ai_harness_` | the percentages resolved against `ansible_memtotal_mb`, rendered into `MemoryMax=` |
 | `fworch_importer_drained_exit_code` | exit code (75) of an importer that finished its running import after `SIGUSR1`, declared as clean and non-restarted in the importer unit |
 | `fworch_importer_drain_timeout_sec` | how long an upgrade waits for the running import to finish before stopping the importer anyway, `0` to stop it right away |
 | `fworch_importer_timeout_stop_sec` | `TimeoutStopSec` of the importer (900 s): how long a stop waits for the running import to roll back before it is killed; the rollback then happens on the next start |
@@ -67,6 +71,9 @@ ordering that matters most is expressed explicitly:
 - the middleware orders after the API service and `slapd.service`
 - the UI and the importer order after the API and the middleware service
 - the Hasura API service orders after `postgresql.service` when the database runs on the same host
+- the AI (MCP) server has no local service dependency
+- the AI harness has no local service dependency either: it connects to the AI (MCP) server at
+  `ai_mcp_native_mcp_uri` only when a run starts.
 
 `fworch-middleware.service` and `fworch-ui.service` are `Type=notify`: the .NET host reports
 readiness through `Microsoft.Extensions.Hosting.Systemd` once its web server listens - for the
@@ -170,7 +177,7 @@ they span at least five) and far below an endless loop. Set
 
 ## Memory ceilings
 
-The three templated .NET and Python services carry a `MemoryMax=` derived from the host's total
+The templated .NET and Python services carry a `MemoryMax=` derived from the host's total
 RAM, plus an explicit `OOMPolicy=`. This is not about sizing a service - the ceilings are
 deliberately generous and normal operation stays far below them. It is about *which* process dies
 when one of them runs away: without a per-service ceiling the kernel's global OOM killer picks its
@@ -183,6 +190,8 @@ own cgroup limit first, so it is the one that gets killed and restarted.
 | `fworch-ui.service` | 50 % | `stop` |
 | `fworch-middleware.service` | 30 % | `stop` |
 | `fworch-importer-api.service` | 40 % | `kill` |
+| `fworch-ai-mcp.service` | 20 % | `stop` |
+| `fworch-ai-harness.service` | 20 % | `stop` |
 
 The percentages are ceilings, not reservations, so they add up to more than 100 % on purpose. Set
 the corresponding `*_memory_max_percent` to `0` on a host where a service legitimately needs more.

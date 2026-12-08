@@ -1,10 +1,12 @@
 using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Basics.Exceptions;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Compliance;
+using FWO.Compliance.RulePositioning;
 using FWO.Logging;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.OpenApi;
@@ -12,6 +14,7 @@ using FWO.Middleware.Server.Services;
 using FWO.Services;
 using FWO.Services.RuleTreeBuilder;
 using FWO.Services.Workflow;
+using FWO.Services.PathAnalysis;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
@@ -25,6 +28,10 @@ const string kApiStartupLogCategory = "Api startup";
 // EX_CONFIG from sysexits(3): the service was configured to reach an api it cannot reach.
 // Non-zero is what makes systemd's Restart=on-failure and its start rate limit apply at all.
 const int kApiUnavailableExitCode = 78;
+// EX_CONFIG as well: the service was configured to receive access tokens in clear text from the network.
+const int kInsecureListenerExitCode = 78;
+const string kListenerStartupLogCategory = "Middleware startup";
+const string kListenerPurpose = "middleware server listener (middleware_native_uri)";
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -32,7 +39,19 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 // After= the middleware start against a middleware that answers. A no-op outside systemd.
 builder.Services.AddSystemd();
 
-builder.WebHost.UseUrls(ConfigFile.MiddlewareServerNativeUri ?? throw new ArgumentException("Missing middleware server url on startup."));
+// Every caller sends its JWT to this listener, so it must not take them in clear text from the network. The installer
+// binds it to loopback behind the Apache reverse proxy, which terminates https.
+string middlewareNativeUri = ConfigFile.MiddlewareServerNativeUri ?? throw new ArgumentException("Missing middleware server url on startup.");
+try
+{
+    EndpointGuard.RequireHttpsOrLoopbackListener(middlewareNativeUri, kListenerPurpose);
+}
+catch (ArgumentException exception)
+{
+    Log.WriteError(kListenerStartupLogCategory, exception.Message);
+    return kInsecureListenerExitCode;
+}
+builder.WebHost.UseUrls(middlewareNativeUri);
 
 // Create Token Generator
 TokenLifetimeProvider tokenLifetimeProvider = new();
@@ -64,7 +83,8 @@ catch (ApiUnavailableAtStartupException exception)
 GraphQlApiSubscription<List<Ldap>>.SubscriptionUpdate connectedLdapsSubscriptionUpdate = (List<Ldap> ldapsChanges) => { lock (changesLock) { connectedLdaps = ldapsChanges; } };
 
 GraphQlApiSubscription<List<Ldap>> connectedLdapsSubscription = apiConnection.GetSubscription<List<Ldap>>(GraphqlExceptionHandler.Handle, connectedLdapsSubscriptionUpdate, AuthQueries.getLdapConnectionsSubscription);
-Log.WriteInfo("Found ldap connection to server", string.Join("\n", connectedLdaps.ConvertAll(ldap => $"{ldap.Address}:{ldap.Port}")));
+Log.WriteInfo("Found ldap connection to server", string.Join("\n", connectedLdaps.ConvertAll(ldap => ldap.Host())));
+AuthDirectoryBinding.WarnAboutOverlappingNamespaces(connectedLdaps);
 
 // GlobalConfig for Quartz DI
 GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true);
@@ -83,14 +103,20 @@ builder.Services.AddSingleton<ComplianceCheckStatusTracker>();
 builder.Services.AddSingleton(tokenLifetimeProvider);
 builder.Services.AddSingleton(internalApiTokenService);
 builder.Services.AddSingleton<INotificationEmailSender, NotificationEmailSender>();
+builder.Services.AddRulePositioning();
+builder.Services.AddSingleton<IExternalRequestProvisioning, ExternalRequestProvisioning>();
+builder.Services.AddSingleton<DeviceSpecificSettingsManager>();
 builder.Services.AddHostedService<InternalApiTokenRefreshService>();
 
 // Register config listeners as singletons (activated at startup)
 builder.Services.AddSingleton<ExternalRequestSchedulerService>();
+builder.Services.AddSingleton<WorkflowTicketLocks>();
+builder.Services.AddSingleton<WhileSetActionSchedulerService>();
 builder.Services.AddSingleton<AutoDiscoverSchedulerService>();
 builder.Services.AddSingleton<DailyCheckSchedulerService>();
 builder.Services.AddSingleton<ImportAppDataSchedulerService>();
 builder.Services.AddSingleton<ImportLogDataSchedulerService>();
+builder.Services.AddSingleton<ImportRuleHitsSchedulerService>();
 builder.Services.AddSingleton<ImportIpDataSchedulerService>();
 builder.Services.AddSingleton<ImportChangeNotifySchedulerService>();
 builder.Services.AddSingleton<VarianceAnalysisSchedulerService>();
@@ -98,6 +124,7 @@ builder.Services.AddSingleton<ReportSchedulerService>();
 builder.Services.AddSingleton<ComplianceSchedulerService>();
 builder.Services.AddSingleton<UpdateRuleOwnerMappingSchedulerService>();
 builder.Services.AddSingleton<UpdateFlowsSchedulerService>();
+builder.Services.AddSingleton<RestApiConfigService>();
 
 // Add services to the container.
 builder.Services.AddControllers()
@@ -118,10 +145,14 @@ builder.Services.AddSingleton<JwtWriter>(jwtWriter);
 builder.Services.AddSingleton<List<Ldap>>(connectedLdaps);
 builder.Services.AddSingleton<FlowCatalogService>();
 builder.Services.AddSingleton<IFlowGroupResolver>(serviceProvider => serviceProvider.GetRequiredService<FlowCatalogService>());
-builder.Services.AddSingleton<ComplianceZoneService>();
+builder.Services.AddSingleton<DesignatedZoneMatrixService>();
+builder.Services.AddSingleton<ICreationRuleZoneResolver, CreationRuleZoneResolver>();
 builder.Services.AddSingleton<FlowComplianceService>();
 builder.Services.AddSingleton<WorkflowTicketService>();
 builder.Services.AddSingleton<WorkflowChangeHistoryService>();
+builder.Services.AddSingleton<PathAnalyzerFactory>();
+builder.Services.AddSingleton<PathAnalysisService>();
+builder.Services.AddSingleton<ImplTaskTargetService>();
 builder.Services.AddTransient<IRuleTreeBuilder, RuleTreeBuilder>();
 builder.Services.AddSingleton<IRequestedRulePolicyCheckerFactory, ComplianceRequestedRulePolicyCheckerFactory>();
 
@@ -153,6 +184,7 @@ builder.Services.AddOpenApi("v1", options =>
     options.AddOperationTransformer<OpenApiAuthorizationOperationTransformer>();
     options.AddOperationTransformer<OpenApiApiExampleOperationTransformer>();
     options.AddSchemaTransformer<OpenApiRequiredSchemaTransformer>();
+    options.AddSchemaTransformer<OpenApiAddressInputSchemaTransformer>();
     options.AddDocumentTransformer((document, context, cancellationToken) =>
     {
         document.Info = new OpenApiInfo
@@ -206,7 +238,7 @@ if (app.Environment.IsDevelopment())
     app.UseDeveloperExceptionPage();
 }
 
-app.UseForwardedHeaders(ReverseProxyForwardingOptions.Create());
+app.UseForwardedHeaders(FWO.Basics.ReverseProxyForwardingOptions.Create());
 
 app.MapOpenApi(kApiDocsRoute);
 app.MapScalarApiReference(kApiDocsPageRoute, options =>
@@ -222,8 +254,6 @@ app.MapScalarApiReference(kApiDocsPageRoute, options =>
 });
 app.UseSwaggerRedirect(kApiDocsPageRoute);
 
-//app.UseHttpsRedirection();
-
 app.UseRouting();
 
 app.UseAuthentication();
@@ -234,10 +264,12 @@ app.MapControllers();
 
 // Activate config listeners so they attach subscriptions after startup
 app.Services.GetRequiredService<ExternalRequestSchedulerService>();
+app.Services.GetRequiredService<WhileSetActionSchedulerService>();
 app.Services.GetRequiredService<AutoDiscoverSchedulerService>();
 app.Services.GetRequiredService<DailyCheckSchedulerService>();
 app.Services.GetRequiredService<ImportAppDataSchedulerService>();
 app.Services.GetRequiredService<ImportLogDataSchedulerService>();
+app.Services.GetRequiredService<ImportRuleHitsSchedulerService>();
 app.Services.GetRequiredService<ImportIpDataSchedulerService>();
 app.Services.GetRequiredService<ImportChangeNotifySchedulerService>();
 app.Services.GetRequiredService<VarianceAnalysisSchedulerService>();
@@ -245,6 +277,7 @@ app.Services.GetRequiredService<ReportSchedulerService>();
 app.Services.GetRequiredService<ComplianceSchedulerService>();
 app.Services.GetRequiredService<UpdateRuleOwnerMappingSchedulerService>();
 app.Services.GetRequiredService<UpdateFlowsSchedulerService>();
+app.Services.GetRequiredService<RestApiConfigService>();
 
 await app.RunAsync();
 

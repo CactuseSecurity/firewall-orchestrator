@@ -3,6 +3,9 @@ using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using NetTools;
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Text.Json;
 
 namespace FWO.Services.Modelling
@@ -25,14 +28,16 @@ namespace FWO.Services.Modelling
         private void AnalyseConnectionForRequest(Management mgt, ModellingConnection conn)
         {
             varianceResult = new() { Managements = RelevantManagements };
-            AnalyseRules(conn, false);
-            if (varianceResult.ConnsNotImplemented.Count > 0)
+            AnalyseRules(conn);
+            if (varianceResult.ConnsNotImplemented.Count > 0 || IsMissingOnLabelWriter(mgt, conn))
             {
                 AddAccessTaskList.Add(ConstructCreateTask(mgt, conn));
             }
             else if (varianceResult.RuleDifferences.Count > 0)
             {
-                foreach (var rule in varianceResult.RuleDifferences[0].ImplementedRules.Where(r => r.MgmtId == mgt.Id))
+                IEnumerable<Rule> differingRules = varianceResult.RuleDifferences[0].ImplementedRules.Where(r => r.MgmtId == mgt.Id);
+                // a management that writes labels writes all rules of the connection with one task, see LabelRuleStepPlanner
+                foreach (var rule in WritesLabels(mgt) ? differingRules.Take(1) : differingRules)
                 {
                     ChangeAccessTaskList.Add(ConstructRuleTask(mgt, rule, conn, false, ReqElements));
                 }
@@ -43,9 +48,11 @@ namespace FWO.Services.Modelling
         {
             List<ModellingConnection> RegardedAsDeletedConns = [.. DeletedConns, .. dokuOnlyConnections];
             List<int> RegardedDeletedConnectionIds = RegardedAsDeletedConns.ConvertAll(c => c.Id);
+            HashSet<int> requestedConnIds = [];
             foreach (var rule in allModelledRules[mgt.Id].Where(r => !r.ModellFound))
             {
-                if (int.TryParse(FindModelledMarker(rule), out int connId) && RegardedDeletedConnectionIds.Contains(connId))
+                if (int.TryParse(FindConnectionMarker(rule, mgt.Id), out int connId) && RegardedDeletedConnectionIds.Contains(connId)
+                    && (!WritesLabels(mgt) || requestedConnIds.Add(connId)))
                 {
                     ModellingConnection deletedConn = RegardedAsDeletedConns.FirstOrDefault(c => c.Id == connId) ?? throw new KeyNotFoundException("Connection not found.");
                     DeleteAccessTaskList.Add(ConstructRuleTask(mgt, rule, deletedConn, true, GetElementsFromRule(rule, deletedConn)));
@@ -131,7 +138,7 @@ namespace FWO.Services.Modelling
 
         private WfReqTask ConstructCreateTask(Management mgt, ModellingConnection conn)
         {
-            Dictionary<string, string>? addInfo = new() { { AdditionalInfoKeys.ConnId, conn.Id.ToString() } };
+            Dictionary<string, string> addInfo = RuleTaskAdditionalInfo(conn);
             return new()
             {
                 Title = ConstructCreateTaskTitle(conn),
@@ -154,7 +161,7 @@ namespace FWO.Services.Modelling
 
         private WfReqTask ConstructRuleTask(Management mgt, Rule rule, ModellingConnection conn, bool delete, List<WfReqElement> elements)
         {
-            Dictionary<string, string>? addInfo = new() { { AdditionalInfoKeys.ConnId, conn.Id.ToString() } };
+            Dictionary<string, string> addInfo = RuleTaskAdditionalInfo(conn);
             List<WfReqElement> ruleElements =
             [
                 .. elements,
@@ -220,30 +227,50 @@ namespace FWO.Services.Modelling
 
         private void AnalyseAppRoleForRequest(ModellingAppRole appRole, Management mgt, bool isSource = false)
         {
-            if (!userConfig.ModRequestOnlyOwnObjects || appRole.AppId == owner.Id)
+            bool requestsAppRole = (!userConfig.ModRequestOnlyOwnObjects || appRole.AppId == owner.Id) && !IsExcluded(mgt, ModellingTypes.ModObjectType.AppRole);
+            if (requestsAppRole)
             {
-                if (ResolveProdAppRole(appRole, mgt) == null)
-                {
-                    if (TaskList.FirstOrDefault(x => x.Title == userConfig.GetText("new_app_role") + appRole.IdString && x.OnManagement?.Id == mgt.Id) == null)
-                    {
-                        RequestNewAppRole(appRole, mgt);
-                    }
-                }
-                else if (AppRoleChanged(appRole) &&
-                    TaskList.FirstOrDefault(x => x.Title == userConfig.GetText("update_app_role") + appRole.IdString + userConfig.GetText("add_members") && x.OnManagement?.Id == mgt.Id) == null &&
-                    DeleteObjectTasksList.FirstOrDefault(x => x.Title == userConfig.GetText("update_app_role") + appRole.IdString + userConfig.GetText("remove_members") && x.OnManagement?.Id == mgt.Id) == null)
-                {
-                    RequestUpdateAppRole(appRole, mgt);
-                }
+                RequestAppRoleChanges(appRole, mgt);
             }
 
             ReqElements.Add(new()
             {
                 RequestAction = RequestAction.create.ToString(),
                 Field = isSource ? ElemFieldType.source.ToString() : ElemFieldType.destination.ToString(),
-                GroupName = appRole.IdString
+                GroupName = WritesLabels(mgt) ? RuleLabelName(appRole, mgt, requestsAppRole) : appRole.IdString
             });
         }
+
+        /// <summary>
+        /// Requests the app role on a management, if it is missing there, its members changed or its label is to be renamed,
+        /// unless the same task is requested already.
+        /// </summary>
+        private void RequestAppRoleChanges(ModellingAppRole appRole, Management mgt)
+        {
+            if (ResolveProdAppRole(appRole, mgt) == null)
+            {
+                if (!IsRequested(TaskList, userConfig.GetText("new_app_role") + appRole.IdString, mgt))
+                {
+                    RequestNewAppRole(appRole, mgt);
+                }
+            }
+            else if (AppRoleChanged(appRole, mgt))
+            {
+                string updateTitle = userConfig.GetText("update_app_role") + appRole.IdString;
+                if (!IsRequested(TaskList, updateTitle + userConfig.GetText("add_members"), mgt)
+                    && !IsRequested(DeleteObjectTasksList, updateTitle + userConfig.GetText("remove_members"), mgt))
+                {
+                    RequestUpdateAppRole(appRole, mgt);
+                }
+            }
+            else if (WritesLabels(mgt) && IsRenamed(existingAppRole, AppRoleLabel(appRole)))
+            {
+                RequestLabelRename(AppRoleLabel(appRole), existingAppRole!, mgt, appRole.AppServers, AppRoleAddInfo(appRole, mgt));
+            }
+        }
+
+        private static bool IsRequested(List<WfReqTask> tasks, string title, Management mgt) =>
+            tasks.Exists(task => task.Title == title && task.OnManagement?.Id == mgt.Id);
 
         private async Task AnalyseAppZoneForRequest(Management mgt)
         {
@@ -253,6 +280,15 @@ namespace FWO.Services.Modelling
             }
             ModellingAppZone? oldAppZone = await AppZoneHandler.GetExistingModelledAppZone();
             PlannedAppZoneDbUpdate = await AppZoneHandler.PlanAppZoneDbUpdate(oldAppZone);
+            if (IsExcluded(mgt, ModellingTypes.ModObjectType.AppZone) || !SettingsOf(mgt).ModellingCreateAppZones)
+            {
+                return;
+            }
+            if (WritesLabels(mgt))
+            {
+                AnalyseAppZoneLabelForRequest(PlannedAppZoneDbUpdate, mgt);
+                return;
+            }
 
             ModellingAppRole? prodAppZone = oldAppZone == null ? null : ResolveProdAppRole(oldAppZone, mgt);
             if (prodAppZone == null)
@@ -278,10 +314,17 @@ namespace FWO.Services.Modelling
             Log.WriteDebug($"Search {nwGroupType}", $"Name: {appRole.Name}, IdString: {appRole.IdString}, Management: {mgt.Name}");
 
             bool shortened = false;
+            string prodName = ProdGroupName(appRole, mgt);
             string sanitizedARName = appRole.IdString.SanitizeJsonFieldMand(ref shortened);
-            if (allProdAppRoles.ContainsKey(mgt.Id))
+            existingAppRole = null;
+            if (WritesLabels(mgt))
             {
-                existingAppRole = allProdAppRoles[mgt.Id].FirstOrDefault(a => a.Name == appRole.IdString || a.Name == sanitizedARName);
+                // a label of another name or format stands for the app role as well, it is renamed
+                existingAppRole = FindProdLabel(mgt, AppRoleLabel(appRole), appRole.IdString);
+            }
+            else if (allProdAppRoles.TryGetValue(mgt.Id, out List<ModellingAppRole>? prodAppRolesOfMgt))
+            {
+                existingAppRole = prodAppRolesOfMgt.FirstOrDefault(a => a.Name == prodName || a.Name == sanitizedARName);
             }
             if (existingAppRole != null)
             {
@@ -290,27 +333,54 @@ namespace FWO.Services.Modelling
             return existingAppRole;
         }
 
-        private (long?, bool) ResolveAppServerId(ModellingAppServer appServer, Management mgt)
+        /// <summary>
+        /// Resolves the object to request for a modelled app server: an existing object (by name) or one already requested in this run.
+        /// Returns the network id of an existing object, if it has already been requested and the name to be used.
+        /// </summary>
+        private (long?, bool, string) ResolveAppServerId(ModellingAppServer appServer, Management mgt)
         {
-            Log.WriteDebug("Search AppServer", $"Name: {appServer.Name}, Ip: {appServer.Ip}, Management: {mgt.Name}");
+            ModellingAppServer requestedAppServer = GetAppServerToRequest(appServer, mgt);
+            string requestedName = AppServerHelper.ConstructAppServerName(requestedAppServer, namingConvention);
+            Log.WriteDebug("Search AppServer", $"Name: {requestedName}, Ip: {requestedAppServer.Ip}, Management: {mgt.Name}");
 
-            if (allExistingAppServers[mgt.Id].TryGetValue(appServer, out long existingAppServerId))
+            if (allExistingAppServers[mgt.Id].TryGetValue(requestedAppServer, out ModellingAppServer? existingAppServer))
             {
                 Log.WriteDebug("Search AppServer", $"Found!!");
-                return (existingAppServerId, true);
+                return (existingAppServer.Id, true, requestedName);
             }
-            else if (alreadyCreatedAppServers[mgt.Id].FirstOrDefault(a => appServerComparer.Equals(a, appServer)) != null)
+            else if (alreadyCreatedAppServers[mgt.Id].FirstOrDefault(a => appServerComparer.Equals(a, requestedAppServer)) != null)
             {
-                return (null, true);
+                return (null, true, requestedName);
             }
             else
             {
-                alreadyCreatedAppServers[mgt.Id].Add(appServer);
-                return (null, false);
+                alreadyCreatedAppServers[mgt.Id].Add(requestedAppServer);
+                return (null, false, requestedName);
             }
         }
 
-        private bool AppRoleChanged(ModellingAppRole appRole)
+        /// <summary>
+        /// If ip addresses are regarded and the name of the modelled app server is already used by an existing or already requested
+        /// object with another ip, a new object with the ip appended to the name is requested instead.
+        /// The existing object is not changed, as it may be used in further rules or groups.
+        /// </summary>
+        private ModellingAppServer GetAppServerToRequest(ModellingAppServer appServer, Management mgt)
+        {
+            if (!ruleRecognitionOption.NwRegardIp)
+            {
+                return appServer;
+            }
+            ModellingAppServer? sameNameAppServer = allExistingAppServers[mgt.Id].TryGetValue(appServer, out ModellingAppServer? existingAppServer)
+                ? existingAppServer
+                : alreadyCreatedAppServers[mgt.Id].FirstOrDefault(a => appServerComparer.Equals(a, appServer));
+            if (sameNameAppServer == null || HasSameIpRange(sameNameAppServer, appServer))
+            {
+                return appServer;
+            }
+            return WithIpSuffixedName(appServer);
+        }
+
+        private bool AppRoleChanged(ModellingAppRole appRole, Management mgt)
         {
             newAppServers = [];
             deletedAppServers = [];
@@ -320,6 +390,10 @@ namespace FWO.Services.Modelling
             {
                 return false;
             }
+            if (WritesLabels(mgt))
+            {
+                return LabelMembersChanged(appRole.AppServers, existingAppRole);
+            }
 
             if (appRole is ModellingAppZone appZone)
             {
@@ -328,23 +402,111 @@ namespace FWO.Services.Modelling
 
             foreach (ModellingAppServerWrapper appserver in appRole.AppServers)
             {
-                if (existingAppRole.AppServers.FirstOrDefault(a => appServerComparer.Equals(a.Content, appserver.Content)) != null)
-                {
-                    unchangedAppServers.Add(appserver);
-                }
-                else
+                ModellingAppServerWrapper? matchingAppServer = existingAppRole.AppServers.FirstOrDefault(a => IsSameGroupMember(a.Content, appserver.Content));
+                if (matchingAppServer == null)
                 {
                     newAppServers.Add(appserver);
+                }
+                // keep the existing member: its name may differ from the modelled one (ip only comparison or ip suffixed name)
+                else if (!unchangedAppServers.Contains(matchingAppServer))
+                {
+                    unchangedAppServers.Add(matchingAppServer);
                 }
             }
             foreach (ModellingAppServerWrapper exAppserver in existingAppRole.AppServers)
             {
-                if (appRole.AppServers.FirstOrDefault(a => appServerComparer.Equals(exAppserver.Content, a.Content)) == null)
+                if (appRole.AppServers.FirstOrDefault(a => IsSameGroupMember(exAppserver.Content, a.Content)) == null)
                 {
                     deletedAppServers.Add(exAppserver);
                 }
             }
             return newAppServers.Count > 0 || deletedAppServers.Count > 0;
+        }
+
+        /// <summary>
+        /// Checks if two app servers represent the same group member according to the rule recognition options,
+        /// as the rule comparison does: by ip only if only ips are regarded, by name and ip if both are regarded, otherwise by name.
+        /// </summary>
+        private bool IsSameGroupMember(ModellingAppServer appServer1, ModellingAppServer appServer2)
+        {
+            bool regardName = ruleRecognitionOption.NwRegardName || !ruleRecognitionOption.NwRegardIp;
+            return (!regardName || HasSameName(appServer1, appServer2))
+                && (!ruleRecognitionOption.NwRegardIp || HasSameIpRange(appServer1, appServer2));
+        }
+
+        /// <summary>
+        /// Names are the same, if they are equal or if one is the ip suffixed variant of the other (see GetAppServerToRequest).
+        /// </summary>
+        private bool HasSameName(ModellingAppServer appServer1, ModellingAppServer appServer2)
+        {
+            return appServerComparer.Equals(appServer1, appServer2)
+                || appServerComparer.Equals(appServer1, WithIpSuffixedName(appServer2))
+                || appServerComparer.Equals(WithIpSuffixedName(appServer1), appServer2);
+        }
+
+        private ModellingAppServer WithIpSuffixedName(ModellingAppServer appServer)
+        {
+            return new(appServer) { Name = AppServerHelper.ConstructIpSuffixedAppServerName(appServer, namingConvention) };
+        }
+
+        /// <summary>
+        /// Compares the ip ranges of two app servers independent of the notation (with or without netmask, empty or set ip end).
+        /// Falls back to a string comparison if an address cannot be parsed.
+        /// </summary>
+        private static bool HasSameIpRange(ModellingAppServer appServer1, ModellingAppServer appServer2)
+        {
+            if (TryGetIpRange(appServer1, out IPAddressRange? ipRange1) && TryGetIpRange(appServer2, out IPAddressRange? ipRange2))
+            {
+                return ipRange1.Begin.Equals(ipRange2.Begin) && ipRange1.End.Equals(ipRange2.End);
+            }
+            return string.Equals(appServer1.Ip, appServer2.Ip, StringComparison.Ordinal)
+                && string.Equals(appServer1.IpEnd, appServer2.IpEnd, StringComparison.Ordinal);
+        }
+
+        private static bool TryGetIpRange(ModellingAppServer appServer, [NotNullWhen(true)] out IPAddressRange? ipRange)
+        {
+            ipRange = null;
+            if (string.IsNullOrEmpty(appServer.Ip))
+            {
+                return false;
+            }
+            try
+            {
+                (string ipStart, _) = IpOperations.SplitIpToRange(appServer.Ip);
+                (_, string ipEnd) = IpOperations.SplitIpToRange(string.IsNullOrEmpty(appServer.IpEnd) ? appServer.Ip : appServer.IpEnd);
+                if (IPAddress.TryParse(ipStart, out IPAddress? startAddress) && IPAddress.TryParse(ipEnd, out IPAddress? endAddress))
+                {
+                    ipRange = new(startAddress, endAddress);
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is FormatException or ArgumentException)
+            {
+                Log.WriteDebug("Compare AppServer Ip", $"Ip {appServer.Ip} - {appServer.IpEnd} of {appServer.Name} not parsable: {exception.Message}");
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The additional info of a task of an app role or app zone: its id string, its object type, which the firewall
+        /// write takes instead of guessing it from the name, and its id. For a management that writes labels also the label
+        /// the group is written as and, if the existing label found last (<see cref="existingAppRole"/>) has another name,
+        /// the label to rename.
+        /// </summary>
+        private Dictionary<string, string> AppRoleAddInfo(ModellingAppRole appRole, Management mgt)
+        {
+            ModellingTypes.ModObjectType objectType = appRole is ModellingAppZone ? ModellingTypes.ModObjectType.AppZone : ModellingTypes.ModObjectType.AppRole;
+            Dictionary<string, string> addInfo = new()
+            {
+                { AdditionalInfoKeys.GrpName, appRole.IdString },
+                { AdditionalInfoKeys.GrpType, objectType.ToString() },
+                { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() }
+            };
+            if (WritesLabels(mgt))
+            {
+                AddLabelInfo(addInfo, AppRoleLabel(appRole), existingAppRole);
+            }
+            return addInfo;
         }
 
         private void RequestNewAppRole(ModellingAppRole appRole, Management mgt)
@@ -353,19 +515,19 @@ namespace FWO.Services.Modelling
             List<WfReqElement> groupMembers = [];
             foreach (ModellingAppServer appServer in ModellingAppServerWrapper.Resolve(appRole.AppServers))
             {
-                (long? networkId, bool alreadyRequested) = ResolveAppServerId(appServer, mgt);
+                (long? networkId, bool alreadyRequested, string requestedName) = ResolveAppServerId(appServer, mgt);
                 groupMembers.Add(new()
                 {
                     RequestAction = alreadyRequested ? RequestAction.addAfterCreation.ToString() : RequestAction.create.ToString(),
                     Field = ElemFieldType.source.ToString(),
-                    Name = AppServerHelper.ConstructAppServerName(appServer, namingConvention),
+                    Name = requestedName,
                     IpString = appServer.Ip,
                     IpEnd = appServer.IpEnd,
                     GroupName = appRole.IdString,
                     NetworkId = networkId
                 });
             }
-            Dictionary<string, string>? addInfo = new() { { AdditionalInfoKeys.GrpName, appRole.IdString }, { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() } };
+            Dictionary<string, string>? addInfo = AppRoleAddInfo(appRole, mgt);
             TaskList.Add(new()
             {
                 Title = title + appRole.IdString,
@@ -382,7 +544,7 @@ namespace FWO.Services.Modelling
         {
             string title = appRole.GetType() == typeof(ModellingAppZone) ? userConfig.GetText("update_app_zone") : userConfig.GetText("update_app_role");
             FillGroupMembers(appRole.IdString, mgt);
-            Dictionary<string, string>? addInfo = new() { { AdditionalInfoKeys.GrpName, appRole.IdString }, { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() } };
+            Dictionary<string, string>? addInfo = AppRoleAddInfo(appRole, mgt);
             if (newGroupMembers.Count > 0)
             {
                 newGroupMembers.AddRange(unchangedGroupMembers);
@@ -424,12 +586,12 @@ namespace FWO.Services.Modelling
             unchangedGroupMembersDuringCreate = [];
             foreach (var appServer in newAppServers.Select(a => a.Content))
             {
-                (long? networkId, bool alreadyRequested) = ResolveAppServerId(appServer, mgt);
+                (long? networkId, bool alreadyRequested, string requestedName) = ResolveAppServerId(appServer, mgt);
                 newGroupMembers.Add(new()
                 {
                     RequestAction = alreadyRequested ? RequestAction.addAfterCreation.ToString() : RequestAction.create.ToString(),
                     Field = ElemFieldType.source.ToString(),
-                    Name = AppServerHelper.ConstructAppServerName(appServer, namingConvention),
+                    Name = requestedName,
                     IpString = appServer.Ip,
                     IpEnd = appServer.IpEnd,
                     GroupName = idString,
@@ -439,7 +601,7 @@ namespace FWO.Services.Modelling
                 {
                     RequestAction = RequestAction.unchanged.ToString(),
                     Field = ElemFieldType.source.ToString(),
-                    Name = appServer.Name,
+                    Name = requestedName,
                     IpString = appServer.Ip,
                     IpEnd = appServer.IpEnd,
                     GroupName = idString,
@@ -511,13 +673,13 @@ namespace FWO.Services.Modelling
         {
             foreach (ModellingServiceGroup svcGrp in ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups))
             {
-                if (userConfig.ModRolloutResolveServiceGroups)
+                if (ResolvesServiceGroups(mgt))
                 {
                     AddResolvedServiceGroup(svcGrp);
                     continue;
                 }
 
-                if ((!userConfig.ModRequestOnlyOwnObjects || svcGrp.AppId == owner.Id) &&
+                if ((!userConfig.ModRequestOnlyOwnObjects || svcGrp.AppId == owner.Id) && !IsExcluded(mgt, ModellingTypes.ModObjectType.ServiceGroup) &&
                     TaskList.FirstOrDefault(x => x.Title == userConfig.GetText("new_svc_grp") + svcGrp.Name && x.OnManagement?.Id == mgt.Id) == null)
                 {
                     RequestNewServiceGroup(svcGrp, mgt);
@@ -564,7 +726,12 @@ namespace FWO.Services.Modelling
                     GroupName = svcGrp.Name
                 });
             }
-            Dictionary<string, string>? addInfo = new() { { AdditionalInfoKeys.GrpName, svcGrp.Name }, { AdditionalInfoKeys.SvcGrpId, svcGrp.Id.ToString() } };
+            Dictionary<string, string>? addInfo = new()
+            {
+                { AdditionalInfoKeys.GrpName, svcGrp.Name },
+                { AdditionalInfoKeys.GrpType, nameof(ModellingTypes.ModObjectType.ServiceGroup) },
+                { AdditionalInfoKeys.SvcGrpId, svcGrp.Id.ToString() }
+            };
             TaskList.Add(new()
             {
                 Title = userConfig.GetText("new_svc_grp") + svcGrp.Name,

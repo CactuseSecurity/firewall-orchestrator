@@ -1,5 +1,6 @@
 using FWO.Config.Api;
 using FWO.Data.Workflow;
+using FWO.Encoders;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -310,9 +311,12 @@ namespace FWO.Services
         /// </summary>
         private static string BuildObjectStateText(WfElementBase element, Dictionary<int, string>? protocolNamesById)
         {
-            string value = element.Field == ElemFieldType.service.ToString()
-                ? BuildServiceValueText(element, protocolNamesById)
-                : BuildIpRange(element);
+            string value = WfObjectTaskHelper.GetKind(element) switch
+            {
+                ObjectTaskKind.Service => BuildServiceValueText(element, protocolNamesById),
+                ObjectTaskKind.Time => WfObjectTaskHelper.FormatTimeRange(element.StartTime, element.EndTime),
+                _ => BuildIpRange(element)
+            };
             if (string.IsNullOrWhiteSpace(element.Name))
             {
                 return value;
@@ -430,7 +434,7 @@ namespace FWO.Services
 
         private static string CsvCell(string value)
         {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
+            return CsvOutputEncoder.EncodeCell(value);
         }
     }
 

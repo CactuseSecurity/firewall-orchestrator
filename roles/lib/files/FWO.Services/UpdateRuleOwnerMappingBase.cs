@@ -6,6 +6,7 @@ using FWO.Data;
 using FWO.Data.Enums;
 using FWO.Logging;
 using FWO.Services.EventMediator.Events;
+using FWO.Services.Labelling;
 
 
 namespace FWO.Services
@@ -190,7 +191,18 @@ namespace FWO.Services
             }
 
             List<RuleOwner> previousRuleOwners = await SetAllActiveRuleOwnersRemoved(importControlId);
-            await InsertNewRuleOwners(newRuleOwners);
+            try
+            {
+                await InsertNewRuleOwners(newRuleOwners);
+            }
+            catch (Exception)
+            {
+                // the insert is chunked and cannot share one transaction with the removal, so a failure here
+                // would leave every rule without owner until the next successful run
+                await RollbackFullReinitialize(importControlId);
+                throw;
+            }
+            await new RuleAppLabelSync(apiConnection, globalConfig).SyncAll(importControlId);
 
             // recorded before the completion so a failure there does not lose the result of the run
             await RecordRun(importControlId, previousRuleOwners, newRuleOwners, pendingImportsBefore);
@@ -298,7 +310,7 @@ namespace FWO.Services
         {
             var pendingImports = await apiConnection.SendQueryAsync<List<ImportControl>>(ImportQueries.getPendingRuleOwnerImports);
 
-            if (pendingImports == null || !pendingImports.Any())
+            if (pendingImports == null || pendingImports.Count == 0)
             {
                 return false;
             }
@@ -378,6 +390,8 @@ namespace FWO.Services
 
             await SetAffectedRuleOwnersRemoved(ruleOwnersToRemove, importControlId);
             await InsertNewRuleOwners(await DropStillActiveMappings(newRuleOwners));
+            await new RuleAppLabelSync(apiConnection, globalConfig).Sync(
+                newRuleOwners.Concat(ruleOwnersToRemove).Select(ruleOwner => ruleOwner.RuleId), importControlId);
             await CompleteImportControl(importControlId);
         }
 
@@ -443,17 +457,44 @@ namespace FWO.Services
                 return (new List<Rule>(), new List<TMappingOwner>(), new List<RuleOwner>());
             }
 
-            if (rulesToMap.Any())
+            if (rulesToMap.Count != 0)
             {
                 owners = await loadOwnersFunc();
             }
 
-            if (rulesToRemove.Any())
+            if (rulesToRemove.Count != 0)
             {
                 ruleOwnersToRemove = await apiConnection.SendQueryAsync<List<RuleOwner>>(OwnerQueries.getRuleOwnerToRemoveByRule, new { ruleIds = rulesToRemove.Select(r => r.Id).ToList() });
             }
 
             return (rulesToMap, owners, ruleOwnersToRemove);
+        }
+
+        /// <summary>
+        /// Restores the mappings a failed full reinitialize removed and closes the ones it already inserted, and
+        /// marks its import control as finished without success. A failure here is logged and alerted, while the
+        /// caller still reports the original failure.
+        /// </summary>
+        /// <param name="importControlId">Import control of the failed full reinitialize.</param>
+        protected async Task RollbackFullReinitialize(long importControlId)
+        {
+            try
+            {
+                await apiConnection.SendQueryAsync<object>(OwnerQueries.rollbackRuleOwnerReinitialize, new { controlId = importControlId });
+                await apiConnection.SendQueryAsync<ImportControl>(ImportQueries.updateImportControlForRuleOwnerFull,
+                    new
+                    {
+                        controlId = importControlId,
+                        stopTime = DateTime.UtcNow,
+                        successful = false,
+                        rule_owner_mapping_done = false
+                    });
+                Log.WriteWarning(LogMessageTitle, $"FULL rule_owner reinitialize {importControlId} failed; the previous mappings were restored.");
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(LogMessageTitle, $"FULL rule_owner reinitialize {importControlId} failed and the previous mappings could not be restored.", exception);
+            }
         }
 
         protected async Task<long> CreateImportControl()
@@ -512,7 +553,7 @@ namespace FWO.Services
         {
             try
             {
-                if (!ruleOwnersToSetRemoved.Any()) return;
+                if (ruleOwnersToSetRemoved.Count == 0) return;
 
                 var listRuleOwnersToRemove = ruleOwnersToSetRemoved
                 .Select(r => new
@@ -548,7 +589,7 @@ namespace FWO.Services
 
         protected async Task InsertNewRuleOwners(List<RuleOwner> ruleOwners)
         {
-            if (!ruleOwners.Any())
+            if (ruleOwners.Count == 0)
             {
                 Log.WriteInfo(LogMessageTitle, "No new rule owners to insert.");
                 return;
@@ -648,7 +689,7 @@ namespace FWO.Services
         {
             var pendingImports = await apiConnection.SendQueryAsync<List<ImportControl>>(ImportQueries.getPendingRuleOwnerImports);
 
-            if (pendingImports == null || !pendingImports.Any())
+            if (pendingImports == null || pendingImports.Count == 0)
             {
                 return;
             }
@@ -878,7 +919,7 @@ namespace FWO.Services
 
         protected static bool ProcessOwnerChanges(List<OwnerChange> changelogOwners, List<FwoOwner> ownersToAdd, List<FwoOwner> ownersToRemove)
         {
-            if (changelogOwners == null || !changelogOwners.Any())
+            if (changelogOwners == null || changelogOwners.Count == 0)
             {
                 Log.WriteInfo(LogMessageTitle, "No changed owners found for rule-owner mapping. Nothing to map for this import.");
                 return false;
@@ -909,7 +950,7 @@ namespace FWO.Services
 
         protected static bool ProcessRuleChanges(List<RuleChange> changelogRules, List<Rule> rulesToMap, List<Rule> rulesToRemove)
         {
-            if (changelogRules == null || !changelogRules.Any())
+            if (changelogRules == null || changelogRules.Count == 0)
             {
                 Log.WriteInfo(LogMessageTitle, "No changed rules found. Nothing to map for this import.");
                 return false;

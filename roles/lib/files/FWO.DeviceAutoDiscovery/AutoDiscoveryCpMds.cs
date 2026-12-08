@@ -48,7 +48,7 @@ namespace FWO.DeviceAutoDiscovery
                     {
                         domainList = await restClientCP.GetDomains(@sessionId);
                     }
-                    else if (SuperManagement.DeviceType.Id == 9)    // 9=stand-alone manager
+                    else if (SuperManagement.DeviceType.Id == DeviceTypeIds.kCheckPointR8x)
                     {
                         domainList.Add(new Domain() { DomainType = "standalone", Name = "", Uid = "" });
                     }
@@ -70,7 +70,6 @@ namespace FWO.DeviceAutoDiscovery
             {
                 Name = superManagement.Name + "__" + domainName,
                 Uid = superManagement.Uid,
-                ImporterHostname = superManagement.ImporterHostname,
                 Hostname = superManagement.Hostname,
                 ImportCredential = superManagement.ImportCredential,
                 Port = superManagement.Port,
@@ -81,7 +80,7 @@ namespace FWO.DeviceAutoDiscovery
                 DomainUid = domainUid,
                 DebugLevel = superManagement.DebugLevel,
                 SuperManagerId = superManagement.Id,
-                DeviceType = new DeviceType { Id = 9 },
+                DeviceType = new DeviceType { Id = DeviceTypeIds.kCheckPointR8x },
                 Devices = []
             };
             // if super manager is just a simple management, overwrite the default (supermanager) values
@@ -146,34 +145,23 @@ namespace FWO.DeviceAutoDiscovery
         private async Task<string> LoginCp(Management mgm, CheckPointClient restClientCP)
         {
             string? domainString = mgm.ConfigPath;
-            string sessionId = "";
             if (mgm.DomainUid != null && mgm.DomainUid != "")
                 domainString = mgm.DomainUid;
             RestResponse<CpSessionAuthInfo> sessionResponse = await restClientCP.AuthenticateUser(mgm.ImportCredential.ImportUser, mgm.ImportCredential.Secret, domainString);
-            if (sessionResponse.StatusCode == HttpStatusCode.OK && sessionResponse.IsSuccessful && sessionResponse.Data?.SessionId != null && sessionResponse.Data?.SessionId != "")
+            if (sessionResponse.StatusCode == HttpStatusCode.OK && sessionResponse.IsSuccessful && sessionResponse.Data != null && !string.IsNullOrEmpty(sessionResponse.Data.SessionId))
             {
-                if (sessionResponse?.Data?.SessionId == null || sessionResponse.Data.SessionId == "")
-                {
-                    Log.WriteWarning(Autodiscovery, $"Did not receive a correct session ID when trying to login to manager {SuperManagement.Name} (id={SuperManagement.Id})");
-                }
-                else
-                {
-                    sessionId = sessionResponse.Data.SessionId;
-                    Log.WriteDebug(Autodiscovery, $"successful CP Manager login, got SessionID: {sessionId}");
-                }
+                Log.WriteDebug(Autodiscovery, $"successful CP Manager login");
+                return sessionResponse.Data.SessionId;
             }
-            else
+
+            string errorTxtCatch = $"{SuperManagement.Name}";
+            string errorTxt = $"error while logging in to {SuperManagement.Name}: {sessionResponse.ErrorMessage} ";
+            if (string.IsNullOrEmpty(sessionResponse.Data?.SessionId))
             {
-                string errorTxtCatch = $"{SuperManagement.Name}";
-                string errorTxt = $"error while logging in to {SuperManagement.Name}: {sessionResponse.ErrorMessage} ";
-                if (string.IsNullOrEmpty(sessionResponse.Data?.SessionId))
-                {
-                    errorTxt += $"could not authenticate to {SuperManagement.Name} - got empty session ID";
-                }
-                Log.WriteWarning(Autodiscovery, errorTxt);
-                throw new AuthenticationException(errorTxtCatch);
+                errorTxt += $"could not authenticate to {SuperManagement.Name} - got empty session ID";
             }
-            return sessionId;
+            Log.WriteWarning(Autodiscovery, errorTxt);
+            throw new AuthenticationException(errorTxtCatch);
         }
 
         private async Task<bool> LogoutCp(CheckPointClient restClientCP, string sessionId)
@@ -205,7 +193,7 @@ namespace FWO.DeviceAutoDiscovery
                     {
                         Name = cpDev.Name,
                         Uid = cpDev.Uid,
-                        DeviceType = new DeviceType { Id = 9 } // CheckPoint GW
+                        DeviceType = new DeviceType { Id = DeviceTypeIds.kCheckPointR8x } // CheckPoint GW
                     };
                     devices.Add(dev);
                 }

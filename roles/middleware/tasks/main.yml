@@ -203,6 +203,7 @@
   become: true
   become_user: postgres
   when: installation_mode == "new"
+  no_log: true
 
 - name: insert admin tenant0 to device mapping - tenant0 can see all devices
   postgresql_query:
@@ -233,6 +234,10 @@
 - name: upgrade with yaml script
   import_tasks: run-upgrades.yml
   when: installation_mode == "upgrade"
+
+- name: set the password of the ai harness user
+  import_tasks: set_ai_harness_password.yml
+  when: ai_server_on_host | bool
 
 - name: finalize handler for datarecovery
   set_fact:

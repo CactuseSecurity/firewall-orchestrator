@@ -62,8 +62,9 @@ expiring, a power loss - or that cannot reach the api for its own rollback leave
 and the management could not be imported again until someone rolled it back in the UI.
 
 On its first successful login, `import_main_loop` therefore rolls back every config import
-(`import_type_id = 1`) still open for a management whose `importer_hostname` is this host
-(`orphaned_imports.py`). Imports of other importer hosts are never touched. If the cleanup fails, it
+(`import_type_id = 1`) and rule hit import (`import_type_id = 5`, which takes the same lock) still
+open for a management whose `importer_hostname` is this host (`orphaned_imports.py`). A rule hit
+import creates no objects, so its rollback only removes the lock. Imports of other importer hosts are never touched. If the cleanup fails, it
 is repeated on the next cycle; importing goes on regardless. A manual `import_mgm.py` run on this
 host that is still running when the importer service starts is rolled back - do not restart the
 importer service during a manual import. The same holds for an import forced with `import_mgm.py -f`

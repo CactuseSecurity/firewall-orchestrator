@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Ai;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Data.Enums;
@@ -16,9 +18,16 @@ namespace FWO.Config.Api.Data
 
     public class ConfigData : ICloneable
     {
+        /// <summary>Config key of the certificate checking switch for firewall connections.</summary>
+        public const string kImportCheckCertificatesKey = "importCheckCertificates";
+        /// <summary>Config key of the certificate checking switch for external ticket systems.</summary>
+        public const string kExtTicketSystemsCheckCertificatesKey = "extTicketSystemsCheckCertificates";
+        /// <summary>Config key of the certificate checking switch for the email server.</summary>
+        public const string kEmailCheckCertificatesKey = "emailCheckCertificates";
+
         public readonly bool Editable;
 
-        [JsonProperty("DefaultLanguage"), JsonPropertyName("DefaultLanguage")]
+        [JsonProperty(nameof(DefaultLanguage)), JsonPropertyName(nameof(DefaultLanguage))]
         public virtual string DefaultLanguage { get; set; } = GlobalConst.kEnglish;
 
         [JsonProperty("uiHostName"), JsonPropertyName("uiHostName")]
@@ -42,6 +51,27 @@ namespace FWO.Config.Api.Data
         [JsonProperty("elementsPerFetch"), JsonPropertyName("elementsPerFetch"), UserConfigData]
         public int ElementsPerFetch { get; set; } = 100;
 
+        [JsonProperty("ruleLabelDisplayMode"), JsonPropertyName("ruleLabelDisplayMode")]
+        public RuleLabelDisplayMode RuleLabelDisplayMode { get; set; } = RuleLabelDisplayMode.LabelColumns;
+
+        [JsonProperty("showRuleLevelLabels"), JsonPropertyName("showRuleLevelLabels")]
+        public bool ShowRuleLevelLabels { get; set; } = true;
+
+        [JsonProperty("appLabelKey"), JsonPropertyName("appLabelKey")]
+        public string AppLabelKey { get; set; } = "App";
+
+        [JsonProperty("appLabelValueFormat"), JsonPropertyName("appLabelValueFormat")]
+        public string AppLabelValueFormat { get; set; } = LabelValueFormat.kDefault;
+
+        [JsonProperty("groupLabelValueFormat"), JsonPropertyName("groupLabelValueFormat")]
+        public string GroupLabelValueFormat { get; set; } = LabelValueFormat.kDefault;
+
+        [JsonProperty("labelBasedModelling"), JsonPropertyName("labelBasedModelling")]
+        public bool LabelBasedModelling { get; set; } = false;
+
+        [JsonProperty("labelModellingMode"), JsonPropertyName("labelModellingMode")]
+        public LabelModellingMode LabelModellingMode { get; set; } = LabelModellingMode.Standard;
+
         [JsonProperty("maxInitialFetchesRightSidebar"), JsonPropertyName("maxInitialFetchesRightSidebar")]
         public int MaxInitialFetchesRightSidebar { get; set; } = 10;
 
@@ -52,10 +82,10 @@ namespace FWO.Config.Api.Data
         [JsonProperty("defaultManagementRulebaseView"), JsonPropertyName("defaultManagementRulebaseView"), UserConfigData]
         public bool DefaultManagementRulebaseView { get; set; } = false;
 
-        [JsonProperty("unusedTolerance"), JsonPropertyName("unusedTolerance")]
+        [JsonProperty("unusedTolerance"), JsonPropertyName("unusedTolerance"), UserConfigData]
         public int UnusedTolerance { get; set; } = 400;
 
-        [JsonProperty("creationTolerance"), JsonPropertyName("creationTolerance")]
+        [JsonProperty("creationTolerance"), JsonPropertyName("creationTolerance"), UserConfigData]
         public int CreationTolerance { get; set; } = 90;
 
         [JsonProperty("availableReportTypes"), JsonPropertyName("availableReportTypes")]
@@ -74,11 +104,11 @@ namespace FWO.Config.Api.Data
         /// Whether TLS certificates of all firewall management connections are checked: importer, autodiscovery
         /// and Check Point change requests.
         /// </summary>
-        [JsonProperty("importCheckCertificates"), JsonPropertyName("importCheckCertificates")]
+        [JsonProperty(kImportCheckCertificatesKey), JsonPropertyName(kImportCheckCertificatesKey)]
         public bool ImportCheckCertificates { get; set; } = true;
 
         [JsonProperty("importSuppressCertificateWarnings"), JsonPropertyName("importSuppressCertificateWarnings")]
-        public bool ImportSuppressCertificateWarnings { get; set; } = true;
+        public bool ImportSuppressCertificateWarnings { get; set; } = false;
 
         [JsonProperty("autoDiscoverSleepTime"), JsonPropertyName("autoDiscoverSleepTime")]
         public int AutoDiscoverSleepTime { get; set; } = 24;
@@ -88,6 +118,13 @@ namespace FWO.Config.Api.Data
 
         [JsonProperty("fwApiElementsPerFetch"), JsonPropertyName("fwApiElementsPerFetch")]
         public int FwApiElementsPerFetch { get; set; } = 150;
+
+        /// <summary>
+        /// Whether the importer skips rules using features it cannot represent (e.g. Azure geo-location filters)
+        /// with a warning instead of failing the import.
+        /// </summary>
+        [JsonProperty("importSkipUnsupportedRules"), JsonPropertyName("importSkipUnsupportedRules")]
+        public bool ImportSkipUnsupportedRules { get; set; } = true;
 
         [Obsolete("Use notification entries with NotificationClient.ImportChange instead.")]
         [JsonProperty("impChangeNotifyRecipients"), JsonPropertyName("impChangeNotifyRecipients")]
@@ -132,6 +169,12 @@ namespace FWO.Config.Api.Data
         [JsonProperty("externalRequestStartAt"), JsonPropertyName("externalRequestStartAt")]
         public DateTime ExternalRequestStartAt { get; set; } = DateTime.Now;
 
+        /// <summary>
+        /// Interval in minutes in which the middleware performs the state actions with event "While set".
+        /// </summary>
+        [JsonProperty("whileSetActionSleepTime"), JsonPropertyName("whileSetActionSleepTime")]
+        public int WhileSetActionSleepTime { get; set; } = 10;
+
         [JsonProperty("recertificationMode"), JsonPropertyName("recertificationMode")]
         public RecertificationMode RecertificationMode { get; set; } = RecertificationMode.RuleByRule;
 
@@ -147,7 +190,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("recertificationNoticePeriod"), JsonPropertyName("recertificationNoticePeriod")]
         public int RecertificationNoticePeriod { get; set; } = 30;
 
-        [JsonProperty("recertificationDisplayPeriod"), JsonPropertyName("recertificationDisplayPeriod")]
+        [JsonProperty("recertificationDisplayPeriod"), JsonPropertyName("recertificationDisplayPeriod"), UserConfigData]
         public int RecertificationDisplayPeriod { get; set; } = 30;
 
         [JsonProperty("ruleRemovalGracePeriod"), JsonPropertyName("ruleRemovalGracePeriod")]
@@ -200,7 +243,7 @@ namespace FWO.Config.Api.Data
         public bool RecRefreshDaily { get; set; } = false;
 
         [JsonProperty("pwMinLength"), JsonPropertyName("pwMinLength")]
-        public int PwMinLength { get; set; } = 10;
+        public int PwMinLength { get; set; } = 15;
 
         [JsonProperty("pwUpperCaseRequired"), JsonPropertyName("pwUpperCaseRequired")]
         public bool PwUpperCaseRequired { get; set; } = false;
@@ -235,7 +278,7 @@ namespace FWO.Config.Api.Data
         /// <summary>
         /// Whether the TLS certificate of the email server is checked (StartTls and Tls only).
         /// </summary>
-        [JsonProperty("emailCheckCertificates"), JsonPropertyName("emailCheckCertificates")]
+        [JsonProperty(kEmailCheckCertificatesKey), JsonPropertyName(kEmailCheckCertificatesKey)]
         public bool EmailCheckCertificates { get; set; } = true;
 
         [JsonProperty("useDummyEmailAddress"), JsonPropertyName("useDummyEmailAddress")]
@@ -268,8 +311,31 @@ namespace FWO.Config.Api.Data
         [JsonProperty("importScriptTimeout"), JsonPropertyName("importScriptTimeout")]
         public int ImportScriptTimeout { get; set; } = 60;
 
+        [JsonProperty("maxRestResponseObjectLimit"), JsonPropertyName("maxRestResponseObjectLimit")]
+        public int MaxRestResponseObjectLimit { get; set; } = GlobalConst.kDefaultMaxRestResponseObjectLimit;
+
+        /// <summary>
+        /// Returns the usable page size of the REST list endpoints for a configured maxRestResponseObjectLimit:
+        /// a value below 1 selects the default, a value from 1 to below <see cref="GlobalConst.kMinRestResponseObjectLimit"/>
+        /// the minimum and a value above <see cref="GlobalConst.kMaxRestResponseObjectLimitCeiling"/> the ceiling, so the
+        /// setting can neither disable nor lift the result cap, nor make clients reading whole lists send one request per
+        /// few items.
+        /// </summary>
+        /// <param name="configuredLimit">Configured maximum page size.</param>
+        public static int GetUsableMaxRestResponseObjectLimit(int configuredLimit)
+        {
+            if (configuredLimit < 1)
+            {
+                return GlobalConst.kDefaultMaxRestResponseObjectLimit;
+            }
+            return Math.Clamp(configuredLimit, GlobalConst.kMinRestResponseObjectLimit, GlobalConst.kMaxRestResponseObjectLimitCeiling);
+        }
+
         [JsonProperty("reqAvailableTaskTypes"), JsonPropertyName("reqAvailableTaskTypes")]
         public string ReqAvailableTaskTypes { get; set; } = "";
+
+        [JsonProperty("reqTicketFieldVisibility"), JsonPropertyName("reqTicketFieldVisibility")]
+        public string ReqTicketFieldVisibility { get; set; } = System.Text.Json.JsonSerializer.Serialize(new TicketFieldVisibilityConfig());
 
         [JsonProperty("reqOwnerBased"), JsonPropertyName("reqOwnerBased")]
         public bool ReqOwnerBased { get; set; } = false;
@@ -289,6 +355,9 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqFlowIntegration"), JsonPropertyName("reqFlowIntegration")]
         public string ReqFlowIntegration { get; set; } = System.Text.Json.JsonSerializer.Serialize(new FlowIntegrationConfig());
 
+        [JsonProperty("reqTimeObjectOriginSuffixes"), JsonPropertyName("reqTimeObjectOriginSuffixes")]
+        public string ReqTimeObjectOriginSuffixes { get; set; } = "{\"requester\":\"\",\"approver\":\"\"}";
+
         [JsonProperty("reqAllowManualOwnerAdmin"), JsonPropertyName("reqAllowManualOwnerAdmin")]
         public bool AllowManualOwnerAdmin { get; set; } = false;
 
@@ -298,11 +367,24 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqCreateRequestTaskSortConfig"), JsonPropertyName("reqCreateRequestTaskSortConfig")]
         public string ReqCreateRequestTaskSortConfig { get; set; } = System.Text.Json.JsonSerializer.Serialize(new CreateRequestTaskSortConfig());
 
-        [JsonProperty("reqAutoCreateImplTasks"), JsonPropertyName("reqAutoCreateImplTasks")]
-        public AutoCreateImplTaskOptions ReqAutoCreateImplTasks { get; set; } = AutoCreateImplTaskOptions.never;
+        /// <summary>
+        /// Whether and how the requester enters the affected devices in an access request task.
+        /// </summary>
+        [JsonProperty("reqDeviceInput"), JsonPropertyName("reqDeviceInput")]
+        public ReqDeviceInputOptions ReqDeviceInput { get; set; } = ReqDeviceInputOptions.never;
 
         [JsonProperty("reqConsiderBundling"), JsonPropertyName("reqConsiderBundling")]
         public bool ReqConsiderBundling { get; set; } = false;
+
+        [JsonProperty("reqDisplayBundledTasksAsOne"), JsonPropertyName("reqDisplayBundledTasksAsOne")]
+        public bool ReqDisplayBundledTasksAsOne { get; set; } = false;
+
+        /// <summary>
+        /// Planned: network objects, services and time objects are created by their own object_create tasks only,
+        /// groups just assign them. Currently without effect.
+        /// </summary>
+        [JsonProperty("reqCreateObjectsSeparately"), JsonPropertyName("reqCreateObjectsSeparately")]
+        public bool ReqCreateObjectsSeparately { get; set; } = false;
 
         [JsonProperty("reqActivatePathAnalysis"), JsonPropertyName("reqActivatePathAnalysis")]
         public bool ReqActivatePathAnalysis { get; set; } = true;
@@ -313,6 +395,46 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqAllowedChangesByApprover"), JsonPropertyName("reqAllowedChangesByApprover")]
         public string ReqAllowedChangesByApprover { get; set; } = System.Text.Json.JsonSerializer.Serialize(new ApproverAllowedChangesConfig());
 
+        [JsonProperty("reqAllowOwnerChangesByPlanner"), JsonPropertyName("reqAllowOwnerChangesByPlanner")]
+        public bool ReqAllowOwnerChangesByPlanner { get; set; } = false;
+
+        [JsonProperty("reqApprovalEditMode"), JsonPropertyName("reqApprovalEditMode")]
+        public ApprovalEditMode ReqApprovalEditMode { get; set; } = ApprovalEditMode.Classic;
+
+        [JsonProperty("reqPlannerEditMode"), JsonPropertyName("reqPlannerEditMode")]
+        public PlannerEditMode ReqPlannerEditMode { get; set; } = PlannerEditMode.Classic;
+
+        /// <summary>Whether the list view of the planning starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqPlannerListWithRequestTasks"), JsonPropertyName("reqPlannerListWithRequestTasks")]
+        public bool ReqPlannerListWithRequestTasks { get; set; } = true;
+
+        /// <summary>Whether the list view of the implementation starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqImplementerListWithRequestTasks"), JsonPropertyName("reqImplementerListWithRequestTasks")]
+        public bool ReqImplementerListWithRequestTasks { get; set; } = false;
+
+        /// <summary>Whether the list view of the review starts with the request tasks or with the implementation tasks only.</summary>
+        [JsonProperty("reqReviewerListWithRequestTasks"), JsonPropertyName("reqReviewerListWithRequestTasks")]
+        public bool ReqReviewerListWithRequestTasks { get; set; } = false;
+
+        [JsonProperty("reqImplementerEditMode"), JsonPropertyName("reqImplementerEditMode")]
+        public ImplementerEditMode ReqImplementerEditMode { get; set; } = ImplementerEditMode.Classic;
+
+        [JsonProperty("reqReviewerEditMode"), JsonPropertyName("reqReviewerEditMode")]
+        public ReviewerEditMode ReqReviewerEditMode { get; set; } = ReviewerEditMode.Classic;
+
+        /// <summary>Four eyes principle: the planner of a ticket may not review it.</summary>
+        [JsonProperty("reqReviewFourEyes"), JsonPropertyName("reqReviewFourEyes")]
+        public bool ReqReviewFourEyes { get; set; } = false;
+
+        [JsonProperty("reqImplicitApprovalComment"), JsonPropertyName("reqImplicitApprovalComment")]
+        public string ReqImplicitApprovalComment { get; set; } = "Automatically approved because the request task was promoted beyond the approval phase.";
+
+        /// <summary>
+        /// Label of the ticket reference from a preceding workflow (e.g. "ChangeId"). An empty label hides the reference in the UI.
+        /// </summary>
+        [JsonProperty("reqPreWorkflowTicketReferenceLabel"), JsonPropertyName("reqPreWorkflowTicketReferenceLabel")]
+        public string ReqPreWorkflowTicketReferenceLabel { get; set; } = "";
+
         [JsonProperty("ruleOwnershipMode"), JsonPropertyName("ruleOwnershipMode")]
         public RuleOwnershipMode RuleOwnershipMode { get; set; } = RuleOwnershipMode.mixed;
 
@@ -322,7 +444,91 @@ namespace FWO.Config.Api.Data
         [JsonProperty("allowServiceInConn"), JsonPropertyName("allowServiceInConn")]
         public bool AllowServiceInConn { get; set; } = true;
 
-        [JsonProperty("overviewDisplayLines"), JsonPropertyName("overviewDisplayLines")]
+        /// <summary>AI provider of the AI harness, see <see cref="AiSettings.Provider"/>.</summary>
+        [JsonProperty(AiSettings.kProviderKey), JsonPropertyName(AiSettings.kProviderKey)]
+        public AiProvider AiProvider { get; set; } = AiProvider.None;
+
+        /// <summary>AI model, see <see cref="AiSettings.Model"/>.</summary>
+        [JsonProperty(AiSettings.kModelKey), JsonPropertyName(AiSettings.kModelKey)]
+        public string AiModel { get; set; } = "";
+
+        /// <summary>Custom base URL of the AI provider, see <see cref="AiSettings.Endpoint"/>.</summary>
+        [JsonProperty(AiSettings.kEndpointKey), JsonPropertyName(AiSettings.kEndpointKey)]
+        public string AiEndpoint { get; set; } = "";
+
+        /// <summary>Credential holding the API key of the AI provider, see <see cref="AiSettings.CredentialId"/>.</summary>
+        [JsonProperty(AiSettings.kCredentialIdKey), JsonPropertyName(AiSettings.kCredentialIdKey)]
+        public int AiCredentialId { get; set; } = 0;
+
+        /// <summary>Authentication at the AI provider, see <see cref="AiSettings.AuthMethod"/>.</summary>
+        [JsonProperty(AiSettings.kAuthMethodKey), JsonPropertyName(AiSettings.kAuthMethodKey)]
+        public AiAuthMethod AiAuthMethod { get; set; } = AiAuthMethod.ApiKey;
+
+        /// <summary>Token URL of OAuth 2.0, see <see cref="AiSettings.TokenUrl"/>.</summary>
+        [JsonProperty(AiSettings.kTokenUrlKey), JsonPropertyName(AiSettings.kTokenUrlKey)]
+        public string AiTokenUrl { get; set; } = "";
+
+        /// <summary>
+        /// Additional HTTP headers sent to the AI provider as JSON array of objects with name and value, none if empty, see
+        /// <see cref="AiSettings.CustomHeaders"/>.
+        /// </summary>
+        [JsonProperty(AiSettings.kCustomHeadersKey), JsonPropertyName(AiSettings.kCustomHeadersKey)]
+        public string AiCustomHeaders { get; set; } = AiCustomHeaderList.kNone;
+
+        /// <summary>Context window of the AI model, see <see cref="AiSettings.ContextWindowTokens"/>.</summary>
+        [JsonProperty(AiSettings.kContextWindowTokensKey), JsonPropertyName(AiSettings.kContextWindowTokensKey)]
+        public int AiContextWindowTokens { get; set; } = 0;
+
+        /// <summary>Maximum number of output tokens, see <see cref="AiSettings.MaxOutputTokens"/>.</summary>
+        [JsonProperty(AiSettings.kMaxOutputTokensKey), JsonPropertyName(AiSettings.kMaxOutputTokensKey)]
+        public int AiMaxOutputTokens { get; set; } = 0;
+
+        /// <summary>Timeout of a request to the AI provider in seconds, see <see cref="AiSettings.RequestTimeoutSeconds"/>.</summary>
+        [JsonProperty(AiSettings.kRequestTimeoutSecondsKey), JsonPropertyName(AiSettings.kRequestTimeoutSecondsKey)]
+        public int AiRequestTimeoutSeconds { get; set; } = AiSettings.kDefaultRequestTimeoutSeconds;
+
+        /// <summary>How much the AI model may reason, see <see cref="AiSettings.ReasoningEffort"/>.</summary>
+        [JsonProperty(AiSettings.kReasoningEffortKey), JsonPropertyName(AiSettings.kReasoningEffortKey)]
+        public AiReasoningEffort AiReasoningEffort { get; set; } = AiReasoningEffort.ProviderDefault;
+
+        /// <summary>Maximum number of model requests per turn, see <see cref="AiSettings.MaxIterationsPerRequest"/>.</summary>
+        [JsonProperty(AiSettings.kMaxIterationsPerRequestKey), JsonPropertyName(AiSettings.kMaxIterationsPerRequestKey)]
+        public int AiMaxIterationsPerRequest { get; set; } = AiSettings.kDefaultMaxIterationsPerRequest;
+
+        /// <summary>Maximum number of consecutive failed tool call rounds, see <see cref="AiSettings.MaxConsecutiveErrorsPerRequest"/>.</summary>
+        [JsonProperty(AiSettings.kMaxConsecutiveErrorsPerRequestKey), JsonPropertyName(AiSettings.kMaxConsecutiveErrorsPerRequestKey)]
+        public int AiMaxConsecutiveErrorsPerRequest { get; set; } = AiSettings.kDefaultMaxConsecutiveErrorsPerRequest;
+
+        /// <summary>Compaction reserve of the agent, see <see cref="AiSettings.CompactionReserveTokens"/>.</summary>
+        [JsonProperty(AiSettings.kCompactionReserveTokensKey), JsonPropertyName(AiSettings.kCompactionReserveTokensKey)]
+        public int AiCompactionReserveTokens { get; set; } = 0;
+
+        /// <summary>Whether the users may chat with the AI assistant, see <see cref="AiSettings.ChatEnabled"/>.</summary>
+        [JsonProperty(AiSettings.kChatKey), JsonPropertyName(AiSettings.kChatKey)]
+        public bool AiChatEnabled { get; set; } = false;
+
+        /// <summary>
+        /// Whether modellers may let the AI assistant check the functional reason of a connection or interface, see
+        /// <see cref="AiSettings.ReasonCheckEnabled"/>.
+        /// </summary>
+        [JsonProperty(AiSettings.kReasonCheckKey), JsonPropertyName(AiSettings.kReasonCheckKey)]
+        public bool AiReasonCheckEnabled { get; set; } = false;
+
+        /// <summary>
+        /// Roles allowed to chat with the AI assistant as JSON array of role names, every user if empty, see
+        /// <see cref="AiSettings.ChatRoles"/>.
+        /// </summary>
+        [JsonProperty(AiSettings.kChatRolesKey), JsonPropertyName(AiSettings.kChatRolesKey)]
+        public string AiChatRoles { get; set; } = AiFunctionRoles.kNoRestriction;
+
+        /// <summary>
+        /// Roles allowed to let the AI assistant check the functional reason as JSON array of role names, every user if
+        /// empty, see <see cref="AiSettings.ReasonCheckRoles"/>.
+        /// </summary>
+        [JsonProperty(AiSettings.kReasonCheckRolesKey), JsonPropertyName(AiSettings.kReasonCheckRolesKey)]
+        public string AiReasonCheckRoles { get; set; } = AiFunctionRoles.kNoRestriction;
+
+        [JsonProperty("overviewDisplayLines"), JsonPropertyName("overviewDisplayLines"), UserConfigData]
         public int OverviewDisplayLines { get; set; } = 3;
 
         [JsonProperty("reducedProtocolSet"), JsonPropertyName("reducedProtocolSet")]
@@ -373,6 +579,15 @@ namespace FWO.Config.Api.Data
         [JsonProperty("importLogDataMaxEntries"), JsonPropertyName("importLogDataMaxEntries")]
         public int ImportLogDataMaxEntries { get; set; } = 1000;
 
+        [JsonProperty("importRuleHitsSleepTime"), JsonPropertyName("importRuleHitsSleepTime")]
+        public int ImportRuleHitsSleepTime { get; set; } = 1;
+
+        [JsonProperty("importRuleHitsSleepTimeUnit"), JsonPropertyName("importRuleHitsSleepTimeUnit")]
+        public RuleHitImportIntervalUnit ImportRuleHitsSleepTimeUnit { get; set; } = RuleHitImportIntervalUnit.Days;
+
+        [JsonProperty("importRuleHitsStartAt"), JsonPropertyName("importRuleHitsStartAt")]
+        public DateTime ImportRuleHitsStartAt { get; set; } = DateTime.Now.Date;
+
         [JsonProperty("logDataRetentionDays"), JsonPropertyName("logDataRetentionDays")]
         public int LogDataRetentionDays { get; set; } = 90;
 
@@ -400,16 +615,16 @@ namespace FWO.Config.Api.Data
         [JsonProperty("defaultLogTimeRangeInSeconds"), JsonPropertyName("defaultLogTimeRangeInSeconds")]
         public int DefaultLogTimeRangeInSeconds { get; set; } = GlobalConst.kDefaultLogTimeRangeInSeconds;
 
-        [JsonProperty("OwnerSoruceMappingID"), JsonPropertyName("OwnerSoruceMappingID")]
+        [JsonProperty(nameof(OwnerSoruceMappingID)), JsonPropertyName(nameof(OwnerSoruceMappingID))]
         public int OwnerSoruceMappingID { get; set; } = 0;
 
-        [JsonProperty("CustomFieldOwnerKey"), JsonPropertyName("CustomFieldOwnerKey")]
+        [JsonProperty(nameof(CustomFieldOwnerKey)), JsonPropertyName(nameof(CustomFieldOwnerKey))]
         public string CustomFieldOwnerKey { get; set; } = "";
 
         [JsonProperty("ruleOwnerMappingLogLevel"), JsonPropertyName("ruleOwnerMappingLogLevel")]
         public RuleOwnerMappingLogLevel RuleOwnerMappingLogLevel { get; set; } = RuleOwnerMappingLogLevel.Warning;
 
-        [JsonProperty("CustomFieldChangeIdKey"), JsonPropertyName("CustomFieldChangeIdKey")]
+        [JsonProperty(nameof(CustomFieldChangeIdKey)), JsonPropertyName(nameof(CustomFieldChangeIdKey))]
         public string CustomFieldChangeIdKey { get; set; } = GlobalConst.kDefaultChangeIdKeys;
 
         [JsonProperty("rolesWithAppDataImport"), JsonPropertyName("rolesWithAppDataImport")]
@@ -441,6 +656,9 @@ namespace FWO.Config.Api.Data
 
         [JsonProperty("modUpdatableObjAreas"), JsonPropertyName("modUpdatableObjAreas")]
         public string ModUpdatableObjAreas { get; set; } = "";
+
+        [JsonProperty("modComSvcExcludedAreas"), JsonPropertyName("modComSvcExcludedAreas")]
+        public string ModComSvcExcludedAreas { get; set; } = "";
 
         [JsonProperty("modAppServerTypes"), JsonPropertyName("modAppServerTypes")]
         public string ModAppServerTypes { get; set; } = "";
@@ -520,9 +738,6 @@ namespace FWO.Config.Api.Data
         [JsonProperty("modRolloutActive"), JsonPropertyName("modRolloutActive")]
         public bool ModRolloutActive { get; set; } = true;
 
-        [JsonProperty("modRolloutResolveServiceGroups"), JsonPropertyName("modRolloutResolveServiceGroups")]
-        public bool ModRolloutResolveServiceGroups { get; set; } = true;
-
         [JsonProperty("modRolloutBundleTasks"), JsonPropertyName("modRolloutBundleTasks")]
         public bool ModRolloutBundleTasks { get; set; } = false;
 
@@ -553,13 +768,10 @@ namespace FWO.Config.Api.Data
         [JsonProperty("externalRequestWaitCycles"), JsonPropertyName("externalRequestWaitCycles")]
         public int ExternalRequestWaitCycles { get; set; } = 0;
 
-        [JsonProperty("extTicketSystems"), JsonPropertyName("extTicketSystems")]
-        public string ExtTicketSystems { get; set; } = "";
-
         /// <summary>
         /// Whether TLS certificates of all external ticket systems are checked.
         /// </summary>
-        [JsonProperty("extTicketSystemsCheckCertificates"), JsonPropertyName("extTicketSystemsCheckCertificates")]
+        [JsonProperty(kExtTicketSystemsCheckCertificatesKey), JsonPropertyName(kExtTicketSystemsCheckCertificatesKey)]
         public bool ExtTicketSystemsCheckCertificates { get; set; } = true;
 
         /// <summary>
@@ -569,6 +781,29 @@ namespace FWO.Config.Api.Data
         public ExternalCertificateChecks GetExternalCertificateChecks()
         {
             return new ExternalCertificateChecks(ImportCheckCertificates, ExtTicketSystemsCheckCertificates);
+        }
+
+        /// <summary>
+        /// Lists the certificate checking switches that are off, so that the connections they cover accept any
+        /// server certificate. Upgraded installations keep a switch off when it was off before.
+        /// </summary>
+        /// <returns>The config keys of the switches that are off, in a fixed order; empty when all are on.</returns>
+        public List<string> GetUncheckedCertificateSwitches()
+        {
+            List<string> uncheckedSwitches = [];
+            if (!ImportCheckCertificates)
+            {
+                uncheckedSwitches.Add(kImportCheckCertificatesKey);
+            }
+            if (!ExtTicketSystemsCheckCertificates)
+            {
+                uncheckedSwitches.Add(kExtTicketSystemsCheckCertificatesKey);
+            }
+            if (!EmailCheckCertificates)
+            {
+                uncheckedSwitches.Add(kEmailCheckCertificatesKey);
+            }
+            return uncheckedSwitches;
         }
 
         [JsonProperty("modExtraConfigs"), JsonPropertyName("modExtraConfigs")]
@@ -595,7 +830,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("varianceAnalysisRefresh"), JsonPropertyName("varianceAnalysisRefresh")]
         public bool VarianceAnalysisRefresh { get; set; } = false;
 
-        [JsonProperty("resolveNetworkAreas"), JsonPropertyName("resolveNetworkAreas")]
+        [JsonProperty("resolveNetworkAreas"), JsonPropertyName("resolveNetworkAreas"), UserConfigData]
         public bool ResolveNetworkAreas { get; set; } = false;
 
         [JsonProperty("complianceCheckSleepTime"), JsonPropertyName("complianceCheckSleepTime")]
@@ -737,11 +972,8 @@ namespace FWO.Config.Api.Data
         [JsonProperty("complianceDiffFilterExistingViolations"), JsonPropertyName("complianceDiffFilterExistingViolations")]
         public bool ComplianceDiffFilterExistingViolations { get; set; } = false;
 
-        [JsonProperty("reportingPersonalPreferredCollapseState"), JsonPropertyName("reportingPersonalPreferredCollapseState")]
+        [JsonProperty("reportingPersonalPreferredCollapseState"), JsonPropertyName("reportingPersonalPreferredCollapseState"), UserConfigData]
         public PreferredCollapseState ReportingPersonalPreferredCollapseState { get; set; } = PreferredCollapseState.Collapsed;
-
-        [JsonProperty("fwConfigChangeMgmSettings"), JsonPropertyName("fwConfigChangeMgmSettings")]
-        public string FwConfigChangeMgmSettings { get; set; } = "[]";
 
         [JsonProperty("allowFullRollback"), JsonPropertyName("allowFullRollback")]
         public bool AllowFullRollback { get; set; } = false;

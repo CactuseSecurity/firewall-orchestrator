@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.OpenApi;
 using FWO.Middleware.Server.Requests;
@@ -157,6 +158,7 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
             AppIdExternal = "APP-?"
         });
         string containsVariables = SerializeOwnerQueryVariables(new GetOwnersRequest { Name = "Accounting" });
+        string exactVariables = SerializeOwnerQueryVariables(new GetOwnersRequest { AppIdExternal = "APP-4711", ExactMatch = true });
         string escapedVariables = SerializeOwnerQueryVariables(new GetOwnersRequest
         {
             Name = "APP_1",
@@ -167,6 +169,10 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
         {
             Assert.That(operation.Description, Does.Contain("Plain text filters are matched as contains."));
             Assert.That(containsVariables, Does.Contain("\"name\":{\"_ilike\":\"%Accounting%\"}"));
+            Assert.That(operation.Description, Does.Contain("`exactMatch` defaults to `false`"));
+            Assert.That(operation.Description, Does.Contain("\"exactMatch\": true"));
+            Assert.That(operation.Description, Does.Contain("rejected with `400` when `exactMatch` is `true`"));
+            Assert.That(exactVariables, Does.Contain("\"app_id_external\":{\"_ilike\":\"APP-4711\"}"));
             Assert.That(operation.Description, Does.Contain("`*` matches any character sequence"));
             Assert.That(wildcardVariables, Does.Contain("\"name\":{\"_ilike\":\"Finance%\"}"));
             Assert.That(operation.Description, Does.Contain("`?` matches one character"));
@@ -288,10 +294,10 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
     }
 
     /// <summary>
-    /// Verifies a request example only documents the mutually exclusive fields it actually demonstrates.
+    /// Verifies the flow example demonstrates both supported address representations.
     /// </summary>
     [Test]
-    public async Task TransformAsync_WithMutuallyExclusiveExampleFields_OmitsEmptyFields()
+    public async Task TransformAsync_WithMutuallyExclusiveExampleFields_UsesNetworkAndRange()
     {
         OpenApiOperation operation = CreateOperation();
         operation.RequestBody = new OpenApiRequestBody
@@ -309,14 +315,112 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
         await transformer.TransformAsync(operation, context, CancellationToken.None);
 
         string exampleJson = operation.RequestBody.Content!["application/json"].Example!.ToJsonString();
-        Assert.Multiple(() =>
+        using JsonDocument document = JsonDocument.Parse(exampleJson);
+        JsonElement source = document.RootElement.GetProperty("source")[0];
+        JsonElement destination = document.RootElement.GetProperty("destination")[0];
+        Assert.That(source.GetProperty("ipNetwork").GetString(), Is.EqualTo("192.0.2.0/24"));
+        Assert.That(source.TryGetProperty("ipHost", out _), Is.False);
+        Assert.That(source.TryGetProperty("ipRange", out _), Is.False);
+        Assert.That(destination.GetProperty("ipRange")[0].GetString(), Is.EqualTo("198.51.100.20"));
+        Assert.That(destination.GetProperty("ipRange")[1].GetString(), Is.EqualTo("198.51.100.29"));
+        Assert.That(destination.TryGetProperty("ipNetwork", out _), Is.False);
+    }
+
+    /// <summary>
+    /// Verifies all three address input examples select one representation without publishing empty alternatives.
+    /// </summary>
+    [Test]
+    public async Task TransformAsync_WithAddressInputExamples_UsesOnlySelectedRepresentation()
+    {
+        (Type RequestType, int ExpectedHostCount, int ExpectedNetworkCount, int ExpectedRangeCount)[] cases =
+        [
+            (typeof(GetFlowComplianceStateRequest), 0, 1, 1),
+            (typeof(ResolveZonesForObjectsRequest), 0, 1, 1),
+            (typeof(GetAddressObjectIdRequest), 1, 0, 0)
+        ];
+        OpenApiApiExampleOperationTransformer transformer = CreateTransformerWithExamples();
+
+        foreach ((Type requestType, int expectedHostCount, int expectedNetworkCount, int expectedRangeCount) in cases)
         {
-            Assert.That(exampleJson, Does.Contain("\"ipNetwork\":\"192.0.2.0/24\""));
-            Assert.That(exampleJson, Does.Contain("\"ipStart\":\"198.51.100.20\""));
-            Assert.That(exampleJson, Does.Not.Contain("\"ipStart\":\"\""));
-            Assert.That(exampleJson, Does.Not.Contain("\"ipEnd\":\"\""));
-            Assert.That(exampleJson, Does.Not.Contain("\"ipNetwork\":\"\""));
-        });
+            OpenApiOperation operation = CreateOperation();
+            operation.RequestBody = new OpenApiRequestBody
+            {
+                Content = new Dictionary<string, OpenApiMediaType> { ["application/json"] = new OpenApiMediaType() }
+            };
+            OpenApiOperationTransformerContext context = CreateContext(new ControllerActionDescriptor(), "api/test");
+            context.Description.ParameterDescriptions.Add(new ApiParameterDescription
+            {
+                Source = BindingSource.Body,
+                Type = requestType
+            });
+
+            await transformer.TransformAsync(operation, context, CancellationToken.None);
+
+            string exampleJson = operation.RequestBody.Content!["application/json"].Example!.ToJsonString();
+            using JsonDocument document = JsonDocument.Parse(exampleJson);
+            JsonElement[] entries = GetAddressEntries(document.RootElement).ToArray();
+            int hostCount = 0;
+            int networkCount = 0;
+            int rangeCount = 0;
+            foreach (JsonElement entry in entries)
+            {
+                bool hasHost = entry.TryGetProperty("ipHost", out JsonElement host);
+                bool hasNetwork = entry.TryGetProperty("ipNetwork", out JsonElement network);
+                bool hasRange = entry.TryGetProperty("ipRange", out JsonElement range);
+                Assert.That((hasHost ? 1 : 0) + (hasNetwork ? 1 : 0) + (hasRange ? 1 : 0), Is.EqualTo(1), entry.ToString());
+                if (hasHost)
+                {
+                    hostCount++;
+                    Assert.That(host.GetString(), Is.Not.Null.And.Not.Empty);
+                }
+                if (hasNetwork)
+                {
+                    networkCount++;
+                    Assert.That(network.GetString(), Does.Contain('/'));
+                }
+                if (hasRange)
+                {
+                    rangeCount++;
+                    Assert.That(range.GetArrayLength(), Is.EqualTo(2));
+                }
+            }
+            Assert.That(hostCount, Is.EqualTo(expectedHostCount));
+            Assert.That(networkCount, Is.EqualTo(expectedNetworkCount));
+            Assert.That(rangeCount, Is.EqualTo(expectedRangeCount));
+        }
+    }
+
+    private static IEnumerable<JsonElement> GetAddressEntries(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("ipHost", out _)
+                || node.TryGetProperty("ipNetwork", out _)
+                || node.TryGetProperty("ipRange", out _))
+            {
+                yield return node;
+            }
+            else
+            {
+                foreach (JsonProperty property in node.EnumerateObject())
+                {
+                    foreach (JsonElement entry in GetAddressEntries(property.Value))
+                    {
+                        yield return entry;
+                    }
+                }
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in node.EnumerateArray())
+            {
+                foreach (JsonElement entry in GetAddressEntries(child))
+                {
+                    yield return entry;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -385,7 +489,7 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(getZoneStatusCodes, Is.EqualTo([200, 401, 403, 500]));
+            Assert.That(getZoneStatusCodes, Is.EqualTo([200, 400, 401, 403, 500]));
             Assert.That(resolveStatusCodes, Is.EqualTo([200, 400, 401, 403, 500]));
         });
     }
@@ -479,7 +583,7 @@ public class OpenApiEndpointDocumentationOperationTransformerTest
         MethodInfo buildQueryVariables = typeof(OwnersController).GetMethod("BuildQueryVariables", BindingFlags.NonPublic | BindingFlags.Static)!
             ?? throw new InvalidOperationException("Owner query variable builder is missing.");
 
-        object variables = buildQueryVariables.Invoke(null, [request, new ClaimsPrincipal(new ClaimsIdentity())])!
+        object variables = buildQueryVariables.Invoke(null, [request, new ClaimsPrincipal(new ClaimsIdentity()), GlobalConst.kDefaultMaxRestResponseObjectLimit])!
             ?? throw new InvalidOperationException("Owner query variable builder returned null.");
 
         return JsonSerializer.Serialize(variables);

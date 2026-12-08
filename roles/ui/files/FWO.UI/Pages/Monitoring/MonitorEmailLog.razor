@@ -13,6 +13,40 @@
 
 @if (InitComplete)
 {
+    <div class="form-group row mb-2">
+        <div class="col-sm-3">
+            <label for="notification-log-id" class="col-form-label col-form-label-sm">@(userConfig.GetText("notification_id"))</label>
+            <input id="notification-log-id" type="number" class="form-control form-control-sm" @bind="notificationIdFilter" />
+        </div>
+        <div class="col-sm-3">
+            <label for="dropdown-input-notification-log-type" class="col-form-label col-form-label-sm">@(userConfig.GetText("notification_type"))</label>
+            <Dropdown Id="notification-log-type" ElementType="string" @bind-SelectedElement="notificationTypeFilter"
+                      Elements="NotificationTypes" ElementToString="@(type => userConfig.GetText(type))"
+                      NoneSelectedText="@(userConfig.GetText("all"))" Nullable="true">
+                <ElementTemplate Context="type">
+                    @(userConfig.GetText(type))
+                </ElementTemplate>
+            </Dropdown>
+        </div>
+        <div class="col-sm-3">
+            <label for="dropdown-input-notification-log-status" class="col-form-label col-form-label-sm">@(userConfig.GetText("state"))</label>
+            <Dropdown Id="notification-log-status" ElementType="string" @bind-SelectedElement="statusFilter"
+                      Elements="NotificationStatuses" ElementToString="@(status => userConfig.GetText(status))"
+                      NoneSelectedText="@(userConfig.GetText("all"))" Nullable="true">
+                <ElementTemplate Context="status">
+                    @(userConfig.GetText(status))
+                </ElementTemplate>
+            </Dropdown>
+        </div>
+        <div class="col-sm-3">
+            <label for="notification-log-error" class="col-form-label col-form-label-sm">@(userConfig.GetText("error"))</label>
+            <input id="notification-log-error" type="text" class="form-control form-control-sm" @bind="errorFilter" />
+        </div>
+        <div class="col-12 mt-2">
+            <button type="button" class="btn btn-sm btn-primary me-2" @onclick="ApplyFilters">@(userConfig.GetText("filter"))</button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="ClearFilters">@(userConfig.GetText("clear_all"))</button>
+        </div>
+    </div>
     <div class="vheight75">
         <PageSizeComponent PageSize="@PageSize" PageSizeCallback="UpdatePageSize"></PageSizeComponent>
         <div class="btn-group mb-2">
@@ -65,6 +99,16 @@ else
     private int CurrentPage { get; set; }
     private bool HasNextPage { get; set; }
 
+    private int? notificationIdFilter;
+    private string? notificationTypeFilter;
+    private string? statusFilter;
+    private string errorFilter = "";
+    private IEnumerable<string> NotificationTypes => Enum.GetValues<NotificationClient>()
+        .Where(notificationClient => notificationClient != NotificationClient.None)
+        .Select(notificationClient => notificationClient.ToString());
+    private IEnumerable<string> NotificationStatuses => Enum.GetValues<NotificationLogStatus>()
+        .Select(status => status.ToString());
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -109,6 +153,21 @@ else
         }
     }
 
+    private async Task ApplyFilters()
+    {
+        CurrentPage = 0;
+        await FetchPage();
+    }
+
+    private async Task ClearFilters()
+    {
+        notificationIdFilter = null;
+        notificationTypeFilter = null;
+        statusFilter = null;
+        errorFilter = "";
+        await ApplyFilters();
+    }
+
     private async Task FetchPage()
     {
         List<NotificationLogEntry> fetchedEntries = await apiConnection.SendQueryAsync<List<NotificationLogEntry>>(
@@ -116,9 +175,38 @@ else
             new
             {
                 limit = PageSize + 1,
-                offset = CurrentPage * PageSize
+                offset = CurrentPage * PageSize,
+                where = BuildWhereFilter()
             });
         HasNextPage = fetchedEntries.Count > PageSize;
         notificationLogEntries = [.. fetchedEntries.Take(PageSize)];
+    }
+
+    private Dictionary<string, object>? BuildWhereFilter()
+    {
+        Dictionary<string, object> where = [];
+        if (notificationIdFilter.HasValue)
+        {
+            where["notification_id"] = new Dictionary<string, object> { ["_eq"] = notificationIdFilter.Value };
+        }
+        if (!string.IsNullOrWhiteSpace(notificationTypeFilter))
+        {
+            where["notification_type"] = new Dictionary<string, object> { ["_eq"] = notificationTypeFilter };
+        }
+        if (!string.IsNullOrWhiteSpace(statusFilter))
+        {
+            where["status"] = new Dictionary<string, object> { ["_eq"] = statusFilter };
+        }
+        if (!string.IsNullOrWhiteSpace(errorFilter))
+        {
+            string escapedErrorFilter = EscapeLikePattern(errorFilter.Trim());
+            where["error"] = new Dictionary<string, object> { ["_ilike"] = $"%{escapedErrorFilter}%" };
+        }
+        return where.Count > 0 ? where : null;
+    }
+
+    private static string EscapeLikePattern(string value)
+    {
+        return value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
     }
 }

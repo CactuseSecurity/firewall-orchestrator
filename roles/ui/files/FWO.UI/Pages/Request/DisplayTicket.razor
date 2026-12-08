@@ -12,6 +12,11 @@
     <Body>
         @if (WfHandler.DisplayTicketMode)
         {
+            @if (WfHandler.IsBlockedByFourEyes(WfHandler.ActTicket))
+            {
+                @* the planner of the ticket may only look at it in the review *@
+                <div class="alert alert-warning review-four-eyes-hint" role="alert">@(userConfig.GetText("E5115"))</div>
+            }
             <form>
                 <div class="form-group row">
                     <div class="col-sm-2">
@@ -23,9 +28,20 @@
                         </div>
                     </div>
                     <label for="ticketTitle" class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("title"))*:</label>
-                    <div class="col-sm-9">
+                    <div class="@(ShowPreWorkflowTicketReference ? "col-sm-6" : "col-sm-9")">
                         <input id="ticketTitle" type="text" class="form-control form-control-sm" readonly="@(!CanEditTicketField(WorkflowEditableFieldKeys.Title))" @bind="WfHandler.ActTicket.Title" />
                     </div>
+                    @if (ShowPreWorkflowTicketReference)
+                    {
+                        <div class="col-sm-3">
+                            <div class="form-group row">
+                                <label class="col-sm-4 col-form-label col-form-label-sm">@userConfig.ReqPreWorkflowTicketReferenceLabel:</label>
+                                <div class="col-sm-8">
+                                    <label class="col-sm-12 border bg-secondary">@(PreWorkflowTicketReferenceDisplay.DisplayValue(WfHandler.ActTicket.PreWorkflowTicketReference))</label>
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </div>
                 <div class="form-group row mt-2">
                     <div class="col-sm-3">
@@ -36,14 +52,19 @@
                             </div>
                         </div>
                     </div>
+                    @if (TicketFieldVisibility.ShowRequester)
+                    {
                     <div class="col-sm-3">
                         <div class="form-group row">
                             <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("requester")):</label>
                             <div class="col-sm-8">
-                                <label class="col-sm-12 border bg-secondary">@WfHandler.ActTicket.Requester?.Name</label>
+                                <label class="col-sm-12 border bg-secondary">@WfHandler.ActTicket.RequesterDisplayName</label>
                             </div>
                         </div>
                     </div>
+                    }
+                    @if (TicketFieldVisibility.ShowPriority)
+                    {
                     <div class="col-sm-3">
                         <div class="form-group row">
                             <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("priority")):</label>
@@ -63,6 +84,9 @@
                             </div>
                         </div>
                     </div>
+                    }
+                    @if (TicketFieldVisibility.ShowDeadline)
+                    {
                     <div class="col-sm-3">
                         <div class="form-group row">
                             <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("deadline")):</label>
@@ -78,50 +102,119 @@
                             </div>
                         </div>
                     </div>
+                    }
                 </div>
+                @if (TicketFieldVisibility.ShowReason)
+                {
                 <div class="form-group row mt-2">
                     <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("reason")):</label>
                     <div class="col-sm-11">
                         <textarea rows="3" type="text" class="form-control form-control-sm" readonly="@(!CanEditTicketField(WorkflowEditableFieldKeys.Reason))" @bind="WfHandler.ActTicket.Reason"/>   
                     </div>
                 </div>
-                <div class="col-sm-12 mt-2">
-                    <div class="btn-group">
-                        @foreach(var action in offeredActions)
-                        {
-                            @if(!WfHandler.ReadOnlyMode || WfStateAction.IsReadonlyType(action.ActionType))
-                            {
-                                <button type="button" class="btn btn-sm btn-dark ml-13" @onclick:preventDefault @onclick="() => PerformAction(action)">@action.ButtonText</button>
-                            }
-                        }
-                    </div>
-                </div>
+                }
                 <br>
 
                 @if(Phase < WorkflowPhases.implementation)
                 {
                     <h5>@(userConfig.GetText("tasks"))</h5>
 
-                    <DisplayReqTaskTable Phase="Phase" States="States" 
-                        WfHandler="WfHandler" ResetParent="Reset" StartPhase="StartRequestPhase"/>
+                    @if (UseApprovalTaskDetailsView)
+                    {
+                        <ApprovalTaskDetailsView @bind-Display="displayApprovalTaskDetailsView"
+                            WfHandler="WfHandler" States="States" EditField="OpenApprovalAccessTaskEditor"
+                            ListView="@(userConfig.ReqApprovalEditMode == ApprovalEditMode.ListView)"
+                            OfferedActions="offeredActions" PerformTicketAction="PerformAction"
+                            CanPromoteTicket="@CanShowTicketPromotionButton()"
+                            CanPromoteTasks="@(!WfHandler.ReadOnlyMode && WfHandler.CanPromoteTaskInCurrentPhase())"
+                            ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
+                            PromoteTicket="OpenApprovalTicketPromotion"
+                            Closed="CloseApprovalTaskDetailsView" />
+                    }
+                    else if (UsePlanningDetailsView)
+                    {
+                        <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
+                            WfHandler="WfHandler" States="States" Phase="Phase"
+                            ListView="@(userConfig.ReqPlannerEditMode == PlannerEditMode.ListView)"
+                            ListStartsWithRequestTasks="userConfig.ReqPlannerListWithRequestTasks"
+                            OfferedActions="offeredActions" PerformTicketAction="PerformAction"
+                            CanPromoteTicket="@CanShowTicketPromotionButton()"
+                            ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
+                            PromoteTicket="OpenApprovalTicketPromotion"
+                            ResetParent="Reset" Closed="Close" />
+                    }
+                    @if (UseApprovalTaskDetailsView)
+                    {
+                        <DisplayReqTaskTable Phase="Phase" States="States" ReadOnlyDisplay="true"
+                            WfHandler="WfHandler" ResetParent="CloseApprovalAccessTaskEditor"
+                            StartPhase="StartRequestPhase" StartImplPhase="StartImplementationPhase"
+                            FocusField="approvalAccessTaskField" />
+                    }
+                    else if (!UsePlanningDetailsView)
+                    {
+                        <DisplayReqTaskTable Phase="Phase" States="States" ReadOnlyDisplay="@IsReadOnlyDisplay"
+                            WfHandler="WfHandler" ResetParent="Reset" StartPhase="StartRequestPhase"/>
+                    }
                 }
                 else
                 {
                     <h5>@(userConfig.GetText("implementation_tasks"))</h5>
 
-                    <DisplayImplTaskTable Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" 
-                        AllImplTasks="WfHandler.AllTicketImplTasks" StartImplPhase="StartImplementationPhase"/>
+                    @if (UseImplementationDetailsView || UseReviewDetailsView)
+                    {
+                        @* the implementation and the review work on the implementation tasks only, so all task content is read-only *@
+                        <PlanningDetailsView @bind-Display="displayApprovalTaskDetailsView"
+                            WfHandler="WfHandler" States="States" Phase="Phase" ReadOnlyContent="true"
+                            ShowImplementedRules="UseReviewDetailsView" ListView="@ImplementationListView"
+                            ListStartsWithRequestTasks="ImplementationListStartsWithRequestTasks"
+                            OfferedActions="offeredActions" PerformTicketAction="PerformAction"
+                            CanPromoteTicket="@CanShowTicketPromotionButton()"
+                            ShowCancel="@(!WfHandler.ReadOnlyMode && WfHandler.EditTicketMode)"
+                            PromoteTicket="OpenApprovalTicketPromotion"
+                            ResetParent="Reset" Closed="Close" />
+                    }
+                    else
+                    {
+                        <DisplayImplTaskTable Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" 
+                            AllImplTasks="WfHandler.AllTicketImplTasks" StartImplPhase="StartImplementationPhase"/>
+                    }
+                }
+                @if (TicketFieldVisibility.ShowComments)
+                {
+                    <div class="form-group row mt-2">
+                        <div class="col-sm-1">
+                            <label class="col-form-label col-form-label-sm">@(userConfig.GetText("comments")):</label>
+                            @if ((Phase == WorkflowPhases.planning || Phase == WorkflowPhases.approval) && !IsReadOnlyDisplay)
+                            {
+                                @* read-only users follow the phase, but cannot comment *@
+                                <button type="button" class="btn btn-sm btn-success" @onclick:preventDefault @onclick="InitAddComment">
+                                    @(DisplayService.DisplayButton(userConfig, "add_comment", Icons.Add))</button>
+                            }
+                        </div>
+                        <div class="col-sm-11">
+                            <textarea rows="3" type="text" class="form-control form-control-sm" readonly="true">@allComments</textarea>
+                        </div>
+                    </div>
                 }
             </form>
         }
     </Body>
     <Footer>
-        <div class="btn-group">
-            @if(WfHandler.EditTicketMode)
+        <div class="row w-100 align-items-center">
+            <div class="col-sm-4"></div>
+            <div class="col-sm-4 d-flex justify-content-center">
+                <ConfiguredTaskActions OfferedActions="offeredActions"
+                    ActionVisibility="CanShowOfferedAction"
+                    ActionRequested="PerformAction" />
+            </div>
+            <div class="col-sm-4 d-flex justify-content-end">
+                <div class="btn-group">
+            @if(CanShowClassicTicketSaveButton())
             {
                 <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Requester}")">
                     <Authorized>
-                        <button type="button" class="btn btn-sm btn-primary" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
+                        @* read-only users can open the dialog, but never save from it *@
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(!CanSaveActTicket())" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
@@ -132,14 +225,14 @@
             {
                 <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Approver}")">
                     <Authorized>
-                        <button type="button" class="btn btn-sm btn-primary" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(!CanSaveActTicket())" @onclick="InitSaveTicket">@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save_promote", Icons.ChangeState))</button>
                     </NotAuthorized>
                 </ExecutionModeAuthorizeView>
             }
-            else if (CheckPromoteTicket())
+            else if (CanShowTicketPromotionButton())
             {
                 <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}")">
                     <Authorized>
@@ -150,7 +243,7 @@
                     </NotAuthorized> 
                 </ExecutionModeAuthorizeView>
             }
-            @if(WfHandler.EditTicketMode || CanSaveTicketChanges() || CheckPromoteTicket())
+            @if(CanShowClassicTicketSaveButton() || CanSaveTicketChanges() || CanShowTicketPromotionButton())
             {
                 <button type="button" class="btn btn-sm btn-secondary" @onclick:preventDefault @onclick="CancelEdit">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>
             }
@@ -158,6 +251,8 @@
             {
                 <button type="button" class="btn btn-sm btn-primary" @onclick:preventDefault @onclick="Close">@(userConfig.GetText("ok"))</button>
             }
+                </div>
+            </div>
         </div>
     </Footer>
 </PopUp>
@@ -177,9 +272,10 @@
     </Footer>
 </PopUp>
 
-<PromoteObject @bind-Promote="WfHandler.DisplaySaveTicketMode" CloseParent="Close" CancelParent="Cancel" ObjectName="@WfHandler.ActTicket.Title" Save="WfHandler.SaveTicket" StatefulObject="WfHandler.ActTicket" StateMatrix="WfHandler.MasterStateMatrix" States="States"/>
-<PromoteObject @bind-Promote="WfHandler.DisplayPromoteTicketMode" CloseParent="Close" CancelParent="Cancel" ObjectName="@WfHandler.ActTicket.Title" Save="PromoteTicketForPhase" StatefulObject="WfHandler.ActTicket" StateMatrix="WfHandler.MasterStateMatrix" States="States"/>
-<InProgress Display="WorkInProgress"/>
+<PromoteObject @bind-Promote="WfHandler.DisplaySaveTicketMode" CloseParent="Close" CancelParent="Cancel" ObjectName="@WfHandler.ActTicket.Title" Save="WfHandler.SaveTicket" StatefulObject="WfHandler.ActTicket" StateMatrix="WfHandler.MasterStateMatrix" States="States" WithComment="@(Phase == WorkflowPhases.approval)"/>
+<PromoteObject @bind-Promote="WfHandler.DisplayPromoteTicketMode" CloseParent="Close" CancelParent="Cancel" ObjectName="@WfHandler.ActTicket.Title" Save="PromoteTicketForPhase" StatefulObject="WfHandler.ActTicket" StateMatrix="WfHandler.MasterStateMatrix" States="States" WithComment="@(Phase == WorkflowPhases.approval)"/>
+<CommentObject @bind-Display="WfHandler.DisplayTicketCommentMode" ResetParent="InitComments" ObjectName="@WfHandler.ActTicket.Title" Save="ConfAddComment"/>
+<InProgress Display="@(WorkInProgress && !displayApprovalTaskDetailsView)"/>
 
 
 @code
@@ -205,16 +301,61 @@
     [Parameter]
     public Func<WfImplTask, Task> StartImplPhase { get; set; } = DefaultInit.DoNothing;
 
+    [Parameter]
+    public bool OpenApprovalTaskDetails { get; set; }
+
 
     private List<int> possibleStates = new ();
     private List<WfStateAction> offeredActions = new ();
+    private TicketFieldVisibilityConfig TicketFieldVisibility => TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility);
+
+    private bool ShowPreWorkflowTicketReference => PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel);
+    private string allComments = "";
     private bool ConfirmCancelMode = false;
     private bool WorkInProgress = false;
     private WfPriority? selectedPriority;
     private bool firstParamSet = true;
+    private bool displayApprovalTaskDetailsView = false;
+    private bool lastOpenApprovalTaskDetails;
+    private string? approvalAccessTaskField { get; set; }
+
+    private bool UseApprovalTaskDetailsView => Phase == WorkflowPhases.approval
+        && userConfig.ReqApprovalEditMode != ApprovalEditMode.Classic;
+    private bool UsePlanningDetailsView => Phase == WorkflowPhases.planning
+        && userConfig.ReqPlannerEditMode != PlannerEditMode.Classic
+        && !IsReadOnlyDisplay;
+    private bool UseImplementationDetailsView => Phase == WorkflowPhases.implementation
+        && userConfig.ReqImplementerEditMode != ImplementerEditMode.Classic
+        && !IsReadOnlyDisplay;
+    private bool UseReviewDetailsView => Phase == WorkflowPhases.review
+        && userConfig.ReqReviewerEditMode != ReviewerEditMode.Classic
+        && !IsReadOnlyDisplay;
+    private bool UseTaskDetailsView => UseApprovalTaskDetailsView || UsePlanningDetailsView || UseImplementationDetailsView
+        || UseReviewDetailsView;
+    /// <summary>Whether the list view of the implementation or review starts with the request tasks, as configured for the phase.</summary>
+    private bool ImplementationListStartsWithRequestTasks => UseReviewDetailsView
+        ? userConfig.ReqReviewerListWithRequestTasks
+        : userConfig.ReqImplementerListWithRequestTasks;
+    /// <summary>Whether the implementation or review view shows the tasks as table rows instead of cards.</summary>
+    private bool ImplementationListView => UseReviewDetailsView
+        ? userConfig.ReqReviewerEditMode == ReviewerEditMode.ListView
+        : userConfig.ReqImplementerEditMode == ImplementerEditMode.ListView;
+
+    private bool CanShowOfferedAction(WfStateAction action)
+    {
+        return WfHandler.CanPerformActionOnActTicket(action)
+            && (!IsReadOnlyDisplay || WfStateAction.IsReadonlyType(action.ActionType));
+    }
+
+    private bool IsReadOnlyDisplay => WfHandler.ReadOnlyMode || !WfHandler.EditTicketMode;
 
     protected override async Task OnParametersSetAsync()
     {
+        if (OpenApprovalTaskDetails != lastOpenApprovalTaskDetails)
+        {
+            displayApprovalTaskDetailsView = OpenApprovalTaskDetails;
+            lastOpenApprovalTaskDetails = OpenApprovalTaskDetails;
+        }
         if(firstParamSet && WfHandler.DisplayTicketMode)
         {
             firstParamSet = false;
@@ -226,6 +367,77 @@
     {
         await ResetParent();
     }
+
+    private async Task OpenApprovalAccessTaskEditor(WfReqTask task, string fieldKey)
+    {
+        approvalAccessTaskField = fieldKey;
+        displayApprovalTaskDetailsView = false;
+        await WfHandler.SelectReqTask(task, ObjAction.approve, true);
+        // SelectReqTask is asynchronous. Force the focused legacy editor to be
+        // rendered after the details popup has been closed.
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CloseApprovalAccessTaskEditor()
+    {
+        approvalAccessTaskField = null;
+        WfHandler.ResetReqTaskActions();
+        await Reset();
+    }
+
+    private async Task CloseApprovalTaskDetailsView()
+    {
+        approvalAccessTaskField = null;
+        await ResetParent();
+    }
+
+    private async Task OpenApprovalTicketPromotion()
+    {
+        InitPromoteTicket();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private bool CanSaveTicketChangesForApprovalView()
+    {
+        if (!UseTaskDetailsView || WfHandler.ReadOnlyMode || !WfHandler.EditTicketMode
+            || !WfHandler.CanPromoteTicketInCurrentPhase())
+        {
+            return false;
+        }
+        return ApproverAllowedChangesAccess.CanSaveTicketChanges(GetApproverAllowedChanges(), Phase == WorkflowPhases.approval,
+            WfHandler.EditTicketMode, WfHandler.ReadOnlyMode);
+    }
+
+    /// <summary>
+    /// Returns whether the ticket promotion is offered; not on an outdated ticket, as the promotion would start from its
+    /// displayed state, and not to the planner of the ticket in the review if the four eyes principle is active.
+    /// </summary>
+    private bool CanShowTicketPromotionButton()
+    {
+        return !WfHandler.ActTicketOutdated
+            && !WfHandler.IsBlockedByFourEyes(WfHandler.ActTicket)
+            && WfHandler.CanPromoteTicketInCurrentPhase()
+            && (CheckPromoteTicket() || CanSaveTicketChangesForApprovalView());
+    }
+
+    /// <summary>
+    /// Returns whether the requester's save is offered: for a ticket edited in the request phase. In the approval the approver
+    /// saves the changes allowed to approvers instead (see <see cref="CanSaveTicketChanges"/>), in the later phases the
+    /// ticket is only promoted.
+    /// </summary>
+    private bool CanShowClassicTicketSaveButton()
+    {
+        return EditsTicketFreely
+            && !UseTaskDetailsView
+            && WfHandler.CanPromoteTicketInCurrentPhase();
+    }
+
+    /// <summary>
+    /// Whether the ticket fields may be edited without restriction: in edit mode of the request phase. The later phases open
+    /// tickets in edit mode too, but the approver may only change the fields allowed to approvers, and planners,
+    /// implementers and reviewers only change the state and comment.
+    /// </summary>
+    private bool EditsTicketFreely => WfHandler.EditTicketMode && Phase == WorkflowPhases.request;
 
     private bool Cancel()
     {
@@ -243,6 +455,7 @@
             {
                 offeredActions = WfHandler.ActionHandler.GetOfferedActions(WfHandler.ActTicket, WfObjectScopes.Ticket, WfHandler.Phase);
             }
+            await InitComments();
             selectedPriority = WfHandler.PrioList.FirstOrDefault(p => p.NumPrio == WfHandler.ActTicket.Priority);
             await InvokeAsync(StateHasChanged);
         }
@@ -250,6 +463,29 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("init_environment"), "", true);
         }
+    }
+
+    private async Task InitComments()
+    {
+        allComments = WfStatefulObject.DisplayAllComments(WfHandler.ActTicket.Comments);
+        WfHandler.DisplayTicketCommentMode = false;
+        await DefaultInit.DoNothing();
+    }
+
+    private void InitAddComment()
+    {
+        if (WfHandler.ReadOnlyMode)
+        {
+            return;
+        }
+        WfHandler.DisplayTicketCommentMode = true;
+    }
+
+    private async Task ConfAddComment(string commentText)
+    {
+        await WfHandler.ConfAddCommentToTicket(commentText);
+        await InitComments();
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CancelEdit()
@@ -272,7 +508,7 @@
 
     private async Task PerformAction(WfStateAction action)
     {
-        if (WorkInProgress)
+        if (WorkInProgress || !CanShowOfferedAction(action))
         {
             return;
         }
@@ -282,8 +518,9 @@
             if(WfHandler.ActionHandler != null)
             {
                 await WfHandler.ActionHandler.PerformAction(action, WfHandler.ActTicket, WfObjectScopes.Ticket, null, WfHandler.ActTicket.Id);
+                await WfHandler.ReloadActTicket();
             }
-            await ResetParent();
+            await Reset();
         }
         catch (Exception exception)
         {
@@ -336,6 +573,14 @@
 
     private bool CheckPromoteTicket()
     {
+        if (IsReadOnlyDisplay)
+        {
+            return false;
+        }
+        if (!WfHandler.CanPromoteTicketInCurrentPhase())
+        {
+            return false;
+        }
         if (WfHandler.ActTicket.StateId < WfHandler.MasterStateMatrix.LowestStartedState || WfHandler.ActTicket.StateId >= WfHandler.MasterStateMatrix.LowestEndState)
         {
             return false;
@@ -378,12 +623,25 @@
         }
         else
         {
-            await WfHandler.PromoteTicket(ticket);
+            await WfHandler.PromoteTasksAndTicket(ticket);
         }
+    }
+
+    /// <summary>
+    /// Returns whether the ticket may be saved and promoted: not by a read-only user, not if the user may not change it and
+    /// not if it is outdated after a failed reload, as it would be saved with its old states.
+    /// </summary>
+    private bool CanSaveActTicket()
+    {
+        return !WfHandler.ReadOnlyMode && !WfHandler.ActTicketOutdated && WfHandler.CanChangeActTicket();
     }
 
     private async Task InitSaveTicket()
     {
+        if (!CanSaveActTicket())
+        {
+            return;
+        }
         if (CheckTicketValues())
         {
             WfHandler.ActTicket.Priority = selectedPriority?.NumPrio ?? null;
@@ -411,15 +669,27 @@
 
     private bool CanEditTicketField(string fieldKey)
     {
+        if (UseTaskDetailsView)
+        {
+            return false;
+        }
         // A locked ticket still allows header metadata edits; the lock protects request-task content and structure.
         return ApproverAllowedChangesAccess.CanEditTicketField(GetApproverAllowedChanges(), Phase == WorkflowPhases.approval,
-            WfHandler.EditTicketMode, WfHandler.ReadOnlyMode, fieldKey);
+            EditsTicketFreely, WfHandler.ReadOnlyMode, fieldKey);
     }
 
+    /// <summary>
+    /// Returns whether the approver's save is offered: in the classic approval, if ticket fields are allowed to be changed by
+    /// approvers. Without such fields the approver promotes the ticket by the state change instead.
+    /// </summary>
     private bool CanSaveTicketChanges()
     {
+        if (UseTaskDetailsView || IsReadOnlyDisplay || !WfHandler.CanPromoteTicketInCurrentPhase())
+        {
+            return false;
+        }
         return ApproverAllowedChangesAccess.CanSaveTicketChanges(GetApproverAllowedChanges(), Phase == WorkflowPhases.approval,
-            WfHandler.EditTicketMode, WfHandler.ReadOnlyMode);
+            EditsTicketFreely, WfHandler.ReadOnlyMode);
     }
 
     private ApproverAllowedChangesConfig GetApproverAllowedChanges()

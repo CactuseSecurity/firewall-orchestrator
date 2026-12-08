@@ -10,9 +10,9 @@ import pytest
 
 if TYPE_CHECKING:
     from types import ModuleType, TracebackType
-    from typing import Self
 
     from _pytest.monkeypatch import MonkeyPatch
+    from typing_extensions import Self
 
 EXPECTED_FETCH_CALLS = 2
 
@@ -173,10 +173,10 @@ def test_fetch_existing_guardicore_labels_reads_paginated_list(monkeypatch: Monk
                             {"key": "AppRole", "value": "Role A"},
                             {"key": "AppZone", "value": "Zone B"},
                         ],
-                        "total_count": 3,
+                        "total": 3,
                     }
                 )
-            return FakeResponse({"objects": [{"key": "AppRole", "value": "Role C"}], "total_count": 3})
+            return FakeResponse({"objects": [{"key": "AppRole", "value": "Role C"}], "total": 3})
 
     fake_session = FakeSession()
     monkeypatch.setattr(module.requests, "Session", lambda: fake_session)
@@ -190,7 +190,16 @@ def test_fetch_existing_guardicore_labels_reads_paginated_list(monkeypatch: Monk
     pairs = module.fetch_existing_guardicore_labels(config)
 
     assert pairs == {("AppRole", "Role A"), ("AppZone", "Zone B"), ("AppRole", "Role C")}
-    assert len(fake_session.calls) == EXPECTED_FETCH_CALLS
+    assert len(fake_session.calls) == EXPECTED_FETCH_CALLS, "paged until the documented total"
+    assert "expand" not in fake_session.calls[0][1]
+
+
+def test_label_paging_reads_the_documented_and_the_older_total():
+    module = load_module()
+
+    assert module._has_next_label_page({"total": 3}, 2, 0) is True  # noqa: SLF001
+    assert module._has_next_label_page({"total": 3, "total_count": 9}, 3, 0) is False  # noqa: SLF001
+    assert module._has_next_label_page({"total_count": 3}, 3, 0) is False  # noqa: SLF001
 
 
 def test_build_graphql_query_uses_explicit_vars_not_ownerfilter():

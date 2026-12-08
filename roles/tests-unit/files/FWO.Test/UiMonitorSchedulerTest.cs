@@ -54,17 +54,19 @@ namespace FWO.Test
             property.SetValue(component, value);
         }
 
-        private static TestSetup RenderComponent(TestMiddlewareClient client)
+        private static TestSetup RenderComponent(TestMiddlewareClient client, string role = Roles.Admin)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddLocalization();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
             context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
             context.Services.AddSingleton<MiddlewareClient>(client);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles = [role];
+            context.Services.AddSingleton<UserConfig>(userConfig);
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorScheduler>());
@@ -170,6 +172,48 @@ namespace FWO.Test
         }
 
         [Test]
+        public void Render_AuditorSeesJobsButCannotStartThem()
+        {
+            SchedulerSequenceHandler handler = new();
+            handler.NextJobs = CreateJobs("Alpha");
+            handler.RefreshedJobs = CreateJobs("Alpha");
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+
+            using TestSetup setup = RenderComponent(client, Roles.Auditor);
+
+            AngleSharp.Dom.IElement startButton = setup.Rendered.Find("tbody button");
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.Rendered.Markup, Does.Contain("Alpha"));
+                Assert.That(startButton.TextContent, Does.Contain("scheduler_start_now"));
+                Assert.That(startButton.HasAttribute("disabled"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task TriggerJob_AsAuditor_DoesNotRunTheJob()
+        {
+            SchedulerSequenceHandler handler = new();
+            handler.NextJobs = CreateJobs("Initial");
+            handler.RefreshedJobs = CreateJobs("Initial");
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+
+            using TestSetup setup = RenderComponent(client, Roles.Auditor);
+
+            object[] triggerArgs = new object[1];
+            triggerArgs[0] = "Initial";
+            await setup.Rendered.InvokeAsync(() => (Task)GetPrivateMethod("TriggerJob", typeof(string)).Invoke(setup.Component, triggerArgs)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.RunCalls, Is.EqualTo(0));
+                Assert.That(GetPrivateField<string?>(setup.Component, "runningJob"), Is.Null);
+            });
+        }
+
+        [Test]
         public async Task LoadJobs_WhenMiddlewareFails_ShowsUiMessage()
         {
             SchedulerSequenceHandler handler = new();
@@ -179,7 +223,7 @@ namespace FWO.Test
 
             using TestSetup setup = RenderComponent(client);
             setup.Component.Dispose();
-            List<(string Title, string Message, bool ErrorFlag)> messages = new();
+            List<(string Title, string Message, bool ErrorFlag)> messages = [];
             SetPrivateProperty(setup.Component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((exception, title, message, errorFlag) =>
             {
                 messages.Add((title, message, errorFlag));
@@ -200,7 +244,7 @@ namespace FWO.Test
 
         private static List<SchedulerJobInfo> CreateJobs(params string[] jobNames)
         {
-            List<SchedulerJobInfo> jobs = new();
+            List<SchedulerJobInfo> jobs = [];
             for (int index = 0; index < jobNames.Length; index++)
             {
                 string jobName = jobNames[index];
@@ -237,11 +281,11 @@ namespace FWO.Test
 
     internal sealed class SchedulerSequenceHandler : HttpMessageHandler
     {
-        public List<SchedulerJobInfo> NextJobs { get; set; } = new();
-        public List<SchedulerJobInfo> RefreshedJobs { get; set; } = new();
+        public List<SchedulerJobInfo> NextJobs { get; set; } = [];
+        public List<SchedulerJobInfo> RefreshedJobs { get; set; } = [];
         public int GetJobsCalls { get; private set; }
         public int RunCalls { get; private set; }
-        public List<string> RunJobNames { get; } = new();
+        public List<string> RunJobNames { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

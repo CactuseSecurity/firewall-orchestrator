@@ -8,6 +8,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string networkObjectDetailsForVarianceFragment;
         public static readonly string getNetworkObjectDetails;
         public static readonly string getNetworkObjectsForManagement;
+        public static readonly string getImportedObjectsOfTypes;
         public static readonly string networkServiceDetailsFragment;
         public static readonly string getNetworkServiceDetails;
         public static readonly string userDetailsFragment;
@@ -17,10 +18,18 @@ namespace FWO.Api.Client.Queries
         public static readonly string getReportFilteredNetworkObjectDetails;
         public static readonly string getReportFilteredNetworkServiceDetails;
         public static readonly string getReportFilteredUserDetails;
+        public static readonly string getNetworkObjectDetailsByIds;
+        public static readonly string getNetworkServiceDetailsByIds;
+        public static readonly string getUserDetailsByIds;
         public static readonly string searchNetworkObjectsForRequestByName;
         public static readonly string searchNetworkObjectsForRequestByIp;
+        public static readonly string searchNetworkGroupsForRequestByName;
+        public static readonly string getNetworkGroupMembersForRequest;
         public static readonly string searchNetworkServicesForRequestByName;
         public static readonly string searchNetworkServicesForRequestByPort;
+        public static readonly string searchNetworkServiceGroupsForRequestByName;
+        public static readonly string getServiceGroupMembersForRequest;
+        public static readonly string searchTimeObjectsForRequestByName;
 
         static ObjectQueries()
         {
@@ -39,6 +48,10 @@ namespace FWO.Api.Client.Queries
                 getNetworkObjectsForManagement =
                     networkObjectDetailsForVarianceFragment +
                     GetQueryText("networkObject/getNetworkObjectsForManagement.graphql");
+
+                // imported objects of given types, e.g. the access roles a modelling placeholder may be substituted by
+                getImportedObjectsOfTypes =
+                    GetQueryText("networkObject/getImportedObjectsOfTypes.graphql");
 
                 networkServiceDetailsFragment =
                     GetQueryText("networkService/fragments/networkServiceDetails.graphql");
@@ -79,15 +92,38 @@ namespace FWO.Api.Client.Queries
                     userDetailsFragment +
                     GetQueryText("report/getReportFilteredUserDetails.graphql");
 
+                // RSB report tab of change reports: the object versions referenced by the reported changes
+                getNetworkObjectDetailsByIds =
+                    networkObjectDetailsFragment +
+                    GetQueryText("networkObject/getNetworkObjectDetailsByIds.graphql");
+
+                getNetworkServiceDetailsByIds =
+                    networkServiceDetailsFragment +
+                    GetQueryText("networkService/getNetworkServiceDetailsByIds.graphql");
+
+                getUserDetailsByIds =
+                    userDetailsFragment +
+                    GetQueryText("user/getUserDetailsByIds.graphql");
+
                 // lean searches offering a single object or service to the object_modify request task
                 searchNetworkObjectsForRequestByName =
                     GetQueryText("networkObject/searchNetworkObjectsForRequestByName.graphql");
                 searchNetworkObjectsForRequestByIp =
                     GetQueryText("networkObject/searchNetworkObjectsForRequestByIp.graphql");
+                searchNetworkGroupsForRequestByName =
+                    GetQueryText("networkObject/searchNetworkGroupsForRequestByName.graphql");
+                getNetworkGroupMembersForRequest =
+                    GetQueryText("networkObject/getNetworkGroupMembersForRequest.graphql");
                 searchNetworkServicesForRequestByName =
                     GetQueryText("networkService/searchNetworkServicesForRequestByName.graphql");
                 searchNetworkServicesForRequestByPort =
                     GetQueryText("networkService/searchNetworkServicesForRequestByPort.graphql");
+                searchNetworkServiceGroupsForRequestByName =
+                    GetQueryText("networkService/searchNetworkServiceGroupsForRequestByName.graphql");
+                getServiceGroupMembersForRequest =
+                    GetQueryText("networkService/getServiceGroupMembersForRequest.graphql");
+                searchTimeObjectsForRequestByName =
+                    GetQueryText("time/searchTimeObjectsForRequestByName.graphql");
             }
             catch (Exception exception)
             {

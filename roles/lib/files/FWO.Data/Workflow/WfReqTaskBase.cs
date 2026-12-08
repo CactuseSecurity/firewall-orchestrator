@@ -4,14 +4,18 @@ using System.Text.Json.Serialization;
 
 namespace FWO.Data.Workflow
 {
-    public enum AutoCreateImplTaskOptions
+    /// <summary>
+    /// Whether the requester enters the affected devices in an access request task. Devices entered there take
+    /// precedence over the path analysis algorithm when the implementation tasks are created automatically.
+    /// </summary>
+    public enum ReqDeviceInputOptions
     {
+        /// <summary>No device field in the request task.</summary>
         never,
-        onlyForOneDevice,
-        forEachDevice,
+        /// <summary>Mandatory device field; one implementation task per selected device.</summary>
         enterInReqTask,
-        oneTaskForAllDevices,
-        afterPathAnalysis
+        /// <summary>Like enterInReqTask, but selecting all devices creates exactly one implementation task.</summary>
+        oneTaskForAllDevices
     }
 
     public struct AdditionalInfoKeys
@@ -19,17 +23,43 @@ namespace FWO.Data.Workflow
         public const string ConnId = "ConnId";
         public const string ReqOwner = "ReqOwner";
         public const string GrpName = "GrpName";
+        /// <summary>
+        /// Modelling object type of the group of a group task (a name of ModellingTypes.ModObjectType, e.g. "AppRole"),
+        /// which the firewall write takes instead of guessing it from the group name.
+        /// </summary>
+        public const string GrpType = "GrpType";
         public const string GroupId = "GroupId";
         public const string RequestContactName = "requestContactName";
         public const string RequestContactId = "requestContactId";
         public const string RequestorName = "requestorName";
         public const string RequestorId = "requestorId";
-        public const string TimeObjectId = "timeObjectId";
         public const string ExtIcketId = "ExtIcketId";
         public const string AppRoleId = "AppRoleId";
         public const string SvcGrpId = "SvcGrpId";
         public const string FlowBundleId = "FlowBundleId";
-        public const string FwConfigChangeTarget = "FwConfigChangeTarget";
+        /// <summary>Dn of the user who last worked on the request task in the planning phase, see the four eyes principle of the review.</summary>
+        public const string Planner = "Planner";
+        /// <summary>Stored result ("true" or "false") of the compliance check of an access task.</summary>
+        public const string ComplianceOk = "compliance_ok";
+        /// <summary>Extra configurations of the modelled connection as requested, see ModellingRequestExtraConfigs.</summary>
+        public const string ExtraConfigs = "ExtraConfigs";
+        /// <summary>Extra configurations of the interface the modelled connection uses, as requested.</summary>
+        public const string InterfaceExtraConfigs = "InterfaceExtraConfigs";
+        /// <summary>
+        /// Marker of the modelled connection of a rule task (e.g. "FWOC123"), by which rules written for it are found
+        /// again (Guardicore: the rule comment).
+        /// </summary>
+        public const string ConnMarker = "ConnMarker";
+        /// <summary>
+        /// Name "key: value" of the label a group task of a management that writes labels writes (an app role, app zone or
+        /// network area with its value in the configured format), e.g. "AppRole: FWO-Produktion (AR5003080-005)".
+        /// </summary>
+        public const string LabelName = "LabelName";
+        /// <summary>
+        /// Name "key: value" of the existing label of the group under another value (former name or format), which the
+        /// firewall write renames to <see cref="LabelName"/>; absent if the label keeps its name.
+        /// </summary>
+        public const string FormerLabelName = "FormerLabelName";
     }
 
     public class WfReqTaskBase : WfTaskBase
@@ -134,6 +164,17 @@ namespace FWO.Data.Workflow
         public long? GetAddInfoLongValue(string key)
         {
             if (long.TryParse(GetAddInfoValue(key), out long value))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        /// <summary>Returns the boolean value stored under the key, or null if there is none.</summary>
+        /// <param name="key">Additional info key.</param>
+        public bool? GetAddInfoBoolValue(string key)
+        {
+            if (bool.TryParse(GetAddInfoValue(key), out bool value))
             {
                 return value;
             }

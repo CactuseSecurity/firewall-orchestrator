@@ -173,6 +173,51 @@ namespace FWO.Test
             Assert.That(assignments, Is.Empty);
         }
 
+        [TestCase(ElemFieldType.source)]
+        [TestCase(ElemFieldType.destination)]
+        [TestCase(ElemFieldType.service)]
+        public void BuildBundleAssignments_RecognizesMatchingGroupDimensions(ElemFieldType groupField)
+        {
+            WfReqTask first = CreateTask(1, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask second = CreateTask(2, "10.0.0.1", "10.0.1.2", 443);
+            WfReqElement firstGroup = CreateGroupElement(groupField, "shared-group");
+            WfReqElement secondGroup = CreateGroupElement(groupField, "SHARED-GROUP");
+            ReplaceElement(first, groupField, firstGroup);
+            ReplaceElement(second, groupField, secondGroup);
+
+            List<WfReqTask> requestTasks = [first, second];
+            Dictionary<long, string> assignments = new RequestTaskBundler().BuildBundleAssignments(requestTasks, BundleTaskType.TwoOutOfThree);
+
+            Assert.That(assignments.Keys, Is.EquivalentTo(new long[] { 1, 2 }));
+            Assert.That(assignments[1], Is.EqualTo(assignments[2]));
+        }
+
+        [Test]
+        public void BuildBundleAssignments_WithCleanZones_UsesTheMembersOfGroupsWithoutAddress()
+        {
+            WfReqTask existingGroupTask = CreateTask(1, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask newGroupTask = CreateTask(2, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask groupWithoutZone = CreateTask(3, "10.0.0.1", "10.0.1.1", 443);
+            ReplaceElement(existingGroupTask, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-Existing"));
+            ReplaceElement(newGroupTask, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-New"));
+            ReplaceElement(groupWithoutZone, ElemFieldType.source, CreateGroupElement(ElemFieldType.source, "AR-Unknown"));
+            WfReqTask groupCreation = CreateGroupTask(4, "AR-New", "10.0.0.7");
+            Dictionary<string, List<IPAddressRange>> catalogGroupRanges = new() { ["name:AR-EXISTING"] = [IPAddressRange.Parse("10.0.0.8")] };
+            List<WfReqTask> ticketTasks = [existingGroupTask, newGroupTask, groupWithoutZone, groupCreation];
+            RequestTaskBundler bundler = new();
+
+            Dictionary<long, string> assignments = bundler.BuildBundleAssignments(ticketTasks, BundleTaskType.TwoOutOfThree,
+                cleanZones: true, CreateComplianceZones(), catalogGroupRanges);
+            List<long> unresolved = bundler.FindTasksWithUnresolvedCleanZones(ticketTasks, cleanZones: true, CreateComplianceZones(), catalogGroupRanges);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(assignments.Keys, Is.EquivalentTo(new long[] { 1, 2 }));
+                Assert.That(assignments[1], Is.EqualTo(assignments[2]));
+                Assert.That(unresolved, Is.EqualTo(new long[] { 3 }));
+            });
+        }
+
         private static WfReqTask CreateTask(long taskId, string sourceIp, string destinationIp, int port, int ownerId = 5)
         {
             return new()
@@ -222,6 +267,23 @@ namespace FWO.Test
             return task;
         }
 
+        private static WfReqElement CreateGroupElement(ElemFieldType field, string groupName)
+        {
+            return new()
+            {
+                Field = field.ToString(),
+                Name = groupName,
+                GroupName = groupName,
+                RequestAction = RequestAction.create.ToString()
+            };
+        }
+
+        private static void ReplaceElement(WfReqTask task, ElemFieldType field, WfReqElement replacement)
+        {
+            int elementIndex = task.Elements.FindIndex(element => element.Field == field.ToString());
+            task.Elements[elementIndex] = replacement;
+        }
+
         private static WfReqElement CreateNetworkElement(long taskId, ElemFieldType field, string ip)
         {
             return new()
@@ -236,7 +298,7 @@ namespace FWO.Test
             };
         }
 
-        private static List<ComplianceNetworkZone> CreateComplianceZones()
+        private static List<NetworkZone> CreateComplianceZones()
         {
             return
             [
@@ -261,7 +323,7 @@ namespace FWO.Test
             ];
         }
 
-        private static List<ComplianceNetworkZone> CreateOverlappingComplianceZones()
+        private static List<NetworkZone> CreateOverlappingComplianceZones()
         {
             return
             [

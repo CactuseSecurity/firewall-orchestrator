@@ -27,7 +27,7 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
     private readonly GlobalConfig globalConfig;
     private readonly ApiSubscription? configSubscription;
     private readonly SemaphoreSlim ipProtocolCacheLock = new(1, 1);
-    private readonly object zonePatternCacheLock = new();
+    private readonly Lock zonePatternCacheLock = new();
     private IpProtocolCache? ipProtocolCache;
     private IReadOnlyList<FlowZoneGroupPattern> zonePatterns = [];
     private string? parsedZonePatternConfig;
@@ -114,10 +114,16 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
     /// <param name="visibleInRequest">Optional filter for the request module visibility.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="offset">Number of groups skipped before the page; null skips none.</param>
-    public async Task<ListPage<AddressGroupResponse>> GetAddressGroupsAsync(bool? visibleInRequest, int limit, int? offset)
+    /// <param name="includeTechnicalDetails">Whether members include their standalone object fields.</param>
+    public async Task<ListPage<AddressGroupResponse>> GetAddressGroupsAsync(
+        bool? visibleInRequest,
+        int limit,
+        int? offset,
+        bool includeTechnicalDetails = false)
     {
         ListPage<FlowNwGroup> page = await LoadPageAsync<FlowNwGroup>(FlowQueries.getFlowAddressGroups, visibleInRequest, limit, offset);
-        return new ListPage<AddressGroupResponse>(page.Items.Select(ToAddressGroupResponse).ToList(), page.HasMore);
+        return new ListPage<AddressGroupResponse>(
+            page.Items.Select(group => ToAddressGroupResponse(group, includeTechnicalDetails)).ToList(), page.HasMore);
     }
 
     /// <summary>
@@ -127,8 +133,13 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
     /// <param name="visibleInRequest">Optional filter for the request module visibility.</param>
     /// <param name="limit">Page size, applied to all groups before they are separated.</param>
     /// <param name="offset">Number of groups skipped before the page; null skips none.</param>
+    /// <param name="includeTechnicalDetails">Whether members include their standalone object fields.</param>
     /// <returns>The address groups of the page separated into standard groups and zone groups, and whether further groups follow.</returns>
-    public async Task<(SeparatedAddressGroupsResponse Groups, bool HasMore)> GetSeparatedAddressGroupsAsync(bool? visibleInRequest, int limit, int? offset)
+    public async Task<(SeparatedAddressGroupsResponse Groups, bool HasMore)> GetSeparatedAddressGroupsAsync(
+        bool? visibleInRequest,
+        int limit,
+        int? offset,
+        bool includeTechnicalDetails = false)
     {
         ListPage<FlowNwGroup> page = await LoadPageAsync<FlowNwGroup>(FlowQueries.getFlowAddressGroups, visibleInRequest, limit, offset);
         IReadOnlyList<FlowZoneGroupPattern> configuredZonePatterns = GetZonePatterns();
@@ -136,7 +147,7 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
 
         foreach (FlowNwGroup flowGroup in page.Items)
         {
-            AddressGroupResponse groupResponse = ToAddressGroupResponse(flowGroup);
+            AddressGroupResponse groupResponse = ToAddressGroupResponse(flowGroup, includeTechnicalDetails);
             if (FlowZoneGroupMatcher.IsZoneGroupName(flowGroup.Name, configuredZonePatterns))
             {
                 separatedGroups.ZoneGroups.Add(groupResponse);
@@ -170,17 +181,27 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
     /// <param name="visibleInRequest">Optional filter for the request module visibility.</param>
     /// <param name="limit">Page size.</param>
     /// <param name="offset">Number of groups skipped before the page; null skips none.</param>
-    public async Task<ListPage<ServiceGroupResponse>> GetServiceGroupsAsync(bool? visibleInRequest, int limit, int? offset)
+    /// <param name="includeTechnicalDetails">Whether members include their standalone object fields.</param>
+    public async Task<ListPage<ServiceGroupResponse>> GetServiceGroupsAsync(
+        bool? visibleInRequest,
+        int limit,
+        int? offset,
+        bool includeTechnicalDetails = false)
     {
         ListPage<FlowSvcGroup> page = await LoadPageAsync<FlowSvcGroup>(FlowQueries.getFlowServiceGroups, visibleInRequest, limit, offset);
-        return new ListPage<ServiceGroupResponse>(page.Items.Select(ToServiceGroupResponse).ToList(), page.HasMore);
+        IpProtocolCache? protocolCache = includeTechnicalDetails ? await GetIpProtocolCacheAsync() : null;
+        return new ListPage<ServiceGroupResponse>(
+            page.Items.Select(group => ToServiceGroupResponse(group, protocolCache)).ToList(), page.HasMore);
     }
 
     /// <summary>
     /// Resolves only the requested, request-visible Flow groups and their active members.
     /// </summary>
-    public async Task<FlowGroupResolutionResult> ResolveFlowGroupMembersAsync(FlowGroupResolutionParameters parameters)
+    public async Task<FlowGroupResolutionResult> ResolveFlowGroupMembersAsync(
+        FlowGroupResolutionParameters parameters,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         parameters.NetworkGroupIds ??= [];
         parameters.NetworkGroupNames ??= [];
         parameters.ServiceGroupIds ??= [];
@@ -193,14 +214,16 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
             ? Task.FromResult<List<FlowSvcGroup>>([])
             : apiConnection.SendQueryAsync<List<FlowSvcGroup>>(FlowQueries.getFlowServiceGroups, BuildGroupResolutionVariables(
                 "svcgrp_id", parameters.ServiceGroupIds, parameters.ServiceGroupNames));
-        await Task.WhenAll(networkGroupsTask, serviceGroupsTask);
+        Task<List<FlowNwGroup>> cancellableNetworkGroupsTask = networkGroupsTask.WaitAsync(cancellationToken);
+        Task<List<FlowSvcGroup>> cancellableServiceGroupsTask = serviceGroupsTask.WaitAsync(cancellationToken);
+        await Task.WhenAll(cancellableNetworkGroupsTask, cancellableServiceGroupsTask);
 
         return new FlowGroupResolutionResult
         {
-            NetworkGroups = ResolveGroupMatches(await networkGroupsTask ?? [], parameters.NetworkGroupIds, parameters.NetworkGroupNames)
+            NetworkGroups = ResolveGroupMatches(await cancellableNetworkGroupsTask ?? [], parameters.NetworkGroupIds, parameters.NetworkGroupNames)
                 .Select(ToNetworkGroupResolution)
                 .ToList(),
-            ServiceGroups = ResolveGroupMatches(await serviceGroupsTask ?? [], parameters.ServiceGroupIds, parameters.ServiceGroupNames)
+            ServiceGroups = ResolveGroupMatches(await cancellableServiceGroupsTask ?? [], parameters.ServiceGroupIds, parameters.ServiceGroupNames)
                 .Select(ToServiceGroupResolution)
                 .ToList()
         };
@@ -472,35 +495,55 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
 
     private static AddressObjectResponse ToAddressObjectResponse(FlowNwObject flowObject)
     {
+        List<string> ipRange = ResolveIpRange(flowObject);
         return new AddressObjectResponse
         {
             Id = flowObject.Id,
             Name = flowObject.Name ?? string.Empty,
-            Type = ResolveAddressType(flowObject),
-            IpStart = flowObject.IpStart ?? string.Empty,
-            IpEnd = flowObject.IpEnd ?? string.Empty,
+            Type = ResolveAddressType(ipRange),
+            IpRange = ipRange,
             State = flowObject.State,
             ShowInRequest = flowObject.ShowInRequestModule
         };
     }
 
     /// <summary>
-    /// Resolves the address object type from its IP range.
+    /// Resolves the maskless first and last address of an address object.
     /// </summary>
-    private static string ResolveAddressType(FlowNwObject flowObject)
+    private static List<string> ResolveIpRange(FlowNwObject flowObject)
     {
         if (string.IsNullOrWhiteSpace(flowObject.IpStart) || string.IsNullOrWhiteSpace(flowObject.IpEnd))
+        {
+            return [];
+        }
+
+        return [NormalizeIpAddress(flowObject.IpStart), NormalizeIpAddress(flowObject.IpEnd)];
+    }
+
+    /// <summary>
+    /// Removes an optional prefix and formats a valid IP address consistently.
+    /// </summary>
+    private static string NormalizeIpAddress(string value)
+    {
+        string masklessValue = value.Split('/', 2)[0];
+        return IPAddress.TryParse(masklessValue, out IPAddress? address) ? address.ToString() : masklessValue;
+    }
+
+    /// <summary>
+    /// Resolves the address object type from its IP range.
+    /// </summary>
+    private static string ResolveAddressType(List<string> ipRange)
+    {
+        if (ipRange.Count == 0)
         {
             return "fqdn";
         }
 
-        string ipStartValue = flowObject.IpStart.Split('/', 2)[0];
-        string ipEndValue = flowObject.IpEnd.Split('/', 2)[0];
-        if (!IPAddress.TryParse(ipStartValue, out IPAddress? ipStart)
-            || !IPAddress.TryParse(ipEndValue, out IPAddress? ipEnd)
+        if (!IPAddress.TryParse(ipRange[0], out IPAddress? ipStart)
+            || !IPAddress.TryParse(ipRange[1], out IPAddress? ipEnd)
             || ipStart.AddressFamily != ipEnd.AddressFamily)
         {
-            Log.WriteWarning("FlowCatalogService", "ResolveAddressType - Invalid IP range: {flowObject.IpStart} - {flowObject.IpEnd}");
+            Log.WriteWarning("FlowCatalogService", $"ResolveAddressType - Invalid IP range: {ipRange[0]} - {ipRange[1]}");
             return "range";
         }
 
@@ -520,7 +563,10 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
         }
     }
 
-    private static AddressGroupResponse ToAddressGroupResponse(FlowNwGroup flowGroup)
+    /// <summary>
+    /// Maps an address group and selects its compact or detailed member representation.
+    /// </summary>
+    private static AddressGroupResponse ToAddressGroupResponse(FlowNwGroup flowGroup, bool includeTechnicalDetails)
     {
         return new AddressGroupResponse
         {
@@ -529,16 +575,38 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
             State = flowGroup.State,
             ShowInRequest = flowGroup.ShowInRequestModule,
             Members = flowGroup.NwGroupMembers
-                .Select(member => new AddressGroupResponse.AddressGroupMemberResponse
-                {
-                    Id = member.NwObjectId,
-                    Name = member.NwObject.Name ?? string.Empty
-                })
+                .Select(member => ToAddressGroupMemberResponse(member, includeTechnicalDetails))
                 .ToList()
         };
     }
 
-    private ServiceObjectResponse ToServiceObjectResponse(FlowSvcObject flowObject, IpProtocolCache protocolCache)
+    /// <summary>
+    /// Maps an address-group member with optional standalone-object details.
+    /// </summary>
+    private static AddressGroupResponse.AddressGroupMemberResponse ToAddressGroupMemberResponse(
+        FlowNwGroupMember member,
+        bool includeTechnicalDetails)
+    {
+        AddressGroupResponse.AddressGroupMemberResponse response = new()
+        {
+            Id = member.NwObjectId,
+            Name = member.NwObject.Name ?? string.Empty
+        };
+        if (!includeTechnicalDetails)
+        {
+            return response;
+        }
+
+        AddressObjectResponse details = ToAddressObjectResponse(member.NwObject);
+        response.Type = details.Type;
+        response.IpRange = details.IpRange;
+        response.State = details.State;
+        response.ShowInRequest = details.ShowInRequest;
+        response.IncludeTechnicalDetails = true;
+        return response;
+    }
+
+    private static ServiceObjectResponse ToServiceObjectResponse(FlowSvcObject flowObject, IpProtocolCache protocolCache)
     {
         string protocol = string.Empty;
         if (protocolCache.Names.TryGetValue(flowObject.ProtoId, out string? protocolName))
@@ -562,7 +630,10 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
         };
     }
 
-    private static ServiceGroupResponse ToServiceGroupResponse(FlowSvcGroup flowGroup)
+    /// <summary>
+    /// Maps a service group and selects its compact or detailed member representation.
+    /// </summary>
+    private static ServiceGroupResponse ToServiceGroupResponse(FlowSvcGroup flowGroup, IpProtocolCache? protocolCache)
     {
         return new ServiceGroupResponse
         {
@@ -571,13 +642,36 @@ public sealed class FlowCatalogService : IFlowGroupResolver, IDisposable
             State = flowGroup.State,
             ShowInRequest = flowGroup.ShowInRequestModule,
             Members = flowGroup.SvcGroupMembers
-                .Select(member => new ServiceGroupResponse.ServiceGroupMemberResponse
-                {
-                    Id = member.SvcObjectId,
-                    Name = member.SvcObject.Name
-                })
+                .Select(member => ToServiceGroupMemberResponse(member, protocolCache))
                 .ToList()
         };
+    }
+
+    /// <summary>
+    /// Maps a service-group member with optional standalone-object details.
+    /// </summary>
+    private static ServiceGroupResponse.ServiceGroupMemberResponse ToServiceGroupMemberResponse(
+        FlowSvcGroupMember member,
+        IpProtocolCache? protocolCache)
+    {
+        ServiceGroupResponse.ServiceGroupMemberResponse response = new()
+        {
+            Id = member.SvcObjectId,
+            Name = member.SvcObject.Name
+        };
+        if (protocolCache == null)
+        {
+            return response;
+        }
+
+        ServiceObjectResponse details = ToServiceObjectResponse(member.SvcObject, protocolCache);
+        response.PortStart = details.PortStart;
+        response.PortEnd = details.PortEnd;
+        response.Protocol = details.Protocol;
+        response.State = details.State;
+        response.ShowInRequest = details.ShowInRequest;
+        response.IncludeTechnicalDetails = true;
+        return response;
     }
 
     private static TimeObjectResponse ToTimeObjectResponse(FlowTimeObject flowObject)

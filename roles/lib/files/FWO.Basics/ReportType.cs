@@ -13,6 +13,7 @@ namespace FWO.Basics
         ResolvedChanges = 8,
         ResolvedChangesTech = 9,
         UnusedRules = 10,
+        NatChanges = 11,
 
         Connections = 21,
         AppRules = 22,
@@ -145,7 +146,8 @@ namespace FWO.Basics
             {
                 ReportType.Changes or
                 ReportType.ResolvedChanges or
-                ReportType.ResolvedChangesTech => true,
+                ReportType.ResolvedChangesTech or
+                ReportType.NatChanges => true,
                 _ => false
             };
         }
@@ -241,6 +243,7 @@ namespace FWO.Basics
                 ReportType.Changes or
                 ReportType.ResolvedChanges or
                 ReportType.ResolvedChangesTech or
+                ReportType.NatChanges or
                 ReportType.TicketChangeReport => true,
                 _ => false
             };
@@ -272,12 +275,12 @@ namespace FWO.Basics
 
         public static List<ReportType> AllReportTypes()
         {
-            return [.. Enum.GetValues(typeof(ReportType)).Cast<ReportType>().Where(r => r != ReportType.Undefined)];
+            return [.. Enum.GetValues<ReportType>().Where(r => r != ReportType.Undefined)];
         }
 
         public static List<ReportType> ReportTypeSelection(ReportVisibility? visibility = null)
         {
-            return CustomSortReportType([.. Enum.GetValues(typeof(ReportType)).Cast<ReportType>()], visibility ?? new(true, true, true, true, true));
+            return CustomSortReportType([.. Enum.GetValues<ReportType>()], visibility ?? new(true, true, true, true, true));
         }
 
         public static bool IsVisibleTemplateType(this ReportType reportType, ReportVisibility visibility, bool modellingOwnerAllowed = true)
@@ -309,7 +312,7 @@ namespace FWO.Basics
                 ReportType.Undefined,
                 ReportType.RecertificationEvent,
                 ReportType.Rules, ReportType.ResolvedRules, ReportType.ResolvedRulesTech, ReportType.UnusedRules, ReportType.NatRules,
-                ReportType.Changes, ReportType.ResolvedChanges, ReportType.ResolvedChangesTech,
+                ReportType.Changes, ReportType.ResolvedChanges, ReportType.ResolvedChangesTech, ReportType.NatChanges,
                 ReportType.Statistics,
                 ReportType.Connections,
                 ReportType.AppRules,

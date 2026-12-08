@@ -201,6 +201,8 @@ Create table firewall.rule
 	"flow_access_id" BIGINT,
 	"rule_src_zone" Text,
 	"rule_dst_zone" Text,
+	"rule_src_labels" jsonb, -- ORed AND-groups [{"label-key": "label-value", ...}, ...], several values of one key in a group as array, null without labels
+	"rule_dst_labels" jsonb, -- ORed AND-groups [{"label-key": "label-value", ...}, ...], several values of one key in a group as array, null without labels
 	primary key ("rule_id")
 );
 
@@ -217,6 +219,16 @@ Create table firewall.rule_metadata
 	"removed" BIGINT,
  primary key ("rule_metadata_id"),
  constraint "rule_metadata_mgm_id_rule_uid_unique" unique ("mgm_id", "rule_uid"));
+
+-- rule_hit contains the last hit of a rule per gateway; it is written by the rule hit import only
+-- rule_metadata.rule_last_hit holds the latest of these hits across all gateways
+Create table firewall.rule_hit
+(
+	"rule_metadata_id" BIGINT NOT NULL,
+	"dev_id" Integer NOT NULL,
+	"rule_last_hit" Timestamp with time zone NOT NULL,
+ primary key ("rule_metadata_id", "dev_id")
+);
 
 Create table firewall.parent_rule_type
 (
@@ -345,6 +357,20 @@ Create table firewall.rule_to_zone
 	"created" BIGINT NOT NULL,
 	"removed" BIGINT,
 	primary key (rule_id, zone_id, created)
+);
+
+create table firewall.time_object
+(
+    time_obj_id BIGSERIAL PRIMARY KEY,
+    mgm_id Integer NOT NULL,
+    time_obj_uid Varchar,
+    time_obj_name Varchar,
+    start_time TIMESTAMP WITH TIME ZONE,
+    end_time TIMESTAMP WITH TIME ZONE,
+    created BIGINT,
+    removed BIGINT,
+    flow_timeobj_id BIGINT,
+    flow_active BOOLEAN NOT NULL Default FALSE
 );
 
 create table firewall.rule_time

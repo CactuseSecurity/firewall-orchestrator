@@ -21,9 +21,6 @@ namespace FWO.Test
     [TestFixture]
     internal partial class UiRequestCoverageTest
     {
-        private static readonly int[] kOwnerOptionIds = [-2, -1, 1, 2];
-        private static readonly int[] kDeviceOptionIds = [11, 12, 0, -1];
-        private static readonly long[] kRemovedElementIds = [1L, 2L, 3L];
         internal static readonly int[] kDeviceListIds = [101, 102];
 
         internal static void SetMember(object instance, string memberName, object? value)
@@ -167,22 +164,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RequestTicketsOverview_ResetFiltersToRequestersOwnTickets()
+        public async Task RequestTicketsOverview_ResetSwitchesToReadOnlyMode()
         {
+            // which tickets a requester gets is decided while the handler loads them, see WfHandlerRequestAccessTest
             await using BunitContext context = new();
             RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Requester);
-            WfTicket ownTicket = new()
-            {
-                Id = 1,
-                Requester = new UiUser { DbId = userConfig.User.DbId, Name = "Current" }
-            };
-            WfTicket foreignTicket = new()
-            {
-                Id = 2,
-                Requester = new UiUser { DbId = 12, Name = "Other" }
-            };
             WfHandler handler = CreateHandler(new ThrowingApiConnection(), userConfig, WorkflowPhases.request);
-            handler.TicketList = [ownTicket, foreignTicket];
 
             RequestTicketsOverview component = new();
             SetMember(component, "userConfig", userConfig);
@@ -190,12 +177,7 @@ namespace FWO.Test
 
             await InvokePrivateTask(typeof(RequestTicketsOverview), component, "Reset");
 
-            Assert.Multiple(() =>
-            {
-                Assert.That(handler.ReadOnlyMode, Is.True);
-                Assert.That(handler.TicketList, Has.Count.EqualTo(1));
-                Assert.That(handler.TicketList.Single().Id, Is.EqualTo(1));
-            });
+            Assert.That(handler.ReadOnlyMode, Is.True);
         }
 
         [Test]
@@ -250,7 +232,7 @@ namespace FWO.Test
 
             GetPrivateMethod(typeof(DisplayPathAnalysis), "Close").Invoke(component, []);
             Assert.That(GetMember<bool>(component, nameof(DisplayPathAnalysis.Display)), Is.False);
-            Assert.That(apiConnection.Queries, Does.Contain(NetworkAnalysisQueries.pathAnalysis));
+            Assert.That(apiConnection.Queries, Does.Contain(PathAnalysisQueries.pathAnalysis));
         }
 
         [Test]
@@ -364,6 +346,41 @@ namespace FWO.Test
             Assert.That(resetCalls, Is.EqualTo(2));
         }
 
+        [TestCase(true, null, 2)]
+        [TestCase(false, true, 0)]
+        public async Task DisplayApprovals_ShowsDisabledActionsOnlyToReadOnlyUsers(bool userReadOnly, bool? popupReadOnly, int expectedDisabledButtons)
+        {
+            await using BunitContext context = new();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<UserConfig>(new RequestCoverageUserConfig());
+            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new TestAuthStateProvider(Roles.Auditor));
+            WfHandler handler = new() { ReadOnlyMode = userReadOnly };
+            List<WfApproval> openApprovals = [new WfApproval { Id = 5, StateId = 3, Comments = [] }];
+
+            IRenderedComponent<DisplayApprovals> component = context.Render<DisplayApprovals>(parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.WfHandler, handler)
+                .Add(p => p.ResetParent, DefaultInit.DoNothing)
+                .Add(p => p.Approvals, openApprovals)
+                .Add(p => p.States, new WfStateDict())
+                .Add(p => p.ReadOnlyMode, popupReadOnly));
+
+            List<AngleSharp.Dom.IElement> actionButtons = [.. component.FindAll("td button")];
+            await InvokePrivateTask(component.Instance, "InitAddComment", component.Instance.Approvals[0]);
+            await InvokePrivateTask(component.Instance, "AssignApproval", component.Instance.Approvals[0]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(actionButtons, Has.Count.EqualTo(expectedDisabledButtons));
+                Assert.That(actionButtons.All(button => button.HasAttribute("disabled")), Is.True);
+                Assert.That(handler.DisplayApprovalCommentMode, Is.False);
+                Assert.That(handler.DisplayAssignApprovalMode, Is.False);
+            });
+        }
+
         [Test]
         public async Task DisplayApprovals_TogglesPopupModesAndAddsComments()
         {
@@ -398,108 +415,163 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ImplOptSelection_InitializesOwnerOptionsWithoutTicketsForNonAdminReducedView()
+        public async Task DisplayApprovals_CloseInvokesCallbacksAndClearsDisplay()
         {
-            ImplOptSelection component = new();
-            RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Requester);
-            userConfig.ReqOwnerBased = true;
-            userConfig.ReqReducedView = true;
+            await using BunitContext context = new();
+            int resetCalls = 0;
+            bool? changedDisplay = null;
+            WfHandler handler = new();
+            List<WfApproval> approvals = [new WfApproval { Id = 6, Comments = [] }];
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(
+                context, handler, approvals, displayChanged: value => changedDisplay = value,
+                resetParent: () =>
+                {
+                    resetCalls++;
+                    return Task.CompletedTask;
+                });
 
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, nameof(ImplOptSelection.Owners), new List<FwoOwner>
-            {
-                new() { Id = 2, Name = "Beta" },
-                new() { Id = 1, Name = "Alpha" }
-            });
-            SetMember(component, nameof(ImplOptSelection.WfHandler), new WfHandler());
-
-            GetPrivateMethod(typeof(ImplOptSelection), "OnInitialized").Invoke(component, []);
-
-            List<FwoOwner> ownerOptions = GetMember<List<FwoOwner>>(component, "ownerOptions");
+            await InvokePrivateTask(component.Instance, "Close");
 
             Assert.Multiple(() =>
             {
-                Assert.That(ownerOptions.Select(owner => owner.Id), Is.EqualTo(kOwnerOptionIds));
-                Assert.That(GetMember<FwoOwner>(component, "selectedOwnerOpt").Id, Is.EqualTo(-1));
-                Assert.That(ownerOptions.Any(owner => owner.Id == -3), Is.False);
+                Assert.That(component.Instance.Display, Is.False);
+                Assert.That(changedDisplay, Is.False);
+                Assert.That(resetCalls, Is.EqualTo(1));
+                Assert.That(GetMember<bool>(component.Instance, "WorkInProgress"), Is.False);
             });
         }
 
         [Test]
-        public void ImplOptSelection_InitializesDeviceOptionsWithTicketsForAdminReducedView()
+        public async Task DisplayApprovals_HiddenStateDoesNotRenderApprovalTable()
         {
-            ImplOptSelection component = new();
-            RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Admin);
-            userConfig.ReqOwnerBased = false;
-            userConfig.ReqReducedView = true;
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(
+                context, new WfHandler(), [new WfApproval { Id = 10, Comments = [] }], display: false);
 
-            SetMember(component, "userConfig", userConfig);
-            SetMember(component, nameof(ImplOptSelection.WfHandler), new WfHandler
-            {
-                Devices =
-                [
-                    new Device { Id = 11, Name = "gw-11" },
-                    new Device { Id = 12, Name = "gw-12" }
-                ]
-            });
+            Assert.That(component.FindAll("table"), Is.Empty);
+        }
 
-            GetPrivateMethod(typeof(ImplOptSelection), "OnInitialized").Invoke(component, []);
+        [Test]
+        public async Task DisplayApprovals_HidesDeadlineWhenDeadlineFieldIsDisabled()
+        {
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(
+                context,
+                new WfHandler(),
+                [new WfApproval { Id = 10, Deadline = new DateTime(2026, 2, 3), Comments = [] }],
+                userConfig: new RequestCoverageUserConfig
+                {
+                    ReqTicketFieldVisibility = new TicketFieldVisibilityConfig { ShowDeadline = false }.ToConfigValue()
+                });
 
-            List<Device> deviceOptions = GetMember<List<Device>>(component, "deviceOptions");
+            Assert.That(component.Markup, Does.Not.Contain("deadline"));
+        }
+
+        [Test]
+        public async Task DisplayApprovals_ReadOnlyBlocksApprovalActions()
+        {
+            await using BunitContext context = new();
+            WfHandler handler = new();
+            WfApproval approval = new() { Id = 7, Comments = [] };
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(
+                context, handler, [approval], readOnlyMode: true);
+
+            await InvokePrivateTask(component.Instance, "InitAddComment", approval);
+            await InvokePrivateTask(component.Instance, "AssignApproval", approval);
 
             Assert.Multiple(() =>
             {
-                Assert.That(deviceOptions.Select(device => device.Id), Is.EqualTo(kDeviceOptionIds));
-                Assert.That(GetMember<Device>(component, "selectedDeviceOpt").Id, Is.EqualTo(-1));
+                Assert.That(handler.DisplayApprovalCommentMode, Is.False);
+                Assert.That(handler.DisplayAssignApprovalMode, Is.False);
             });
         }
 
         [Test]
-        public async Task ImplOptSelection_SelectionCallbacksUpdateSelectionAndInvokeDelegates()
+        public async Task DisplayApprovals_ResetClearsApprovalActions()
         {
-            ImplOptSelection ownerComponent = new();
-            RequestCoverageUserConfig ownerConfig = CreateUserConfig(Roles.Requester);
-            ownerConfig.ReqOwnerBased = true;
-            SetMember(ownerComponent, "userConfig", ownerConfig);
-            SetMember(ownerComponent, nameof(ImplOptSelection.WfHandler), new WfHandler());
+            await using BunitContext context = new();
+            WfHandler handler = new();
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(
+                context, handler, [new WfApproval { Id = 8, Comments = [] }]);
+            handler.DisplayApprovalCommentMode = true;
+            handler.DisplayAssignApprovalMode = true;
 
-            int ownerCalls = 0;
-            FwoOwner selectedOwner = new();
-            SetMember(ownerComponent, nameof(ImplOptSelection.SelectOwner), (Func<FwoOwner, Task>)(owner =>
-            {
-                ownerCalls++;
-                selectedOwner = owner;
-                return Task.CompletedTask;
-            }));
-
-            await InvokePrivateTask(typeof(ImplOptSelection), ownerComponent, "OwnerSelectionChanged", new FwoOwner { Id = 21, Name = "Selected owner" });
-
-            ImplOptSelection deviceComponent = new();
-            RequestCoverageUserConfig deviceConfig = CreateUserConfig();
-            deviceConfig.ReqOwnerBased = false;
-            SetMember(deviceComponent, "userConfig", deviceConfig);
-            SetMember(deviceComponent, nameof(ImplOptSelection.WfHandler), new WfHandler());
-
-            int deviceCalls = 0;
-            Device selectedDevice = new();
-            SetMember(deviceComponent, nameof(ImplOptSelection.SelectDevice), (Func<Device, Task>)(device =>
-            {
-                deviceCalls++;
-                selectedDevice = device;
-                return Task.CompletedTask;
-            }));
-
-            await InvokePrivateTask(typeof(ImplOptSelection), deviceComponent, "DeviceSelectionChanged", new Device { Id = 33, Name = "gw-33" });
+            await InvokePrivateTask(component.Instance, "Reset");
 
             Assert.Multiple(() =>
             {
-                Assert.That(GetMember<FwoOwner>(ownerComponent, "selectedOwnerOpt").Id, Is.EqualTo(21));
-                Assert.That(ownerCalls, Is.EqualTo(1));
-                Assert.That(selectedOwner.Id, Is.EqualTo(21));
-                Assert.That(GetMember<Device>(deviceComponent, "selectedDeviceOpt").Id, Is.EqualTo(33));
-                Assert.That(deviceCalls, Is.EqualTo(1));
-                Assert.That(selectedDevice.Id, Is.EqualTo(33));
+                Assert.That(handler.DisplayApprovalCommentMode, Is.False);
+                Assert.That(handler.DisplayAssignApprovalMode, Is.False);
             });
+        }
+
+        [Test]
+        public void DisplayApprovals_DisplayApproverHandlesEmptyDistinguishedNamesAndSystem()
+        {
+            MethodInfo method = typeof(DisplayApprovals).GetMethod(
+                "DisplayApprover", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(nameof(DisplayApprovals), "DisplayApprover");
+            string[] emptyArguments = [null!];
+            string[] distinguishedNameArguments = ["uid=alice,ou=users,dc=example"];
+            string[] systemArguments = [GlobalConst.kSystemUser];
+
+            string empty = (string)method.Invoke(null, emptyArguments)!;
+            string userName = (string)method.Invoke(null, distinguishedNameArguments)!;
+            string system = (string)method.Invoke(null, systemArguments)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(empty, Is.Empty);
+                Assert.That(userName, Is.EqualTo("alice"));
+                Assert.That(system, Is.EqualTo(GlobalConst.kSystemUser));
+            });
+        }
+
+        [Test]
+        public async Task DisplayApprovals_AssignedApprovalDisplaysApproverWithoutAssignmentActions()
+        {
+            await using BunitContext context = new();
+            WfApproval approval = new()
+            {
+                Id = 9,
+                ApproverDn = "uid=alice,ou=users,dc=example",
+                Comments = []
+            };
+            IRenderedComponent<DisplayApprovals> component = RenderDisplayApprovals(context, new WfHandler(), [approval]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("alice"));
+                Assert.That(component.Markup, Does.Not.Contain("add_comment"));
+                Assert.That(component.Markup, Does.Not.Contain("assign1"));
+            });
+        }
+
+        private static IRenderedComponent<DisplayApprovals> RenderDisplayApprovals(
+            BunitContext context,
+            WfHandler handler,
+            List<WfApproval> approvals,
+            bool display = true,
+            bool? readOnlyMode = null,
+            Action<bool>? displayChanged = null,
+            Func<Task>? resetParent = null,
+            UserConfig? userConfig = null)
+        {
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton(userConfig ?? new RequestCoverageUserConfig());
+            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new TestAuthStateProvider(Roles.Approver));
+
+            return context.Render<DisplayApprovals>(parameters => parameters
+                .Add(p => p.Display, display)
+                .Add(p => p.WfHandler, handler)
+                .Add(p => p.ResetParent, resetParent ?? DefaultInit.DoNothing)
+                .Add(p => p.DisplayChanged, value => displayChanged?.Invoke(value))
+                .Add(p => p.Approvals, approvals)
+                .Add(p => p.States, new WfStateDict())
+                .Add(p => p.ReadOnlyMode, readOnlyMode));
         }
 
         internal sealed class RequestCoverageUserConfig : SimulatedUserConfig
@@ -535,7 +607,7 @@ namespace FWO.Test
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
-                if (query == NetworkAnalysisQueries.pathAnalysis)
+                if (query == PathAnalysisQueries.pathAnalysis)
                 {
                     return Task.FromResult((QueryResponseType)(object)PathDevices);
                 }

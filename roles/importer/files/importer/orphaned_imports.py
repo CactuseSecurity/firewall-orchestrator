@@ -1,5 +1,5 @@
 """
-Rolls back firewall config imports which an importer process left unfinished.
+Rolls back firewall config and rule hit imports which an importer process left unfinished.
 
 An import holds its management's lock - an import_control row without stop_time - until it
 completes or is rolled back. A process that is killed (SIGKILL once TimeoutStopSec expires, the OOM
@@ -38,12 +38,15 @@ class OrphanCleanupResult:
 
 
 def roll_back_orphaned_imports(fwo_api_call: FwoApiCall) -> OrphanCleanupResult:
-    """Rolls back every unfinished config import of this host's managements."""
+    """
+    Rolls back every unfinished config or rule hit import of this host's managements. A rule hit
+    import creates no objects, so its rollback only removes its import_control row - the lock.
+    """
     query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "import/getOrphanedImports.graphql"])
     result = fwo_api_call.call(
         query,
         query_variables={
-            "importTypeId": fwo_const.CONFIG_IMPORT_TYPE_ID,
+            "importTypeIds": list(fwo_const.ORPHAN_CLEANUP_IMPORT_TYPE_IDS),
             "importerHostname": gethostname(),
         },
     )

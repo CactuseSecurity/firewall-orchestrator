@@ -20,6 +20,9 @@ namespace FWO.Test
     [TestFixture]
     internal class UiDisplayRequestTaskTest
     {
+        private static readonly int[] kRemovedOwnerIds = [1];
+        private static readonly int[] kNewOwnerIds = [2];
+
         /// <summary>
         /// Verifies that approver-specific field permissions control editing and saving.
         /// </summary>
@@ -31,6 +34,8 @@ namespace FWO.Test
             ApproverAllowedChangesConfig config = new();
             config.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.Services, true);
             config.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.Reason, true);
+            config.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.Owner, true);
+            config.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.FreeText, true);
             userConfig.ReqAllowedChangesByApprover = config.ToConfigValue();
             SetPrivateField(component, "userConfig", userConfig);
             SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
@@ -45,7 +50,783 @@ namespace FWO.Test
             {
                 Assert.That(InvokePrivate<bool>(component, "CanEditReqTaskField", WorkflowEditableFieldKeys.Services), Is.True);
                 Assert.That(InvokePrivate<bool>(component, "CanSaveReqTaskChanges"), Is.True);
+                Assert.That(InvokePrivate<bool>(component, "CanEditReqTaskField", WorkflowEditableFieldKeys.Owner), Is.True);
+                Assert.That(InvokePrivate<bool>(component, "CanEditReqTaskField", WorkflowEditableFieldKeys.FreeText), Is.True);
             });
+        }
+
+        [Test]
+        public void CanEditAndSaveFields_AllowsTaskFieldsWithFlowDbReference()
+        {
+            DisplayRequestTask component = new();
+            SimulatedUserConfig userConfig = new();
+            ApproverAllowedChangesConfig config = new();
+            config.SetTaskField(WfTaskType.access, WorkflowEditableFieldKeys.Services, true);
+            userConfig.ReqAllowedChangesByApprover = config.ToConfigValue();
+            SetPrivateField(component, "userConfig", userConfig);
+
+            WfReqTask storedTask = new()
+            {
+                Id = 100,
+                TaskType = WfTaskType.access.ToString(),
+                FlowAccessId = 901
+            };
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask(storedTask),
+                ActTicket = new WfTicket { Tasks = [storedTask] },
+                ApproveReqTaskMode = true
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+            SetPrivateField(component, "actTaskType", WfTaskType.access);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "CanEditReqTaskField", WorkflowEditableFieldKeys.Services), Is.True);
+                Assert.That(InvokePrivate<bool>(component, "CanSaveReqTaskChanges"), Is.True);
+            });
+        }
+
+        [Test]
+        public void AccessTaskVisibilityConfigControlsDescriptiveFields()
+        {
+            DisplayRequestTask component = new();
+            TicketFieldVisibilityConfig visibility = new();
+            visibility.AccessTask.ShowManagement = false;
+            visibility.AccessTask.ShowOwner = false;
+            visibility.AccessTask.ShowValidFrom = false;
+            visibility.AccessTask.ShowValidTo = false;
+            visibility.AccessTask.ShowReason = false;
+            visibility.AccessTask.ShowFreeText = true;
+            visibility.AccessTask.ShowComments = false;
+            SimulatedUserConfig userConfig = new() { ReqTicketFieldVisibility = visibility.ToConfigValue() };
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, "actTaskType", WfTaskType.access);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.Management), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.Owner), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidFrom), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidTo), Is.False);
+                Assert.That(TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility).AccessTask.ShowFreeText, Is.True);
+            });
+        }
+
+        [Test]
+        public void EndOnlyTimeObjectsHideValidFromOfAccessTask()
+        {
+            DisplayRequestTask component = new();
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly }.ToConfigValue()
+            };
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, "actTaskType", WfTaskType.access);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidFrom), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "ShowTaskField", WorkflowEditableFieldKeys.ValidTo), Is.True);
+                Assert.That(TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility).AccessTask.ShowValidFrom, Is.True);
+            });
+        }
+
+        [TestCase(StateActionTypes.AutoPromote, true, true)]
+        [TestCase(StateActionTypes.AutoPromote, false, false)]
+        [TestCase(StateActionTypes.TrafficPathAnalysis, false, true)]
+        public void ConfiguredTaskActions_CanShowAction_NeedsChangeRightOnTicket(StateActionTypes actionType, bool ticketEditable, bool expected)
+        {
+            ConfiguredTaskActions component = new();
+            SetPrivateField(component, nameof(ConfiguredTaskActions.WfHandler), new WfHandler
+            {
+                RestrictToResponsibleRequests = true,
+                ActTicket = new WfTicket { Editable = ticketEditable },
+                EditReqTaskMode = true
+            });
+            SetPrivateField(component, nameof(ConfiguredTaskActions.AllowStateChangingActions), true);
+
+            bool canShow = InvokePrivate<bool>(component, "CanShowAction", new WfStateAction { ActionType = actionType.ToString() });
+
+            Assert.That(canShow, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task AccessTaskFreeTextVisibility_DoesNotHideVisibleEndDate()
+        {
+            TicketFieldVisibilityConfig visibility = new();
+            visibility.AccessTask.ShowFreeText = true;
+            visibility.AccessTask.ShowValidFrom = false;
+            visibility.AccessTask.ShowValidTo = true;
+
+            WfReqTask task = new()
+            {
+                Id = 1,
+                Title = "Access task",
+                TaskType = WfTaskType.access.ToString(),
+                TargetEndDate = DateTime.Today.AddDays(1)
+            };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(new RequestWorkflowUserConfig
+            {
+                ReqTicketFieldVisibility = visibility.ToConfigValue()
+            });
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(
+                context, handler, new WfStateDict(), Roles.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Not.Contain("valid_from"));
+                Assert.That(component.Markup, Does.Contain("valid_to"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ActionAndSaveMethods_DoNothingWhileBusy()
+        {
+            ConfiguredTaskActions actionComponent = new();
+            SetPrivateField(actionComponent, nameof(ConfiguredTaskActions.WorkInProgress), true);
+            await InvokePrivateTask(actionComponent, "PerformAction", new WfStateAction());
+
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "WorkInProgress", true);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask { Title = "Task", TaskType = WfTaskType.generic.ToString() }
+            });
+            await InvokePrivateTask(component, "ConfApproveTask", new WfApproval());
+            await InvokePrivateTask(component, "SaveReqTask");
+
+            Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.True);
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_SaveApprovalTaskChanges_DoesNothingWhileBusy()
+        {
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "WorkInProgress", true);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask { Title = "Approval task", TaskType = WfTaskType.access.ToString() }
+            });
+
+            await InvokePrivateTask(component, "SaveApprovalTaskChanges");
+
+            Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.True);
+        }
+
+        [TestCase(WfTaskType.group_create, "create")]
+        [TestCase(WfTaskType.group_modify, "addAfterCreation")]
+        public async Task DisplayRequestTask_ReadOnlyGroupShowsMembersLabelAlignedWithGroupName(WfTaskType taskType, string requestAction)
+        {
+            WfReqTask task = new() { Id = 5, TaskNumber = 1, Title = "Group", TaskType = taskType.ToString() };
+            task.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.source.ToString(),
+                RequestAction = requestAction,
+                GroupName = "grp_web",
+                Name = "srv_web01",
+                IpString = "10.1.1.5"
+            });
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ReadOnlyMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+
+            AngleSharp.Dom.IElement membersLabel = component.FindAll("label")
+                .First(label => label.TextContent.Trim() == $"{userConfig.GetText("members")}:");
+            AngleSharp.Dom.IElement groupLabel = component.FindAll("label")
+                .First(label => label.TextContent.Trim() == $"{userConfig.GetText("network_group")}:");
+            Assert.Multiple(() =>
+            {
+                Assert.That(membersLabel.ClassName, Is.EqualTo(groupLabel.ClassName));
+                Assert.That(membersLabel.NextElementSibling?.ClassList, Does.Contain("list-group"));
+                Assert.That(membersLabel.NextElementSibling?.TextContent, Does.Contain("srv_web01"));
+            });
+        }
+
+        [Test]
+        public async Task ConfiguredTaskActions_RequestTask_ExecutesNormalReloadAndResetPath()
+        {
+            WfReqTask task = new() { Id = 0, TaskNumber = 1, Title = "Task", TaskType = WfTaskType.generic.ToString() };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                EditReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+
+            ConfiguredTaskActions actionComponent = component.FindComponent<ConfiguredTaskActions>().Instance;
+            await component.InvokeAsync(() => InvokePrivateTask(actionComponent, "PerformAction", new WfStateAction()));
+
+            Assert.That(GetMember<bool>(component.Instance, "WorkInProgress"), Is.False);
+        }
+
+        /// <summary>
+        /// Verifies the action execution branch when an action handler is available.
+        /// </summary>
+        [Test]
+        public async Task ConfiguredTaskActions_RequestTask_WithActionHandlerRefreshesTask()
+        {
+            WfReqTask task = new() { Id = 0, TaskNumber = 1, Title = "Task", TaskType = WfTaskType.generic.ToString() };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+            handler.ActionHandler = new ActionHandler(new RequestWorkflowApiConn(), handler);
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+
+            ConfiguredTaskActions actionComponent = component.FindComponent<ConfiguredTaskActions>().Instance;
+            await component.InvokeAsync(() => InvokePrivateTask(actionComponent, "PerformAction", new WfStateAction()));
+
+            Assert.That(GetMember<bool>(component.Instance, "WorkInProgress"), Is.False);
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_SaveReqTask_ChangesExistingTaskThroughNormalPath()
+        {
+            WfReqTask task = new() { Id = 0, TaskNumber = 1, Title = "Task", TaskType = WfTaskType.generic.ToString() };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                EditReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+
+            await component.InvokeAsync(() => InvokePrivateTask(component.Instance, "SaveReqTask"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component.Instance, "WorkInProgress"), Is.False);
+                Assert.That(handler.ActTicket.Tasks, Has.Count.EqualTo(1));
+                Assert.That(handler.ActTicket.Tasks[0], Is.SameAs(task));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ConfApproveTask_ForwardsApprovalInNormalPath()
+        {
+            WfApproval approval = new() { Id = 7, StateId = 0 };
+            WfReqTask task = new()
+            {
+                Id = 0,
+                TaskType = WfTaskType.generic.ToString(),
+                Approvals = [approval]
+            };
+            WfHandler handler = new()
+            {
+                ActReqTask = task,
+                ActApproval = approval,
+                ActTicket = new WfTicket { Tasks = [task] },
+                ActStateMatrix = new StateMatrix { LowestEndState = 99 }
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+            SetPrivateField(component, "userConfig", CreateUserConfig());
+
+            WfApproval target = new() { Id = 7, StateId = 5 };
+            await InvokePrivateTask(component, "ConfApproveTask", target);
+
+            Assert.That(approval.StateId, Is.EqualTo(5));
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ConfApproveTask_SkipsTaskSaveWhenNoChangesAreAllowed()
+        {
+            WfApproval approval = new() { Id = 7, StateId = 0 };
+            WfReqTask task = new()
+            {
+                Id = 11,
+                Title = "Task",
+                TaskType = WfTaskType.generic.ToString(),
+                Approvals = [approval]
+            };
+            WfHandler handler = new()
+            {
+                ActReqTask = task,
+                ActApproval = approval,
+                ActTicket = new WfTicket { Tasks = [task] },
+                ActStateMatrix = new StateMatrix { LowestEndState = 99 }
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+            SetPrivateField(component, "userConfig", CreateUserConfig());
+            WfApproval target = new() { Id = 7, StateId = 5 };
+
+            await InvokePrivateTask(component, "ConfApproveTask", target);
+
+            Assert.That(target.StateId, Is.EqualTo(5));
+        }
+
+        /// <summary>
+        /// Verifies that approval-phase edits use the explicit locked-task persistence path.
+        /// </summary>
+        [Test]
+        public async Task DisplayRequestTask_ConfApproveTask_PersistsAllowedChangesOnLockedTask()
+        {
+            WfApproval approval = new() { Id = 7, StateId = 0 };
+            WfReqTask task = new()
+            {
+                Id = 11,
+                TaskNumber = 1,
+                Title = "Task",
+                TaskType = WfTaskType.generic.ToString(),
+                Locked = true,
+                Approvals = [approval]
+            };
+            WfHandler handler = new()
+            {
+                ActReqTask = task,
+                ActApproval = approval,
+                ActTicket = new WfTicket { Tasks = [task] },
+                ActStateMatrix = new StateMatrix { LowestEndState = 99 }
+            };
+            ApproverAllowedChangesConfig allowedChanges = new();
+            allowedChanges.SetTaskField(WfTaskType.generic, WorkflowEditableFieldKeys.Reason, true);
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig();
+            userConfig.ReqAllowedChangesByApprover = allowedChanges.ToConfigValue();
+
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+            SetPrivateField(component, "actTaskType", WfTaskType.generic);
+            SetPrivateField(component, "targetDatesValid", true);
+            SetPrivateField(component, "userConfig", userConfig);
+
+            await InvokePrivateTask(component, "ConfApproveTask", approval);
+
+            Assert.That(handler.ActTicket.Tasks[0], Is.SameAs(task));
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_AfterConfiguredAction_ResetsRenderedTask()
+        {
+            WfReqTask task = new() { Id = 0, Title = "Task", TaskType = WfTaskType.generic.ToString() };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+
+            await component.InvokeAsync(() => InvokePrivateTask(component.Instance, "AfterConfiguredAction"));
+
+            Assert.That(GetMember<bool>(component.Instance, "WorkInProgress"), Is.False);
+        }
+
+        [TestCase(WfTaskType.object_create, RequestAction.create)]
+        [TestCase(WfTaskType.object_modify, RequestAction.modify)]
+        public void DisplayRequestTask_ApplyTaskTypeSpecificValues_SetsObjectRequestAction(WfTaskType taskType, RequestAction requestAction)
+        {
+            DisplayRequestTask component = new();
+            WfReqTask task = new() { TaskType = taskType.ToString() };
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler { ActReqTask = task });
+            SetMember(component, "actTaskType", taskType);
+
+            InvokePrivate(component, "ApplyTaskTypeSpecificValues");
+
+            Assert.That(task.RequestAction, Is.EqualTo(requestAction.ToString()));
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ConfAddComment_AddsCommentAndRefreshesComments()
+        {
+            WfReqTask task = new()
+            {
+                Id = 11,
+                TaskNumber = 1,
+                Title = "Task",
+                TaskType = WfTaskType.generic.ToString()
+            };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                ActReqTask = task,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+
+            await using BunitContext context = new();
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, new WfStateDict(), Roles.Requester);
+
+            await component.InvokeAsync(() => InvokePrivateTask(component.Instance, "ConfAddComment", "Approval note"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.Comments, Has.Count.EqualTo(1));
+                Assert.That(task.Comments[0].Comment.CommentText, Is.EqualTo("Approval note"));
+                Assert.That(handler.DisplayReqTaskCommentMode, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_InitializeApprovalAndPromotion_OpensConfiguredPopups()
+        {
+            WfApproval approval = new() { Id = 3, StateId = 1 };
+            WfReqTask task = new()
+            {
+                Id = 11,
+                Title = "Task",
+                TaskType = WfTaskType.generic.ToString(),
+                Approvals = [approval]
+            };
+            WfHandler handler = new()
+            {
+                ActReqTask = task,
+                ActApproval = approval,
+                ActTicket = new WfTicket { Tasks = [task] }
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+
+            InvokePrivate(component, "InitPromoteReqTask");
+            Assert.That(handler.DisplayPromoteReqTaskMode, Is.True);
+
+            await InvokePrivateTask(component, "InitApproveTask");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.DisplayApproveMode, Is.True);
+                Assert.That(handler.ActApproval.Id, Is.EqualTo(approval.Id));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ConfPromoteReqTask_ForwardsTargetState()
+        {
+            WfReqTask task = new() { Id = 7, TicketId = 10, TaskNumber = 1, StateId = 0, Title = "Task", TaskType = WfTaskType.generic.ToString() };
+            WfHandler handler = new()
+            {
+                ActReqTask = task,
+                ActTicket = new WfTicket { Id = 10, Tasks = [task] },
+                ActStateMatrix = new StateMatrix { LowestStartedState = 2, LowestEndState = 10 }
+            };
+            SetMatrix(handler, WfTaskType.generic.ToString(), handler.ActStateMatrix);
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+
+            await InvokePrivateTask(component, "ConfPromoteReqTask", new WfStatefulObject { StateId = 2 });
+
+            Assert.That(handler.ActReqTask.StateId, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void DisplayRequestTask_StateHelpersAndMetadataCallbacks_UpdateState()
+        {
+            DisplayRequestTask component = new();
+            WfHandler handler = new()
+            {
+                ActReqTask = new WfReqTask { TaskType = WfTaskType.access.ToString() },
+                ActStateMatrix = new StateMatrix { PhaseActive = { [WorkflowPhases.approval] = true } }
+            };
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+            SetPrivateField(component, "userConfig", CreateUserConfig());
+            SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix
+            {
+                PhaseActive = { [WorkflowPhases.approval] = true }
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+            SetPrivateField(component, "availableTaskTypes", new List<WfTaskType> { WfTaskType.master, WfTaskType.generic, WfTaskType.access });
+
+            InvokePrivate(component, "OnMetadataTaskTypeChanged", WfTaskType.generic);
+            Management management = new() { Id = 4, Name = "management" };
+            InvokePrivate(component, "OnMetadataManagementChanged", management);
+            InvokePrivate(component, "SetTargetDatesValid", false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<WfTaskType>(component, "GetDefaultTaskType"), Is.EqualTo(WfTaskType.access));
+                Assert.That(GetPrivateField<Management?>(component, "actManagement"), Is.EqualTo(management));
+                Assert.That(InvokePrivate<bool>(component, "RejectInvalidTargetDates"), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "IsRequestTaskReadOnly"), Is.True);
+            });
+
+            Assert.That(InvokePrivate<bool>(component, "CanShowApprovalsButton"), Is.True);
+
+            handler.ApproveReqTaskMode = true;
+            Assert.That(InvokePrivate<bool>(component, "IsRequestTaskReadOnly"), Is.False);
+
+            handler.DisplayPromoteReqTaskMode = true;
+            handler.DisplayApproveMode = true;
+            Assert.That(InvokePrivate<bool>(component, "Cancel"), Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.DisplayPromoteReqTaskMode, Is.False);
+                Assert.That(handler.DisplayApproveMode, Is.False);
+            });
+        }
+
+        [Test]
+        public void DisplayRequestTask_ConfiguredActionVisibility_RespectsModesAndReadOnlyActions()
+        {
+            ConfiguredTaskActions component = new();
+
+            WfStateAction normalAction = new() { ActionType = StateActionTypes.DoNothing.ToString() };
+            WfStateAction readOnlyAction = new() { ActionType = StateActionTypes.DisplayConnection.ToString() };
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "CanShowAction", normalAction), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "CanShowAction", readOnlyAction), Is.True);
+            });
+
+            SetPrivateField(component, nameof(ConfiguredTaskActions.AllowStateChangingActions), true);
+            Assert.That(InvokePrivate<bool>(component, "CanShowAction", normalAction), Is.True);
+        }
+
+        [Test]
+        public void TaskHeader_RendersFieldsAndForwardsTitleChanges()
+        {
+            using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig());
+            string? changedTitle = null;
+            IRenderedComponent<TaskHeader> component = context.Render<TaskHeader>(parameters => parameters
+                .Add(parameter => parameter.IdLabelKey, "req_task_id")
+                .Add(parameter => parameter.HandlerLabelKey, "handler")
+                .Add(parameter => parameter.TaskId, 17)
+                .Add(parameter => parameter.Title, "Initial title")
+                .Add(parameter => parameter.StateName, "requested")
+                .Add(parameter => parameter.HandlerName, "handler-name")
+                .Add(parameter => parameter.AssignedGroup, "cn=group")
+                .Add(parameter => parameter.CanEditTitle, true)
+                .Add(parameter => parameter.BundledTaskCount, 2)
+                .Add(parameter => parameter.TitleChanged,
+                    EventCallback.Factory.Create<string?>(this, value => changedTitle = value)));
+
+            component.Find("input").Change("Changed title");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("Initial title"));
+                Assert.That(component.Markup, Does.Contain("17"));
+                Assert.That(component.Markup, Does.Contain("2"));
+                Assert.That(changedTitle, Is.EqualTo("Changed title"));
+            });
+        }
+
+        [Test]
+        public void ConfiguredTaskActions_RendersOnlyReadonlyActionsWhenStateChangesAreDisallowed()
+        {
+            using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig());
+            List<WfStateAction> actions =
+            [
+                new() { ActionType = StateActionTypes.DoNothing.ToString(), ButtonText = "change" },
+                new() { ActionType = StateActionTypes.DisplayConnection.ToString(), ButtonText = "display" }
+            ];
+
+            IRenderedComponent<ConfiguredTaskActions> component = context.Render<ConfiguredTaskActions>(parameters => parameters
+                .Add(parameter => parameter.OfferedActions, actions)
+                .Add(parameter => parameter.AllowStateChangingActions, false));
+
+            Assert.That(component.FindAll("button"), Has.Count.EqualTo(1));
+            Assert.That(component.Markup, Does.Contain("display"));
+
+            IRenderedComponent<ConfiguredTaskActions> changingComponent = context.Render<ConfiguredTaskActions>(parameters => parameters
+                .Add(parameter => parameter.OfferedActions, actions)
+                .Add(parameter => parameter.AllowStateChangingActions, true));
+
+            Assert.That(changingComponent.FindAll("button"), Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ReadOnlyPhaseView_OffersOnlyReadOnlyActionsAndBlocksWrites()
+        {
+            DisplayRequestTask component = new();
+            WfReqTask task = new() { Title = "Unchanged" };
+            WfHandler handler = new() { ActReqTask = task, ReadOnlyMode = true, PlanReqTaskMode = true, EditReqTaskMode = true };
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), handler);
+
+            WfStateAction normalAction = new() { ActionType = StateActionTypes.DoNothing.ToString() };
+            WfStateAction readOnlyAction = new() { ActionType = StateActionTypes.DisplayConnection.ToString() };
+            InvokePrivate(component, "InitAddComment");
+            await InvokePrivateTask(component, "SaveReqTask");
+
+            Assert.Multiple(() =>
+            {
+                ConfiguredTaskActions actions = new();
+                Assert.That(InvokePrivate<bool>(actions, "CanShowAction", normalAction), Is.False);
+                Assert.That(InvokePrivate<bool>(actions, "CanShowAction", readOnlyAction), Is.True);
+                Assert.That(handler.DisplayReqTaskCommentMode, Is.False);
+                Assert.That(task.Title, Is.EqualTo("Unchanged"));
+                Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public void DisplayRequestTask_ObjectReferencesAndServicePortsAreValidated()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { NetworkId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { ServiceId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { FlowNetworkObjectId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { FlowNetworkGroupId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { FlowServiceObjectId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement { FlowServiceGroupId = 1 }), Is.True);
+                Assert.That(InvokePrivate<bool>(new DisplayRequestTask(), "HasObjectReference", new WfReqElement()), Is.False);
+            });
+
+            DisplayRequestTask component = new();
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(component, "IsInvalidServicePort", new WfReqElement { Field = ElemFieldType.source.ToString(), Port = 0, ProtoId = 6 }), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "IsInvalidServicePort", new WfReqElement { Field = ElemFieldType.service.ToString(), Port = 443, ProtoId = 6 }), Is.False);
+                Assert.That(InvokePrivate<bool>(component, "IsInvalidServicePort", new WfReqElement { Field = ElemFieldType.service.ToString(), Port = 0, ProtoId = 6 }), Is.True);
+                Assert.That(InvokePrivate<bool>(component, "IsInvalidServicePort", new WfReqElement { Field = ElemFieldType.service.ToString(), Port = 65536, ProtoId = 6 }), Is.True);
+            });
+        }
+
+        [Test]
+        public void DisplayRequestTask_OwnerAndTaskTypeChangesArePreparedForSave()
+        {
+            FwoOwner oldOwner = new() { Id = 1, Name = "old" };
+            FwoOwner newOwner = new() { Id = 2, Name = "new" };
+            WfReqTask task = new() { TaskType = WfTaskType.new_interface.ToString() };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler { ActReqTask = task });
+            SetPrivateField(component, "oldOwner", oldOwner);
+            SetPrivateField(component, "actOwner", newOwner);
+            SetPrivateField(component, "actTaskType", WfTaskType.new_interface);
+            SetPrivateField(component, "actRequestingOwner", new FwoOwner { Id = 3, Name = "requesting" });
+
+            InvokePrivate(component, "ApplyOwnerChanges");
+            InvokePrivate(component, "ApplyTaskTypeSpecificValues");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.RemovedOwners.Select(owner => owner.Id), Is.EqualTo(kRemovedOwnerIds));
+                Assert.That(task.NewOwners.Select(owner => owner.Id), Is.EqualTo(kNewOwnerIds));
+                Assert.That(task.GetAddInfoIntValue(AdditionalInfoKeys.ReqOwner), Is.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public void GetBundledTaskCount_OnlyCountsTasksWithSameStateWhenDisplayGroupingIsEnabled()
+        {
+            WfReqTask activeTask = new() { Id = 1, StateId = 2 };
+            activeTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask sameStateTask = new() { Id = 2, StateId = 2 };
+            sameStateTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask differentStateTask = new() { Id = 3, StateId = 3 };
+            differentStateTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqConsiderBundling = true,
+                ReqDisplayBundledTasksAsOne = true
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = activeTask,
+                ActTicket = new WfTicket { Tasks = [activeTask, sameStateTask, differentStateTask] }
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+
+            Assert.That(InvokePrivate<int>(component, "GetBundledTaskCount"), Is.EqualTo(2));
+        }
+
+        [TestCase(false, 2, TestName = "Displayed ticket of the request phase")]
+        [TestCase(true, 0, TestName = "Edited ticket of the request phase")]
+        public void GetBundledTaskCount_InTheRequestPhaseCountsTheBundleUnlessTheTicketIsEdited(bool editTicket, int expectedCount)
+        {
+            WfReqTask activeTask = new() { Id = 1, StateId = 2 };
+            activeTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfReqTask bundledTask = new() { Id = 2, StateId = 2 };
+            bundledTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqConsiderBundling = true,
+                ReqDisplayBundledTasksAsOne = true
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = activeTask,
+                ActTicket = new WfTicket { Tasks = [activeTask, bundledTask] },
+                EditTicketMode = editTicket
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.request);
+
+            Assert.That(InvokePrivate<int>(component, "GetBundledTaskCount"), Is.EqualTo(expectedCount));
+        }
+
+        [Test]
+        public void GetBundledDisplayTask_MergesDistinctElementsWithoutChangingActiveTask()
+        {
+            WfReqTask activeTask = CreateBundledAccessTask(1, "10.0.0.1/32", "10.0.1.1/32");
+            WfReqTask secondTask = CreateBundledAccessTask(2, "10.0.0.1/32", "10.0.1.2/32");
+            SimulatedUserConfig userConfig = new()
+            {
+                ReqConsiderBundling = true,
+                ReqDisplayBundledTasksAsOne = true
+            };
+            DisplayRequestTask component = new();
+            SetPrivateField(component, "userConfig", userConfig);
+            SetPrivateField(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = activeTask,
+                ActTicket = new WfTicket { Tasks = [activeTask, secondTask] }
+            });
+            SetPrivateField(component, nameof(DisplayRequestTask.Phase), WorkflowPhases.approval);
+
+            WfReqTask mergedTask = InvokePrivate<WfReqTask>(component, "GetBundledDisplayTask");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(mergedTask.GetNwObjectElements(ElemFieldType.source), Has.Count.EqualTo(1));
+                Assert.That(mergedTask.GetNwObjectElements(ElemFieldType.destination)
+                    .Select(destination => destination.IpString), Is.EquivalentTo(["10.0.1.1/32", "10.0.1.2/32"]));
+                Assert.That(mergedTask.GetServiceElements(), Has.Count.EqualTo(1));
+                Assert.That(activeTask.Elements, Has.Count.EqualTo(3));
+            });
+        }
+
+        private static WfReqTask CreateBundledAccessTask(long id, string source, string destination)
+        {
+            WfReqTask task = new()
+            {
+                Id = id,
+                StateId = 2,
+                Elements =
+                [
+                    new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = source, Name = "source" },
+                    new WfReqElement { Field = ElemFieldType.destination.ToString(), IpString = destination, Name = destination },
+                    new WfReqElement { Field = ElemFieldType.service.ToString(), Port = 443, ProtoId = 6, Name = "https" }
+                ]
+            };
+            task.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            return task;
         }
 
         private static void SetPrivateField<T>(object component, string fieldName, T value)
@@ -93,7 +874,7 @@ namespace FWO.Test
 
         private static MethodInfo GetPrivateMethod(object component, string methodName)
         {
-            return component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
+            return component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
                 ?? throw new MissingMethodException(component.GetType().FullName, methodName);
         }
 
@@ -148,6 +929,86 @@ namespace FWO.Test
                 Assert.That(valid, Is.False);
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0], Is.EqualTo(userConfig.GetText("E5102")));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_RuleDeleteWithUnknownRule_IsRejected()
+        {
+            List<string> messages = [];
+            SimulatedUserConfig userConfig = new();
+            WfReqTask task = new() { Title = "Delete rule", TaskType = WfTaskType.rule_delete.ToString() };
+            task.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.rule.ToString(),
+                RuleUid = "rule-404"
+            });
+            DisplayRequestTask component = new();
+            RequestTaskElementEditor elementEditor = new();
+            SetMember(elementEditor, "actRules", new List<NwRuleElement> { new() });
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler { ActReqTask = task });
+            SetMember(component, "actTaskType", WfTaskType.rule_delete);
+            SetMember(component, "actRuleDevice", new Device { Id = 12 });
+            SetMember(component, "elementEditor", elementEditor);
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            bool valid = await InvokePrivateTaskResult<bool>(component, "CheckTaskValues");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.False);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Is.EqualTo(userConfig.GetText("E8013") + "rule-404"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ObjectTaskWithInvalidStructure_IsRejected()
+        {
+            List<string> messages = [];
+            SimulatedUserConfig userConfig = new();
+            DisplayRequestTask component = new();
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask { Title = "Create object", TaskType = WfTaskType.object_create.ToString() }
+            });
+            SetMember(component, "actTaskType", WfTaskType.object_create);
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            bool valid = await InvokePrivateTaskResult<bool>(component, "CheckTaskValues");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.False);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Is.EqualTo(userConfig.GetText("E5124")));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_ObjectTaskInEditModeWithoutEditor_IsRejected()
+        {
+            List<string> messages = [];
+            SimulatedUserConfig userConfig = new();
+            DisplayRequestTask component = new();
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                EditReqTaskMode = true,
+                ActReqTask = new WfReqTask { Title = "Create object", TaskType = WfTaskType.object_create.ToString() }
+            });
+            SetMember(component, "actTaskType", WfTaskType.object_create);
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            bool valid = await InvokePrivateTaskResult<bool>(component, "RejectInvalidObjectTask");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.False);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Is.EqualTo(userConfig.GetText("E5124")));
             });
         }
 
@@ -259,7 +1120,6 @@ namespace FWO.Test
             IRenderedComponent<DisplayRequestTask> component = context.Render<DisplayRequestTask>(parameters => parameters
                 .Add(parameter => parameter.WfHandler, handler)
             );
-
             InvokePrivate(component.Instance, "ShowApprovals");
             Assert.That(handler.DisplayApprovalReqMode, Is.True);
 
@@ -388,6 +1248,51 @@ namespace FWO.Test
                 Assert.That(messages, Has.Count.EqualTo(3));
                 Assert.That(messages, Is.All.EqualTo(expectedMessage));
             });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_GroupModifyWithoutSelection_IsRejected()
+        {
+            List<string> messages = [];
+            DisplayRequestTask component = new();
+            SetMember(component, "userConfig", CreateUserConfig());
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask { Title = "Valid", TaskType = WfTaskType.group_modify.ToString() }
+            });
+            SetMember(component, "actTaskType", WfTaskType.group_modify);
+            SetMember(component, "actGrpName", "");
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            bool valid = await InvokePrivateTaskResult<bool>(component, "CheckTaskValues");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.False);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Is.EqualTo(CreateUserConfig().GetText("E5102")));
+            });
+        }
+
+        [Test]
+        public async Task DisplayRequestTask_GroupModifyWithSelectedGroup_IsAllowed()
+        {
+            DisplayRequestTask component = new();
+            SetMember(component, "userConfig", CreateUserConfig());
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                ActReqTask = new WfReqTask { Title = "Valid", TaskType = WfTaskType.group_modify.ToString() }
+            });
+            SetMember(component, "actTaskType", WfTaskType.group_modify);
+            SetMember(component, "actGrpName", "network-group");
+            RequestTaskElementEditor editor = new();
+            SetMember(editor, "actSources", new List<NwObjectElement> { new() { Name = "member" } });
+            SetMember(editor, "groupName", "network-group");
+            SetMember(component, "elementEditor", editor);
+
+            bool valid = await InvokePrivateTaskResult<bool>(component, "CheckTaskValues");
+
+            Assert.That(valid, Is.True);
         }
 
         [Test]
@@ -662,7 +1567,7 @@ namespace FWO.Test
             await using BunitContext context = new();
             context.Services.AddSingleton<UserConfig>(new RequestWorkflowUserConfig
             {
-                ReqAutoCreateImplTasks = AutoCreateImplTaskOptions.enterInReqTask
+                ReqDeviceInput = ReqDeviceInputOptions.enterInReqTask
             });
             IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, states, Roles.Requester);
 
@@ -696,12 +1601,49 @@ namespace FWO.Test
             };
             DisplayRequestTask component = new();
             SetMember(component, nameof(DisplayRequestTask.WfHandler), handler);
+            handler.ActReqTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                FlowTimeObjectId = 1,
+                Name = "Flow time"
+            });
             SetMember(component, "userConfig", new RequestWorkflowUserConfig());
             SetRequestTaskElementMember(component, "actSources", new List<NwObjectElement> { new("10.0.0.1", 1) });
             SetRequestTaskElementMember(component, "actDestinations", new List<NwObjectElement> { new("10.0.1.1", 1) });
             SetRequestTaskElementMember(component, "actServices", new List<NwServiceElement> { new() { FlowServiceObjectId = 201, Name = "Flow Service" } });
 
-        bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
+            bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
+
+            Assert.That(isValid, Is.True);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DisplayRequestTask_DateOnlyAccessTaskIsAcceptedInCreateAndEditMode(bool editMode)
+        {
+            WfReqTask task = new()
+            {
+                TaskType = WfTaskType.access.ToString(),
+                TargetBeginDate = new DateTime(2026, 8, 1),
+                TargetEndDate = new DateTime(2026, 8, 31)
+            };
+            DisplayRequestTask component = new();
+            SetMember(component, nameof(DisplayRequestTask.WfHandler), new WfHandler
+            {
+                AddReqTaskMode = !editMode,
+                EditReqTaskMode = editMode,
+                ActReqTask = task
+            });
+            SetMember(component, "userConfig", new RequestWorkflowUserConfig
+            {
+                ReqDeviceInput = ReqDeviceInputOptions.never
+            });
+            SetMember(component, "actTaskType", WfTaskType.access);
+            SetRequestTaskElementMember(component, "actSources", new List<NwObjectElement> { new("10.0.0.1", 1) });
+            SetRequestTaskElementMember(component, "actDestinations", new List<NwObjectElement> { new("10.0.1.1", 1) });
+            SetRequestTaskElementMember(component, "actServices", new List<NwServiceElement> { new() { ProtoId = 50 } });
+
+            bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
 
             Assert.That(isValid, Is.True);
         }
@@ -728,13 +1670,19 @@ namespace FWO.Test
                     PhaseActive = { [WorkflowPhases.planning] = true }
                 }
             });
+            GetMember<WfHandler>(component, nameof(DisplayRequestTask.WfHandler)).ActReqTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                FlowTimeObjectId = 1,
+                Name = "Flow time"
+            });
             SetMember(component, "userConfig", new RequestWorkflowUserConfig());
             SetRequestTaskElementMember(component, "actSources", new List<NwObjectElement> { new("10.0.0.1", 1) });
             SetRequestTaskElementMember(component, "actDestinations", new List<NwObjectElement> { new("10.0.1.1", 1) });
             SetRequestTaskElementMember(component, "actServices", new List<NwServiceElement> { new() { ProtoId = 50, Port = 0 } });
             SetMember(component, "selectedDevices", new List<Device> { new() { Id = 1, Name = "FW-1" } });
 
-        bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
+            bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
 
             Assert.That(isValid, Is.True);
         }
@@ -761,13 +1709,19 @@ namespace FWO.Test
                     PhaseActive = { [WorkflowPhases.planning] = true }
                 }
             });
+            GetMember<WfHandler>(component, nameof(DisplayRequestTask.WfHandler)).ActReqTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                FlowTimeObjectId = 1,
+                Name = "Flow time"
+            });
             SetMember(component, "userConfig", new RequestWorkflowUserConfig());
             SetRequestTaskElementMember(component, "actSources", new List<NwObjectElement> { new("10.0.0.1", 1) });
             SetRequestTaskElementMember(component, "actDestinations", new List<NwObjectElement> { new("10.0.1.1", 1) });
             SetRequestTaskElementMember(component, "actServices", new List<NwServiceElement> { new() { ProtoId = 6, Port = 0 } });
             SetMember(component, "selectedDevices", new List<Device> { new() { Id = 1, Name = "FW-1" } });
 
-        bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
+            bool isValid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidAccessTask");
 
             Assert.That(isValid, Is.False);
         }
@@ -788,7 +1742,7 @@ namespace FWO.Test
             SetMember(component, "userConfig", new RequestWorkflowUserConfig());
             SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
 
-        bool valid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidTargetDates");
+            bool valid = UiRequestCoverageTest.InvokePrivateBool(component, "RejectInvalidTargetDates");
 
             Assert.Multiple(() =>
             {
@@ -872,7 +1826,7 @@ namespace FWO.Test
             context.Services.AddSingleton<ApiConnection>(apiConnection);
 
             IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler, states, Roles.Requester);
-            bool valid = await component.InvokeAsync(() => UiRequestCoverageTest.InvokePrivateBool(component.Instance, "RejectInvalidObjectTask"));
+            bool valid = await component.InvokeAsync(() => UiRequestCoverageTest.InvokePrivateTaskResult<bool>(component.Instance, "RejectInvalidObjectTask"));
 
             Assert.Multiple(() =>
             {

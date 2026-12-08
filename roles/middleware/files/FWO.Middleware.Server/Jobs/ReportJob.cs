@@ -51,7 +51,7 @@ namespace FWO.Middleware.Server.Jobs
             try
             {
                 Log.WriteDebug(LogMessageTitle, "Process started");
-                DateTime dateTimeNowRounded = RoundDown(timeProvider.GetUtcNow().LocalDateTime, CheckScheduleInterval);
+                DateTimeOffset nowRounded = RoundDownInstant(timeProvider.GetUtcNow(), CheckScheduleInterval);
                 List<ReportSchedule> scheduledReports = await apiConnectionScheduler.SendQueryAsync<List<ReportSchedule>>(ReportQueries.getReportSchedules);
 
                 if (scheduledReports is null || scheduledReports.Count == 0)
@@ -60,7 +60,7 @@ namespace FWO.Middleware.Server.Jobs
                 }
 
                 await Parallel.ForEachAsync(scheduledReports, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = cancellationToken },
-                    async (reportSchedule, ct) => await ProcessScheduledReport(reportSchedule, dateTimeNowRounded, ct));
+                    async (reportSchedule, ct) => await ProcessScheduledReport(reportSchedule, nowRounded, ct));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -68,14 +68,34 @@ namespace FWO.Middleware.Server.Jobs
             }
         }
 
-        private async Task ProcessScheduledReport(ReportSchedule reportSchedule, DateTime dateTimeNowRounded, CancellationToken ct)
+        /// <summary>
+        /// Generates the report of a schedule if one of its runs is due at the current check.
+        /// </summary>
+        /// <remarks>
+        /// The schedule start is a wall clock of the installation, so runs are advanced in wall-clock time
+        /// (AddDays/AddMonths) but compared as instants. A run inside the spring gap is due at the first valid
+        /// time after the gap, and a run in the hour that occurs twice in autumn is due only at its first occurrence.
+        /// </remarks>
+        /// <param name="reportSchedule">Schedule to check.</param>
+        /// <param name="nowRounded">Current check time, rounded down to the check interval.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task ProcessScheduledReport(ReportSchedule reportSchedule, DateTimeOffset nowRounded, CancellationToken ct)
         {
             try
             {
                 if (reportSchedule.Active)
                 {
+                    if (!reportSchedule.HasValidRepeatOffset())
+                    {
+                        // an offset below 1 never moves the start time forward, so the loop below would not end
+                        Log.WriteError(LogMessageTitle, $"Scheduled report \"{reportSchedule.Name}\" with id \"{reportSchedule.Id}\" is skipped: " +
+                            $"repeat offset {reportSchedule.RepeatOffset} is not positive for interval {reportSchedule.RepeatInterval}.");
+                        return;
+                    }
+                    TimeZoneInfo zone = timeProvider.LocalTimeZone;
+                    reportSchedule.StartTime = SkipElapsedDayIntervals(reportSchedule, nowRounded, zone);
                     // Add schedule interval as long as schedule time is smaller than current time
-                    while (RoundDown(reportSchedule.StartTime, CheckScheduleInterval) < dateTimeNowRounded)
+                    while (GetDueInstant(reportSchedule.StartTime, zone) < nowRounded)
                     {
                         reportSchedule.StartTime = reportSchedule.RepeatInterval switch
                         {
@@ -88,10 +108,11 @@ namespace FWO.Middleware.Server.Jobs
                         };
                     }
 
-                    if (RoundDown(reportSchedule.StartTime, CheckScheduleInterval) == dateTimeNowRounded)
+                    if (GetDueInstant(reportSchedule.StartTime, zone) == nowRounded)
                     {
                         ct.ThrowIfCancellationRequested();
-                        await GenerateReport(reportSchedule, dateTimeNowRounded, ct);
+                        DateTime localNowRounded = TimeZoneInfo.ConvertTime(nowRounded, zone).DateTime;
+                        await GenerateReport(reportSchedule, localNowRounded, ct);
                     }
                 }
             }
@@ -103,6 +124,43 @@ namespace FWO.Middleware.Server.Jobs
             {
                 Log.WriteError(LogMessageTitle, "Checking scheduled reports lead to exception.", exception);
             }
+        }
+
+        /// <summary>
+        /// Moves the start time of a daily or weekly schedule forward by whole intervals to shortly before the current check,
+        /// so that the stepping loop runs only a few times even for a start time far in the past.
+        /// </summary>
+        /// <remarks>
+        /// Adding days is exact in wall-clock time, so the result is a run time that stepping one interval at a time reaches as well.
+        /// One interval (at least one day) is kept as margin, so the result stays before the current check across DST changes.
+        /// Months and years are not skipped: AddMonths clamps the day of month, so a jump could give another run time than stepping.
+        /// </remarks>
+        /// <param name="reportSchedule">Schedule whose start time is advanced.</param>
+        /// <param name="nowRounded">Current check time, rounded down to the check interval.</param>
+        /// <param name="zone">Time zone of the schedule's wall clock.</param>
+        /// <returns>The advanced start time, or the unchanged start time if nothing can be skipped.</returns>
+        private static DateTime SkipElapsedDayIntervals(ReportSchedule reportSchedule, DateTimeOffset nowRounded, TimeZoneInfo zone)
+        {
+            DateTime startTime = reportSchedule.StartTime;
+            long intervalDays = reportSchedule.RepeatInterval switch
+            {
+                SchedulerInterval.Days => reportSchedule.RepeatOffset,
+                SchedulerInterval.Weeks => (long)reportSchedule.RepeatOffset * GlobalConst.kDaysPerWeek,
+                _ => 0
+            };
+            DateTime localNow = TimeZoneInfo.ConvertTime(nowRounded, zone).DateTime;
+            if (intervalDays <= 0 || startTime >= localNow)
+            {
+                return startTime;
+            }
+
+            long elapsedDays = (localNow - startTime).Ticks / TimeSpan.TicksPerDay;
+            long skippedIntervals = (elapsedDays / intervalDays) - 1;
+            if (skippedIntervals <= 0)
+            {
+                return startTime;
+            }
+            return startTime.AddDays(skippedIntervals * intervalDays);
         }
 
         private async Task GenerateReport(ReportSchedule reportSchedule, DateTime dateTimeNowRounded, CancellationToken token)
@@ -150,7 +208,7 @@ namespace FWO.Middleware.Server.Jobs
                         await SaveReportToArchive(reportFile, report.SetDescription(), apiConnectionUserContext);
                     }
 
-                    if (reportSchedule.Notifications.Any())
+                    if (reportSchedule.Notifications.Count != 0)
                     {
                         token.ThrowIfCancellationRequested();
                         await TrySendReportViaEmail(reportSchedule, report, userConfig);
@@ -334,6 +392,22 @@ namespace FWO.Middleware.Server.Jobs
         {
             long delta = dateTime.Ticks % roundInterval.Ticks;
             return new DateTime(dateTime.Ticks - delta, dateTime.Kind);
+        }
+
+        /// <summary>
+        /// Rounds an instant down to the check interval in UTC, independently of DST changes.
+        /// </summary>
+        private static DateTimeOffset RoundDownInstant(DateTimeOffset instant, TimeSpan roundInterval)
+        {
+            return new DateTimeOffset(RoundDown(instant.UtcDateTime, roundInterval), TimeSpan.Zero);
+        }
+
+        /// <summary>
+        /// Gets the instant at which a schedule run given as wall clock of the installation is due.
+        /// </summary>
+        private static DateTimeOffset GetDueInstant(DateTime scheduledWallClock, TimeZoneInfo zone)
+        {
+            return WallClockSchedule.ToInstant(RoundDown(scheduledWallClock, CheckScheduleInterval), zone);
         }
     }
 }

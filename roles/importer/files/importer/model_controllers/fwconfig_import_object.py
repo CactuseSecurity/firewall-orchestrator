@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import traceback
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -461,14 +461,14 @@ class FwConfigImportObject:
             return prev_config.service_objects, self.normalized_config.service_objects
         return prev_config.users, self.normalized_config.users
 
-    def get_id(self, typ: Type, uid: str, before_update: bool = False) -> int | None:
+    def get_id(self, typ: Type, uid: str, before_update: bool = False) -> int:
         if typ == Type.NETWORK_OBJECT:
             return self.uid2id_mapper.get_network_object_id(uid, before_update)
         if typ == Type.SERVICE_OBJECT:
             return self.uid2id_mapper.get_service_object_id(uid, before_update)
         return self.uid2id_mapper.get_user_id(uid, before_update)
 
-    def get_local_id(self, typ: Type, uid: str, before_update: bool = False) -> int | None:
+    def get_local_id(self, typ: Type, uid: str, before_update: bool = False) -> int:
         if typ == Type.NETWORK_OBJECT:
             return self.uid2id_mapper.get_network_object_id(uid, before_update, local_only=True)
         if typ == Type.SERVICE_OBJECT:
@@ -498,14 +498,14 @@ class FwConfigImportObject:
             )
         return refs.split(fwo_const.LIST_DELIMITER) if refs else []
 
-    def get_flats(self, typ: Type, uid: str) -> list[str]:
+    def get_flats(self, typ: Type, uid: str) -> set[str]:
         if typ == Type.NETWORK_OBJECT:
             return self.group_flats_mapper.get_network_object_flats([uid])
         if typ == Type.SERVICE_OBJECT:
             return self.group_flats_mapper.get_service_object_flats([uid])
         return self.group_flats_mapper.get_user_flats([uid])
 
-    def get_prev_flats(self, typ: Type, uid: str) -> list[str]:
+    def get_prev_flats(self, typ: Type, uid: str) -> set[str]:
         if typ == Type.NETWORK_OBJECT:
             return self.prev_group_flats_mapper.get_network_object_flats([uid])
         if typ == Type.SERVICE_OBJECT:
@@ -528,7 +528,7 @@ class FwConfigImportObject:
             "usergrp": "firewall_nw_user_group",
         }.get(prefix, prefix)
 
-    def remove_outdated_memberships(self, prev_config: FwConfigNormalized, typ: Type):
+    def remove_outdated_memberships(self, prev_config: FwConfigNormalized, typ: Type) -> None:
         removed_members: list[dict[str, Any]] = []
         removed_flats: list[dict[str, Any]] = []
 
@@ -575,20 +575,22 @@ class FwConfigImportObject:
             "removedMembers": removed_members,
             "removedFlats": removed_flats,
         }
+        # a failure here has to fail the import: it would otherwise end successfully with stale group memberships
         try:
             import_result = self.import_state.api_call.call(
                 import_mutation, query_variables=query_variables, analyze_payload=True
             )
-            if "errors" in import_result:
-                FWOLogger.exception(
-                    f"fwo_api:importNwObject - error in removeOutdated{prefix.capitalize()}Memberships: {import_result['errors']!s}"
-                )
-            else:
+            if "errors" not in import_result:
+                # a response without the expected counts did not do what was asked either
                 _ = int(import_result["data"][f"update_{gql}"]["affected_rows"]) + int(
                     import_result["data"][f"update_{prefix}_flat"]["affected_rows"]
                 )
         except Exception:
-            FWOLogger.exception(f"failed to remove outdated group memberships for {typ}: {traceback.format_exc()!s}")
+            raise FwoImporterError(f"failed to remove outdated group memberships for {typ}: {traceback.format_exc()!s}")
+        if "errors" in import_result:
+            raise FwoImporterError(
+                f"fwo_api:importNwObject - error in removeOutdated{prefix.capitalize()}Memberships: {import_result['errors']!s}"
+            )
 
     def find_removed_objects(
         self,
@@ -606,7 +608,7 @@ class FwConfigImportObject:
         prev_member_uids = self.get_members(typ, self.get_refs(typ, prev_config_objects[uid]))
         prev_flat_member_uids = self.get_prev_flats(typ, uid)
         member_uids = []  # all members need to be removed if group deleted or changed
-        flat_member_uids = []
+        flat_member_uids: set[str] = set()
         # group not removed and group not changed -> check for changes in members
         if uid in current_config_objects and current_config_objects[uid] == prev_config_objects[uid]:
             member_uids = self.get_members(typ, self.get_refs(typ, current_config_objects[uid]))
@@ -660,16 +662,13 @@ class FwConfigImportObject:
                 continue
             member_uids = self.get_members(obj_type, self.get_refs(obj_type, current_config_objects[uid]))
             prev_member_uids = []  # all members need to be added if group added or changed
-            prev_flat_member_uids = []
+            prev_flat_member_uids: set[str] = set()
             if uid in prev_config_objects and current_config_objects[uid] == prev_config_objects[uid]:
                 # group not changed -> check for changes in members
                 prev_member_uids = self.get_members(obj_type, self.get_refs(obj_type, prev_config_objects[uid]))
                 prev_flat_member_uids = self.get_prev_flats(obj_type, uid)
 
             group_id = self.get_id(obj_type, uid)
-            if group_id is None:
-                FWOLogger.error(f"failed to add group memberships: no id found for group uid '{uid}'")
-                continue
 
             self.collect_group_members(
                 group_id,
@@ -703,13 +702,13 @@ class FwConfigImportObject:
         group_id: int,
         current_config_objects: dict[str, Any],
         new_group_member_flats: list[dict[str, Any]],
-        flat_member_uids: list[str],
+        flat_member_uids: set[str],
         obj_type: Type,
         prefix: str,
-        prev_flat_member_uids: list[str],
+        prev_flat_member_uids: set[str],
         prev_config_objects: dict[str, Any],
     ):
-        for flat_member_uid in flat_member_uids:
+        for flat_member_uid in sorted(flat_member_uids):  # deterministic order for better debugging and testing
             if (
                 flat_member_uid in prev_flat_member_uids
                 and prev_config_objects[flat_member_uid] == current_config_objects[flat_member_uid]
@@ -735,10 +734,14 @@ class FwConfigImportObject:
         prev_member_uids: list[str],
         prev_config_objects: dict[str, Any],
     ):
+        added_member_ids: set[int] = set()
         for member_uid in member_uids:
             if member_uid in prev_member_uids and prev_config_objects[member_uid] == current_config_objects[member_uid]:
                 continue  # member was not added or changed
             member_id = self.get_id(obj_type, member_uid)
+            if member_id in added_member_ids:
+                continue  # avoid duplicate entries for same member and group (e.g. if same member is contained twice)
+            added_member_ids.add(member_id)
             new_group_members.append(
                 {
                     f"{prefix}_id": group_id,
@@ -800,7 +803,7 @@ class FwConfigImportObject:
 
         nw_objs: list[dict[str, Any]] = []
         svc_objs: list[dict[str, Any]] = []
-        import_time = datetime.datetime.now().isoformat()
+        import_time = dt.datetime.now().isoformat()
         change_typ = 3  # standard
         change_logger = ChangeLogger()
 
@@ -905,17 +908,18 @@ class FwConfigImportObject:
         }
 
         if len(nwobjs_changed) + len(svcobjs_changed) > 0:
+            # an incomplete changelog has to fail the import instead of being reported as a successful one
             try:
                 changelog_result = self.import_state.api_call.call(
                     changelog_mutation,
                     query_variables=query_variables,
                     analyze_payload=True,
                 )
-                if "errors" in changelog_result:
-                    FWOLogger.exception(
-                        f"error while adding changelog entries for objects: {changelog_result['errors']!s}"
-                    )
             except Exception:
-                FWOLogger.exception(
+                raise FwoImporterError(
                     f"fatal error while adding changelog entries for objects: {traceback.format_exc()!s}"
+                )
+            if "errors" in changelog_result:
+                raise FwoImporterError(
+                    f"error while adding changelog entries for objects: {changelog_result['errors']!s}"
                 )

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import fwo_api as fwo_api_module
@@ -10,7 +11,7 @@ import pytest
 import requests
 from fwo_api import REDACTED_VALUE, FwoApi
 from fwo_config import TlsIdentity
-from fwo_const import API_CALL_CHUNK_SIZE, FWO_API_CONNECT_TIMEOUT, FWO_API_HTTP_IMPORT_TIMEOUT
+from fwo_const import API_CALL_CHUNK_SIZE, FWO_API_CONNECT_TIMEOUT, FWO_API_HTTP_IMPORT_TIMEOUT, GRAPHQL_QUERY_PATH
 from fwo_exceptions import (
     FwoApiLoginFailedError,
     FwoApiServiceUnavailableError,
@@ -21,8 +22,6 @@ from fwo_exceptions import (
 from services.enums import Lifetime, Services
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from pytest_mock import MockerFixture
     from services.service_provider import ServiceProvider
 
@@ -171,6 +170,24 @@ class TestFwoApiCall:
         assert result["data"]["insert_rule"]["affected_rows"] == total_rules
         assert result["data"]["insert_rule"]["returning"] == [{"rule_id": 1}, {"rule_id": 2}]
         assert api.query_info == {}
+
+    def test_chunked_label_id_query_sends_every_value(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The label ids of the rule labels are read by one list, so that every chunk filters by its own values."""
+        session = _FakeSession(
+            [
+                _FakeResponse(payload={"data": {"labelling_label_value": [{"label_id": 1, "value": "v0"}]}}),
+                _FakeResponse(payload={"data": {"labelling_label_value": [{"label_id": 2, "value": "v1000"}]}}),
+            ]
+        )
+        _patch_session(monkeypatch, session)
+        values = [f"v{index}" for index in range(API_CALL_CHUNK_SIZE + 1)]
+        query = FwoApi.get_graphql_code([str(Path(GRAPHQL_QUERY_PATH) / "labelling" / "getLabelIdsOfValues.graphql")])
+
+        result = FwoApi(API_URL, TEST_JWT).call(query, {"values": values}, analyze_payload=True)
+
+        sent_values = [json.loads(request[2])["variables"]["values"] for request in session.requests]
+        assert [value for chunk in sent_values for value in chunk] == values
+        assert [row["label_id"] for row in result["data"]["labelling_label_value"]] == [1, 2]
 
     def test_call_chunks_large_query_and_keeps_rows_of_all_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         session = _FakeSession(
@@ -534,6 +551,25 @@ class TestFwoApiGraphqlFiles:
         assert "ä" not in code
         assert "query a" in code
         assert "fragment b on B" in code
+
+    def test_get_graphql_code_removes_comments(self, tmp_path: Path) -> None:
+        query_file = tmp_path / "commented.graphql"
+        query_file.write_text("# leading comment\nquery a { # trailing comment\n  a\n}\n", encoding="utf-8")
+
+        code = FwoApi.get_graphql_code([str(query_file)])
+
+        assert "#" not in code
+        assert "comment" not in code
+        assert code.split() == ["query", "a", "{", "a", "}"]
+
+    def test_get_graphql_code_keeps_importer_settings_query(self) -> None:
+        query_path = Path(GRAPHQL_QUERY_PATH) / "deviceSpecificSettings" / "getImporterSettings.graphql"
+
+        code = FwoApi.get_graphql_code([str(query_path)])
+
+        assert code.split()[0] == "query"
+        assert "device_specific_config_node" in code
+        assert "config_key" in code
 
     def test_get_graphql_code_raises_for_missing_file(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):

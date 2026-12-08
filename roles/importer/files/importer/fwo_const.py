@@ -40,8 +40,6 @@ CONFIG_FILE_READ_TIMEOUT = 300  # max seconds to wait for the next chunk of a co
 CONFIG_FILE_TOTAL_TIMEOUT = 1800  # max seconds for a complete config file download
 CONFIG_FILE_CHUNK_SIZE = 1024 * 1024
 IMPORTER_USER_NAME = "importer"  # TODO: move to config file?
-# stm_import.import_type_id of a firewall config import - the type the import loop locks managements with
-CONFIG_IMPORT_TYPE_ID = 1
 
 # exit code of an importer that finished its running import after SIGUSR1 (EX_TEMPFAIL from
 # sysexits.h). Must equal fworch_importer_drained_exit_code in inventory/group_vars/all.yml, which the
@@ -54,6 +52,10 @@ ORPHANED_IMPORT_DATA_ISSUE_SEVERITY = 1
 FWO_CONFIG_FILENAME = BASE_DIR + "/etc/fworch.json"
 MAIN_KEY_FILE = BASE_DIR + "/etc/secrets/main_key"
 IMPORTER_PWD_FILE = BASE_DIR + "/etc/secrets/importer_pwd"
+# SSH host keys of firewalls imported over SSH (Cisco ASA); maintained by the operator, created empty by the installer
+SSH_KNOWN_HOSTS_FILE = BASE_DIR + "/etc/ssh_known_hosts"
+# alert code for an SSH host key that is unknown or has changed, see AlertCode.SshHostKeyRejected in FWO.Data
+ALERT_CODE_SSH_HOST_KEY_REJECTED = 19
 IMPORT_TMP_PATH = BASE_DIR + "/tmp/import"  # noqa: S108
 DEFAULT_SECTION_HEADER_TEXT = "section without name"
 _graphql_query_path = os.getenv("FWO_GRAPHQL_QUERY_PATH", BASE_DIR + "/fwo-api-calls/")
@@ -71,6 +73,18 @@ GRAPHQL_QUERY_PATH = _graphql_query_path
 # >25.000 rules exceed this limit
 API_CALL_CHUNK_SIZE = 1000
 RULE_NUM_NUMERIC_STEPS = 1024.0
+# importer setting: skip rules with features the normalized model cannot represent (default) instead of failing
+IMPORT_SKIP_UNSUPPORTED_RULES_KEY = "importSkipUnsupportedRules"
+
+# import_control.import_type_id (table stm_import): configuration import and rule hit import
+IMPORT_TYPE_RULE = 1
+IMPORT_TYPE_RULE_HIT = 5
+# import types whose unfinished imports the orphan cleanup removes: both take the management's lock
+ORPHAN_CLEANUP_IMPORT_TYPE_IDS = (IMPORT_TYPE_RULE, IMPORT_TYPE_RULE_HIT)
+# unique index allowing a single running import (stop_time null) per management: violating it means "locked"
+IMPORT_LOCK_INDEX_NAME = "uidx_import_control_only_one_null_stop_time_per_mgm_when_null"
+# alert code of an import error (AlertCode.ImportErrorUnspecific)
+ALERT_CODE_IMPORT_ERROR_UNSPECIFIC = 14
 
 EMPTY_NORMALIZED_FW_CONFIG_JSON_DICT: dict[str, list[Any]] = {  # TYPING: DO NOT USE THIS!!!!
     "network_objects": [],

@@ -28,6 +28,11 @@ namespace FWO.Test
     [TestFixture]
     internal class UiEditOwnerTest
     {
+        private static readonly string[] kExpectedRolesForOwnerTwo = ["roleB", "roleC"];
+        private static readonly string[] kExpectedRolesForOwnerOne = ["roleA"];
+        private static readonly int[] kExpectedParsedKeys = [1, 2];
+        private static readonly string[] kExpectedSupportingRoles = ["modeller", "recertifier"];
+
         private static MethodInfo GetPrivateMethod(string name)
         {
             return typeof(EditOwner).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)
@@ -58,6 +63,11 @@ namespace FWO.Test
                 throw new MissingMemberException(typeof(EditOwner).FullName, propertyName);
             }
             property.SetValue(component, value);
+        }
+
+        private static string? GetStringVariable(object? variables, string name)
+        {
+            return variables?.GetType().GetProperty(name)?.GetValue(variables) as string;
         }
 
         private static IRenderedComponent<EditOwner> RenderEditOwner(
@@ -354,6 +364,27 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task EditOwner_AddNetworkOwners_StoresNameForEveryIp()
+        {
+            await using BunitContext context = new();
+            EditOwnerTestApiConn apiConn = new();
+            FwoOwner owner = new() { Id = 9, Name = "Owner E" };
+            IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: false, apiConn: apiConn);
+
+            List<NwObjectElement> ipsToAdd =
+            [
+                new NwObjectElement("10.0.6.10/32", 0),
+                new NwObjectElement("10.0.1.128/32-10.0.1.255/32", 0)
+            ];
+            SetPrivateField(editOwner.Instance, "IpsToAdd", ipsToAdd);
+
+            await (Task)GetPrivateMethod("AddNetworkOwners").Invoke(editOwner.Instance, null)!;
+
+            List<string?> names = apiConn.NetworkOwnershipVariables.ConvertAll(variables => GetStringVariable(variables, "name"));
+            Assert.That(names, Is.EqualTo(new List<string?> { "10.0.6.10", "10.0.1.128/25" }));
+        }
+
+        [Test]
         public async Task EditOwner_ReinitializeRuleOwnerMapping_MarksTheRebuildAsTriggeredByChange()
         {
             await using BunitContext context = new();
@@ -478,7 +509,7 @@ namespace FWO.Test
                 (Dictionary<int, List<string>>)GetPrivateStaticMethod("ParseRolesWithImport").Invoke(null, [rolesJson])!;
 
             Assert.That(parsed.ContainsKey(GlobalConst.kOwnerResponsibleTypeSupporting), Is.True);
-            Assert.That(parsed[GlobalConst.kOwnerResponsibleTypeSupporting], Is.EquivalentTo(new[] { "modeller", "recertifier" }));
+            Assert.That(parsed[GlobalConst.kOwnerResponsibleTypeSupporting], Is.EquivalentTo(kExpectedSupportingRoles));
         }
 
         [Test]
@@ -489,9 +520,9 @@ namespace FWO.Test
             Dictionary<int, List<string>> parsed =
                 (Dictionary<int, List<string>>)GetPrivateStaticMethod("ParseRolesWithImport").Invoke(null, [rolesJson])!;
 
-            Assert.That(parsed.Keys, Is.EquivalentTo(new[] { 1, 2 }));
-            Assert.That(parsed[1], Is.EquivalentTo(new[] { "roleA" }));
-            Assert.That(parsed[2], Is.EquivalentTo(new[] { "roleB", "roleC" }));
+            Assert.That(parsed.Keys, Is.EquivalentTo(kExpectedParsedKeys));
+            Assert.That(parsed[1], Is.EquivalentTo(kExpectedRolesForOwnerOne));
+            Assert.That(parsed[2], Is.EquivalentTo(kExpectedRolesForOwnerTwo));
         }
 
         [Test]
@@ -526,6 +557,7 @@ namespace FWO.Test
         public int GetOwnerRecertCalls { get; private set; }
         public int RecertifyOwnerCalls { get; private set; }
         public int SetOwnerLastRecertCalls { get; private set; }
+        public List<object?> NetworkOwnershipVariables { get; } = [];
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
@@ -555,10 +587,15 @@ namespace FWO.Test
                 });
             }
 
+            if (query == OwnerQueries.newNetworkOwnership)
+            {
+                NetworkOwnershipVariables.Add(variables);
+                return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
+            }
+
             if (query == OwnerQueries.deleteOwnerResponsibles
                 || query == OwnerQueries.newOwnerResponsibles
                 || query == OwnerQueries.newRuleOwnership
-                || query == OwnerQueries.newNetworkOwnership
                 || query == OwnerQueries.deleteRuleOwnership
                 || query == OwnerQueries.deleteNetworkOwnership)
             {

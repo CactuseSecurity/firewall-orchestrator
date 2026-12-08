@@ -1,17 +1,21 @@
 ### general settings
-product_version: "9.7.2"
+product_version: "10.1.0"
 # The oldest product version an upgrade may start from, enforced by
 # roles/common/tasks/validate-upgrade-source-version.yml before anything touches the
-# database. It exists because 9.5.0 removed the migration files below 8.0:
-# upgrade-database.yml runs the upgrade files it finds above the installed version, not
-# the ones that version needs, so a source below this floor would skip schema changes
-# without saying so. Raise it with every further removal of upgrade files - the floor and
-# the oldest file under roles/database/files/upgrade must stay adjacent releases - and
-# keep documentation/installer/server-upgrade.md in sync.
-minimum_upgrade_source_version: "8.0"
-# The last release that still carries the removed migration files, so an installation
-# below the floor can get here in two upgrades instead of a reinstall.
-minimum_upgrade_source_release: "v8.9.6"
+# installation. A source below it needs upgrade steps this repository no longer carries:
+# - 9.5.0 removed the database migration files below 8.0. upgrade-database.yml runs the
+#   upgrade files it finds above the installed version, not the ones that version needs,
+#   so such a source would skip schema changes without saying so.
+# - 9.0.16 moved the Hasura API from Docker to Podman, and the Docker role and the
+#   migration of its container were removed afterwards. A source below 9.0.16 would keep
+#   its Docker container on the API port next to the new Podman one.
+# Never lower it below the oldest file under roles/database/files/upgrade, and keep
+# documentation/installer/server-upgrade.md in sync.
+minimum_upgrade_source_version: "9.0.16"
+# A release that still accepts every source from 8.0 on and still carries the steps the
+# floor stands for, so an installation below the floor gets here in two upgrades instead
+# of a reinstall. Its own check sends a source below 8.0 to v8.9.6 first.
+minimum_upgrade_source_release: "v9.8.4"
 ansible_user: "{{ lookup('env', 'USER') }}"
 ansible_become_method: sudo
 ansible_python_interpreter: /usr/bin/python3
@@ -59,7 +63,6 @@ fworch_inventory_hosts: >-
 # which cannot read Ansible variables - keep the two in step, and see the script for the
 # FWORCH_LOCAL_SETTINGS override that a relocated fworch_home needs.
 fwo_install_settings_file: "{{ fworch_conf_dir }}/fwo-install-settings.yml"
-importer_hostname: "{{ groups['importers'].0 }}"
 ui_hostname: "{{ fwo_endpoint_hostname or groups['frontends'].0 }}"
 syslog_host: "{{ groups['logserver'].0 }}"
 # Not derived from fwo_endpoint_hostname: this is the inventory host the database tasks
@@ -92,10 +95,15 @@ testkeys: no
 # development, test and demo installations. It is created automatically with testkeys=yes and can be
 # requested explicitly with -e add_demo_data=yes.
 add_demo_data: "{{ testkeys | default(false) | bool }}"
+# A database upgrade also runs the upgrade scripts that are older than the installed version but were never applied,
+# e.g. a script develop added below the version of a feature branch, and those whose file changed since they were
+# applied (compared by sha256). Only on test installations by default: in releases
+# such a script can be a hotfix of an older line that the newer line solved differently. Without it, the upgrade lists
+# these scripts in a warning. Can be set with -e "db_upgrade_run_missed_scripts=true".
+db_upgrade_run_missed_scripts: "{{ testkeys | default(false) | bool }}"
 api_docu: false
 force_install: false
 allowRepoChangesForRedhat: false
-docker_network: ""
 
 ### SBOM generation
 generate_sbom: false
@@ -114,7 +122,14 @@ fworch_subid_range_size: 65536
 postgres_group: "postgres"
 fworch_parent_dir: "/usr/local"
 fworch_home: "{{ fworch_parent_dir }}/{{ product_name }}"
+# Root owned home of the browser used for PDF generation. Outside fworch_home on purpose: that tree belongs
+# to fworch_user, and the installer must not run or unpack anything below it as root. Hard coded in
+# GlobalConst.ChromeBinPathLinux, keep both in step.
+fworch_browser_dir: "/usr/local/lib/{{ product_name }}"
 fworch_conf_dir: "{{ fworch_home }}/etc"
+# SSH host keys of firewalls imported over SSH (Cisco ASA), checked unless certificate checking of firewall
+# connections is switched off; the importer reads it at the fixed path fwo_const.SSH_KNOWN_HOSTS_FILE
+importer_ssh_known_hosts_file: "{{ fworch_conf_dir }}/ssh_known_hosts"
 fworch_conf_file: "{{ fworch_conf_dir }}/fworch.json"
 last_commit_id_file_path: "{{ fworch_conf_dir }}/last_commit_id.txt"
 fworch_secrets_dir: "{{ fworch_conf_dir }}/secrets"
@@ -124,6 +139,10 @@ importer_venv_dir: "{{ fworch_home }}/importer/importer-venv"
 # scripts/customizing, since everything below that directory is offered as an import source
 customizing_venv_dir: "{{ fworch_home }}/scripts/customizing-venv"
 customizing_python_interpreter: "{{ importer_python_interpreter }}"
+# seconds every apt and package task waits for the dpkg lock (see module_defaults in site.yml).
+# apt-daily and unattended-upgrades may hold it for many minutes on a freshly provisioned
+# host; scripts/install-ansible-from-venv.sh waits as long for its own apt calls.
+apt_lock_timeout: 1800
 # units are installed into the local (admin owned) unit directory; the vendor directory is
 # package manager territory and is only kept around to find and clean up pre-11.0 installations
 fworch_systemd_unit_dir: /etc/systemd/system
@@ -131,11 +150,11 @@ fworch_systemd_vendor_unit_dir: /lib/systemd/system
 fworch_systemd_unit_search_dirs:
   - "{{ fworch_systemd_unit_dir }}"
   - "{{ fworch_systemd_vendor_unit_dir }}"
-# all systemd units owned by fworch (current and legacy names), used for relocation and uninstall
+# all systemd units owned by fworch, used for relocation and uninstall
 fworch_systemd_unit_names: >-
   {{
-    [api_service_name, middleware_service_name, product_name ~ '-ui', product_name ~ '-importer-api']
-    + (api_legacy_service_names | default([]))
+    [api_service_name, middleware_service_name, product_name ~ '-ui', product_name ~ '-importer-api', ai_mcp_service_name,
+     ai_harness_service_name]
   }}
 # restart delay for all fworch services - long enough to keep a service that waits for a
 # dependency from running into the default systemd start rate limit
@@ -187,14 +206,18 @@ fworch_systemd_start_limit_burst: 30
 fworch_ui_memory_max_percent: 50
 fworch_middleware_memory_max_percent: 30
 fworch_importer_memory_max_percent: 40
+fworch_ai_mcp_memory_max_percent: 20
+fworch_ai_harness_memory_max_percent: 20
 fworch_ui_memory_max: "{{ 'infinity' if fworch_ui_memory_max_percent | int <= 0 else ((ansible_facts['memtotal_mb'] | int * fworch_ui_memory_max_percent | int / 100) | round | int) ~ 'M' }}"
 fworch_middleware_memory_max: "{{ 'infinity' if fworch_middleware_memory_max_percent | int <= 0 else ((ansible_facts['memtotal_mb'] | int * fworch_middleware_memory_max_percent | int / 100) | round | int) ~ 'M' }}"
 fworch_importer_memory_max: "{{ 'infinity' if fworch_importer_memory_max_percent | int <= 0 else ((ansible_facts['memtotal_mb'] | int * fworch_importer_memory_max_percent | int / 100) | round | int) ~ 'M' }}"
+fworch_ai_mcp_memory_max: "{{ 'infinity' if fworch_ai_mcp_memory_max_percent | int <= 0 else ((ansible_facts['memtotal_mb'] | int * fworch_ai_mcp_memory_max_percent | int / 100) | round | int) ~ 'M' }}"
+fworch_ai_harness_memory_max: "{{ 'infinity' if fworch_ai_harness_memory_max_percent | int <= 0 else ((ansible_facts['memtotal_mb'] | int * fworch_ai_harness_memory_max_percent | int / 100) | round | int) ~ 'M' }}"
 # exit code of an importer that finished its running import after SIGUSR1 - must equal
 # IMPORTER_DRAINED_EXIT_CODE in roles/importer/files/importer/fwo_const.py
 fworch_importer_drained_exit_code: 75
 # how long an upgrade waits for the running import to finish before stopping the importer anyway
-# (which rolls that import back); 0 stops it right away, as releases before 9.7.2 did
+# (which rolls that import back); 0 stops it right away, as releases before 10.1.0 did
 fworch_importer_drain_timeout_sec: 1800
 # how long systemd waits for the importer to roll back its running import after SIGINT before it
 # kills it; an import killed that way is rolled back when the importer starts again
@@ -257,7 +280,7 @@ internalca_ip_literal_pattern: '^[0-9]{1,3}(\.[0-9]{1,3}){3}$|:'
 # internalca_ip_names_input in the task's vars and read the result here. It returns a
 # space separated string - an IP literal can never contain a space - so callers split it.
 # ansible.utils/netcommon (the ipaddr filter) is deliberately not used: neither collection
-# is pinned in collections/requirements.yml, and adding a dependency to the installer for
+# is pinned in installer/collections/requirements.yml, and adding a dependency to the installer for
 # this would be out of proportion.
 internalca_canonical_ip_names: >-
   {%- set canonical = [] -%}
@@ -325,7 +348,39 @@ internalca_ca_host: "{{ groups['middlewareserver'] | first }}"
 # rather than in the role defaults, because roles/tests-integration reads it too.
 internalca_retired_ca_names: "{{ fworch_secrets_dir }}/ca/retired-ca-names"
 internalca_ca_trust_anchor: "{{ product_name }}-internal-ca.crt"
+# Holds the internal CA in force and, while a CA rotation is under way, the second
+# internal CA it is crossing to or from - never a customer issuer. Apache verifies client
+# certificates against it, so during a rotation both CAs' client identities are accepted.
+# The CA in force is always the first certificate in the file.
 internalca_ca_certificate_local: "{{ fworch_conf_dir }}/{{ internalca_ca_trust_anchor }}"
+
+# Two-pass rotation of the internal CA, see documentation/certificates.md. A one-shot
+# switch like internalca_reset_certificates - pass it with -e for a single upgrade run,
+# never persist it in the installer settings file:
+#   prepare   pass 1: create the next CA beside the current one and make every host trust
+#             both, restarting the services that cache their trust anchors. Nothing is
+#             re-signed. Repeat until every host has been reached.
+#   activate  pass 2: once pass 1 reached every host, sign every FWO identity with the
+#             next CA, restart the services holding them and only then stop trusting the
+#             previous CA. Runs against the complete inventory only.
+# Empty means no rotation step is taken. A run without the switch never starts or
+# finishes a rotation, but it keeps distributing both anchors while one is under way.
+internalca_ca_rotation: ""
+# The rotation state, kept beside the CA on internalca_ca_host. Here rather than in the
+# role defaults because roles/tests-integration reads them.
+#   next-ca.*        the CA pass 1 created and pass 2 switches to
+#   previous-ca.crt  the CA pass 2 switched away from, trusted until pass 2 completes
+#   rotation/<host>  written once <host> trusts the next CA and has restarted the services
+#                    caching their anchors; pass 2 refuses to switch without one per host
+internalca_next_ca_certificate: "{{ fworch_secrets_dir }}/ca/next-ca.crt"
+internalca_next_ca_private_key: "{{ fworch_secrets_dir }}/ca/next-ca.key"
+internalca_previous_ca_certificate: "{{ fworch_secrets_dir }}/ca/previous-ca.crt"
+internalca_ca_rotation_marker_dir: "{{ fworch_secrets_dir }}/ca/rotation"
+# The operating-system trust-store anchor for the second internal CA during a rotation.
+# A file of its own rather than appended to internalca_ca_trust_anchor, because
+# update-ca-certificates only links the first certificate of each anchor file. Read by
+# roles/common for uninstall.
+internalca_ca_rotation_trust_anchor: "{{ product_name }}-internal-ca-rotation.crt"
 # An additional issuer to trust besides the FWO internal CA. Leave it at the
 # internal CA - the default - unless an upgrade retained a customer-managed Apache
 # certificate; then set it to that certificate's issuing root CA, at the same path
@@ -342,7 +397,7 @@ internalca_peer_ca_trust_anchor: "{{ product_name }}-peer-ca.crt"
 # fworch.json as tls_ca_certificate and used by the importer, the customizing
 # scripts, the .NET GraphQL and LDAP clients and the integration tests. Assembled
 # by roles/internalCA from the internal CA plus internalca_peer_ca_certificate.
-# Distinct from internalca_ca_certificate_local, which stays the internal CA alone:
+# Distinct from internalca_ca_certificate_local, which holds internal CAs only:
 # that one is what Apache verifies *client* certificates against, and adding a
 # customer issuer there would let it mint FWO client identities.
 internalca_trust_bundle: "{{ fworch_conf_dir }}/{{ product_name }}-trust-bundle.crt"
@@ -443,9 +498,16 @@ fworch_db_connect_host: >-
 api_service_name: fworch-hasura-api
 api_container_name: "{{ product_name }}-api"
 api_env_file: "{{ fworch_secrets_dir }}/hasura.env"
-api_legacy_service_names:
+# The units the API ran under before 9.0.16 moved it from Docker to Podman. Only read to
+# refuse an upgrade while one is still in use (roles/common/tasks/validate-api-not-on-docker.yml)
+# and to remove the unit files a completed move left behind.
+api_docker_service_names:
   - fworch-hasura-docker-api
   - hasura-docker-api
+api_docker_binary: /usr/bin/docker
+api_docker_engine_units:
+  - docker.service
+  - docker.socket
 api_local_listening_ip_address: "127.0.0.1"
 api_network_listening_ip_address: "{{ fwo_endpoint_hostname or groups['apiserver'].0 }}"
 # api_network_listening_ip_address: "{{ hostvars[groups['apiserver'].0].ip_address }}"
@@ -580,9 +642,52 @@ middleware_native_uri: "http://{{ middleware_native_listener_address }}:{{ middl
 # Hosts whose logins reach the middleware on behalf of many users: every UI login arrives
 # from the UI server's address, so a per-client login limit keyed on it would be one
 # shared limit for all UI users. These hosts (and the middleware host itself) are exempt
-# from the per-client limit; the per-user failure limit still applies to them. Written to
+# from the per-client limit; the per-user failure limit still applies to them. They are
+# also the only callers whose reported client address (options.clientAddress of a login)
+# is accepted, so that UI logins are limited and logged per browser address. Written to
 # fworch.json as login_trusted_client_hosts and resolved by the middleware at startup.
 login_trusted_client_hosts: "{{ (groups['frontends'] | default([])) + (groups['frontends'] | default([]) | map('extract', hostvars) | selectattr('ansible_host', 'defined') | map(attribute='ansible_host') | list) | unique }}"
+
+# ai mcp server and ai harness, installed by default. Installed by roles/ai on the middleware host
+# only (see the middlewareserver play in site.yml), as two services of their own next to the middleware.
+install_ai_server: true
+# whether the ai mcp server and the ai harness are installed on this host - the middleware's Apache
+# vhost decides with it whether to publish the MCP and AG-UI endpoints, the tests which checks to run
+ai_server_on_host: "{{ install_ai_server | bool and 'middlewareserver' in group_names }}"
+ai_dir: "{{ fworch_home }}/ai/files"
+ai_mcp_start_dir: "{{ ai_dir }}/FWO.Ai.Mcp"
+ai_mcp_service_name: "{{ product_name }}-ai-mcp"
+ai_mcp_internal_port: 8890
+# Loopback only, for the same reasons as middleware_native_listener_address: an IPv4
+# literal, because Kestrel binds every host name other than "localhost" to all interfaces.
+# The unit hands this url to Kestrel as ASPNETCORE_URLS.
+ai_native_listener_address: "{{ ipv4_loopback_address }}"
+ai_mcp_native_uri: "http://{{ ai_native_listener_address }}:{{ ai_mcp_internal_port }}/"
+# The path of the MCP endpoint. The ai mcp server maps it (McpServerSetup.kMcpPath - keep both in
+# step), and the middleware's Apache vhost publishes it under the same path, which is how MCP
+# clients reach the ai mcp server: https://<middleware_hostname>:<middleware_web_listener_port>/mcp
+ai_mcp_path: "/mcp"
+ai_mcp_native_mcp_uri: "http://{{ ai_native_listener_address }}:{{ ai_mcp_internal_port }}{{ ai_mcp_path }}"
+# The ai harness (FWO.Ai.Harness) runs an AI agent on the tools of the ai mcp server and offers it
+# over AG-UI. It calls the ai mcp server at ai_mcp_native_mcp_uri with the JWT of the user.
+ai_harness_start_dir: "{{ ai_dir }}/FWO.Ai.Harness"
+ai_harness_service_name: "{{ product_name }}-ai-harness"
+ai_harness_internal_port: 8891
+# loopback only, like ai_mcp_native_uri
+ai_harness_native_uri: "http://{{ ai_native_listener_address }}:{{ ai_harness_internal_port }}/"
+# The path of the AG-UI endpoint. The harness maps it (HarnessServerSetup.kAgUiPath - keep both in
+# step), and the middleware's Apache vhost publishes it under the same path, which is how AG-UI
+# clients reach the harness: https://<middleware_hostname>:<middleware_web_listener_port>/agui
+ai_harness_agui_path: "/agui"
+ai_harness_native_agui_uri: "http://{{ ai_native_listener_address }}:{{ ai_harness_internal_port }}{{ ai_harness_agui_path }}"
+# The harness reads the ai settings of the ui (provider, model, agent loop) and the credential holding
+# the api key with a technical user of its own (role ai-harness), which may read nothing else. The
+# middleware role creates its random password in this file; the harness logs in with it.
+ai_harness_user_name: "ai-harness"
+ai_harness_user_dn: "uid={{ ai_harness_user_name }},ou=tenant0,ou=operator,ou=user,{{ openldap_path }}"
+ai_harness_password_file: "{{ fworch_secrets_dir }}/ai_harness_pwd"
+# how often (in seconds) the harness reads the ai settings again, i.e. how long a change takes to apply
+ai_harness_settings_refresh_seconds: 30
 
 ###############################################################
 ui_admin_password_file: "{{ fworch_secrets_dir }}/ui_admin_pwd"
@@ -617,6 +722,22 @@ dotnet_ms_repo_package_sha256:
   ubuntu/26.04: "b2e7c6b9328e0c6a68bfe5d0045be90ceb192b32e0ca906c6c529b9012726f39"
 dotnet_mode: "Release"
 # dotnet_mode: "Debug"
+# dotnet keeps its named mutexes under $XDG_RUNTIME_DIR. sudo can pass the invoking user's
+# /run/user/<uid> on to the dotnet commands run as {{ fworch_user }}, which cannot open it, so they
+# get a runtime directory of their own (owner only, as the XDG base directory spec requires)
+dotnet_xdg_runtime_dir: "{{ fworch_home }}/.xdg-runtime"
+dotnet_env: "{{ proxy_env | combine({'XDG_RUNTIME_DIR': dotnet_xdg_runtime_dir}) }}"
+# Without a global.json the dotnet commands build with the newest SDK on the host, so a newer major SDK installed
+# alongside (e.g. preinstalled on CI runners or from the Microsoft repository) would build the net{{ dotnet_version }}
+# projects. This pin keeps every dotnet build/test/publish below {{ fworch_home }} on the {{ dotnet_version }} SDK
+# (any feature band and patch). Keep the global.json in the repository root at the same major.minor version -
+# the test-install workflow checks that.
+dotnet_sdk_global_json_file: "{{ fworch_home }}/global.json"
+dotnet_sdk_global_json:
+  sdk:
+    version: "{{ dotnet_version }}.100"
+    rollForward: "latestFeature"
+    allowPrerelease: false
 debug_level: "1"
 lib_dir: "{{ fworch_home }}/lib/files"
 lib_tmp_dir: "{{ fworch_home }}/lib/tmp"
@@ -625,13 +746,23 @@ lib_tmp_dir: "{{ fworch_home }}/lib/tmp"
 randomly_generated_pwd: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters') }}"
 
 ### logging
-syslog_proto: tcp
-syslog_port: 514
 middleware_server_syslog_id: "{{ product_name }}.middleware-server"
 ui_syslog_id: "{{ product_name }}-ui"
+ai_mcp_syslog_id: "{{ product_name }}-ai-mcp"
+ai_harness_syslog_id: "{{ product_name }}-ai-harness"
 ldap_syslog_id: slapd
 api_log_level: info
 fworch_log_dir: "/var/log/{{ product_name }}"
+# log files are readable by the fworch group only; the owner is the user rsyslog writes as -
+# root, except on Ubuntu where rsyslog drops its privileges to the syslog user
+fworch_log_owner: "{{ 'syslog' if ansible_facts['distribution'] == 'Ubuntu' else 'root' }}"
+fworch_log_group: "{{ fworch_group }}"
+fworch_log_file_mode: "0640"
+# the files rsyslog writes to the log dir and their logrotate copies (numbered and dateext naming)
+fworch_log_file_patterns:
+  - "*.log"
+  - "*.log.*"
+  - "*.log-*"
 fworch_log_lock_dir: "/var/{{ product_name }}/lock"
 fworch_mw_lockfile: "{{ fworch_log_lock_dir }}/FWO.Middleware.Server_log.lock"
 fworch_ui_lockfile: "{{ fworch_log_lock_dir }}/FWO.Ui_log.lock"
@@ -712,6 +843,7 @@ test_fortigate_name: "fortigate{{ test_postfix }}"
 test_checkpoint_name: "checkpoint{{ test_postfix }}"
 test_credential_name: "credential02_test"
 csharp_test_start_dir: "{{ fworch_home }}/test/csharp/FWO.Test"
+ai_test_start_dir: "{{ fworch_home }}/test/csharp/FWO.Ai.Tests"
 
 # make sure lib role is only run once per host to save time
 # set initially to false
@@ -725,7 +857,6 @@ apache2_required_modules:
     - proxy
     - proxy_http
     - ssl
-    - proxy_wstunnel
 
 apache_security_headers:
     - 'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"'

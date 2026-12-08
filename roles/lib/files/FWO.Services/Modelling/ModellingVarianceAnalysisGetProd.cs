@@ -1,6 +1,7 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Logging;
@@ -27,18 +28,13 @@ namespace FWO.Services.Modelling
             try
             {
                 List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
-                managements = [.. managements.Where(m => !string.IsNullOrEmpty(m.ExtMgtData))];
                 RelevantManagements = [];
-                foreach (Management mgt in managements)
+                foreach (Management mgt in managements.Where(IsRequestTarget))
                 {
-                    ExtMgtData extMgtData = JsonSerializer.Deserialize<ExtMgtData>(mgt.ExtMgtData ?? "");
-                    if (!string.IsNullOrEmpty(extMgtData.ExtId) || !string.IsNullOrEmpty(extMgtData.ExtName))
+                    RelevantManagements.Add(mgt);
+                    if (!alreadyCreatedAppServers.ContainsKey(mgt.Id))
                     {
-                        RelevantManagements.Add(mgt);
-                        if (!alreadyCreatedAppServers.ContainsKey(mgt.Id))
-                        {
-                            alreadyCreatedAppServers.Add(mgt.Id, []);
-                        }
+                        alreadyCreatedAppServers.Add(mgt.Id, []);
                     }
                 }
             }
@@ -46,6 +42,28 @@ namespace FWO.Services.Modelling
             {
                 Log.WriteError(userConfig.GetText("managements"), "Init Managements leads to error: ", exception);
             }
+        }
+
+        /// <summary>
+        /// Whether the variance analysis compares the modelled connections with a management and requests their
+        /// differences there: a host based firewall (segmenting by labels, e.g. Guardicore) is always written to, since
+        /// it enforces the policy on every host; another management only while it has external management data, i.e.
+        /// is addressed via an external ticket system.
+        /// </summary>
+        private static bool IsRequestTarget(Management mgt)
+        {
+            return WritesLabels(mgt) || HasExternalManagementData(mgt);
+        }
+
+        /// <summary>Whether the external management data of a management holds an external id or name.</summary>
+        private static bool HasExternalManagementData(Management mgt)
+        {
+            if (string.IsNullOrEmpty(mgt.ExtMgtData))
+            {
+                return false;
+            }
+            ExtMgtData extMgtData = JsonSerializer.Deserialize<ExtMgtData>(mgt.ExtMgtData);
+            return !string.IsNullOrEmpty(extMgtData.ExtId) || !string.IsNullOrEmpty(extMgtData.ExtName);
         }
 
         private async Task<bool> GetModelledRulesProductionState(ModellingFilter modellingFilter, CancellationToken cancellationToken = default)
@@ -90,7 +108,7 @@ namespace FWO.Services.Modelling
             {
                 rule.ManagementName = mgt.Name;
                 rule.DeviceName = string.Join(", ", rule.EnforcingGateways.Select(g => g.Content.Name).Where(n => !string.IsNullOrEmpty(n)));
-                string? connRef = FindModelledMarker(rule);
+                string? connRef = IsOutsideWrittenSection(mgt, rule) ? null : FindConnectionMarker(rule, mgt.Id);
                 if (connRef != null)
                 {
                     if (long.TryParse(connRef, out long connId))
@@ -106,9 +124,10 @@ namespace FWO.Services.Modelling
             }
         }
 
-        private string? FindModelledMarker(Rule rule)
+        /// <summary>Finds the id of the modelled connection in a rule, where the marker location says (default: the configured one).</summary>
+        private string? FindModelledMarker(Rule rule, string? markerLocation = null)
         {
-            return userConfig.ModModelledMarkerLocation switch
+            return (markerLocation ?? userConfig.ModModelledMarkerLocation) switch
             {
                 MarkerLocation.Rulename => !string.IsNullOrEmpty(rule.Name) && rule.Name.Contains(userConfig.ModModelledMarker) ? ParseFromString(rule.Name) : null,
                 MarkerLocation.Comment => !string.IsNullOrEmpty(rule.Comment) && rule.Comment.Contains(userConfig.ModModelledMarker) ? ParseFromString(rule.Comment) : null,
@@ -131,9 +150,23 @@ namespace FWO.Services.Modelling
             return null;
         }
 
+        /// <summary>
+        /// Reads the modelled marker from the imported custom fields of a rule. The custom fields come from the firewall,
+        /// so a value that is no flat JSON object of strings only leaves this rule without marker instead of aborting
+        /// the whole variance analysis.
+        /// </summary>
         private string? GetFromCustomField(Rule rule)
         {
-            Dictionary<string, string>? customFields = JsonSerializer.Deserialize<Dictionary<string, string>>(rule.CustomFields);
+            Dictionary<string, string>? customFields;
+            try
+            {
+                customFields = JsonSerializer.Deserialize<Dictionary<string, string>>(rule.CustomFields);
+            }
+            catch (JsonException)
+            {
+                Log.WriteWarning("Variance Analysis", $"Custom fields of rule {rule.Id} could not be read; the rule is treated as not modelled.");
+                return null;
+            }
             return customFields != null && customFields.TryGetValue(userConfig.ModModelledMarker, out string? value) ? value : null;
         }
 
@@ -156,7 +189,7 @@ namespace FWO.Services.Modelling
             long? relImpId = importContext.ImportId;
             await GetRuleDevices(mgtId, modellingFilter);
 
-            if (relImpId != null && ShouldUseNameFieldRuleOwnerPreFilter(modellingFilter))
+            if (relImpId != null && MarkerLocationOf(mgtId) == MarkerLocation.Rulename && ShouldUseNameFieldRuleOwnerPreFilter(modellingFilter))
             {
                 List<Rule>? preFilteredRules = await TryGetPreFilteredRules(mgtId, relImpId.Value, importContext.ManagementIds, modellingFilter);
                 if (preFilteredRules != null)
@@ -198,7 +231,7 @@ namespace FWO.Services.Modelling
                 ["marker"] = $"%{userConfig.ModModelledMarker}%"
             };
 
-            string query = userConfig.ModModelledMarkerLocation switch
+            string query = MarkerLocationOf(mgtId) switch
             {
                 MarkerLocation.Rulename => RuleQueries.getModelledRulesByManagementName,
                 MarkerLocation.Comment => RuleQueries.getModelledRulesByManagementComment,
@@ -515,7 +548,7 @@ namespace FWO.Services.Modelling
                 return NameFieldRuleOwnerConnectionIds;
             }
 
-            List<int> ownerIds = new() { owner.Id };
+            List<int> ownerIds = [owner.Id];
             List<ModellingConnection> ownerConnections =
                 await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getOwnersForRuleOwnerNameFieldFilteredByOwner, new { ownerIds }) ?? [];
 
@@ -630,6 +663,7 @@ namespace FWO.Services.Modelling
         {
             int aRCount = 0;
             List<NetworkObject>? objGrpByMgt = await GetObjects(mgtId, [2]);
+            prodLabelsById.Remove(mgtId);
             if (objGrpByMgt != null)
             {
                 if (!allProdAppRoles.TryGetValue(mgtId, out List<ModellingAppRole>? aRList))
@@ -637,11 +671,15 @@ namespace FWO.Services.Modelling
                     aRList = [];
                     allProdAppRoles.Add(mgtId, aRList);
                 }
+                List<LabelAsset> assets = [];
                 foreach (NetworkObject objGrp in objGrpByMgt)
                 {
-                    aRList.Add(new(objGrp, namingConvention));
+                    ModellingAppRole prodGroup = new(objGrp, namingConvention);
+                    aRList.Add(prodGroup);
                     aRCount++;
+                    AddAsset(assets, objGrp, prodGroup);
                 }
+                prodAssets[mgtId] = assets;
             }
             return aRCount;
         }
@@ -652,7 +690,7 @@ namespace FWO.Services.Modelling
             List<NetworkObject>? objByMgt = await GetObjects(mgtId, [1, 3, 12]);
             if (objByMgt != null)
             {
-                if (!allExistingAppServers.TryGetValue(mgtId, out Dictionary<ModellingAppServer, long>? appServers))
+                if (!allExistingAppServers.TryGetValue(mgtId, out Dictionary<ModellingAppServer, ModellingAppServer>? appServers))
                 {
                     appServers = new(appServerComparer);
                     allExistingAppServers.Add(mgtId, appServers);
@@ -660,7 +698,7 @@ namespace FWO.Services.Modelling
                 foreach (NetworkObject obj in objByMgt)
                 {
                     ModellingAppServer appServer = new(obj);
-                    appServers.TryAdd(appServer, appServer.Id);
+                    appServers.TryAdd(appServer, appServer);
                     aSCount++;
                 }
             }
@@ -677,7 +715,7 @@ namespace FWO.Services.Modelling
                     var ObjGroupVariables = new
                     {
                         mgmId = mgtId,
-                        objTypeIds = objTypeIds,
+                        objTypeIds,
                         import_id_start = relImpId,
                         import_id_end = relImpId
                     };
@@ -710,7 +748,7 @@ namespace FWO.Services.Modelling
                 if (managements.Count == 0)
                 {
                     Log.WriteError("GetRelevantImportId", $"No management data found for management ID {mgtId}.");
-                    return new(null, new HashSet<int> { mgtId });
+                    return new(null, [mgtId]);
                 }
 
                 HashSet<int> managementIds = managements.Select(management => management.Id).ToHashSet();
@@ -730,7 +768,7 @@ namespace FWO.Services.Modelling
             catch (Exception exception)
             {
                 Log.WriteError(userConfig.GetText("import_id"), "Get ImportIds leads to error: ", exception);
-                return new(null, new HashSet<int> { mgtId });
+                return new(null, [mgtId]);
             }
         }
     }

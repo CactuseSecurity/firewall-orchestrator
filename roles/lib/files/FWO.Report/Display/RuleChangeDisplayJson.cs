@@ -6,12 +6,15 @@ using FWO.Report.Filter;
 using Newtonsoft.Json;
 using System.Globalization;
 using System.Text;
+using FWO.Data.Labelling;
 
 namespace FWO.Ui.Display
 {
     public class RuleChangeDisplayJson : RuleDisplayJson
     {
         private const string ChangeTimeFormat = "dd.MM.yyyy HH:mm:ss";
+        private static readonly NetworkLocation[] kNoNetworkLocations = [];
+        private static readonly ServiceWrapper[] kNoServices = [];
 
         public RuleChangeDisplayJson(UserConfig userConfig) : base(userConfig)
         { }
@@ -126,7 +129,7 @@ namespace FWO.Ui.Display
             {
                 case 'D': return DisplayRuleSourceZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray());
                 case 'I': return DisplayRuleSourceZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray());
-                case 'C': return DisplayJsonArray("source zones", DisplayArrayDiff(ListNetworkZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray()), ListNetworkZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray())));
+                case 'C': return DisplayJsonArray("source zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray())));
                 default: return "";
             }
         }
@@ -141,6 +144,47 @@ namespace FWO.Ui.Display
                     return ruleChange.OldRule.SourceNegated == ruleChange.NewRule.SourceNegated ?
                     DisplaySourceNegated(ruleChange.NewRule.SourceNegated) :
                     DisplayJsonString("source negated", DisplayDiff(ruleChange.OldRule.SourceNegated.ToString().ToLower(), ruleChange.NewRule.SourceNegated.ToString().ToLower()));
+                default: return "";
+            }
+        }
+
+        /// <summary>
+        /// Json field with the source labels of a rule change in their group structure, empty in mode objects only.
+        /// </summary>
+        public string DisplaySourceLabels(RuleChange ruleChange)
+        {
+            return ShowSourceLabelField ? DisplayLabelChange("source labels", ruleChange, rule => RuleLabelFormatter.SideLabelsToJson(rule.SourceLabels)) : "";
+        }
+
+        /// <summary>
+        /// Json field with the destination labels of a rule change in their group structure, empty in mode objects only.
+        /// </summary>
+        public string DisplayDestinationLabels(RuleChange ruleChange)
+        {
+            return ShowDestinationLabelField ? DisplayLabelChange("destination labels", ruleChange, rule => RuleLabelFormatter.SideLabelsToJson(rule.DestinationLabels)) : "";
+        }
+
+        /// <summary>
+        /// Json field with the rule labels of a rule change, empty if they are not shown.
+        /// </summary>
+        public string DisplayRuleLabels(RuleChange ruleChange)
+        {
+            return ShowRuleLevelLabels ? DisplayLabelChange("rule labels", ruleChange, rule => RuleLabelFormatter.RuleLabelsToJson(rule.RuleLabels)) : "";
+        }
+
+        /// <summary>
+        /// The labels of the deleted or inserted rule, for a changed rule the new labels or, if they changed, the deleted and added labels.
+        /// </summary>
+        private static string DisplayLabelChange(string tag, RuleChange ruleChange, Func<Rule, string> labelsToJson)
+        {
+            switch (ruleChange.ChangeAction)
+            {
+                case 'D': return DisplayJsonPlain(tag, labelsToJson(ruleChange.OldRule));
+                case 'I': return DisplayJsonPlain(tag, labelsToJson(ruleChange.NewRule));
+                case 'C':
+                    string oldLabels = labelsToJson(ruleChange.OldRule);
+                    string newLabels = labelsToJson(ruleChange.NewRule);
+                    return DisplayJsonPlain(tag, oldLabels == newLabels ? newLabels : $"{{\"deleted\": {oldLabels}, \"added\": {newLabels}}}");
                 default: return "";
             }
         }
@@ -164,7 +208,7 @@ namespace FWO.Ui.Display
             {
                 case 'D': return DisplayRuleDestinationZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray());
                 case 'I': return DisplayRuleDestinationZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray());
-                case 'C': return DisplayJsonArray("destination zones", DisplayArrayDiff(ListNetworkZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray()), ListNetworkZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray())));
+                case 'C': return DisplayJsonArray("destination zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray())));
                 default: return "";
             }
         }
@@ -219,6 +263,50 @@ namespace FWO.Ui.Display
                 case 'C':
                     return DisplayJsonArray("service", DisplayArrayDiff(ListServices(ruleChange.OldRule, reportType),
                     ListServices(ruleChange.NewRule, reportType)));
+                default: return "";
+            }
+        }
+
+        /// <summary>
+        /// Displays the translated source of a NAT rule change.
+        /// </summary>
+        /// <param name="ruleChange">Displayed NAT rule change.</param>
+        /// <param name="reportType">Report type defining the level of resolution.</param>
+        /// <returns>JSON property with the translated source, the difference for changed rules.</returns>
+        public string DisplayTranslatedSource(RuleChange ruleChange, ReportType reportType)
+        {
+            return DisplayTranslatedElements(ruleChange, "translated source", rule => ListNetworkLocations(rule.NatData?.TranslatedFroms ?? kNoNetworkLocations, reportType));
+        }
+
+        /// <summary>
+        /// Displays the translated destination of a NAT rule change.
+        /// </summary>
+        /// <param name="ruleChange">Displayed NAT rule change.</param>
+        /// <param name="reportType">Report type defining the level of resolution.</param>
+        /// <returns>JSON property with the translated destination, the difference for changed rules.</returns>
+        public string DisplayTranslatedDestination(RuleChange ruleChange, ReportType reportType)
+        {
+            return DisplayTranslatedElements(ruleChange, "translated destination", rule => ListNetworkLocations(rule.NatData?.TranslatedTos ?? kNoNetworkLocations, reportType));
+        }
+
+        /// <summary>
+        /// Displays the translated services of a NAT rule change.
+        /// </summary>
+        /// <param name="ruleChange">Displayed NAT rule change.</param>
+        /// <param name="reportType">Report type defining the level of resolution.</param>
+        /// <returns>JSON property with the translated services, the difference for changed rules.</returns>
+        public string DisplayTranslatedServices(RuleChange ruleChange, ReportType reportType)
+        {
+            return DisplayTranslatedElements(ruleChange, "translated service", rule => ListServices(rule.NatData?.TranslatedServices ?? kNoServices, reportType));
+        }
+
+        private string DisplayTranslatedElements(RuleChange ruleChange, string tag, Func<Rule, string> listElements)
+        {
+            switch (ruleChange.ChangeAction)
+            {
+                case 'D': return DisplayJsonArray(tag, listElements(ruleChange.OldRule));
+                case 'I': return DisplayJsonArray(tag, listElements(ruleChange.NewRule));
+                case 'C': return DisplayJsonArray(tag, DisplayArrayDiff(listElements(ruleChange.OldRule), listElements(ruleChange.NewRule)));
                 default: return "";
             }
         }
@@ -455,9 +543,9 @@ namespace FWO.Ui.Display
             }
             else
             {
-                List<string> unchanged = new List<string>();
-                List<string> added = new List<string>();
-                List<string> deleted = new List<string>();
+                List<string> unchanged = [];
+                List<string> added = [];
+                List<string> deleted = [];
 
                 oldElement = oldElement.Replace("\"", "");
                 newElement = newElement.Replace("\"", "");

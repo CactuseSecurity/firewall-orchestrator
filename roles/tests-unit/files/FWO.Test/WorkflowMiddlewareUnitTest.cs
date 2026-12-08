@@ -11,9 +11,11 @@ using FWO.Middleware.Server;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Services;
 using FWO.Services;
+using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using System.Reflection;
@@ -27,8 +29,12 @@ namespace FWO.Test
     {
         private static readonly List<string> kNoUserGroups = [];
         private static readonly List<Ldap> kNoLdaps = [];
+        // Shared by all controllers of the tests, like the singleton in the middleware.
+        private static readonly WorkflowTicketLocks kTicketActionLocks = new();
         private const string kVisibilityUserPath = "ou=users,ou=operator,dc=fworch,dc=internal";
         private const string kVisibilityGroupPath = "ou=groups,ou=operator,dc=fworch,dc=internal";
+        private const int kVisibilityLdapId = 3;
+        private const int kVisibilityCallerId = 21;
         private const string kLdapSearchUser = "cn=search,dc=example,dc=com";
         private const string kRemovedFwAdminRole = "fw-admin";
         private static readonly string kLdapSearchPassword = LdapTestSupport.CreateEncryptedSecret("searchpwd");
@@ -39,7 +45,14 @@ namespace FWO.Test
         ];
         private static readonly string[] kGetUserEmailsQuery = [AuthQueries.getUserEmails];
         private static readonly string[] kApproverRole = [Roles.Approver];
+        private static readonly string[] kRequesterRole = [Roles.Requester];
         private static readonly string[] kAdminRole = [Roles.Admin];
+        private static readonly string[] kPlannerRole = [Roles.Planner];
+        private const int kPlannerVisibilityGroupId = 7;
+        private const int kApprovedStateId = 99;
+        private const int kPlannedStateId = 149;
+        private const int kImplementingStateId = 210;
+        private const string kPlannerVisibilityClaim = "{7}";
         private const int kCallerUserId = 93;
         private static readonly string[] kExpectedResolvedUserDns = ["uid=user,ou=users,dc=test"];
 
@@ -86,6 +99,9 @@ namespace FWO.Test
             public List<string> Roles { get; } = [];
             public List<WfState> States { get; set; } = [];
             public WfTicket Ticket { get; set; } = new();
+
+            /// <summary>Config items answered to the config queries, none by default.</summary>
+            public ConfigItem[] ConfigItems { get; set; } = [];
 
             /// <summary>
             /// Rows the state-change execution claim reports as written. One means the transition
@@ -142,6 +158,11 @@ namespace FWO.Test
                 {
                     RecordStateChangeExecution(variables);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
+                }
+
+                if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase) && typeof(T) == typeof(ConfigItem[]) && ConfigItems.Length > 0)
+                {
+                    return Task.FromResult((T)(object)ConfigItems);
                 }
 
                 if (query.Contains("getConfigItemsByUser", StringComparison.OrdinalIgnoreCase)
@@ -261,14 +282,14 @@ namespace FWO.Test
             {
                 return new StateMatrix
                 {
-                    Matrix = new Dictionary<int, List<int>>(),
-                    DerivedStates = new Dictionary<int, int>(),
+                    Matrix = [],
+                    DerivedStates = [],
                     LowestInputState = 1,
                     LowestStartedState = 1,
                     LowestEndState = lowestEndState,
                     Active = true,
-                    StateVisibilityGroupIds = new Dictionary<int, List<int>>(),
-                    ExclusiveVisibilityGroupIds = new HashSet<int>(),
+                    StateVisibilityGroupIds = [],
+                    ExclusiveVisibilityGroupIds = [],
                     PhaseActive = new Dictionary<WorkflowPhases, bool>
                     {
                         [WorkflowPhases.request] = true,
@@ -418,13 +439,30 @@ namespace FWO.Test
             WfTicket ticket = new() { StateId = 5 };
             ticket.ResetStateChanged();
 
-            InvokePrivateStatic<object?>(typeof(WorkflowController), "MarkStateChanged", ticket, 5, 8);
+            InvokePrivateStatic<object?>(typeof(WorkflowController), "MarkStateChanged", ticket, 5, 8, false);
 
             Assert.Multiple(() =>
             {
                 Assert.That(ticket.StateId, Is.EqualTo(8));
                 Assert.That(ticket.StateChanged(), Is.True);
                 Assert.That(ticket.ChangedFrom(), Is.EqualTo(5));
+            });
+        }
+
+        [Test]
+        public void WorkflowController_MarkStateChanged_RestoresCreationMarker()
+        {
+            WfImplTask implementationTask = new() { StateId = 8 };
+            implementationTask.ResetStateChanged();
+
+            InvokePrivateStatic<object?>(typeof(WorkflowController), "MarkStateChanged", implementationTask, 0, 8, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(implementationTask.StateId, Is.EqualTo(8));
+                Assert.That(implementationTask.StateChanged(), Is.True);
+                Assert.That(implementationTask.ChangedFrom(), Is.Zero);
+                Assert.That(implementationTask.StateChangedByCreation(), Is.True);
             });
         }
 
@@ -480,6 +518,29 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.ErrorMessage, Does.Contain("not authorized"));
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_ExecuteActionsRejectsOversizedNotificationPlaceholdersBeforeTicketLock()
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+
+            WorkflowActionResult result = await controller.ExecuteActions(new WorkflowActionParameters
+            {
+                Scope = WfObjectScopes.Ticket.ToString(),
+                Phase = WorkflowPhases.request.ToString(),
+                TicketId = 0,
+                NotificationPlaceholders = new NotificationPlaceholderData
+                {
+                    Content = new string('c', NotificationPlaceholderResolver.kMaxCallerContentLength + 1)
+                }
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain(NotificationPlaceholderResolver.kMaxCallerContentLength.ToString()));
             });
         }
 
@@ -563,6 +624,48 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The workflow action endpoint and the job of the "While set" actions share the ticket locks:
+        /// a request for a ticket the job is working on waits for it instead of running concurrently.
+        /// </summary>
+        [Test]
+        public async Task WorkflowController_ExecuteActionsWaitsWhileTheWhileSetJobHoldsTheTicket()
+        {
+            const long ticketId = 900098;
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            using CancellationTokenSource requestAborted = new();
+            controller.HttpContext.RequestAborted = requestAborted.Token;
+            IDisposable? jobLock = GetTicketActionLocks().TryAcquireImmediately(ticketId, WorkflowWhileSetActionExecutor.kTicketLockOwner);
+            bool completedWhileJobHoldsTicket;
+            WorkflowActionResult result;
+            try
+            {
+                Task<WorkflowActionResult> request = controller.ExecuteActions(new WorkflowActionParameters
+                {
+                    Scope = WfObjectScopes.Ticket.ToString(),
+                    Phase = WorkflowPhases.request.ToString(),
+                    ObjectId = ticketId
+                });
+                await Task.Yield();
+                completedWhileJobHoldsTicket = request.IsCompleted;
+                // end the waiting request before the job releases the ticket, otherwise it may still get the lock
+                await requestAborted.CancelAsync();
+                result = await request;
+            }
+            finally
+            {
+                jobLock?.Dispose();
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(jobLock, Is.Not.Null);
+                Assert.That(completedWhileJobHoldsTicket, Is.False);
+                Assert.That(result.ErrorMessage, Is.EqualTo("The request was cancelled."));
+                Assert.That(GetTicketActionLockCount(), Is.Zero);
+            });
+        }
+
+        /// <summary>
         /// SEC-24: a caller already holding or waiting for the maximum number of distinct tickets is
         /// rejected before a further ticket lock is allocated.
         /// </summary>
@@ -572,7 +675,7 @@ namespace FWO.Test
             const string callerDn = "uid=flood,ou=users,dc=test";
             const long firstHeldTicketId = 900001;
             WorkflowController controller = CreateWorkflowController(PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
-            KeyedAsyncLock<long> ticketActionLocks = GetTicketActionLocks();
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
             List<IDisposable> heldLocks = [];
             try
             {
@@ -598,6 +701,114 @@ namespace FWO.Test
             finally
             {
                 heldLocks.ForEach(heldLock => heldLock.Dispose());
+            }
+            Assert.That(GetTicketActionLockCount(), Is.Zero);
+        }
+
+        [Test]
+        public async Task WorkflowController_FlushEmailBundleOnly_SucceedsWhenBundleIsMissing()
+        {
+            WorkflowController controller = CreateWorkflowController(
+                PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", "uid=bundle-user,dc=test")));
+            WorkflowActionParameters parameters = new()
+            {
+                EmailBundleId = Guid.NewGuid().ToString("N")
+            };
+            WorkflowActionResult result = await InvokePrivateAsync<WorkflowActionResult>(controller, "FlushEmailBundleOnly",
+                new WfHandler(), parameters, 900101L, new WorkflowActionResult());
+
+            Assert.That(result.Success, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_FlushEmailBundleOnly_RemovesFlushedBundle()
+        {
+            const long ticketId = 900102;
+            string callerDn = "uid=bundle-owner,dc=test";
+            WorkflowController controller = CreateWorkflowController(
+                PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
+            WorkflowActionParameters parameters = new()
+            {
+                EmailBundleId = Guid.NewGuid().ToString("N")
+            };
+            object?[] getCollectorArguments = [parameters, ticketId, true];
+            WorkflowEmailBundleCollector collector = InvokePrivate<WorkflowEmailBundleCollector>(controller,
+                "GetEmailBundleCollector", getCollectorArguments);
+            WfHandler handler = new()
+            {
+                ActionHandler = new ActionHandler(new SimulatedApiConnection(), new WfHandler())
+            };
+
+            WorkflowActionResult result = await InvokePrivateAsync<WorkflowActionResult>(controller, "FlushEmailBundleOnly",
+                handler, parameters, ticketId, new WorkflowActionResult());
+            object?[] getExistingCollectorArguments = [parameters, ticketId, false];
+            WorkflowEmailBundleCollector? remainingCollector = InvokePrivate<WorkflowEmailBundleCollector?>(controller,
+                "GetEmailBundleCollector", getExistingCollectorArguments);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(collector, Is.Not.Null);
+                Assert.That(result.Success, Is.True);
+                Assert.That(remainingCollector, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task TicketActionLock_AllowsOneCallerToQueueActionsForOneTicket()
+        {
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
+            const long ticketId = 900099;
+            const string callerDn = "uid=batch,ou=users,dc=test";
+            IDisposable? firstLock = await ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
+            Assert.That(firstLock, Is.Not.Null);
+
+            Task<IDisposable?> secondTask = ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
+            Task<IDisposable?> thirdTask = ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
+            await Task.Yield();
+
+            firstLock!.Dispose();
+            IDisposable? secondLock = await secondTask;
+            Assert.That(secondLock, Is.Not.Null);
+            secondLock!.Dispose();
+            IDisposable? thirdLock = await thirdTask;
+
+            Assert.That(thirdLock, Is.Not.Null);
+            thirdLock!.Dispose();
+            Assert.That(GetTicketActionLockCount(), Is.Zero);
+        }
+
+        [Test]
+        public async Task TicketActionLock_AllowsMoreThanThirtyTwoActionsForOneTicket()
+        {
+            WorkflowTicketLocks ticketActionLocks = GetTicketActionLocks();
+            const long ticketId = 900100;
+            const string callerDn = "uid=large-ticket,ou=users,dc=test";
+            IDisposable? firstLock = await ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
+            Assert.That(firstLock, Is.Not.Null);
+            List<Task<bool>> waitingTasks = [.. Enumerable.Range(0, 32)
+                .Select(async _ =>
+                {
+                    IDisposable? ticketLock = await ticketActionLocks.TryAcquireAsync(ticketId, callerDn);
+                    try
+                    {
+                        return ticketLock is not null;
+                    }
+                    finally
+                    {
+                        ticketLock?.Dispose();
+                    }
+                })];
+            try
+            {
+                await Task.Yield();
+                firstLock!.Dispose();
+                bool[] acquired = await Task.WhenAll(waitingTasks);
+
+                Assert.That(acquired, Has.All.True);
+            }
+            finally
+            {
+                firstLock?.Dispose();
             }
             Assert.That(GetTicketActionLockCount(), Is.Zero);
         }
@@ -663,6 +874,174 @@ namespace FWO.Test
             }
             finally
             {
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        [Test]
+        public async Task WorkflowController_RefusedDuplicateCreationNeverActivatesRulePositioning()
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            WorkflowExecutionApiConn apiConnection = new()
+            {
+                States = [],
+                StateChangeClaimAffectedRows = 0
+            };
+            WfReqTask requestTask = new()
+            {
+                Id = 31,
+                TicketId = 42,
+                StateId = 4,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                RequestAction = RequestAction.create.ToString()
+            };
+            requestTask.SetDeviceList([21]);
+            requestTask.ImplementationTasks.Add(new WfImplTask
+            {
+                Id = 41,
+                TicketId = 42,
+                ReqTaskId = 31,
+                StateId = 4,
+                DeviceId = 21,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            });
+            apiConnection.Ticket = new WfTicket { Id = 42, StateId = 4, Tasks = { requestTask } };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = WfObjectScopes.ImplementationTask.ToString(),
+                ObjectId = 41,
+                TicketId = 42,
+                Phase = WorkflowPhases.request.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 0,
+                NewStateId = 4,
+                StateChangedByCreation = true
+            };
+            RecordingRulePositioningWorkflowCaller caller = RecordingRulePositioningWorkflowCaller.WithProductionApplicability();
+            IServiceProvider? previousServices = FWO.Services.ServiceProvider.Services;
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            FWO.Services.ServiceProvider.Services = new ServiceCollection()
+                .AddSingleton<IRulePositioningWorkflowCaller>(caller)
+                .BuildServiceProvider();
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                WorkflowActionResult result = await InvokePrivateAsync<WorkflowActionResult>(
+                    controller,
+                    "ExecuteActionsInMiddlewareContext",
+                    apiConnection,
+                    parameters,
+                    WfObjectScopes.ImplementationTask,
+                    WorkflowPhases.request,
+                    42L,
+                    new WorkflowActionResult());
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(result.Success, Is.True);
+                    Assert.That(result.Messages.Any(message => message.ErrorFlag), Is.True);
+                    Assert.That(caller.ApplicabilityCount, Is.Zero);
+                    Assert.That(caller.CalculationCount, Is.Zero);
+                });
+            }
+            finally
+            {
+                FWO.Services.ServiceProvider.Services = previousServices;
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        [Test]
+        public async Task WorkflowController_ClientDisconnectAfterCreationDoesNotCancelRulePositioning()
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            using CancellationTokenSource requestCancellation = new();
+            controller.HttpContext.RequestAborted = requestCancellation.Token;
+            WorkflowExecutionApiConn apiConnection = new() { States = [] };
+            WfReqTask requestTask = new()
+            {
+                Id = 31,
+                TicketId = 42,
+                StateId = 4,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                RequestAction = RequestAction.create.ToString()
+            };
+            requestTask.SetDeviceList([21]);
+            requestTask.ImplementationTasks.Add(new WfImplTask
+            {
+                Id = 41,
+                TicketId = 42,
+                ReqTaskId = 31,
+                StateId = 4,
+                DeviceId = 21,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            });
+            apiConnection.Ticket = new WfTicket { Id = 42, StateId = 4, Tasks = { requestTask } };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = WfObjectScopes.ImplementationTask.ToString(),
+                ObjectId = 41,
+                TicketId = 42,
+                Phase = WorkflowPhases.request.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 0,
+                NewStateId = 4,
+                StateChangedByCreation = true
+            };
+            TaskCompletionSource<CancellationToken> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RecordingRulePositioningWorkflowCaller caller = new()
+            {
+                Calculation = async cancellationToken =>
+                {
+                    started.TrySetResult(cancellationToken);
+                    await release.Task.WaitAsync(cancellationToken);
+                    return new RulePositioningWorkflowOutcome(RulePositioningWorkflowStatus.Stored);
+                }
+            };
+            IServiceProvider? previousServices = FWO.Services.ServiceProvider.Services;
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            FWO.Services.ServiceProvider.Services = new ServiceCollection()
+                .AddSingleton<IRulePositioningWorkflowCaller>(caller)
+                .BuildServiceProvider();
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                Task<WorkflowActionResult> execution = InvokePrivateAsync<WorkflowActionResult>(
+                    controller,
+                    "ExecuteActionsInMiddlewareContext",
+                    apiConnection,
+                    parameters,
+                    WfObjectScopes.ImplementationTask,
+                    WorkflowPhases.request,
+                    42L,
+                    new WorkflowActionResult());
+                CancellationToken positioningToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+                requestCancellation.Cancel();
+
+                Assert.That(positioningToken.IsCancellationRequested, Is.False);
+                release.TrySetResult();
+                WorkflowActionResult result = await execution;
+                Assert.Multiple(() =>
+                {
+                    Assert.That(result.Success, Is.True);
+                    Assert.That(caller.CalculationCount, Is.EqualTo(1));
+                    Assert.That(caller.LastCancellationToken.CanBeCanceled, Is.True,
+                        "the independent positioning timeout must remain active");
+                    Assert.That(caller.LastCancellationToken.IsCancellationRequested, Is.False);
+                });
+            }
+            finally
+            {
+                release.TrySetResult();
+                FWO.Services.ServiceProvider.Services = previousServices;
                 GlobalStateMatrix.Factory = previousFactory;
             }
         }
@@ -891,6 +1270,55 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// The four eyes principle refuses the caller's review of a ticket they planned, although the handler of the workflow
+        /// API runs in the system context; the review of another planner's ticket goes on.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task WorkflowController_ExecuteActionsInMiddlewareContext_RefusesTheReviewOfThePlanner(bool callerIsPlanner)
+        {
+            const string callerDn = "uid=planner,ou=users,dc=fworch,dc=internal";
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRolesAndClaims(kAdminRole, new Claim("x-hasura-uuid", callerDn)));
+            WfReqTask reqTask = new() { Id = 11, TicketId = 42, TaskType = WfTaskType.access.ToString(), StateId = 8 };
+            reqTask.SetAddInfo(AdditionalInfoKeys.Planner, callerIsPlanner ? callerDn : "uid=otherplanner,ou=users,dc=fworch,dc=internal");
+            WorkflowExecutionApiConn apiConnection = new()
+            {
+                States = [],
+                Ticket = new WfTicket { Id = 42, StateId = 8, Tasks = [reqTask] },
+                ConfigItems = [new ConfigItem { Key = "reqReviewFourEyes", Value = "true" }]
+            };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = WfObjectScopes.Ticket.ToString(),
+                Phase = WorkflowPhases.review.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 5,
+                NewStateId = 8
+            };
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+
+            try
+            {
+                WorkflowActionResult executed = await InvokePrivateAsync<WorkflowActionResult>(controller, "ExecuteActionsInMiddlewareContext",
+                    apiConnection, parameters, WfObjectScopes.Ticket, WorkflowPhases.review, 42L, new WorkflowActionResult());
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(executed.Success, Is.EqualTo(!callerIsPlanner));
+                    Assert.That(executed.ErrorMessage, callerIsPlanner
+                        ? Is.EqualTo("The four eyes principle does not allow the planner of ticket 42 to review it.")
+                        : Is.Empty);
+                    Assert.That(apiConnection.Queries.Contains(RequestQueries.claimStateChangeExecution), Is.EqualTo(!callerIsPlanner));
+                });
+            }
+            finally
+            {
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
         [Test]
         public void WorkflowController_ApplyCallerIdentity_AttributesTheChangeToTheAuthenticatedCaller()
         {
@@ -898,11 +1326,14 @@ namespace FWO.Test
             WfHandler wfHandler = new();
 
             WorkflowController.ApplyCallerIdentity(PrincipalWithRolesAndClaims(kApproverRole,
-                new Claim("unique_name", "alice"), new Claim("x-hasura-user-id", $"{kCallerUserId}")), userConfig, wfHandler);
+                new Claim("unique_name", "alice"), new Claim("x-hasura-user-id", $"{kCallerUserId}"),
+                new Claim("x-hasura-uuid", "uid=alice,ou=users,dc=example")), userConfig, wfHandler);
 
             Assert.Multiple(() =>
             {
                 Assert.That(userConfig.User.Name, Is.EqualTo("alice"));
+                Assert.That(userConfig.User.Dn, Is.EqualTo("uid=alice,ou=users,dc=example"));
+                Assert.That(userConfig.User.DbId, Is.EqualTo(kCallerUserId));
                 Assert.That(wfHandler.ChangerId, Is.EqualTo(kCallerUserId));
             });
         }
@@ -919,6 +1350,7 @@ namespace FWO.Test
             {
                 // an empty name makes the history writer fall back to Roles.MiddlewareServer
                 Assert.That(userConfig.User.Name, Is.Empty);
+                Assert.That(userConfig.User.DbId, Is.Zero);
                 Assert.That(wfHandler.ChangerId, Is.Null);
             });
         }
@@ -1265,6 +1697,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public void WorkflowController_ValidatePersistedStateTransition_RejectsCreationWithNonzeroOldState()
+        {
+            WfImplTask persistedTask = new() { StateId = 8 };
+            WorkflowActionParameters parameters = new()
+            {
+                OldStateId = 5,
+                NewStateId = 8,
+                StateChangedByCreation = true
+            };
+            WorkflowActionResult result = new();
+
+            bool valid = InvokePrivateStatic<bool>(
+                typeof(WorkflowController),
+                "ValidatePersistedStateTransition",
+                parameters,
+                persistedTask,
+                result);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain("nonzero old state"));
+            });
+        }
+
+        [Test]
         public void WorkflowController_CallerCanAccessTicket_RequiresOwnerClaimWhenOwnerBased()
         {
             SimulatedUserConfig userConfig = new() { ReqOwnerBased = true };
@@ -1293,7 +1751,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void WorkflowController_CallerCanAccessTicket_AllowsRequesterByIdOrDn()
+        public void WorkflowController_CallerCanAccessTicket_AllowsRequesterByIdOrDnWithoutLocalUser()
         {
             SimulatedUserConfig userConfig = new() { ReqOwnerBased = true };
             WfTicket ticket = new()
@@ -1301,16 +1759,25 @@ namespace FWO.Test
                 Id = 42,
                 Requester = new UiUser { DbId = 5, Dn = "uid=requester,dc=fworch,dc=internal" }
             };
+            WfTicket ticketWithoutLocalRequester = new()
+            {
+                Id = 43,
+                RequesterDn = "uid=requester,dc=fworch,dc=internal"
+            };
 
             bool byIdAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "CallerCanAccessTicket",
-                PrincipalWithRolesAndClaims([Roles.Requester], new Claim("x-hasura-user-id", "5")), "", userConfig, ticket);
-            bool byDnAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "CallerCanAccessTicket",
-                PrincipalWithRolesAndClaims([Roles.Requester], new Claim("x-hasura-uuid", "UID=REQUESTER,dc=fworch,dc=internal")), "", userConfig, ticket);
+                PrincipalWithRolesAndClaims(kRequesterRole, new Claim("x-hasura-user-id", "5")), "", userConfig, ticket);
+            // the same dn of another local user (e.g. of another directory) must not count as requester
+            bool byDnOfOtherLocalUserAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "CallerCanAccessTicket",
+                PrincipalWithRolesAndClaims(kRequesterRole, new Claim("x-hasura-user-id", "9"), new Claim("x-hasura-uuid", "UID=REQUESTER,dc=fworch,dc=internal")), "", userConfig, ticket);
+            bool byDnWithoutLocalRequesterAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "CallerCanAccessTicket",
+                PrincipalWithRolesAndClaims(kRequesterRole, new Claim("x-hasura-uuid", "UID=REQUESTER,dc=fworch,dc=internal")), "", userConfig, ticketWithoutLocalRequester);
 
             Assert.Multiple(() =>
             {
                 Assert.That(byIdAllowed, Is.True);
-                Assert.That(byDnAllowed, Is.True);
+                Assert.That(byDnOfOtherLocalUserAllowed, Is.False);
+                Assert.That(byDnWithoutLocalRequesterAllowed, Is.True);
             });
         }
 
@@ -1521,6 +1988,151 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_AllowsTicketWithVisibleTaskWhoseOwnStateIsHidden()
+        {
+            WfHandler handler = CreateHandlerWithExclusivePlannerGroup();
+            WfTicket ticket = new() { Id = 62, StateId = kPlannedStateId };
+            ticket.Tasks.Add(new WfReqTask { Id = 252, TaskType = WfTaskType.group_modify.ToString(), StateId = kPlannedStateId });
+            ticket.Tasks.Add(new WfReqTask { Id = 253, TaskType = WfTaskType.access.ToString(), StateId = kPlannedStateId });
+
+            bool allowed = await InvokeCallerCanAccessVisibility(PlannerWithVisibilityGroup(), handler, WfObjectScopes.Ticket, ticket);
+
+            Assert.That(allowed, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_DeniesTicketWhoseTasksAreAllHidden()
+        {
+            WfHandler handler = CreateHandlerWithExclusivePlannerGroup();
+            handler.MasterStateMatrix.StateVisibilityGroupIds[kPlannedStateId] = [kPlannerVisibilityGroupId];
+            WfTicket ticket = new() { Id = 62, StateId = kPlannedStateId };
+            ticket.Tasks.Add(new WfReqTask { Id = 252, TaskType = WfTaskType.group_modify.ToString(), StateId = kPlannedStateId });
+
+            bool allowed = await InvokeCallerCanAccessVisibility(PlannerWithVisibilityGroup(), handler, WfObjectScopes.Ticket, ticket);
+
+            Assert.That(allowed, Is.False);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_AllowsTicketThroughVisibleImplementationTask()
+        {
+            WfHandler handler = CreateHandlerWithExclusivePlannerGroup();
+            WfTicket ticket = new() { Id = 62, StateId = kApprovedStateId };
+            WfReqTask accessTask = new() { Id = 253, TaskType = WfTaskType.access.ToString(), StateId = kApprovedStateId };
+            accessTask.ImplementationTasks.Add(new WfImplTask { Id = 301, TaskType = WfTaskType.access.ToString(), StateId = kImplementingStateId });
+            ticket.Tasks.Add(accessTask);
+
+            bool allowed = await InvokeCallerCanAccessVisibility(PlannerWithVisibilityGroup(), handler, WfObjectScopes.Ticket, ticket);
+
+            Assert.That(allowed, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_AllowsTicketThroughTaskAssignedToCaller()
+        {
+            WfHandler handler = CreateHandlerWithExclusivePlannerGroup();
+            WfTicket ticket = new() { Id = 62, StateId = kApprovedStateId };
+            ticket.Tasks.Add(new WfReqTask
+            {
+                Id = 252,
+                TaskType = WfTaskType.group_modify.ToString(),
+                StateId = kApprovedStateId,
+                CurrentHandler = new UiUser { DbId = kCallerUserId, Dn = "uid=planner,dc=fworch,dc=internal" }
+            });
+            ClaimsPrincipal caller = PrincipalWithRolesAndClaims(kPlannerRole,
+                new Claim("x-hasura-workflow-visibility-groups", kPlannerVisibilityClaim), new Claim("x-hasura-user-id", kCallerUserId.ToString()));
+
+            bool allowed = await InvokeCallerCanAccessVisibility(caller, handler, WfObjectScopes.Ticket, ticket);
+
+            Assert.That(allowed, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_AllowsTicketThroughApprovalAssignedToCallersGroup()
+        {
+            string userDn = "cn=approver,ou=users,ou=operator,dc=fworch,dc=internal";
+            WfTicket ticket = CreateTicketWithHiddenTaskApprovedByGroup($"cn=approvers,{kVisibilityGroupPath}");
+            List<Ldap> ldaps = [CreateGroupResolvingLdap("approvers", userDn)];
+
+            bool allowed = await InvokeCallerCanAccessVisibility(ApproverWithVisibilityGroup(userDn), CreateHandlerWithExclusivePlannerGroup(),
+                WfObjectScopes.Ticket, ticket, ldaps, StoredCaller(userDn));
+
+            Assert.That(allowed, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_DeniesTicketThroughApprovalAssignedToForeignGroup()
+        {
+            string userDn = "cn=approver,ou=users,ou=operator,dc=fworch,dc=internal";
+            WfTicket ticket = CreateTicketWithHiddenTaskApprovedByGroup($"cn=approvers,{kVisibilityGroupPath}");
+            List<Ldap> ldaps = [CreateGroupResolvingLdap("some-other-group", userDn)];
+
+            bool allowed = await InvokeCallerCanAccessVisibility(ApproverWithVisibilityGroup(userDn), CreateHandlerWithExclusivePlannerGroup(),
+                WfObjectScopes.Ticket, ticket, ldaps, StoredCaller(userDn));
+
+            Assert.That(allowed, Is.False);
+        }
+
+        private static WfTicket CreateTicketWithHiddenTaskApprovedByGroup(string approverGroupDn)
+        {
+            WfTicket ticket = new() { Id = 62, StateId = kApprovedStateId };
+            WfReqTask hiddenTask = new() { Id = 252, TaskType = WfTaskType.group_modify.ToString(), StateId = kApprovedStateId };
+            hiddenTask.Approvals.Add(new WfApproval { Id = 401, StateId = kApprovedStateId, ApproverGroup = approverGroupDn });
+            ticket.Tasks.Add(hiddenTask);
+            return ticket;
+        }
+
+        private static ClaimsPrincipal ApproverWithVisibilityGroup(string userDn)
+        {
+            return PrincipalWithRolesAndClaims(kApproverRole,
+                new Claim("x-hasura-workflow-visibility-groups", kPlannerVisibilityClaim),
+                new Claim("x-hasura-uuid", userDn),
+                new Claim("x-hasura-user-id", $"{kVisibilityCallerId}"));
+        }
+
+        [Test]
+        public void WorkflowController_CreateWorkflowHandler_LoadsTheWholeTicketForTheActions()
+        {
+            WorkflowController controller = CreateWorkflowController(PlannerWithVisibilityGroup());
+            using SimulatedApiConnection apiConnection = new();
+            using SimulatedUserConfig userConfig = new() { ReqVisibilityBased = true };
+
+            WfHandler handler = InvokePrivate<WfHandler>(controller, "CreateWorkflowHandler", apiConnection, userConfig, WorkflowPhases.planning, new WorkflowActionResult());
+
+            Assert.That(handler.SystemContext, Is.True);
+        }
+
+        /// <summary>
+        /// Builds the visibility setup of a planner restricted to planning: the planner group is exclusive and
+        /// tags the planning and implementation states of access tasks, the master matrix and the group tasks
+        /// carry no visibility group.
+        /// </summary>
+        private static WfHandler CreateHandlerWithExclusivePlannerGroup()
+        {
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig { ReqVisibilityBased = true },
+                MasterStateMatrix = new StateMatrix()
+            };
+            StateMatrix accessMatrix = new()
+            {
+                ExclusiveVisibilityGroupIds = [kPlannerVisibilityGroupId]
+            };
+            accessMatrix.StateVisibilityGroupIds[kPlannedStateId] = [kPlannerVisibilityGroupId];
+            accessMatrix.StateVisibilityGroupIds[kImplementingStateId] = [kPlannerVisibilityGroupId];
+            StateMatrixDict matrices = new();
+            matrices.Matrices[WfTaskType.access.ToString()] = accessMatrix;
+            matrices.Matrices[WfTaskType.group_modify.ToString()] = new StateMatrix();
+            UiRequestWorkflowTest.SetMember(handler, "stateMatrixDict", matrices);
+            return handler;
+        }
+
+        private static ClaimsPrincipal PlannerWithVisibilityGroup()
+        {
+            return PrincipalWithRolesAndClaims(kPlannerRole, new Claim("x-hasura-workflow-visibility-groups", kPlannerVisibilityClaim));
+        }
+
+        [Test]
         public void WorkflowController_IsExplicitlyAssigned_AllowsExplicitStatefulGroupAssignment()
         {
             string assignedGroupDn = "cn=assignees,ou=groups,dc=fworch,dc=internal";
@@ -1544,6 +2156,33 @@ namespace FWO.Test
         }
 
         [Test]
+        public void WorkflowController_IsExplicitlyAssigned_AllowsDirectUserAssignments()
+        {
+            const string userDn = "uid=assigned,ou=users,dc=test";
+            ClaimsPrincipal user = PrincipalWithRolesAndClaims([Roles.Approver],
+                new Claim("x-hasura-uuid", userDn));
+            WfTicket handlerAssignment = new()
+            {
+                CurrentHandler = new UiUser { Dn = userDn }
+            };
+            WfApproval approverAssignment = new()
+            {
+                ApproverDn = userDn
+            };
+
+            bool handlerAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "IsExplicitlyAssignedToUserOrGroups",
+                user, handlerAssignment, kNoUserGroups);
+            bool approverAllowed = InvokePrivateStatic<bool>(typeof(WorkflowController), "IsExplicitlyAssignedToUserOrGroups",
+                user, approverAssignment, kNoUserGroups);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handlerAllowed, Is.True);
+                Assert.That(approverAllowed, Is.True);
+            });
+        }
+
+        [Test]
         public async Task WorkflowController_CallerCanAccessVisibility_ResolvesGroupAssignmentFromLdap()
         {
             // the group dns are no longer in the jwt, so an assigned group must be resolved from ldap
@@ -1554,12 +2193,66 @@ namespace FWO.Test
                 AssignedGroup = $"cn=assignees,{kVisibilityGroupPath}"
             };
 
+            List<Ldap> ldaps = [CreateGroupResolvingLdap("assignees", userDn)];
             bool allowed = await InvokeCallerCanAccessVisibility(
-                PrincipalWithRolesAndClaims([Roles.Approver], new Claim("x-hasura-uuid", userDn)),
+                PrincipalWithRolesAndClaims(kApproverRole, new Claim("x-hasura-uuid", userDn), new Claim("x-hasura-user-id", $"{kVisibilityCallerId}")),
                 CreateVisibilityHandler(), WfObjectScopes.Ticket, ticket,
-                [CreateGroupResolvingLdap("assignees", userDn)]);
+                ldaps, StoredCaller(userDn));
 
             Assert.That(allowed, Is.True);
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_ResolvesGroupsOnlyInTheCallersDirectory()
+        {
+            // a local user of another directory with the same dn must not inherit the group assignment
+            string userDn = "cn=approver,ou=users,ou=operator,dc=fworch,dc=internal";
+            TestableLdap groupResolvingLdap = CreateGroupResolvingLdap("assignees", userDn);
+            WfTicket ticket = new()
+            {
+                StateId = 10,
+                AssignedGroup = $"cn=assignees,{kVisibilityGroupPath}"
+            };
+
+            List<Ldap> ldaps = [groupResolvingLdap];
+            bool allowed = await InvokeCallerCanAccessVisibility(
+                PrincipalWithRolesAndClaims(kApproverRole, new Claim("x-hasura-uuid", userDn), new Claim("x-hasura-user-id", $"{kVisibilityCallerId}")),
+                CreateVisibilityHandler(), WfObjectScopes.Ticket, ticket,
+                ldaps, StoredCaller(userDn, kVisibilityLdapId + 1));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(allowed, Is.False);
+                Assert.That(groupResolvingLdap.ConnectCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_CallerCanAccessVisibility_DeniesGroupAssignmentWithoutMatchingLocalUser()
+        {
+            string userDn = "cn=approver,ou=users,ou=operator,dc=fworch,dc=internal";
+            WfTicket ticket = new()
+            {
+                StateId = 10,
+                AssignedGroup = $"cn=assignees,{kVisibilityGroupPath}"
+            };
+
+            List<Ldap> ldaps = [CreateGroupResolvingLdap("assignees", userDn)];
+            List<Ldap> ldaps2 = [CreateGroupResolvingLdap("assignees", userDn)];
+            bool withoutUserId = await InvokeCallerCanAccessVisibility(
+                PrincipalWithRolesAndClaims(kApproverRole, new Claim("x-hasura-uuid", userDn)),
+                CreateVisibilityHandler(), WfObjectScopes.Ticket, ticket,
+                ldaps, StoredCaller(userDn));
+            bool withOtherDn = await InvokeCallerCanAccessVisibility(
+                PrincipalWithRolesAndClaims(kApproverRole, new Claim("x-hasura-uuid", userDn), new Claim("x-hasura-user-id", $"{kVisibilityCallerId}")),
+                CreateVisibilityHandler(), WfObjectScopes.Ticket, ticket,
+                ldaps2, StoredCaller("cn=other,ou=users,ou=operator,dc=fworch,dc=internal"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutUserId, Is.False);
+                Assert.That(withOtherDn, Is.False);
+            });
         }
 
         [Test]
@@ -1572,10 +2265,11 @@ namespace FWO.Test
                 AssignedGroup = $"cn=assignees,{kVisibilityGroupPath}"
             };
 
+            List<Ldap> ldaps = [CreateGroupResolvingLdap("some-other-group", userDn)];
             bool allowed = await InvokeCallerCanAccessVisibility(
-                PrincipalWithRolesAndClaims([Roles.Approver], new Claim("x-hasura-uuid", userDn)),
+                PrincipalWithRolesAndClaims(kApproverRole, new Claim("x-hasura-uuid", userDn), new Claim("x-hasura-user-id", $"{kVisibilityCallerId}")),
                 CreateVisibilityHandler(), WfObjectScopes.Ticket, ticket,
-                [CreateGroupResolvingLdap("some-other-group", userDn)]);
+                ldaps, StoredCaller(userDn));
 
             Assert.That(allowed, Is.False);
         }
@@ -1618,47 +2312,6 @@ namespace FWO.Test
                 Assert.That(InvokeCallerCanExecutePhase(Roles.Approver, WorkflowPhases.approval), Is.True);
                 // a role from a different phase must not unlock the phase
                 Assert.That(InvokeCallerCanExecutePhase(Roles.Reviewer, WorkflowPhases.planning), Is.False);
-            });
-        }
-
-        [Test]
-        public void WorkflowController_ResolveAffectedReqTask_ResolvesPerScope()
-        {
-            WfReqTask reqTask = new() { Id = 5, TicketId = 1 };
-            WfImplTask implTask = new() { Id = 9, ReqTaskId = 5 };
-            WfTicket ticket = new() { Id = 1, Tasks = [reqTask] };
-
-            WfReqTask? direct = InvokePrivateStatic<WfReqTask?>(typeof(WorkflowController), "ResolveAffectedReqTask",
-                ticket, WfObjectScopes.RequestTask, reqTask, 5L);
-            WfReqTask? byId = InvokePrivateStatic<WfReqTask?>(typeof(WorkflowController), "ResolveAffectedReqTask",
-                ticket, WfObjectScopes.RequestTask, new WfTicket(), 5L);
-            WfReqTask? viaImplTask = InvokePrivateStatic<WfReqTask?>(typeof(WorkflowController), "ResolveAffectedReqTask",
-                ticket, WfObjectScopes.ImplementationTask, implTask, 0L);
-            WfReqTask? unsupported = InvokePrivateStatic<WfReqTask?>(typeof(WorkflowController), "ResolveAffectedReqTask",
-                ticket, WfObjectScopes.Approval, reqTask, 5L);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(direct, Is.SameAs(reqTask));
-                Assert.That(byId, Is.SameAs(reqTask));
-                Assert.That(viaImplTask, Is.SameAs(reqTask));
-                Assert.That(unsupported, Is.Null);
-            });
-        }
-
-        [Test]
-        public void WorkflowController_IsInternalWorkTask_DetectsInternalWorkTarget()
-        {
-            WfReqTask internalWork = new();
-            internalWork.SetAddInfo(AdditionalInfoKeys.FwConfigChangeTarget, ManagementFwConfigChangeTargets.InternalWork);
-            WfReqTask other = new();
-            other.SetAddInfo(AdditionalInfoKeys.FwConfigChangeTarget, "something-else");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(InvokePrivateStatic<bool>(typeof(WorkflowController), "IsInternalWorkTask", internalWork), Is.True);
-                Assert.That(InvokePrivateStatic<bool>(typeof(WorkflowController), "IsInternalWorkTask", other), Is.False);
-                Assert.That(InvokePrivateStatic<bool>(typeof(WorkflowController), "IsInternalWorkTask", (WfReqTask?)null), Is.False);
             });
         }
 
@@ -1971,12 +2624,30 @@ namespace FWO.Test
         }
 
         private static async Task<bool> InvokeCallerCanAccessVisibility(ClaimsPrincipal user, WfHandler handler,
-            WfObjectScopes scope, WfStatefulObject statefulObject, List<Ldap> ldaps)
+            WfObjectScopes scope, WfStatefulObject statefulObject, List<Ldap> ldaps, UiUser? storedCaller = null)
         {
             WorkflowController controller = CreateWorkflowController(user, ldaps);
             MethodInfo method = typeof(WorkflowController).GetMethod("CallerCanAccessVisibility", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new InvalidOperationException("CallerCanAccessVisibility not found.");
-            return await (Task<bool>)method.Invoke(controller, [user, handler, scope, statefulObject])!;
+            using StoredCallerApiConnection apiConnection = new(storedCaller);
+            object?[] arguments = [user, apiConnection, handler, scope, statefulObject];
+            return await (Task<bool>)method.Invoke(controller, arguments)!;
+        }
+
+        /// <summary>
+        /// Answers the lookup of the caller's local user by its id.
+        /// </summary>
+        private sealed class StoredCallerApiConnection(UiUser? storedCaller) : SimulatedApiConnection
+        {
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query != AuthQueries.getUserByDbId)
+                {
+                    throw new NotImplementedException(query);
+                }
+                UiUser[] storedUsers = storedCaller == null ? [] : [storedCaller];
+                return Task.FromResult((QueryResponseType)(object)storedUsers);
+            }
         }
 
         private static async Task<T> InvokePrivateStaticAsync<T>(Type type, string methodName, params object?[] parameters)
@@ -2007,6 +2678,13 @@ namespace FWO.Test
             MethodInfo method = instance.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new InvalidOperationException($"{methodName} not found.");
             return await (Task<T>)method.Invoke(instance, parameters)!;
+        }
+
+        private static T InvokePrivate<T>(object instance, string methodName, params object?[] parameters)
+        {
+            MethodInfo method = instance.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException($"{methodName} not found.");
+            return (T)method.Invoke(instance, parameters)!;
         }
 
         private static T InvokePrivateStaticWithRef<T>(Type type, string methodName, object?[] parameters)
@@ -2066,6 +2744,7 @@ namespace FWO.Test
             };
             return new TestableLdap(connection)
             {
+                Id = kVisibilityLdapId,
                 SearchUser = kLdapSearchUser,
                 SearchUserPwd = kLdapSearchPassword,
                 UserSearchPath = kVisibilityUserPath,
@@ -2073,10 +2752,16 @@ namespace FWO.Test
             };
         }
 
+        private static UiUser StoredCaller(string userDn, int ldapId = kVisibilityLdapId)
+        {
+            return new UiUser { DbId = kVisibilityCallerId, Dn = userDn, LdapConnection = new() { Id = ldapId } };
+        }
+
         private static WorkflowController CreateWorkflowController(ClaimsPrincipal user, List<Ldap> ldaps)
         {
             RSA rsa = RSA.Create(2048);
-            WorkflowController controller = new(new SimulatedGlobalConfig(), ldaps, new JwtWriter(new RsaSecurityKey(rsa)), new TokenLifetimeProvider())
+            WorkflowController controller = new(new SimulatedGlobalConfig(), ldaps, new JwtWriter(new RsaSecurityKey(rsa)), new TokenLifetimeProvider(),
+                kTicketActionLocks)
             {
                 ControllerContext = new ControllerContext
                 {
@@ -2094,11 +2779,9 @@ namespace FWO.Test
             return GetTicketActionLocks().Count;
         }
 
-        private static KeyedAsyncLock<long> GetTicketActionLocks()
+        private static WorkflowTicketLocks GetTicketActionLocks()
         {
-            FieldInfo field = typeof(WorkflowController).GetField("TicketActionLocks", BindingFlags.NonPublic | BindingFlags.Static)
-                ?? throw new MissingFieldException(nameof(WorkflowController), "TicketActionLocks");
-            return (KeyedAsyncLock<long>)field.GetValue(null)!;
+            return kTicketActionLocks;
         }
 
         private static string? GetApiServerUri()
@@ -2107,7 +2790,7 @@ namespace FWO.Test
             PropertyInfo dataProperty = configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("ConfigFile.Data not found.");
             object data = dataProperty.GetValue(null)!;
-            return (string?)data.GetType().GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
+            return (string?)data.GetType().GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(data);
         }
 
         private static void SetApiServerUri(string? apiServerUri)
@@ -2116,7 +2799,7 @@ namespace FWO.Test
             Type? configFileDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic);
             object configData = Activator.CreateInstance(configFileDataType ?? throw new MissingMemberException(configFileType.FullName, "ConfigFileData"))
                 ?? throw new InvalidOperationException("Could not create config file data.");
-            configFileDataType.GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            configFileDataType.GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
                 .SetValue(configData, apiServerUri);
             configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!
                 .SetValue(null, configData);

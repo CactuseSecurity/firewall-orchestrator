@@ -14,9 +14,12 @@ from scripts.ci.install_plan import (
     ALL_PYTHON_VERSIONS,
     ANSIBLE_CORE_218_OS,
     DEFAULT_INSTALL_OS,
+    FULL_SCENARIO,
     INSTALL_LABELS,
+    INSTALL_TEST_FLAGS,
     PULL_REQUEST_PYTHON_VERSIONS,
     REQUIRED_INSTALL_LABEL,
+    SPLIT_SCENARIOS,
     Plan,
     RunEvent,
     ansible_files,
@@ -160,22 +163,82 @@ class TestSelectPlan:
             RunEvent(event_name="workflow_dispatch", ref="refs/heads/develop"),
         ],
     )
-    def test_every_plan_contains_the_required_install(self, event: RunEvent) -> None:
-        labels = [entry["label"] for entry in select_plan(event).install_matrix()["include"]]
-        assert REQUIRED_INSTALL_LABEL in labels
+    def test_every_plan_contains_every_required_install_job(self, event: RunEvent) -> None:
+        entries = select_plan(event).install_matrix()["include"]
+        required = {entry["scenario"] for entry in entries if entry["os"] == DEFAULT_INSTALL_OS and entry["required"]}
+        assert required == {scenario.key for scenario in SPLIT_SCENARIOS}
+
+    def test_pull_request_requires_only_the_ubuntu_24_04_jobs(self) -> None:
+        entries = select_plan(pull_request(["site.yml"])).install_matrix()["include"]
+        assert {(entry["os"], entry["required"]) for entry in entries} == {
+            (DEFAULT_INSTALL_OS, True),
+            (ANSIBLE_CORE_218_OS, False),
+        }
+
+    def test_merged_run_requires_every_install_job(self) -> None:
+        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        assert all(entry["required"] for entry in entries)
+
+
+class TestScenarios:
+    def test_split_scenarios_run_each_test_exactly_once(self) -> None:
+        for flag in INSTALL_TEST_FLAGS:
+            assert sum(bool(getattr(scenario, flag)) for scenario in SPLIT_SCENARIOS) == 1, flag
+            assert getattr(FULL_SCENARIO, flag), flag
+
+    def test_only_the_reset_without_rotation_seeds_a_retired_ca_name(self) -> None:
+        # The record of a rotation is what gives the reset a second retired name to parse.
+        seeding = [scenario for scenario in [*SPLIT_SCENARIOS, FULL_SCENARIO] if scenario.seed_retired_ca_name]
+        assert len(seeding) == 1
+        assert seeding[0].certificate_reset
+        assert not seeding[0].ca_rotation
+
+    def test_ubuntu_24_04_is_split_and_the_other_systems_run_everything(self) -> None:
+        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        scenarios = {(entry["os"], entry["scenario"]) for entry in entries}
+        assert scenarios == {
+            *((DEFAULT_INSTALL_OS, scenario.key) for scenario in SPLIT_SCENARIOS),
+            *((os_name, FULL_SCENARIO.key) for os_name in ALL_INSTALL_OS if os_name != DEFAULT_INSTALL_OS),
+        }
+
+    def test_no_install_job_takes_the_name_of_the_required_check(self) -> None:
+        # Branch protection requires REQUIRED_INSTALL_LABEL; only the gate job may report it.
+        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        labels = [entry["label"] for entry in entries]
+        assert REQUIRED_INSTALL_LABEL not in labels
+        assert len(set(labels)) == len(labels)
+        assert all(
+            str(label).startswith(f"{REQUIRED_INSTALL_LABEL}: ")
+            for label, entry in zip(labels, entries, strict=True)
+            if entry["os"] == DEFAULT_INSTALL_OS
+        )
 
 
 class TestRendering:
     def test_install_matrix_names_os_and_label(self) -> None:
         plan = Plan(install_os=[ANSIBLE_CORE_218_OS], python_versions=["3.11"], reasons=["r"])
-        assert plan.install_matrix() == {"include": [{"os": "ubuntu-22.04", "label": INSTALL_LABELS["ubuntu-22.04"]}]}
+        assert plan.install_matrix() == {
+            "include": [
+                {
+                    "os": "ubuntu-22.04",
+                    "label": INSTALL_LABELS["ubuntu-22.04"],
+                    "scenario": "full",
+                    "integration_tests": True,
+                    "ca_rotation": True,
+                    "certificate_reset": True,
+                    "seed_retired_ca_name": False,
+                    "required": False,
+                }
+            ]
+        }
 
     def test_outputs_are_single_line_json(self) -> None:
         plan = select_plan(RunEvent(event_name="push", ref="refs/heads/develop"))
         lines = render_outputs(plan).splitlines()
         assert [line.split("=", 1)[0] for line in lines] == ["install_matrix", "python_versions"]
         assert json.loads(lines[1].split("=", 1)[1]) == ALL_PYTHON_VERSIONS
-        assert len(json.loads(lines[0].split("=", 1)[1])["include"]) == len(ALL_INSTALL_OS)
+        expected_jobs = len(SPLIT_SCENARIOS) + len(ALL_INSTALL_OS) - 1
+        assert len(json.loads(lines[0].split("=", 1)[1])["include"]) == expected_jobs
 
     def test_summary_lists_installs_versions_and_reasons(self) -> None:
         summary = render_summary(select_plan(pull_request(["site.yml"])))
@@ -261,3 +324,42 @@ class TestWorkflow:
         assert diagnostics
         for step in diagnostics:
             assert step["if"] == "${{ failure() && steps.version.outcome != 'failure' }}", step["name"]
+
+    def test_install_jobs_that_are_not_required_do_not_fail_the_run(self) -> None:
+        # A pull request's Ubuntu 22.04 install stays informative, as it was before the split.
+        assert workflow_jobs()["test-install"]["continue-on-error"] == "${{ !matrix.required }}"
+        assert workflow_jobs()["test-install"]["name"] == "${{ matrix.label }}"
+
+    def test_gate_job_reports_the_required_check(self) -> None:
+        gate = workflow_jobs()["test-install-gate"]
+        assert gate["name"] == REQUIRED_INSTALL_LABEL
+        assert gate["needs"] == ["plan", "test-install"]
+        # always(): GitHub counts a skipped required check as passed.
+        assert gate["if"] == "${{ always() }}"
+        assert "permissions" not in gate
+        script = gate["steps"][0]["run"]
+        assert '"$PLAN_RESULT" = success' in script
+        assert '"$INSTALL_RESULT" = success' in script
+
+    @pytest.mark.parametrize(
+        ("step_name", "flag"),
+        [
+            ("Run JWT refresh integration tests", "integration_tests"),
+            ("Run Ansible integration tests with cleanup", "integration_tests"),
+            ("Run Ansible CA rotation pass 1 (prepare) with integration tests", "ca_rotation"),
+            ("Verify CA rotation pass 2 refuses a host that has not recorded pass 1", "ca_rotation"),
+            ("Verify an interrupted CA switch refuses every run other than pass 2", "ca_rotation"),
+            ("Run Ansible CA rotation pass 2 (activate) with integration tests", "ca_rotation"),
+            ("Verify the CA rotation refusals after pass 2", "ca_rotation"),
+            ("Record a retired internal CA name as a rotation would", "seed_retired_ca_name"),
+            ("Run Ansible certificate reset upgrade with integration tests", "certificate_reset"),
+        ],
+    )
+    def test_scenario_steps_run_only_in_their_scenario(self, step_name: str, flag: str) -> None:
+        steps = {str(step.get("name", "")): step for step in workflow_jobs()["test-install"]["steps"]}
+        assert steps[step_name]["if"] == f"${{{{ success() && matrix.{flag} }}}}"
+
+    def test_retired_ca_name_is_seeded_right_before_the_reset(self) -> None:
+        step_names = [str(step.get("name", "")) for step in workflow_jobs()["test-install"]["steps"]]
+        seed = step_names.index("Record a retired internal CA name as a rotation would")
+        assert step_names[seed + 1] == "Run Ansible certificate reset upgrade with integration tests"

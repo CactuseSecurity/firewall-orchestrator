@@ -4,6 +4,10 @@ name: FWO Test Install
 # sync when changing triggers, the plan or job logic here.
 #
 # A pull request installs on Ubuntu 24.04 and runs the Python unit tests on Python 3.11. The
+# Ubuntu 24.04 install runs as three jobs in parallel, each from a fresh install: the integration
+# tests, a CA rotation and a certificate reset. The gate job "Test install on ubuntu-latest", the
+# check branch protection requires, passes only when all of them pass. The other Ubuntu versions run
+# all three in one job. The
 # installs on every supported Ubuntu version and the Python unit tests on every supported
 # Python version run after the merge into develop, and on the pull requests they exist for:
 # Ansible changes also install on Ubuntu 22.04 (ansible-core 2.18), Dependabot pip updates run
@@ -83,6 +87,10 @@ jobs:
     needs: plan
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
+    # Only the required jobs may fail the run: on a pull request the Ubuntu 24.04 ones, after a
+    # merge all of them (scripts/ci/install_plan.py). An Ubuntu 22.04 install of a pull request
+    # shows its failure but does not block the merge, as before the Ubuntu 24.04 install was split.
+    continue-on-error: ${{ !matrix.required }}
     permissions:
       contents: read
       pull-requests: read  # gh pr view in scripts/ci/evaluate_version_gate.sh
@@ -177,6 +185,7 @@ jobs:
       # the runner image, which on Ubuntu 22.04 shares /usr/share/dotnet with the installer's
       # dotnet-install fallback and includes a newer major SDK than FWO supports.
       - name: Run JWT refresh integration tests
+        if: ${{ success() && matrix.integration_tests }}
         working-directory: /usr/local/fworch/test/csharp/FWO.Test
         run: |
           sudo -u fworch env \
@@ -195,7 +204,7 @@ jobs:
           sudo tail -n 200 /var/log/apache2/error.log || true
 
       - name: Run Ansible integration tests with cleanup
-        if: ${{ success() }}
+        if: ${{ success() && matrix.integration_tests }}
         run: |
           cd ${{ github.workspace }}
           ./scripts/run-playbook-with-sudo.sh site.yml -e force_install=true -e add_demo_data=yes --tags integrationtests
@@ -207,7 +216,7 @@ jobs:
       # has to leave - both anchors trusted after pass 1 (proven with a client identity of
       # the staged CA presented to the API), the previous one retired after pass 2.
       - name: Run Ansible CA rotation pass 1 (prepare) with integration tests
-        if: ${{ success() }}
+        if: ${{ success() && matrix.ca_rotation }}
         run: |
           cd ${{ github.workspace }}
           ./scripts/run-playbook-with-sudo.sh site.yml \
@@ -223,7 +232,7 @@ jobs:
       # The markers are put back before the result is checked, so a failure leaves the
       # rotation state intact for the diagnostics step.
       - name: Verify CA rotation pass 2 refuses a host that has not recorded pass 1
-        if: ${{ success() }}
+        if: ${{ success() && matrix.ca_rotation }}
         run: |
           cd ${{ github.workspace }}
           ca_dir=/usr/local/fworch/etc/secrets/ca
@@ -246,7 +255,7 @@ jobs:
       # previous-ca.crt next to the staged CA; an upgrade without the switch has to be
       # refused and must not have touched the CA in force.
       - name: Verify an interrupted CA switch refuses every run other than pass 2
-        if: ${{ success() }}
+        if: ${{ success() && matrix.ca_rotation }}
         run: |
           cd ${{ github.workspace }}
           ca_dir=/usr/local/fworch/etc/secrets/ca
@@ -265,7 +274,7 @@ jobs:
           sudo test -f "$ca_dir/next-ca.crt"
 
       - name: Run Ansible CA rotation pass 2 (activate) with integration tests
-        if: ${{ success() }}
+        if: ${{ success() && matrix.ca_rotation }}
         run: |
           cd ${{ github.workspace }}
           ./scripts/run-playbook-with-sudo.sh site.yml \
@@ -285,7 +294,7 @@ jobs:
       # None of them may leave a staged CA behind. "activate" with --limit is not covered:
       # the single-host CI inventory has no host a limit could leave out.
       - name: Verify the CA rotation refusals after pass 2
-        if: ${{ success() }}
+        if: ${{ success() && matrix.ca_rotation }}
         run: |
           cd ${{ github.workspace }}
           ca_dir=/usr/local/fworch/etc/secrets/ca
@@ -337,8 +346,20 @@ jobs:
       # that exercises the force-regeneration paths in create-ca.yml and
       # issue-certificates.yml, and that proves every service still comes up against a CA
       # anchor that changed underneath it. Only unittests_run is skipped, see the install step.
+      # Without the CA rotation before it, the reset leaves exactly one retired CA name on record,
+      # and the integration tests would not see a record with several names - the case that once
+      # lost every name when the file was split on a literal backslash-n (see create-ca.yml). The
+      # line is what a rotation records (promote-next-ca.yml); no certificate carries this name.
+      - name: Record a retired internal CA name as a rotation would
+        if: ${{ success() && matrix.seed_retired_ca_name }}
+        run: |
+          retired_ca_names=/usr/local/fworch/etc/secrets/ca/retired-ca-names
+          printf '%s\n' "FWO CI retired internal CA" | sudo tee -a "$retired_ca_names" >/dev/null
+          sudo chown root:root "$retired_ca_names"
+          sudo chmod 0644 "$retired_ca_names"
+
       - name: Run Ansible certificate reset upgrade with integration tests
-        if: ${{ success() }}
+        if: ${{ success() && matrix.certificate_reset }}
         run: |
           cd ${{ github.workspace }}
           ./scripts/run-playbook-with-sudo.sh site.yml \
@@ -364,6 +385,24 @@ jobs:
           sudo systemctl status fworch-ui --no-pager || true
           sudo journalctl -u fworch-ui --no-pager -n 200 || true
           sudo tail -n 200 /var/log/fworch/ui.log || true
+
+  # Reports the check branch protection requires. It replaces the name of the unsplit Ubuntu 24.04
+  # install job, so the ruleset did not have to change. always(): GitHub counts a skipped required
+  # check as passed, so the gate must run and fail when the plan or an install job did not succeed.
+  # needs.test-install.result ignores the jobs that are allowed to fail (continue-on-error).
+  test-install-gate:
+    name: Test install on ubuntu-latest
+    needs: [plan, test-install]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every required install job to pass
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          INSTALL_RESULT: ${{ needs.test-install.result }}
+        run: |
+          echo "plan: $PLAN_RESULT, install jobs: $INSTALL_RESULT"
+          test "$PLAN_RESULT" = success && test "$INSTALL_RESULT" = success
 
   launcher-guard-tests:
     name: Launcher guard regression tests

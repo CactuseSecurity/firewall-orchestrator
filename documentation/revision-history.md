@@ -40,6 +40,7 @@
   - the Authenticate sections are imported, as rulebases "01a Override Authenticate" and "04a Authenticate"; the names (and uids) of the other rulebases stay as they are
   - upgrade note: on the first import of each Guardicore management after the upgrade, rules whose position changes by the new order by creation time are recorded once as moved
   - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
+- CI: the required Ubuntu 24.04 test install runs as three parallel jobs (integration tests, CA rotation, certificate reset), and each install downloads the .NET SDK packages from the first apt mirror that is fast enough (#5959), see documentation/developer-docs/github/test-install-workflow.md
 
 ## 10.0.1 - 04.12.2026
 

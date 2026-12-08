@@ -15,7 +15,8 @@ develop, and on the pull requests they exist for.
 | Job | Pull request | Pull request changing [Ansible files](#ansible-files) | Dependabot pip pull request | Merge into develop or main, manual full run |
 |---|---|---|---|---|
 | Determine test plan | ✓ | ✓ | ✓ | ✓ |
-| Test install on ubuntu-latest (Ubuntu 24.04, ansible-core 2.19, **required**) | ✓ | ✓ | ✓ | ✓ |
+| Test install on ubuntu-latest: integration tests, CA rotation, certificate reset (Ubuntu 24.04, ansible-core 2.19, three jobs in parallel) | ✓ | ✓ | ✓ | ✓ |
+| Test install on ubuntu-latest (gate of the three jobs above, **required**) | ✓ | ✓ | ✓ | ✓ |
 | Test install on ubuntu-22.04 (ansible-core 2.18) | – | ✓ | ✓ if it changes `requirements.txt` | ✓ |
 | Test install on ubuntu-26.04 | – | – | – | ✓ |
 | Python unit tests | 3.11 | 3.11 | 3.10 - 3.14 | 3.10 - 3.14 |
@@ -36,6 +37,7 @@ anyway (see [sonarcloud-workflow.md](sonarcloud-workflow.md)).
 | Job | Contents |
 |---|---|
 | Determine test plan | lists the files the pull request changes, selects the installs and Python versions (`scripts/ci/install_plan.py`, the reasons are in the job summary) |
+| Test install on ubuntu-latest | the required check: passes when the plan and every required install job passed, see [Job names and required checks](#job-names-and-required-checks) |
 | Test install on ... | on a pull request first checks the version (see [Version check before the installs](#version-check-before-the-installs)), then sets up the installer environment like an installation does, runs the sample LDAP seeding tests, installs FWO with demo data, runs the JWT refresh integration test, the Ansible integration tests, both passes of a CA rotation with their refusal checks, and a certificate reset upgrade with the integration tests, see [Install jobs](#install-jobs) |
 | Python unit tests on Python X | installs the installer requirements (proves that the pinned Ansible installs on X) and the importer and scripts requirements, then runs the importer tests and all tests under `scripts` (customizing scripts, version gate, workflow policy) |
 | Python Code Check | ruff, ruff format, pyright for the oldest (3.10) and the newest (3.14) supported Python, see [Python versions](#python-versions) |
@@ -176,7 +178,14 @@ runs for pushes, so it never runs with pull request code.
 On a pull request, each install job first checks the version (see
 [Version check before the installs](#version-check-before-the-installs)). Then it replaces
 a slow apt mirror and prefetches the .NET SDK packages (see [Runners and queueing](#runners-and-queueing))
-and runs, in order:
+and runs the steps below in order. Ubuntu 24.04, the required install, runs as three jobs in
+parallel, each from a fresh install of its own (steps 1 to 3): `integration tests` runs steps 4 and
+5, `CA rotation` steps 6 to 10, and `certificate reset` step 11, after recording a retired CA name
+(see below). A pull request then waits about 18 minutes for the longest of them instead of about
+35 minutes for all of them in a row. Ubuntu 22.04 and 26.04 run all steps in one job: they run
+after a merge, when nobody waits for them, and three jobs each would take six more runners there.
+`scripts/ci/install_plan.py` sets the steps of each job through matrix flags (`integration_tests`,
+`ca_rotation`, `certificate_reset`, `seed_retired_ca_name`).
 
 1. the installer environment setup, `source scripts/install-ansible-from-venv.sh`, as an
    installation does it (see [Operating systems, Python and Ansible](#operating-systems-python-and-ansible))
@@ -222,6 +231,13 @@ incomplete. Each refused run goes through `scripts/ci/expect-installer-refusal.s
 failure only if the output contains that refusal's own message, so a run stopped by an unrelated
 error does not count. The refusal of pass 2 with `--limit` is not covered, because the single-host
 CI inventory has no host a limit could leave out.
+
+In the one-job form, step 11 runs after the rotation, which has already recorded the retired CA
+of pass 2, so the reset leaves two names on record. The `certificate reset` job has no rotation
+before it, so it appends one line to `retired-ca-names` as a rotation would before step 11. Without
+it, the tests of a record with several names would not run: such a record once lost every name
+because the file was split on a literal backslash-n (see `roles/internalCA/tasks/create-ca.yml`). No
+certificate carries the recorded name.
 
 Step 11 is a full run rather than a tag-limited one on purpose: `roles/tests-integration` asserts on
 facts the reset itself produces - which CA was retired, which identities were reissued, which
@@ -271,10 +287,18 @@ without a `global.json` would fail in `setup-dotnet`.
 
 ## Job names and required checks
 
-Branch protection requires a check named `Test install on ubuntu-latest`, so the Ubuntu 24.04
-install keeps that name although it runs on the pinned `ubuntu-24.04` runner. Every plan contains
-it. The other install jobs are not required. Renaming a required job needs the ruleset changed at
-the same time, or every open pull request waits for a check that never reports.
+Branch protection requires a check named `Test install on ubuntu-latest`. Since the Ubuntu 24.04
+install runs as three jobs, named `Test install on ubuntu-latest: <scenario>`, the gate job
+`test-install-gate` reports that name. It waits for the plan and every install job, runs even when
+one of them failed or was skipped (`if: always()`, as GitHub counts a skipped required check as
+passed), and passes only when the plan and the install jobs succeeded. So the ruleset did not change.
+
+Install jobs that are not required set `continue-on-error`: on a pull request the Ubuntu 22.04
+install. Its failure shows on its own job but neither fails the run nor the gate, as before the
+split. After a merge every install job is required, so every failure fails the gate and is reported
+to the merged pull request (see [Checks after a merge](#checks-after-a-merge)). Renaming the gate
+needs the ruleset changed at the same time, or every open pull request waits for a check that never
+reports.
 
 All install jobs pin an explicit Ubuntu version rather than `ubuntu-latest`, so a change of what
 `ubuntu-latest` points to on GitHub-hosted runners cannot silently change which versions are
@@ -283,8 +307,9 @@ tested.
 ## Runners and queueing
 
 GitHub-hosted runners are shared by every workflow and pull request of the organization, and
-GitHub has no job priority. A pull request run takes one install runner and a few short jobs; a
-run after a merge takes three install runners and five short Python jobs.
+GitHub has no job priority. A pull request run takes three install runners (one more for Ubuntu
+22.04 when it changes Ansible files) and a few short jobs; a run after a merge takes five install
+runners and five short Python jobs.
 
 - On pull requests a newer push cancels the running checks.
 - On develop and main every commit gets its own run (see [Checks after a merge](#checks-after-a-merge)).

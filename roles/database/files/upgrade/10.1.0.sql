@@ -82,3 +82,9 @@ CREATE INDEX IF NOT EXISTS idx_flow_sync_skip_cause_obj ON flow.sync_skip_cause 
 CREATE INDEX IF NOT EXISTS idx_flow_sync_skip_cause_svc ON flow.sync_skip_cause (svc_id);
 CREATE INDEX IF NOT EXISTS idx_flow_sync_skip_cause_time_obj ON flow.sync_skip_cause (time_obj_id);
 CREATE INDEX IF NOT EXISTS idx_flow_sync_skip_cause_rule_rule ON flow.sync_skip_cause_rule (rule_id);
+
+-- Ticket-local request snapshots are refreshed by their own state action. It is provided once, but not attached to a
+-- state: an administrator decides where it runs, before implementation tasks are created when both actions are used.
+INSERT INTO request.action (name, action_type, scope, task_type, phase, event, button_text, external_parameters)
+SELECT 'Refresh request snapshots', 'RefreshRequestSnapshots', 'Ticket', '', '', 'OnSet', '', ''
+WHERE NOT EXISTS (SELECT 1 FROM request.action WHERE action_type = 'RefreshRequestSnapshots');

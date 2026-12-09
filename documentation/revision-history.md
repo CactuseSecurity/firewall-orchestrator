@@ -7,6 +7,12 @@
 - AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- post-quantum cryptography, phase 1 (#5896), see `documentation/cryptography.md`
+  - the FWO web endpoints (UI, API, middleware) prefer the hybrid post-quantum TLS key exchange `X25519MLKEM768` on hosts whose OpenSSL offers it (OpenSSL >= 3.5, e.g. Debian 13); clients without it and hosts with older OpenSSL keep the classical key exchange. Switch: `apache_tls_hybrid_pq_key_exchange` (default true), group list: `tls_hybrid_pq_groups`; on Red Hat / Rocky the list replaces the groups of the crypto policy for Apache
+  - LDAPS: slapd built with OpenSSL (Red Hat / Rocky) gets the same group list as `olcTLSECName` where OpenSSL >= 3.5, set and checked on every installer run (switch: `openldap_tls_hybrid_pq_key_exchange`, default true); a changed `tls_hybrid_pq_groups` is applied with the next run (FWO remembers the value it applied last); an `olcTLSECName` set by an administrator is left alone; slapd built with GnuTLS (Debian / Ubuntu) is unchanged
+  - new opt-in `tls_crypto_policy_pq` (default false, Red Hat / Rocky only): adds the module `PQ` to the system wide crypto policy, so that the FWO clients (importer, middleware, UI, AI servers) offer the hybrid key exchange as well; never removed again by the installer, FIPS policies are left alone
+  - the JWT signing key is an RSA key of at least `jwt_rsa_key_size` (3072) bits; the upgrade replaces a smaller key (all installations before 10.2 have RSA-2048) and its public key, so all users log in again after the upgrade. In distributed installations the API and UI hosts now copy the JWT public key from the middleware host on every installer run
+  - the public JWT key is now derived again whenever it does not belong to the private key
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
@@ -48,13 +54,6 @@
   - the Authenticate sections are imported, as rulebases "01a Override Authenticate" and "04a Authenticate"; the names (and uids) of the other rulebases stay as they are
   - upgrade note: on the first import of each Guardicore management after the upgrade, rules whose position changes by the new order by creation time are recorded once as moved
   - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
-- post-quantum cryptography, phase 1 (#5896), see `documentation/cryptography.md`
-  - the FWO web endpoints (UI, API, middleware) prefer the hybrid post-quantum TLS key exchange `X25519MLKEM768` on hosts whose OpenSSL offers it (OpenSSL >= 3.5, e.g. Debian 13); clients without it and hosts with older OpenSSL keep the classical key exchange. Switch: `apache_tls_hybrid_pq_key_exchange` (default true), group list: `tls_hybrid_pq_groups`; on Red Hat / Rocky the list replaces the groups of the crypto policy for Apache
-  - LDAPS: slapd built with OpenSSL (Red Hat / Rocky) gets the same group list as `olcTLSECName` where OpenSSL >= 3.5, set and checked on every installer run (switch: `openldap_tls_hybrid_pq_key_exchange`, default true); a changed `tls_hybrid_pq_groups` is applied with the next run (FWO remembers the value it applied last); an `olcTLSECName` set by an administrator is left alone; slapd built with GnuTLS (Debian / Ubuntu) is unchanged
-  - new opt-in `tls_crypto_policy_pq` (default false, Red Hat / Rocky only): adds the module `PQ` to the system wide crypto policy, so that the FWO clients (importer, middleware, UI, AI servers) offer the hybrid key exchange as well; never removed again by the installer, FIPS policies are left alone
-  - the JWT signing key is an RSA key of at least `jwt_rsa_key_size` (3072) bits; the upgrade replaces a smaller key (all installations before 10.1 have RSA-2048) and its public key, so all users log in again after the upgrade. In distributed installations the API and UI hosts now copy the JWT public key from the middleware host on every installer run
-  - the public JWT key is now derived again whenever it does not belong to the private key
-
 
 ## 10.0.1 - 04.12.2026
 

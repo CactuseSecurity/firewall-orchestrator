@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - Unreleased
+## 10.3.0 - Unreleased
+
+- modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)
+
+## 10.2.0 - 09.12.2026
 
 - new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO
 - AI chat: every run names the page of the UI the user is on (AG-UI `forwardedProps.page`, path without query and fragment, at most 128 characters of letters, digits and `/-_.`, other values are refused). The AI harness appends a note naming it (`<ui_page>…</ui_page>`) to the new user message, which stays in the conversation, so the user can ask about "this page" and the model knows the page of every message

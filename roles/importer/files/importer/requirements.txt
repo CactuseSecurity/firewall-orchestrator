@@ -29,4 +29,4 @@ pre-commit==4.6.2; python_version < "3.11"
 pyright==1.1.414
 
 # OPNsense import
-xmltodict==1.0.4
+xmltodict==1.1.1

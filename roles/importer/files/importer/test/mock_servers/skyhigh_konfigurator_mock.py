@@ -349,6 +349,7 @@ def start_mock_server(config: MockServerConfig) -> MockServerHandle:
     state = KonfiguratorState(user=config.user, password=config.password, rulesets=read_rulesets(config.data_dir))
     server = KonfiguratorServer((config.host, config.port), state)
     tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
     tls_context.load_cert_chain(certificate_file, key_file)
     server.socket = tls_context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, name="skyhigh-mock", daemon=True)

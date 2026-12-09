@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import base64
+import socket
+import ssl
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import requests
@@ -130,12 +132,16 @@ class TestAgainstTheModule:
         assert mock_server.server.state.sessions == set()
 
     def test_wrong_password_is_rejected(self, mock_server: MockServerHandle) -> None:
+        client = _client(mock_server)
+
         with pytest.raises(FwLoginFailedError, match="401"):
-            _client(mock_server).login(USER, "wrong")
+            client.login(USER, "wrong")
 
     def test_calls_need_a_session(self, mock_server: MockServerHandle) -> None:
+        client = _client(mock_server)
+
         with pytest.raises(FwoGenericConfigError, match="401"):
-            _client(mock_server).get_rulesets()
+            client.get_rulesets()
 
     def test_session_ends_with_logout(self, mock_server: MockServerHandle) -> None:
         client = _client(mock_server)
@@ -180,8 +186,41 @@ class TestAgainstTheModule:
         assert response.status_code == 401
 
     def test_certificate_is_checked(self, mock_server: MockServerHandle) -> None:
+        client = SkyhighRestClient(mock_server.base_url, True)
+
         with pytest.raises(FwLoginFailedError, match="SSLError"):
-            SkyhighRestClient(mock_server.base_url, True).login(USER, PASSWORD)
+            client.login(USER, PASSWORD)
+
+
+def _handshake(handle: MockServerHandle, version: ssl.TLSVersion) -> str:
+    """Connect with exactly one TLS version; returns the negotiated version or raises ssl.SSLError."""
+    client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client_context.load_verify_locations(handle.certificate_file)
+    client_context.check_hostname = False
+    client_context.set_ciphers("ALL:@SECLEVEL=0")  # let the client offer old versions, so the server decides
+    client_context.minimum_version = version
+    client_context.maximum_version = version
+    with (
+        socket.create_connection(("127.0.0.1", handle.port), timeout=5) as raw_socket,
+        client_context.wrap_socket(raw_socket) as tls_socket,
+    ):
+        return str(tls_socket.version())
+
+
+class TestTransportSecurity:
+    def test_minimum_tls_version_is_set(self, mock_server: MockServerHandle) -> None:
+        tls_socket = cast("ssl.SSLSocket", mock_server.server.socket)
+
+        assert tls_socket.context.minimum_version == ssl.TLSVersion.TLSv1_2
+
+    def test_tls_1_2_is_accepted(self, mock_server: MockServerHandle) -> None:
+        assert _handshake(mock_server, ssl.TLSVersion.TLSv1_2) == "TLSv1.2"
+
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+    @pytest.mark.parametrize("version_name", ["TLSv1", "TLSv1_1"])
+    def test_old_tls_versions_are_refused(self, mock_server: MockServerHandle, version_name: str) -> None:
+        with pytest.raises(ssl.SSLError):
+            _handshake(mock_server, ssl.TLSVersion[version_name])
 
 
 class TestCommandLine:

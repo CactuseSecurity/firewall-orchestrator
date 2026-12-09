@@ -155,6 +155,28 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ExcludeGateways_RuleOnSeveralExcludedGateways_IsListedOnceInItsOrder()
+        {
+            Rule sharedRule = BuildRule(1);
+            Rule firstOnlyRule = BuildRule(2);
+            Rule secondOnlyRule = BuildRule(3);
+            RuleGatewayGroups groups = new(new Dictionary<int, List<Rule>>
+            {
+                { kGatewayId, [firstOnlyRule, sharedRule] },
+                { kSecondGatewayId, [sharedRule, secondOnlyRule] }
+            }, []);
+            HashSet<int> excluded = [kGatewayId, kSecondGatewayId];
+
+            RuleGatewayExclusion exclusion = RuleGatewayGrouping.ExcludeGateways(groups, excluded);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exclusion.Groups.RulesPerGateway, Is.Empty);
+                Assert.That(exclusion.RulesOnExcludedGatewaysOnly, Is.EqualTo(new List<Rule> { firstOnlyRule, sharedRule, secondOnlyRule }));
+            });
+        }
+
+        [Test]
         public void ExcludeGateways_WithoutExcludedGateways_KeepsEverything()
         {
             Rule rule = BuildRule(1);

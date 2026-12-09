@@ -69,20 +69,29 @@ namespace FWO.Report
         /// <returns>The remaining groups and the rules that were active on removed gateways only.</returns>
         public static RuleGatewayExclusion ExcludeGateways(RuleGatewayGroups groups, IReadOnlySet<int> excludedGatewayIds)
         {
+            // the same rule object is grouped to every gateway of its rulebase, so the rules are compared by reference
             Dictionary<int, List<Rule>> keptRulesPerGateway = [];
             List<Rule> excludedRules = [];
+            HashSet<Rule> excludedRuleSet = new(ReferenceEqualityComparer.Instance);
             foreach ((int gatewayId, List<Rule> rules) in groups.RulesPerGateway)
             {
                 if (excludedGatewayIds.Contains(gatewayId))
                 {
-                    excludedRules.AddRange(rules.Where(rule => !excludedRules.Contains(rule)));
+                    foreach (Rule rule in rules)
+                    {
+                        bool firstOccurrence = excludedRuleSet.Add(rule);
+                        if (firstOccurrence)
+                        {
+                            excludedRules.Add(rule);
+                        }
+                    }
                 }
                 else
                 {
                     keptRulesPerGateway.Add(gatewayId, rules);
                 }
             }
-            List<Rule> keptRules = [.. keptRulesPerGateway.Values.SelectMany(rules => rules)];
+            HashSet<Rule> keptRules = new(keptRulesPerGateway.Values.SelectMany(rules => rules), ReferenceEqualityComparer.Instance);
             List<Rule> rulesOnExcludedGatewaysOnly = [.. excludedRules.Where(rule => !keptRules.Contains(rule))];
             return new RuleGatewayExclusion(new RuleGatewayGroups(keptRulesPerGateway, groups.RulesWithoutGateway), rulesOnExcludedGatewaysOnly);
         }

@@ -7,6 +7,10 @@
 - AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- rule report exports show the rule tree of the interactive report again, fully expanded (#4853)
+  - HTML/PDF and CSV contain rows for policies, ordered layers and sections and number rules hierarchically (1.2.1), including the rules of inline layers; the empty gray row after every rule of the unused rules HTML export is gone
+  - CSV: the `rule-number` column now holds the hierarchical number instead of the running number; header rows only fill management, device, number and name
+  - resolved JSON: the `rules` array of a gateway contains header objects (`"header type"`: `layer`, `section`, `policy` or `rulebase reference`, `"section header"`, optional `"number"` and `"listed in"`), and every rule an additional `"display number"`; `"number"` stays the running number
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026

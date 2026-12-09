@@ -500,9 +500,10 @@ def test_test_install_workflow_grants_pull_request_read_only_to_the_installs() -
     workflow = parse_workflow(read_workflow(TEST_INSTALL_WORKFLOW_PATH))
     assert workflow["permissions"] == READ_ONLY_PERMISSIONS
     jobs = cast("dict[str, dict[str, object]]", workflow["jobs"])
-    assert jobs["test-install"]["permissions"] == {"contents": "read", "pull-requests": "read"}
+    for install_job in ("test-install", "test-install-other"):
+        assert jobs[install_job]["permissions"] == {"contents": "read", "pull-requests": "read"}, install_job
     readers = sorted(name for name, job in jobs.items() if "pull-requests" in str(job.get("permissions", "")))
-    assert readers == ["report-merge-failure", "test-install"]
+    assert readers == ["report-merge-failure", "test-install", "test-install-other"]
 
 
 @pytest.mark.parametrize(

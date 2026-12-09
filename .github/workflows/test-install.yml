@@ -7,7 +7,7 @@ name: FWO Test Install
 # Ubuntu 24.04 install runs as three jobs in parallel, each from a fresh install: the integration
 # tests, a CA rotation and a certificate reset. The gate job "Test install on ubuntu-latest", the
 # check branch protection requires, passes only when all of them pass. The other Ubuntu versions run
-# all three in one job. The
+# all three in one job each, in a job of their own that the gate does not wait for. The
 # installs on every supported Ubuntu version and the Python unit tests on every supported
 # Python version run after the merge into develop, and on the pull requests they exist for:
 # Ansible changes also install on Ubuntu 22.04 (ansible-core 2.18), Dependabot pip updates run
@@ -38,7 +38,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only for every job; the repository default would give each job a write token. Jobs that
-# need more declare their own block, which replaces this one: test-install and report-merge-failure.
+# need more declare their own block, which replaces this one: the two install jobs and
+# report-merge-failure.
 permissions:
   contents: read
 
@@ -47,7 +48,9 @@ jobs:
     name: Determine test plan
     runs-on: ubuntu-latest
     outputs:
-      install_matrix: ${{ steps.plan.outputs.install_matrix }}
+      required_install_matrix: ${{ steps.plan.outputs.required_install_matrix }}
+      other_install_matrix: ${{ steps.plan.outputs.other_install_matrix }}
+      other_installs: ${{ steps.plan.outputs.other_installs }}
       python_versions: ${{ steps.plan.outputs.python_versions }}
     steps:
       # A pull request checks out its merge commit; depth 2 adds its first parent, the base
@@ -83,26 +86,25 @@ jobs:
             --output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"
 
+  # The Ubuntu 24.04 install jobs, which the required check waits for. The installs on the other
+  # systems are the job test-install-other below, with the same steps: it uses the anchors set here.
+  # GitHub supports YAML anchors and aliases, but not merge keys (<<), so each block is shared whole.
   test-install:
     needs: plan
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
-    # Only the required jobs may fail the run: on a pull request the Ubuntu 24.04 ones, after a
-    # merge all of them (scripts/ci/install_plan.py). An Ubuntu 22.04 install of a pull request
-    # shows its failure but does not block the merge, as before the Ubuntu 24.04 install was split.
-    continue-on-error: ${{ !matrix.required }}
-    permissions:
+    permissions: &install-permissions
       contents: read
       pull-requests: read  # gh pr view in scripts/ci/evaluate_version_gate.sh
-    env:
+    env: &install-env
       RUNNING_ON_GITHUB_ACTIONS: true
       FWO_RUN_INTEGRATION_TESTS: "true"
       FWO_TEST_USERNAME: "integration_user_jwt_refresh_test"
       FWO_TEST_PASSWORD: "testpassword"
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.install_matrix) }}
-    steps:
+      matrix: ${{ fromJSON(needs.plan.outputs.required_install_matrix) }}
+    steps: &install-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -386,10 +388,28 @@ jobs:
           sudo journalctl -u fworch-ui --no-pager -n 200 || true
           sudo tail -n 200 /var/log/fworch/ui.log || true
 
+  # The installs on the other systems, with the steps of test-install. Only the required jobs may
+  # fail the run: on a pull request the Ubuntu 24.04 ones, after a merge all of them
+  # (scripts/ci/install_plan.py). An Ubuntu 22.04 install of a pull request shows its failure but
+  # does not block the merge, and the required check does not wait for it. A plain pull request has
+  # no such install, and GitHub refuses a matrix without entries, so the job is skipped then.
+  test-install-other:
+    needs: plan
+    if: ${{ needs.plan.outputs.other_installs == 'true' }}
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ !matrix.required }}
+    permissions: *install-permissions
+    env: *install-env
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.other_install_matrix) }}
+    steps: *install-steps
+
   # Reports the check branch protection requires. It replaces the name of the unsplit Ubuntu 24.04
   # install job, so the ruleset did not have to change. always(): GitHub counts a skipped required
   # check as passed, so the gate must run and fail when the plan or an install job did not succeed.
-  # needs.test-install.result ignores the jobs that are allowed to fail (continue-on-error).
+  # It waits for the Ubuntu 24.04 install jobs only, not for test-install-other.
   test-install-gate:
     name: Test install on ubuntu-latest
     needs: [plan, test-install]
@@ -532,7 +552,7 @@ jobs:
   # commit, which notifies its author and reviewers.
   report-merge-failure:
     name: Report failed checks to the merged pull request
-    needs: [plan, test-install, python-unit-tests]
+    needs: [plan, test-install, test-install-other, python-unit-tests]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:

@@ -184,6 +184,7 @@ parallel, each from a fresh install of its own (steps 1 to 3): `integration test
 (see below). A pull request then waits about 18 minutes for the longest of them instead of about
 35 minutes for all of them in a row. Ubuntu 22.04 and 26.04 run all steps in one job: they run
 after a merge, when nobody waits for them, and three jobs each would take six more runners there.
+The required check does not wait for them (see [Job names and required checks](#job-names-and-required-checks)).
 `scripts/ci/install_plan.py` sets the steps of each job through matrix flags (`integration_tests`,
 `ca_rotation`, `certificate_reset`, `seed_retired_ca_name`).
 
@@ -289,16 +290,26 @@ without a `global.json` would fail in `setup-dotnet`.
 
 Branch protection requires a check named `Test install on ubuntu-latest`. Since the Ubuntu 24.04
 install runs as three jobs, named `Test install on ubuntu-latest: <scenario>`, the gate job
-`test-install-gate` reports that name. It waits for the plan and every install job, runs even when
-one of them failed or was skipped (`if: always()`, as GitHub counts a skipped required check as
-passed), and passes only when the plan and the install jobs succeeded. So the ruleset did not change.
+`test-install-gate` reports that name. It waits for the plan and the Ubuntu 24.04 install jobs, runs
+even when one of them failed or was skipped (`if: always()`, as GitHub counts a skipped required
+check as passed), and passes only when the plan and those install jobs succeeded. So the ruleset did
+not change.
 
-Install jobs that are not required set `continue-on-error`: on a pull request the Ubuntu 22.04
-install. Its failure shows on its own job but neither fails the run nor the gate, as before the
-split. After a merge every install job is required, so every failure fails the gate and is reported
-to the merged pull request (see [Checks after a merge](#checks-after-a-merge)). Renaming the gate
-needs the ruleset changed at the same time, or every open pull request waits for a check that never
-reports.
+The installs on the other systems are a job of their own, `test-install-other`, with a matrix of
+their own (`other_install_matrix` of the plan), so that the gate does not wait for them: a pull
+request that changes Ansible files gets its required check after the Ubuntu 24.04 jobs, not after
+the longer Ubuntu 22.04 one. Both jobs share their permissions, environment and steps through YAML
+anchors in `test-install.yml` (`&install-steps` in `test-install`, `*install-steps` in
+`test-install-other`), so a step added there runs on every system. GitHub accepts anchors and
+aliases, not merge keys (`<<`). A plain pull request has no other install, and GitHub refuses a
+matrix without entries, so the plan output `other_installs` skips the job then.
+
+`test-install-other` sets `continue-on-error` for the jobs that are not required: on a pull request
+the Ubuntu 22.04 install. Its failure shows on its own job but neither fails the run nor the gate,
+as before the split. After a merge every install job is required, so every failure fails the run and
+is reported to the merged pull request (see [Checks after a merge](#checks-after-a-merge)); only a
+failure on Ubuntu 24.04 also fails the gate. Renaming the gate needs the ruleset changed at the same
+time, or every open pull request waits for a check that never reports.
 
 All install jobs pin an explicit Ubuntu version rather than `ubuntu-latest`, so a change of what
 `ubuntu-latest` points to on GitHub-hosted runners cannot silently change which versions are

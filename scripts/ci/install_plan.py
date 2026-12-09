@@ -15,7 +15,8 @@ because they are what those checks exist for:
 The Ubuntu 24.04 install, the one branch protection requires, runs as three jobs in parallel: the
 integration tests, a CA rotation and a certificate reset each start from a fresh install of their
 own. A pull request waits for the longest of them instead of all three in a row. The other systems
-run everything in one job, which saves runners after a merge, when nobody waits for them.
+run everything in one job, which saves runners after a merge, when nobody waits for them. They form
+a matrix of their own, so that the required check does not wait for them either.
 
 The rules live in side-effect free functions so that they can be unit tested. ``main`` only
 reads the event from the command line and writes the plan as step outputs.
@@ -31,6 +32,10 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 # Branch protection requires this check name. The gate job that waits for the Ubuntu 24.04 install
 # jobs reports it; the install jobs themselves are named "<this label>: <scenario>".
@@ -123,10 +128,17 @@ class Plan:
     # After a merge every install job counts; on a pull request only the required Ubuntu 24.04 ones.
     all_required: bool = False
 
-    def install_matrix(self) -> dict[str, list[dict[str, str | bool]]]:
-        """Return the install matrix in the form the workflow's strategy.matrix expects."""
-        entries = [entry for os_name in self.install_os for entry in self.install_jobs(os_name)]
-        return {"include": entries}
+    def required_install_matrix(self) -> dict[str, list[dict[str, str | bool]]]:
+        """Return the matrix of the install jobs the required check waits for: the Ubuntu 24.04 ones."""
+        return matrix(
+            job for os_name in self.install_os if os_name == DEFAULT_INSTALL_OS for job in self.install_jobs(os_name)
+        )
+
+    def other_install_matrix(self) -> dict[str, list[dict[str, str | bool]]]:
+        """Return the matrix of the install jobs on the other systems, which the required check does not wait for."""
+        return matrix(
+            job for os_name in self.install_os if os_name != DEFAULT_INSTALL_OS for job in self.install_jobs(os_name)
+        )
 
     def install_jobs(self, os_name: str) -> list[dict[str, str | bool]]:
         """Return the install jobs of one system: the split scenarios, or one job running everything."""
@@ -137,6 +149,11 @@ class Plan:
         return [
             install_job(os_name, f"{base_label}: {scenario.title}", scenario, required) for scenario in SPLIT_SCENARIOS
         ]
+
+
+def matrix(jobs: Iterable[dict[str, str | bool]]) -> dict[str, list[dict[str, str | bool]]]:
+    """Return install jobs in the form the workflow's strategy.matrix expects."""
+    return {"include": list(jobs)}
 
 
 def install_job(os_name: str, label: str, scenario: InstallScenario, required: bool) -> dict[str, str | bool]:
@@ -203,8 +220,12 @@ def read_changed_files(file_path: str | None) -> list[str]:
 
 def render_outputs(plan: Plan) -> str:
     """Render the plan as GITHUB_OUTPUT lines."""
+    other_installs = plan.other_install_matrix()
     lines = [
-        f"install_matrix={json.dumps(plan.install_matrix(), separators=(',', ':'))}",
+        f"required_install_matrix={json.dumps(plan.required_install_matrix(), separators=(',', ':'))}",
+        f"other_install_matrix={json.dumps(other_installs, separators=(',', ':'))}",
+        # GitHub refuses a matrix without entries, so the workflow skips the job instead.
+        f"other_installs={'true' if other_installs['include'] else 'false'}",
         f"python_versions={json.dumps(plan.python_versions, separators=(',', ':'))}",
     ]
     return "\n".join(lines) + "\n"
@@ -212,7 +233,8 @@ def render_outputs(plan: Plan) -> str:
 
 def render_summary(plan: Plan) -> str:
     """Render the plan as a Markdown job summary."""
-    installs = ", ".join(str(entry["label"]) for entry in plan.install_matrix()["include"])
+    entries = plan.required_install_matrix()["include"] + plan.other_install_matrix()["include"]
+    installs = ", ".join(str(entry["label"]) for entry in entries)
     lines = [
         "### Test plan",
         "",

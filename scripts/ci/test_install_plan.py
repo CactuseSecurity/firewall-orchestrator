@@ -164,20 +164,29 @@ class TestSelectPlan:
         ],
     )
     def test_every_plan_contains_every_required_install_job(self, event: RunEvent) -> None:
-        entries = select_plan(event).install_matrix()["include"]
-        required = {entry["scenario"] for entry in entries if entry["os"] == DEFAULT_INSTALL_OS and entry["required"]}
-        assert required == {scenario.key for scenario in SPLIT_SCENARIOS}
+        entries = select_plan(event).required_install_matrix()["include"]
+        assert all(entry["os"] == DEFAULT_INSTALL_OS and entry["required"] for entry in entries)
+        assert {entry["scenario"] for entry in entries} == {scenario.key for scenario in SPLIT_SCENARIOS}
 
     def test_pull_request_requires_only_the_ubuntu_24_04_jobs(self) -> None:
-        entries = select_plan(pull_request(["site.yml"])).install_matrix()["include"]
-        assert {(entry["os"], entry["required"]) for entry in entries} == {
-            (DEFAULT_INSTALL_OS, True),
-            (ANSIBLE_CORE_218_OS, False),
+        plan = select_plan(pull_request(["site.yml"]))
+        assert {(entry["os"], entry["required"]) for entry in plan.other_install_matrix()["include"]} == {
+            (ANSIBLE_CORE_218_OS, False)
         }
 
+    def test_plain_pull_request_has_no_other_install_job(self) -> None:
+        # GitHub refuses a matrix without entries, so the workflow skips the job on this flag.
+        plan = select_plan(pull_request())
+        assert plan.other_install_matrix() == {"include": []}
+        assert "other_installs=false" in render_outputs(plan).splitlines()
+
     def test_merged_run_requires_every_install_job(self) -> None:
-        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        plan = select_plan(RunEvent(event_name="push", ref="refs/heads/develop"))
+        entries = plan.required_install_matrix()["include"] + plan.other_install_matrix()["include"]
         assert all(entry["required"] for entry in entries)
+        assert {entry["os"] for entry in plan.other_install_matrix()["include"]} == set(ALL_INSTALL_OS) - {
+            DEFAULT_INSTALL_OS
+        }
 
 
 class TestScenarios:
@@ -194,7 +203,8 @@ class TestScenarios:
         assert not seeding[0].ca_rotation
 
     def test_ubuntu_24_04_is_split_and_the_other_systems_run_everything(self) -> None:
-        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        plan = select_plan(RunEvent(event_name="push", ref="refs/heads/develop"))
+        entries = plan.required_install_matrix()["include"] + plan.other_install_matrix()["include"]
         scenarios = {(entry["os"], entry["scenario"]) for entry in entries}
         assert scenarios == {
             *((DEFAULT_INSTALL_OS, scenario.key) for scenario in SPLIT_SCENARIOS),
@@ -203,7 +213,8 @@ class TestScenarios:
 
     def test_no_install_job_takes_the_name_of_the_required_check(self) -> None:
         # Branch protection requires REQUIRED_INSTALL_LABEL; only the gate job may report it.
-        entries = select_plan(RunEvent(event_name="push", ref="refs/heads/develop")).install_matrix()["include"]
+        plan = select_plan(RunEvent(event_name="push", ref="refs/heads/develop"))
+        entries = plan.required_install_matrix()["include"] + plan.other_install_matrix()["include"]
         labels = [entry["label"] for entry in entries]
         assert REQUIRED_INSTALL_LABEL not in labels
         assert len(set(labels)) == len(labels)
@@ -217,7 +228,8 @@ class TestScenarios:
 class TestRendering:
     def test_install_matrix_names_os_and_label(self) -> None:
         plan = Plan(install_os=[ANSIBLE_CORE_218_OS], python_versions=["3.11"], reasons=["r"])
-        assert plan.install_matrix() == {
+        assert plan.required_install_matrix() == {"include": []}
+        assert plan.other_install_matrix() == {
             "include": [
                 {
                     "os": "ubuntu-22.04",
@@ -235,10 +247,12 @@ class TestRendering:
     def test_outputs_are_single_line_json(self) -> None:
         plan = select_plan(RunEvent(event_name="push", ref="refs/heads/develop"))
         lines = render_outputs(plan).splitlines()
-        assert [line.split("=", 1)[0] for line in lines] == ["install_matrix", "python_versions"]
-        assert json.loads(lines[1].split("=", 1)[1]) == ALL_PYTHON_VERSIONS
-        expected_jobs = len(SPLIT_SCENARIOS) + len(ALL_INSTALL_OS) - 1
-        assert len(json.loads(lines[0].split("=", 1)[1])["include"]) == expected_jobs
+        outputs = dict(line.split("=", 1) for line in lines)
+        assert list(outputs) == ["required_install_matrix", "other_install_matrix", "other_installs", "python_versions"]
+        assert json.loads(outputs["python_versions"]) == ALL_PYTHON_VERSIONS
+        assert len(json.loads(outputs["required_install_matrix"])["include"]) == len(SPLIT_SCENARIOS)
+        assert len(json.loads(outputs["other_install_matrix"])["include"]) == len(ALL_INSTALL_OS) - 1
+        assert outputs["other_installs"] == "true"
 
     def test_summary_lists_installs_versions_and_reasons(self) -> None:
         summary = render_summary(select_plan(pull_request(["site.yml"])))
@@ -288,12 +302,32 @@ class TestMain:
         assert '"os":"ubuntu-26.04"' in output.read_text(encoding="utf-8")
 
 
+INSTALL_JOBS = ("test-install", "test-install-other")
+
+
 class TestWorkflow:
     def test_workflow_runs_the_plan_script_and_uses_its_outputs(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
         assert "python3 scripts/ci/install_plan.py" in workflow
-        assert "fromJSON(needs.plan.outputs.install_matrix)" in workflow
+        jobs = workflow_jobs()
+        assert (
+            jobs["test-install"]["strategy"]["matrix"] == "${{ fromJSON(needs.plan.outputs.required_install_matrix) }}"
+        )
+        assert jobs["test-install-other"]["strategy"]["matrix"] == (
+            "${{ fromJSON(needs.plan.outputs.other_install_matrix) }}"
+        )
+        assert jobs["test-install-other"]["if"] == "${{ needs.plan.outputs.other_installs == 'true' }}"
         assert "fromJSON(needs.plan.outputs.python_versions)" in workflow
+
+    def test_install_jobs_share_their_definition(self) -> None:
+        # One set of steps, written once as a YAML anchor: a step added to one job runs in both.
+        jobs = workflow_jobs()
+        required, other = (jobs[name] for name in INSTALL_JOBS)
+        for key in ("steps", "env", "permissions", "runs-on", "name"):
+            assert required[key] == other[key], key
+        workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+        assert "steps: &install-steps" in workflow
+        assert "steps: *install-steps" in workflow
 
     def test_each_install_job_checks_the_version_itself(self) -> None:
         # In the install job rather than once in the plan job: "Re-run failed jobs" keeps the
@@ -305,7 +339,12 @@ class TestWorkflow:
         assert "exit 1" in version_step["run"]
         assert "continue-on-error" not in version_step
         assert version_step["if"] == "${{ github.event_name == 'pull_request' }}"
-        assert set(jobs["plan"]["outputs"]) == {"install_matrix", "python_versions"}
+        assert set(jobs["plan"]["outputs"]) == {
+            "required_install_matrix",
+            "other_install_matrix",
+            "other_installs",
+            "python_versions",
+        }
         assert "evaluate_version_gate.sh" not in str(jobs["plan"]["steps"])
 
     def test_version_check_runs_before_anything_is_installed(self) -> None:
@@ -327,12 +366,15 @@ class TestWorkflow:
 
     def test_install_jobs_that_are_not_required_do_not_fail_the_run(self) -> None:
         # A pull request's Ubuntu 22.04 install stays informative, as it was before the split.
-        assert workflow_jobs()["test-install"]["continue-on-error"] == "${{ !matrix.required }}"
-        assert workflow_jobs()["test-install"]["name"] == "${{ matrix.label }}"
+        jobs = workflow_jobs()
+        assert "continue-on-error" not in jobs["test-install"]
+        assert jobs["test-install-other"]["continue-on-error"] == "${{ !matrix.required }}"
+        assert jobs["test-install"]["name"] == "${{ matrix.label }}"
 
     def test_gate_job_reports_the_required_check(self) -> None:
         gate = workflow_jobs()["test-install-gate"]
         assert gate["name"] == REQUIRED_INSTALL_LABEL
+        # Not test-install-other: the required check must not wait for installs that may fail.
         assert gate["needs"] == ["plan", "test-install"]
         # always(): GitHub counts a skipped required check as passed.
         assert gate["if"] == "${{ always() }}"

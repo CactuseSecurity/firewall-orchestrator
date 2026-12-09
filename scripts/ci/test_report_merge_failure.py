@@ -138,7 +138,7 @@ class TestWorkflow:
     def test_report_job_runs_only_for_failed_develop_pushes(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
         job = workflow.split("  report-merge-failure:", 1)[1]
-        assert "needs: [plan, test-install, python-unit-tests]" in job
+        assert "needs: [plan, test-install, test-install-other, python-unit-tests]" in job
         assert "github.event_name == 'push' && github.ref == 'refs/heads/develop'" in job
         assert "contains(needs.*.result, 'failure')" in job
         assert "pull-requests: write" in job

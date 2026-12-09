@@ -22,8 +22,10 @@ internal class HarnessMcpConnectionTest
     private const string kEscapedReasonWithMarkup = "Reads &lt;b&gt;customer data&lt;/b&gt; for order checks.";
     private const string kUnknownPrompt = "unknown_prompt";
 
-    private static readonly List<string> kAllTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kRoleRestrictedTool];
-    private static readonly List<string> kUnrestrictedTools = [HarnessTestSetup.kCurrentUserTool];
+    private static readonly List<string> kAllTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool, HarnessTestSetup.kRoleRestrictedTool];
+    private static readonly List<string> kUnrestrictedTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool];
 
     /// <summary>
     /// Verifies that plain http to a remote MCP server is refused before the token is asked for or any request is sent.

@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Anthropic" Version="13.18.0" />
+    <PackageReference Include="Anthropic" Version="13.19.0" />
     <PackageReference Include="Google.GenAI" Version="1.28.0" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.26.0" />
     <!-- the AG-UI server of Microsoft Agent Framework; both hosting packages are only published as previews -->

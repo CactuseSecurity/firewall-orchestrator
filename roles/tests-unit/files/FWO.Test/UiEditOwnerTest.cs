@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -13,6 +14,7 @@ using FWO.Services.EventMediator.Interfaces;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,12 +22,15 @@ using NUnit.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Security.Claims;
 
 namespace FWO.Test
 {
     [TestFixture]
+    [NonParallelizable]
     internal class UiEditOwnerTest
     {
         private static readonly string[] kExpectedRolesForOwnerTwo = ["roleB", "roleC"];
@@ -532,6 +537,588 @@ namespace FWO.Test
                 (Dictionary<int, List<string>>)GetPrivateStaticMethod("ParseRolesWithImport").Invoke(null, ["   "])!;
 
             Assert.That(parsed, Is.Empty);
+        }
+
+        private const string kAnnaDn = "uid=anna,ou=people,dc=example,dc=com";
+        private const string kOpsGroupDn = "cn=ops,ou=groups,dc=example,dc=com";
+        private const string kDoraDn = "uid=dora,ou=people,dc=example,dc=com";
+        private const string kModellerRoleDn = "cn=modeller,ou=role,dc=fworch,dc=internal";
+        private const string kPopupRolesJson = $$"""
+            [
+                { "Role": "{{kModellerRoleDn}}", "Attributes": [{ "Key": "description", "Value": "Modellers" }] },
+                { "Role": "cn=recertifier,ou=role,dc=fworch,dc=internal", "Attributes": [{ "Key": "user", "Value": "{{kAnnaDn}}" }] }
+            ]
+            """;
+        private const string kRolesWithImportJson = """{"1":["modeller","recertifier","unknownrole"],"2":["modeller"],"x":["modeller"]}""";
+
+        private static readonly List<OwnerResponsibleType> kPopupResponsibleTypes =
+        [
+            new() { Id = GlobalConst.kOwnerResponsibleTypeMain, Name = "Main", Active = true, AllowModelling = true, AllowRecertification = true },
+            new() { Id = GlobalConst.kOwnerResponsibleTypeSupporting, Name = "Supporting", Active = true },
+            new() { Id = 5, Name = "Deputy", Active = false }
+        ];
+        private static readonly List<OwnerLifeCycleState> kPopupLifeCycleStates =
+        [
+            new() { Id = 1, Name = "Productive", ActiveState = true },
+            new() { Id = 2, Name = "Retired", ActiveState = false }
+        ];
+        private static readonly List<Tenant> kPopupTenants = [new() { Id = 3, Name = "Tenant Three" }];
+        private static readonly List<string> kSupportingAfterSearch = [kOpsGroupDn, kDoraDn];
+        private static readonly List<string> kMainAfterSearch = ["cn=admins,ou=groups,dc=example,dc=com", "uid=erik,ou=people,dc=example,dc=com"];
+
+        private readonly List<(string Title, string Text, Exception? Error)> popupMessages = [];
+        private readonly List<bool> popupDisplayChanges = [];
+        private int popupSavedCount;
+        private int popupCancelCount;
+
+        [SetUp]
+        public void SetUpPopup()
+        {
+            popupMessages.Clear();
+            popupDisplayChanges.Clear();
+            popupSavedCount = 0;
+            popupCancelCount = 0;
+        }
+
+        [Test]
+        public async Task Popup_ReadonlyWeeklyView_ShowsTheOwnerAsText()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(),
+                Roles.Admin, out EditOwnerTestUserConfig userConfig, allowManualOwnerAdmin: true);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner(), readOnly: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popup.Markup, Does.Contain(userConfig.GetText("owner")));
+                Assert.That(popup.Markup, Does.Contain("App One"));
+                Assert.That(popup.Markup, Does.Contain("Productive"));
+                Assert.That(popup.Markup, Does.Contain("Tenant Three"));
+                Assert.That(popup.Markup, Does.Contain("anna"));
+                Assert.That(popup.Markup, Does.Contain($"Deputy ({userConfig.GetText("inactive")}):"));
+                Assert.That(popup.Markup, Does.Contain(userConfig.GetText(nameof(DayOfWeek.Tuesday))));
+                Assert.That(popup.Markup, Does.Contain("costCenter"));
+                Assert.That(popup.Find("#cbx_comm_svc_possible").HasAttribute("disabled"), Is.True);
+                Assert.That(popup.Find("#cbx_recert_activated").HasAttribute("disabled"), Is.True);
+                Assert.That(popup.FindAll(".custom-modal-footer button.btn-primary"), Is.Empty);
+                Assert.That(popup.FindComponent<Stub<RuleSelector>>().Instance.Parameters.Get(p => p.Readonly), Is.True);
+                Assert.That(popup.FindAll("input[type='text']"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Popup_ReadonlyViewWithoutManualOwnerAdmin_ShowsDayOfMonthUndefinedWeekdayAndSave()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(),
+                Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            FwoOwner monthlyOwner = CreatePopupOwner(new RecertCheckParams { RecertCheckInterval = SchedulerInterval.Months, RecertCheckDayOfMonth = 27 });
+            monthlyOwner.TenantId = null;
+            FwoOwner weeklyOwner = CreatePopupOwner(new RecertCheckParams { RecertCheckInterval = SchedulerInterval.Weeks });
+            weeklyOwner.OwnerLifeCycleStateId = 99;
+
+            IRenderedComponent<EditOwner> monthlyPopup = RenderPopup(context, monthlyOwner, readOnly: true);
+            IRenderedComponent<EditOwner> weeklyPopup = RenderPopup(context, weeklyOwner, readOnly: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(monthlyPopup.Markup, Does.Contain("<label>27</label>"));
+                Assert.That(monthlyPopup.Markup, Does.Not.Contain("Tenant Three"));
+                Assert.That(monthlyPopup.Find("#cbx_comm_svc_possible").HasAttribute("disabled"), Is.False);
+                Assert.That(monthlyPopup.FindAll(".custom-modal-footer button.btn-primary"), Has.Count.EqualTo(1));
+                Assert.That(weeklyPopup.Markup, Does.Contain($"<label>{userConfig.GetText("undefined")}</label>"));
+                Assert.That(weeklyPopup.Markup, Does.Not.Contain("Productive"));
+            });
+        }
+
+        [Test]
+        public async Task Popup_EditableView_OffersTheChoicesOfAllDropdowns()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(),
+                Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            List<string> dropdownIds = [.. popup.FindAll("input[id^='dropdown-input-']").Select(input => input.Id!)];
+            List<string> openedMarkups = [];
+            foreach (string dropdownId in dropdownIds)
+            {
+                await popup.InvokeAsync(() => popup.Find($"#{dropdownId}").Focus());
+                openedMarkups.Add(popup.Markup);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(dropdownIds, Has.Count.EqualTo(4));
+                Assert.That(openedMarkups[0], Does.Contain(kPopupLifeCycleStates[1].Display(userConfig.GetText("inactive"))));
+                Assert.That(openedMarkups[1], Does.Contain("Tenant Three"));
+                Assert.That(openedMarkups[2], Does.Contain(userConfig.GetText(nameof(SchedulerInterval.Weeks))));
+                Assert.That(openedMarkups[3], Does.Contain(userConfig.GetText(nameof(DayOfWeek.Friday))));
+                Assert.That(popup.FindAll(".d-flex.gap-1")[2].QuerySelectorAll("button").All(button => button.HasAttribute("disabled")), Is.True);
+            });
+
+            IRenderedComponent<EditOwner> monthlyPopup = RenderPopup(context,
+                CreatePopupOwner(new RecertCheckParams { RecertCheckInterval = SchedulerInterval.Months, RecertCheckDayOfMonth = 27 }));
+
+            Assert.That(monthlyPopup.Find("input[type='number'][max='31']").GetAttribute("value"), Is.EqualTo("27"));
+        }
+
+        [Test]
+        public async Task Popup_SearchUserAndGroup_AddTheFoundResponsiblesToTheChosenType()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(),
+                Roles.Admin, out _);
+            FwoOwner owner = CreatePopupOwner();
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner);
+
+            await popup.InvokeAsync(() => popup.FindAll(".d-flex.gap-1")[1].QuerySelectorAll("button")[1].Click());
+            Stub<SearchUser> search = popup.FindComponent<Stub<SearchUser>>().Instance;
+            Assert.Multiple(() =>
+            {
+                Assert.That(search.Parameters.Get(p => p.Display), Is.True);
+                Assert.That(search.Parameters.Get(p => p.UserSearchMode), Is.True);
+                Assert.That(search.Parameters.Get(p => p.Title), Is.EqualTo("App One"));
+            });
+            await popup.InvokeAsync(() => search.Parameters.Get(p => p.AddUser)(new UiUser { Dn = kDoraDn }));
+
+            await popup.InvokeAsync(() => popup.FindAll(".d-flex.gap-1")[0].QuerySelectorAll("button")[2].Click());
+            search = popup.FindComponent<Stub<SearchUser>>().Instance;
+            Assert.That(search.Parameters.Get(p => p.GroupSearchMode), Is.True);
+            await popup.InvokeAsync(() => search.Parameters.Get(p => p.AddGroup)("cn=admins,ou=groups,dc=example,dc=com"));
+
+            popup.FindAll(".d-flex.gap-1")[0].QuerySelector("input")!.Change("uid=erik,ou=people,dc=example,dc=com");
+            await popup.InvokeAsync(() => popup.FindAll(".d-flex.gap-1")[0].QuerySelectorAll("button")[0].Click());
+            await popup.InvokeAsync(() => popup.FindAll("button.btn-outline-danger")[0].Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(owner.GetOwnerResponsiblesByType(GlobalConst.kOwnerResponsibleTypeSupporting), Is.EquivalentTo(kSupportingAfterSearch));
+                Assert.That(owner.GetOwnerResponsiblesByType(GlobalConst.kOwnerResponsibleTypeMain),
+                    Is.EquivalentTo(kMainAfterSearch));
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveExistingOwner_StoresOwnerRulesIpsRolesAndAppLabelChange()
+        {
+            EditOwnerPopupApiConn apiConn = new() { RolesWithImportJson = kRolesWithImportJson };
+            RoutedMiddlewareHandler middleware = CreatePopupMiddleware();
+            OwnerMappingEventMediator mediator = new();
+            await using BunitContext context = CreatePopupContext(apiConn, middleware, mediator, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            FwoOwner owner = CreatePopupOwner();
+            owner.RecertActive = false;
+            List<FwoOwner> existingOwners = [new FwoOwner { Id = 10, Name = "App One", ExtAppId = "APP-1" }];
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, existingOwners: existingOwners);
+
+            Stub<RuleSelector> rules = popup.FindComponent<Stub<RuleSelector>>().Instance;
+            Stub<IpSelector> ips = popup.FindComponent<Stub<IpSelector>>().Instance;
+            rules.Parameters.Get(p => p.RulesToAdd).Add(new Rule { Id = 6, Metadata = new() { Id = 13 } });
+            rules.Parameters.Get(p => p.RulesToDelete).Add(rules.Parameters.Get(p => p.SelectedRules).Single());
+            ips.Parameters.Get(p => p.IpsToAdd).Add(new NwObjectElement("10.0.0.9", 0) { Name = "db" });
+            ips.Parameters.Get(p => p.IpsToDelete).Add(ips.Parameters.Get(p => p.IpAddresses).Single());
+            popup.FindAll("input").Single(input => input.GetAttribute("value") == "APP-1").Change("APP-2");
+            popup.Find("#cbx_recert_activated").Change(true);
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages, Is.Empty);
+                Assert.That(apiConn.Count(OwnerQueries.updateOwner), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.newOwnerResponsibles), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.deleteRuleOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.newRuleOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.deleteNetworkOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.newNetworkOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(ImportQueries.addImportForOwner), Is.EqualTo(1));
+                Assert.That(apiConn.Count(ImportQueries.updateImportControlForRuleOwnerFull), Is.EqualTo(1));
+                Assert.That(apiConn.Count(RecertQueries.getOwnerRecert), Is.EqualTo(1));
+                Assert.That(middleware.CountRequests(HttpMethod.Post, "Role/User"), Is.EqualTo(1));
+                Assert.That(middleware.Requests.Single(request => request.Path == "Role/User").Body, Does.Contain(kModellerRoleDn).And.Contain(kAnnaDn));
+                Assert.That(mediator.PublishCount, Is.EqualTo(1));
+                Assert.That(mediator.LastArgs!.isFullReInitialize, Is.True);
+                Assert.That(existingOwners.Single(), Is.SameAs(owner));
+                Assert.That(owner.ExtAppId, Is.EqualTo("APP-2"));
+                Assert.That(popupSavedCount, Is.EqualTo(1));
+                Assert.That(popupDisplayChanges, Is.EqualTo(new List<bool> { false }));
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveWithFailingRoleRebuildAndChangeRecord_ReportsEachFailure()
+        {
+            EditOwnerPopupApiConn apiConn = new() { RolesWithImportJson = """["modeller"]""", FailChangeRecord = true };
+            RoutedMiddlewareHandler middleware = CreatePopupMiddleware("false");
+            OwnerMappingEventMediator mediator = new() { Outcome = MediatorOutcome.Failure };
+            await using BunitContext context = CreatePopupContext(apiConn, middleware, mediator, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            List<OwnerResponsibleType> modellingTypes = [.. kPopupResponsibleTypes.Select(type => new OwnerResponsibleType
+            {
+                Id = type.Id, Name = type.Name, Active = type.Active, AllowModelling = true, AllowRecertification = type.AllowRecertification
+            })];
+            FwoOwner owner = CreatePopupOwner();
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, existingOwners: [new FwoOwner { Id = 10, Name = "App One", ExtAppId = "APP-0" }],
+                responsibleTypes: modellingTypes);
+            SetPrivateField(popup.Instance, "SelectedOwnerLifeCycleState", kPopupLifeCycleStates[1]);
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Select(message => message.Text), Is.EqualTo(new List<string>
+                {
+                    userConfig.GetText("E5255"), "", userConfig.GetText("E5502")
+                }));
+                Assert.That(popupMessages[1].Error, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(owner.OwnerLifeCycleStateId, Is.EqualTo(2));
+                Assert.That(owner.DecommDate, Is.Not.Null);
+                Assert.That(mediator.PublishCount, Is.EqualTo(1));
+                Assert.That(popupSavedCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveWithMismatchingUpdatedId_ReportsAndSkipsTheDependentUpdates()
+        {
+            EditOwnerPopupApiConn apiConn = new() { UpdatedIdOffset = 1 };
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner(), existingOwners: [new FwoOwner { Id = 10, Name = "App One" }]);
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single().Text, Is.EqualTo(userConfig.GetText("E5291")));
+                Assert.That(apiConn.Count(OwnerQueries.deleteOwnerResponsibles), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveNewOwner_AddsItWithTheReturnedIdAndStartsItsRecertification()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            OwnerMappingEventMediator mediator = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), mediator, Roles.Admin, out _);
+            FwoOwner owner = new() { Id = 0, Name = "New App", RecertActive = true };
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
+            List<FwoOwner> existingOwners = [];
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, existingOwners: existingOwners);
+            popup.FindComponent<Stub<RuleSelector>>().Instance.Parameters.Get(p => p.RulesToAdd).Add(new Rule { Id = 6, Metadata = new() { Id = 13 } });
+            popup.FindComponent<Stub<IpSelector>>().Instance.Parameters.Get(p => p.IpsToAdd).Add(new NwObjectElement("10.0.0.9", 0) { Name = "db" });
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages, Is.Empty);
+                Assert.That(apiConn.Count(OwnerQueries.getNetworkOwnerships), Is.Zero);
+                Assert.That(owner.Id, Is.EqualTo(42));
+                Assert.That(existingOwners.Single(), Is.SameAs(owner));
+                Assert.That(apiConn.Count(OwnerQueries.newRuleOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.newNetworkOwnership), Is.EqualTo(1));
+                Assert.That(apiConn.Count(RecertQueries.getOwnerRecert), Is.EqualTo(1));
+                Assert.That(mediator.PublishCount, Is.EqualTo(1));
+                Assert.That(popupSavedCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveNewOwnerWithoutReturnedId_Reports()
+        {
+            EditOwnerPopupApiConn apiConn = new() { ReturnNoNewOwnerIds = true };
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            FwoOwner owner = new() { Id = 0, Name = "New App" };
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner);
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single(), Is.EqualTo((userConfig.GetText("add_owner"), userConfig.GetText("E5291"), (Exception?)null)));
+                Assert.That(apiConn.Count(OwnerQueries.newOwnerResponsibles), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveWithInvalidAdditionalInfo_ReportsAndKeepsThePopupOpen()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+            popup.Find("textarea").Change("{ invalid");
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single().Text, Is.EqualTo(userConfig.GetText("E5296")));
+                Assert.That(apiConn.Count(OwnerQueries.updateOwner), Is.Zero);
+                Assert.That(popupDisplayChanges, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveWithPaddedName_ReportsTheShorteningAndSaves()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            FwoOwner owner = CreatePopupOwner();
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, existingOwners: [new FwoOwner { Id = 10, Name = "App One", ExtAppId = "APP-1" }]);
+            popup.FindAll("input").Single(input => input.GetAttribute("value") == "App One").Change("  App One  ");
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single().Text, Is.EqualTo(userConfig.GetText("U0001")));
+                Assert.That(owner.Name, Is.EqualTo("App One"));
+                Assert.That(apiConn.Count(OwnerQueries.updateOwner), Is.EqualTo(1));
+                Assert.That(apiConn.Count(ImportQueries.addImportForOwner), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveWithoutResponsibles_ReportsAndKeepsThePopupOpen()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, new FwoOwner { Id = 0, Name = "New App" });
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single().Text, Is.EqualTo(userConfig.GetText("E5292")));
+                Assert.That(apiConn.Count(OwnerQueries.newOwner), Is.Zero);
+                Assert.That(popupDisplayChanges, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Popup_SaveFailure_ShowsTheErrorAndKeepsThePopupOpen()
+        {
+            EditOwnerPopupApiConn apiConn = new() { FailUpdate = true };
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupMessages.Single().Title, Is.EqualTo(userConfig.GetText("edit_owner")));
+                Assert.That(popupMessages.Single().Error, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(popupSavedCount, Is.Zero);
+                Assert.That(popupDisplayChanges, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Popup_CancelAndCloseIcon_CloseThePopup()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-secondary").Click());
+            await popup.InvokeAsync(() => popup.Find(".popup-close").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(popupCancelCount, Is.EqualTo(1));
+                Assert.That(popupDisplayChanges, Is.EqualTo(new List<bool> { false, false }));
+                Assert.That(apiConn.Count(OwnerQueries.updateOwner), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task Popup_Reopening_LoadsTheOwnerOnlyWhenShownAgainOrChanged()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            FwoOwner owner = CreatePopupOwner();
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, display: false);
+            int loadsWhileHidden = apiConn.Count(OwnerQueries.getNetworkOwnerships);
+
+            popup.Render(parameters => parameters.Add(p => p.Display, true));
+            popup.Render(parameters => parameters.Add(p => p.Readonly, true));
+            int loadsAfterRerender = apiConn.Count(OwnerQueries.getNetworkOwnerships);
+            popup.Render(parameters => parameters.Add(p => p.Display, false));
+            popup.Render(parameters => parameters.Add(p => p.Display, true));
+            popup.Render(parameters => parameters.Add(p => p.ActOwner, CreatePopupOwner()));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loadsWhileHidden, Is.Zero);
+                Assert.That(loadsAfterRerender, Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.getNetworkOwnerships), Is.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task Popup_Auditor_SeesADisabledSaveButton()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Auditor, out _);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            Assert.That(popup.Find(".custom-modal-footer button.btn-primary").HasAttribute("disabled"), Is.True);
+        }
+
+        [Test]
+        public async Task AddRoleToLdap_RoleMissingInTheCache_AddsTheUserToANewCacheEntry()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            await popup.InvokeAsync(() => (Task)GetPrivateMethod("AddRoleToLdap").Invoke(popup.Instance, [kDoraDn, kModellerRoleDn, "modeller"])!);
+
+            Dictionary<string, HashSet<string>> roleUsers = (Dictionary<string, HashSet<string>>)typeof(EditOwner)
+                .GetField("RoleUsersByName", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(popup.Instance)!;
+            Assert.That(roleUsers["modeller"], Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task UpdateOwnerResponsiblesInDb_WithoutResponsibles_OnlyDeletesTheOldOnes()
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, CreatePopupOwner());
+
+            await popup.InvokeAsync(() => (Task)GetPrivateMethod("UpdateOwnerResponsiblesInDb").Invoke(popup.Instance, [new FwoOwner { Id = 10, OwnerResponsibles = [] }])!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Count(OwnerQueries.deleteOwnerResponsibles), Is.EqualTo(1));
+                Assert.That(apiConn.Count(OwnerQueries.newOwnerResponsibles), Is.Zero);
+                Assert.That(GetPrivateStaticMethod("NormalizeDnForRoleComparison").Invoke(null, [" "]), Is.EqualTo(""));
+            });
+        }
+
+        private IRenderedComponent<EditOwner> RenderPopup(BunitContext context, FwoOwner owner, bool readOnly = false, List<FwoOwner>? existingOwners = null, bool display = true,
+            List<OwnerResponsibleType>? responsibleTypes = null)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, text, _) => popupMessages.Add((title, text, exception));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<EditOwner>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState)
+                .Add(p => p.Display, display)
+                .Add(p => p.DisplayChanged, (bool shown) => popupDisplayChanges.Add(shown))
+                .Add(p => p.Readonly, readOnly)
+                .Add(p => p.ActOwner, owner)
+                .Add(p => p.OwnerResponsibleTypes, responsibleTypes ?? kPopupResponsibleTypes)
+                .Add(p => p.Tenants, kPopupTenants)
+                .Add(p => p.OwnerLifeCycleStates, kPopupLifeCycleStates)
+                .Add(p => p.ExistingOwners, existingOwners ?? [])
+                .Add(p => p.OnSaved, () => popupSavedCount++)
+                .Add(p => p.OnCancel, () => popupCancelCount++));
+        }
+
+        private static BunitContext CreatePopupContext(EditOwnerPopupApiConn apiConn, RoutedMiddlewareHandler middleware, OwnerMappingEventMediator mediator,
+            string role, out EditOwnerTestUserConfig userConfig, bool allowManualOwnerAdmin = false)
+        {
+            BunitContext context = new();
+            // the user search and the rule and IP selectors have tests of their own
+            context.ComponentFactories.AddStub<SearchUser>();
+            context.ComponentFactories.AddStub<RuleSelector>();
+            context.ComponentFactories.AddStub<IpSelector>();
+            userConfig = new() { ModIconify = false, AllowManualOwnerAdmin = allowManualOwnerAdmin };
+            userConfig.User.Roles = [role];
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(middleware);
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(apiConn);
+            context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<IEventMediator>(mediator);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
+        }
+
+        private static RoutedMiddlewareHandler CreatePopupMiddleware(string addUserToRoleResult = "true")
+        {
+            return new RoutedMiddlewareHandler()
+                .Respond(HttpMethod.Get, "Role", HttpStatusCode.OK, kPopupRolesJson)
+                .Respond(HttpMethod.Post, "Role/User", HttpStatusCode.OK, addUserToRoleResult);
+        }
+
+        private static FwoOwner CreatePopupOwner(RecertCheckParams? recertCheckParams = null)
+        {
+            FwoOwner owner = new()
+            {
+                Id = 10,
+                Name = "App One",
+                ExtAppId = "APP-1",
+                TenantId = 3,
+                OwnerLifeCycleStateId = 1,
+                Criticality = "high",
+                RecertInterval = 90,
+                RecertActive = true,
+                ImportSource = "manual",
+                AdditionalInfo = new() { ["costCenter"] = "4711" },
+                RecertCheckParamString = System.Text.Json.JsonSerializer.Serialize(recertCheckParams
+                    ?? new RecertCheckParams { RecertCheckInterval = SchedulerInterval.Weeks, RecertCheckOffset = 2, RecertCheckWeekday = (int)DayOfWeek.Tuesday })
+            };
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeSupporting, kOpsGroupDn);
+            owner.AddOwnerResponsible(5, kDoraDn);
+            return owner;
+        }
+
+        /// <summary>
+        /// API connection answering the queries of the owner editor: one owned IP and one owned rule, the owner
+        /// writes, the role import configuration, the app label change record and the owner recertification.
+        /// </summary>
+        private sealed class EditOwnerPopupApiConn : SimulatedApiConnection
+        {
+            public string RolesWithImportJson { get; set; } = "";
+            public bool ReturnNoNewOwnerIds { get; set; }
+            public int UpdatedIdOffset { get; set; }
+            public bool FailUpdate { get; set; }
+            public bool FailChangeRecord { get; set; }
+            public List<string> Queries { get; } = [];
+
+            public int Count(string query)
+            {
+                return Queries.Count(sent => sent == query);
+            }
+
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+            {
+                Queries.Add(query);
+                object? result = query switch
+                {
+                    _ when query == OwnerQueries.getNetworkOwnerships => new List<NwObjectElement> { new("10.0.0.7", 0) { ElemId = 7, Name = "web" } },
+                    _ when query == OwnerQueries.getRuleOwnerships => Newtonsoft.Json.JsonConvert.DeserializeObject<QueryResponseType>("""[{"rule_id":5,"rule_metadata_id":12}]"""),
+                    _ when query == OwnerQueries.newOwner => new ReturnIdWrapper { ReturnIds = ReturnNoNewOwnerIds ? null : [new ReturnId { NewId = 42 }] },
+                    _ when query == OwnerQueries.updateOwner => FailUpdate
+                        ? throw new InvalidOperationException("update failed")
+                        : new ReturnId { UpdatedId = Convert.ToInt32(variables!.GetType().GetProperty("id")!.GetValue(variables)) + UpdatedIdOffset },
+                    _ when query == ConfigQueries.getConfigItemByKey => GetRolesWithImportConfig(),
+                    _ when query == ImportQueries.addImportForOwner => FailChangeRecord
+                        ? throw new InvalidOperationException("change record failed")
+                        : new InsertImportControl { Returning = [new ImportControl { ControlId = 900 }] },
+                    _ when query == RecertQueries.getOwnerRecert => new List<OwnerRecertification>(),
+                    _ when query == RecertQueries.recertifyOwner => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1234 }] },
+                    _ when query == OwnerQueries.setOwnerLastRecert => new ReturnId { UpdatedId = 10 },
+                    _ when query == OwnerQueries.deleteOwnerResponsibles
+                        || query == OwnerQueries.newOwnerResponsibles
+                        || query == OwnerQueries.newRuleOwnership
+                        || query == OwnerQueries.deleteRuleOwnership
+                        || query == OwnerQueries.newNetworkOwnership
+                        || query == OwnerQueries.deleteNetworkOwnership
+                        || query == OwnerQueries.updateChangelogOwner
+                        || query == ImportQueries.updateImportControlForRuleOwnerFull => Activator.CreateInstance<QueryResponseType>(),
+                    // the app label synchronization catches and logs this
+                    _ => throw new NotImplementedException(query)
+                };
+                return Task.FromResult((QueryResponseType)result!);
+            }
+
+            private List<ConfigItem> GetRolesWithImportConfig()
+            {
+                return RolesWithImportJson == "" ? [] : [new() { Key = "rolesWithAppDataImport", Value = RolesWithImportJson }];
+            }
         }
     }
 

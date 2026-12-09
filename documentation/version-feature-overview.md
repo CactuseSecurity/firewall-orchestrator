@@ -14,7 +14,11 @@ For a feature-centric, thematically grouped view see
 
 ---
 
-### 10.1.0 - 04.12.2026
+### 10.2.0 - Unreleased
+- The read-only AI MCP tools `list_help_pages` and `get_help_page` list online help pages and return localized help as Markdown.
+- AI chat uses the current page to understand references such as "this page" and defaults to answering in the language selected in the UI.
+
+### 10.1.0 - 08.12.2026
 - The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.
 - Administrators can configure the AI provider and enable the chat and modelling reason check for selected roles. The chat asks for approval before changing data.
 - Flow integration: the new setting **Time object bounds** lets flow time objects be defined by their end date only, for firewalls without start time support. Existing time objects with a start date stay selectable with their end date only; a start date without an end date is refused when the flow is created.

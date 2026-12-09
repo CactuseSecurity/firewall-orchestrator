@@ -44,40 +44,52 @@ updates:
     assignees:
       - SolidProgramming
 
-  # importer and scripts requirements are installed together in CI, so shared
-  # pins (graphql-core, requests, urllib3, ...) must be bumped in one PR
+  # The installer (/), importer and scripts requirements share pins (cryptography, requests, ...),
+  # and CI installs importer and scripts together, so shared pins must be bumped in one PR.
+  # group-by only merges updates across the directories of one entry, so all three live here.
   - package-ecosystem: "pip"
     directories:
+      - "/"
       - "/roles/importer/files/importer"
       - "/scripts"
     target-branch: "develop"
     schedule:
       interval: "weekly"
     groups:
-      # Pinned in both requirements files: group-by gives one PR per package that bumps both
-      # files; without it, all shared pins would land in one bundle.
-      # Keep this list, the security group below and the cooldown list in sync with the pins shared by both files.
-      importer-and-scripts-shared:
+      # Pinned in more than one requirements file: group-by gives one PR per package that bumps
+      # every file; without it, all shared pins would land in one bundle. This group has no
+      # update-types, so major bumps of shared pins (e.g. cryptography 50 -> 51) are merged too.
+      # Keep this list and the security group below in sync with the pins shared by at least two
+      # of the files; the cooldown list below names the exceptions.
+      pip-shared:
         group-by: dependency-name
         patterns:
+          - "cryptography"
           - "graphql-core"
           - "netaddr"
           - "requests"
           - "urllib3"
-      # group-by applies to version updates only; keep security updates for the same pins together too
-      importer-and-scripts-shared-security:
+      # group-by applies to version updates only; keep security updates for the same pins together too.
+      # The docs only describe cross-directory merging for group-by, so security updates may still
+      # arrive as one PR per directory.
+      pip-shared-security:
         applies-to: security-updates
         patterns:
+          - "cryptography"
           - "graphql-core"
           - "netaddr"
           - "requests"
           - "urllib3"
+      # Name kept from the importer-only entry so the open bundle PR is not recreated; it now also
+      # bundles the minor and patch updates of / and /scripts
       pip-importer-minor-and-patch:
         update-types:
           - "minor"
           - "patch"
     # The shared pins get one PR per package instead of joining the minor/patch bundle, so they
     # wait 30 days like ruff to limit CI load. Cooldown does not delay security updates.
+    # cryptography is left out on purpose: it keeps Dependabot's default cooldown, as before the
+    # installer requirements moved into this entry.
     cooldown:
       default-days: 30
       include:
@@ -95,25 +107,8 @@ updates:
       # the 3.10 line safe but also freezes the 3.11+ line until Python 3.10 support is dropped
       - dependency-name: "pre-commit"
         versions: [">=4.7"]
-    assignees:
-      - Laennart
-
-  - package-ecosystem: "pip"
-    directory: "/"
-    target-branch: "develop"
-    schedule:
-      interval: "weekly"
-    # scripts/ is covered together with the importer above
-    exclude-paths:
-      - "scripts/**"
-    ignore:
       # ansible >=13 requires Python >=3.12, unavailable on Debian 12 (see requirements.txt)
       - dependency-name: "ansible"
         versions: [">=13"]
-    groups:
-      pip-installer-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
     assignees:
       - Laennart

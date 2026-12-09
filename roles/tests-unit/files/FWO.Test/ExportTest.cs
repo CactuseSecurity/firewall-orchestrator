@@ -10,6 +10,7 @@ using FWO.Test.Mocks;
 using FWO.Ui.Pages.Reporting;
 using AngleSharp;
 using AngleSharp.Dom;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System.Reflection;
@@ -1243,11 +1244,11 @@ namespace FWO.Test
             "\"date of configuration shown\": \"2023-04-20T15:50:04Z (UTC)\",\"device filter\": \"TestMgt [Mock Device 1]\",\"other filters\": \"TestFilter\"," +
             "\"report generator\": \"Firewall Orchestrator - https://fwo.cactus.de/en\",\"data protection level\": \"For internal use only\"," +
             "\"managements\": [{\"TestMgt\": {\"gateways\": [{\"Mock Device 1\": {" +
-            "\"rules\": [{\"number\": 1,\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
+            "\"rules\": [{\"header type\": \"layer\",\"number\": \"1\",\"section header\": \"Mock Rulebase 1\"},{\"number\": 1,\"display number\": \"1.1\",\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
             "\"source\": [\"TestIp1 (1.2.3.4/32)\",\"TestIp2 (127.0.0.1/32)\"],\"destination zones\": [\"dstzn1\",\"dstzn2\",\"dstzn3\"],\"destination negated\": false," +
             "\"destination\": [\"TestIpRange (1.2.3.4-1.2.3.5)\"],\"service negated\": false," +
             "\"service\": [\"TestService1 (443/TCP)\"],\"action\": \"accept\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid1\",\"comment\": \"comment1\"}," +
-            "{\"number\": 2,\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
+            "{\"number\": 2,\"display number\": \"1.2\",\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
             "\"source\": [\"TestUser1@TestIp1 (1.2.3.4/32)\",\"TestUser1@TestIp2 (127.0.0.1/32)\"],\"destination zones\": [],\"destination negated\": true," +
             "\"destination\": [\"TestUser2@TestIpRange (1.2.3.4-1.2.3.5)\"],\"service negated\": true," +
             "\"service\": [\"TestService2 (6666-7777/UDP)\"],\"action\": \"deny\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid2:123\",\"comment\": \"comment2\"}]}}]}}]}";
@@ -1295,11 +1296,11 @@ namespace FWO.Test
             "\"device filter\": \"TestMgt [Mock Device 1]\",\"other filters\": \"TestFilter\"," +
             "\"report generator\": \"Firewall Orchestrator - https://fwo.cactus.de/en\",\"data protection level\": \"For internal use only\"," +
             "\"managements\": [{\"TestMgt\": {\"gateways\": [{\"Mock Device 1\": {" +
-            "\"rules\": [{\"number\": 1,\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
+            "\"rules\": [{\"header type\": \"layer\",\"number\": \"1\",\"section header\": \"Mock Rulebase 1\"},{\"number\": 1,\"display number\": \"1.1\",\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
             "\"source\": [\"1.2.3.4/32\",\"127.0.0.1/32\"],\"destination zones\": [\"dstzn1\",\"dstzn2\",\"dstzn3\"],\"destination negated\": false," +
             "\"destination\": [\"1.2.3.4-1.2.3.5\"],\"service negated\": false," +
             "\"service\": [\"443/TCP\"],\"action\": \"accept\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid1\",\"comment\": \"comment1\"}," +
-            "{\"number\": 2,\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
+            "{\"number\": 2,\"display number\": \"1.2\",\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
             "\"source\": [\"TestUser1@1.2.3.4/32\",\"TestUser1@127.0.0.1/32\"],\"destination zones\": []," +
             "\"destination negated\": true,\"destination\": [\"TestUser2@1.2.3.4-1.2.3.5\"],\"service negated\": true," +
             "\"service\": [\"6666-7777/UDP\"],\"action\": \"deny\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid2:123\",\"comment\": \"comment2\"}]}}]}}]}";
@@ -1806,6 +1807,44 @@ namespace FWO.Test
             List<string> referenceRow = rows.Single(row => row.Contains(expectedText));
             Assert.That(referenceRow[1], Is.EqualTo("Start B"));
             Assert.That(referenceRow, Has.Count.EqualTo(rows[0].Count));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateJson_ContainsHeaderObjectsInTreeOrder()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules);
+
+            JObject json = JObject.Parse(reportRules.ExportToJson());
+            JArray rules = (JArray)json["managements"]![0]!["Mgmt"]!["gateways"]![0]!["Device1"]!["rules"]!;
+
+            string[] described = [.. rules.Select(row => row["header type"] != null
+                ? $"{row["header type"]}|{row["number"]}|{row["section header"]}"
+                : $"rule|{row["display number"]}|{row["name"]}")];
+            string[] expected = ["layer|1|Layer A", "rule|1.1|Mock Rule 1", "section||Section S", "rule|1.2|Mock Rule 2",
+                "rule|1.2.1|Mock Rule 3", "section||Empty Section", "layer|2|Layer B", "rule|2.1|Mock Rule 4"];
+            Assert.That(described, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateJson_ManagementRulebaseView_ReferenceObject()
+        {
+            DynGraphqlQuery managementViewQuery = new("TestFilter") { ReportTimeString = "2023-04-20T17:50:04", ManagementRulebaseView = true };
+            MockReportRules reportRules = ConstructReportRules(managementViewQuery, userConfig, ReportType.ResolvedRules, ConstructRuleReportRules(true));
+            ManagementReport managementData = reportRules.ReportData.ManagementData.Single();
+            RulebaseReport rulebase = managementData.Rulebases.Single();
+            managementData.Devices =
+            [
+                CreateRuleTree(-1, "Start A", rulebase.Id, []),
+                CreateRuleTree(-2, "Start B", rulebase.Id, new Dictionary<int, int> { [rulebase.Id] = -1 })
+            ];
+            reportRules.TryBuildMockRuleTree();
+
+            JObject json = JObject.Parse(reportRules.ExportToJson());
+            JToken reference = json["managements"]![0]!["TestMgt"]!["gateways"]![1]!["Start B"]!["rules"]![0]!;
+
+            Assert.That(reference["header type"]!.Value<string>(), Is.EqualTo("rulebase reference"));
+            Assert.That(reference["section header"]!.Value<string>(), Is.EqualTo(rulebase.Name));
+            Assert.That(reference["listed in"]!.Value<string>(), Is.EqualTo("Start A"));
         }
 
         /// <summary>

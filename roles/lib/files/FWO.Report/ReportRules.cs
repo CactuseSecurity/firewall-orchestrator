@@ -677,14 +677,30 @@ namespace FWO.Report
         {
             RuleDisplayJson ruleDisplayJson = new(userConfig);
             ruleDisplayJson.SetLabelPresence(_rulesCache.Values.SelectMany(rules => rules));
-            TryBuildRuleTree();
 
             return ExportToJson(
                 hasItems: dev => dev.ContainsRules(),
-                getItems: (dev, mgmt) => _rulesCache[(dev.Id, mgmt.Id)],
-                renderItem: rule => ruleDisplayJson.DisplayRuleJsonObject(rule, ReportType),
+                getItems: (dev, mgmt) => GetExportRows(mgmt, dev).Select(row => (Management: mgmt, Device: dev, Row: row)),
+                renderItem: item => GetRowJson(ruleDisplayJson, item.Management, item.Device, item.Row),
                 itemsPropertyName: "rules"
             );
+        }
+
+        /// <summary>
+        /// Json object of one row of a rule tree: a header object for policies, layers, sections and rulebase references, else the rule.
+        /// </summary>
+        private string GetRowJson(RuleDisplayJson ruleDisplayJson, ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            if (row.IsRulebaseReference)
+            {
+                return ruleDisplayJson.DisplayTreeHeaderJsonObject("rulebase reference", "", row.Header, GetReferenceListingTreeName(managementReport, device, row));
+            }
+            if (IsHeaderRow(row))
+            {
+                string headerType = row.IsOrderedLayerHeader ? "layer" : row.IsSectionHeader ? "section" : "policy";
+                return ruleDisplayJson.DisplayTreeHeaderJsonObject(headerType, row.Data.DisplayOrderNumberString, row.Data.SectionHeader);
+            }
+            return ruleDisplayJson.DisplayRuleJsonObject(row.Data, ReportType);
         }
 
         public override string ExportToHtml()

@@ -604,32 +604,53 @@ namespace FWO.Report
                         continue;
                     }
 
-                    if (_rulesCache.TryGetValue((gateway.Id, managementReport.Id), out Rule[]? exportRules))
+                    foreach (RuleTreeItem row in GetExportRows(managementReport, gateway))
                     {
-                        foreach (Rule rule in exportRules)
+                        if (IsHeaderRow(row))
                         {
-                            report.Append(ruleDisplayCsv.OutputCsv(managementReport.Name));
-                            report.Append(ruleDisplayCsv.OutputCsv(gateway.Name));
-                            report.Append(ruleDisplayCsv.DisplayNumberCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayNameCsv(rule) + ruleDisplayCsv.DisplayRuleLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplaySourceZoneCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplaySourceCsv(rule, ReportType) + ruleDisplayCsv.DisplaySourceLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayDestinationZoneCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayDestinationCsv(rule, ReportType) + ruleDisplayCsv.DisplayDestinationLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayServicesCsv(rule, ReportType));
-                            report.Append(ruleDisplayCsv.DisplayActionCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayTrackCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayEnabledCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayUidCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayCommentCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayLastModifiedCsv(rule));
-                            report = RuleDisplayBase.RemoveLastChars(report, 1);
-                            report.AppendLine("");
+                            report.AppendLine(ruleDisplayCsv.DisplayHeaderRowCsv(managementReport.Name, gateway.Name, row.Data.DisplayOrderNumberString, row.Data.SectionHeader));
+                        }
+                        else if (row.IsRulebaseReference)
+                        {
+                            report.AppendLine(ruleDisplayCsv.DisplayHeaderRowCsv(managementReport.Name, gateway.Name, "", GetRulebaseReferenceText(managementReport, gateway, row)));
+                        }
+                        else
+                        {
+                            report.AppendLine(GetRuleCsv(ruleDisplayCsv, managementReport.Name, gateway.Name, row.Data));
                         }
                     }
                 }
             }
             return report.ToString();
+        }
+
+        private string GetRuleCsv(RuleDisplayCsv ruleDisplayCsv, string? managementName, string? gatewayName, Rule rule)
+        {
+            StringBuilder row = new();
+            row.Append(ruleDisplayCsv.OutputCsv(managementName));
+            row.Append(ruleDisplayCsv.OutputCsv(gatewayName));
+            row.Append(ruleDisplayCsv.DisplayNumberCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayNameCsv(rule) + ruleDisplayCsv.DisplayRuleLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplaySourceZoneCsv(rule));
+            row.Append(ruleDisplayCsv.DisplaySourceCsv(rule, ReportType) + ruleDisplayCsv.DisplaySourceLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayDestinationZoneCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayDestinationCsv(rule, ReportType) + ruleDisplayCsv.DisplayDestinationLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayServicesCsv(rule, ReportType));
+            row.Append(ruleDisplayCsv.DisplayActionCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayTrackCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayEnabledCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayUidCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayCommentCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayLastModifiedCsv(rule));
+            return RuleDisplayBase.RemoveLastChars(row, 1).ToString();
+        }
+
+        /// <summary>
+        /// Plain text of a reference row for csv and json: the rulebase name and the rule tree listing it completely.
+        /// </summary>
+        private string GetRulebaseReferenceText(ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            return $"{row.Header} - {userConfig.GetText("rulebase_listed_above")}: {GetReferenceListingTreeName(managementReport, device, row)}";
         }
 
         public override string ExportToJson()

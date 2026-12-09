@@ -5,7 +5,6 @@ using FWO.Encoders;
 using FWO.Report;
 using FWO.Report.Filter;
 using System.Text;
-using System.Globalization;
 using System.Text.RegularExpressions;
 using FWO.Data.Labelling;
 
@@ -77,9 +76,30 @@ namespace FWO.Ui.Display
             return RuleLabelFormatter.FormatSideLabels(labels);
         }
 
+        /// <summary>
+        /// Csv field of the hierarchical rule number as shown in the interactive report (e.g. 1.2.1).
+        /// </summary>
         public string DisplayNumberCsv(Rule rule)
         {
-            return OutputCsv(rule.OrderNumber.ToString(CultureInfo.InvariantCulture));
+            return OutputCsv(rule.DisplayOrderNumberString);
+        }
+
+        /// <summary>
+        /// Csv row of a rule tree header (policy, ordered layer, section or rulebase reference): management, device,
+        /// number and text in the rule-number and rule-name columns, all other columns empty.
+        /// </summary>
+        public string DisplayHeaderRowCsv(string? managementName, string? deviceName, string? number, string? text)
+        {
+            // columns after rule-name: source-zone, source, destination-zone, destination, service, action, track,
+            // rule-enabled, rule-uid, rule-comment, last-modified, plus the shown label columns
+            int emptyColumnCount = 11 + (ShowRuleLevelLabels ? 1 : 0) + (ShowSourceLabelField ? 1 : 0) + (ShowDestinationLabelField ? 1 : 0);
+            StringBuilder row = new();
+            row.Append(OutputCsv(managementName));
+            row.Append(OutputCsv(deviceName));
+            row.Append(OutputCsv(number));
+            row.Append(OutputCsv(text));
+            row.Append(string.Concat(Enumerable.Repeat(OutputCsv(""), emptyColumnCount)));
+            return RemoveLastChars(row, 1).ToString();
         }
 
         public string DisplayNameCsv(Rule rule)

@@ -1033,8 +1033,9 @@ namespace FWO.Test
                                        "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
                                        "# data protection level: For internal use only#" +
                                        "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
-                                       "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
+                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"Mock Rulebase 1\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"" +
+                                       "\"TestMgt\",\"Mock Device 1\",\"1.1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+                                       "\"TestMgt\",\"Mock Device 1\",\"1.2\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedCsvResult = RFC3339DateTimePattern().Replace(expectedCsvResult, UTCNOW);
@@ -1059,8 +1060,9 @@ namespace FWO.Test
             "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
             "# data protection level: For internal use only#" +
             "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-            "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
-            "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
+            "\"TestMgt\",\"Mock Device 1\",\"1\",\"Mock Rulebase 1\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"" +
+            "\"TestMgt\",\"Mock Device 1\",\"1.1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+            "\"TestMgt\",\"Mock Device 1\",\"1.2\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedCsvResult = RFC3339DateTimePattern().Replace(expectedCsvResult, UTCNOW);
@@ -1755,6 +1757,82 @@ namespace FWO.Test
 
             Assert.That(reportHtml, Does.Not.Contain("<b></b>"));
             Assert.That(reportHtml, Does.Contain("<tr><td>1</td><td class=\"bg-gray\" colspan=\"13\"><b>Mock Rulebase 1</b></td></tr>"));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_ContainsHeaderRowsInTreeOrder()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules);
+
+            List<List<string>> rows = ParseCsvRows(reportRules.ExportToCsv());
+            List<string> columnLine = rows[0];
+            List<List<string>> dataRows = rows.Skip(1).ToList();
+
+            int numberIndex = columnLine.IndexOf("rule-number");
+            int nameIndex = columnLine.IndexOf("rule-name");
+            string[] expected = ["1|Layer A", "1.1|Mock Rule 1", "|Section S", "1.2|Mock Rule 2", "1.2.1|Mock Rule 3", "|Empty Section", "2|Layer B", "2.1|Mock Rule 4"];
+            Assert.That(dataRows.Select(row => $"{row[numberIndex]}|{row[nameIndex]}"), Is.EqualTo(expected));
+            Assert.That(dataRows.Select(row => row.Count), Is.All.EqualTo(columnLine.Count));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_NeutralizesHeaderFormula()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules, managementReport => managementReport.Rulebases[1].Name = "=cmd()");
+
+            string csvExport = reportRules.ExportToCsv();
+
+            Assert.That(csvExport, Does.Contain("\"'=cmd()\""));
+            Assert.That(csvExport, Does.Not.Contain("\"=cmd()\""));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_ManagementRulebaseView_ReferenceRow()
+        {
+            DynGraphqlQuery managementViewQuery = new("TestFilter") { ReportTimeString = "2023-04-20T17:50:04", ManagementRulebaseView = true };
+            MockReportRules reportRules = ConstructReportRules(managementViewQuery, userConfig, ReportType.ResolvedRules, ConstructRuleReportRules(true));
+            ManagementReport managementData = reportRules.ReportData.ManagementData.Single();
+            RulebaseReport rulebase = managementData.Rulebases.Single();
+            managementData.Devices =
+            [
+                CreateRuleTree(-1, "Start A", rulebase.Id, []),
+                CreateRuleTree(-2, "Start B", rulebase.Id, new Dictionary<int, int> { [rulebase.Id] = -1 })
+            ];
+            reportRules.TryBuildMockRuleTree();
+
+            List<List<string>> rows = ParseCsvRows(reportRules.ExportToCsv());
+
+            string expectedText = $"{rulebase.Name} - {userConfig.GetText("rulebase_listed_above")}: Start A";
+            List<string> referenceRow = rows.Single(row => row.Contains(expectedText));
+            Assert.That(referenceRow[1], Is.EqualTo("Start B"));
+            Assert.That(referenceRow, Has.Count.EqualTo(rows[0].Count));
+        }
+
+        /// <summary>
+        /// Parses the csv lines below the "#" report header into cells (quoted cells, "" as escaped quote).
+        /// </summary>
+        private static List<List<string>> ParseCsvRows(string csv)
+        {
+            List<List<string>> rows = [];
+            foreach (string line in csv.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0 && !line.StartsWith('#')))
+            {
+                List<string> cells = [];
+                System.Text.StringBuilder cell = new();
+                bool inQuotes = false;
+                int i = 0;
+                while (i < line.Length)
+                {
+                    char c = line[i];
+                    if (inQuotes && c == '"' && i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
+                    else if (c == '"') { inQuotes = !inQuotes; }
+                    else if (c == ',' && !inQuotes) { cells.Add(cell.ToString()); cell.Clear(); }
+                    else { cell.Append(c); }
+                    i++;
+                }
+                cells.Add(cell.ToString());
+                rows.Add(cells);
+            }
+            return rows;
         }
 
         private MockReportRules ConstructStructuredReportRules(ReportType reportType, Action<ManagementReport>? adjust = null)

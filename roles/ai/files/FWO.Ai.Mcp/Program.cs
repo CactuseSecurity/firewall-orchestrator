@@ -25,8 +25,9 @@ catch (ArgumentException exception)
 // JWT auth
 builder.Services.AddFwoJwtAuthentication(ConfigFile.JwtPublicKey);
 
-// MCP services: the transport to use (http), the tools and prompts to register and the rate limits per user.
-builder.Services.AddFwoMcpServer(McpRateLimitSettings.FromConfigFile());
+// MCP services: the transport to use (http), the tools and prompts to register, the rate limits per user, and the API
+// the tools read FWO data from with the JWT of the caller.
+builder.Services.AddFwoMcpServer(McpRateLimitSettings.FromConfigFile(), McpToolSettings.FromConfigFile());
 
 WebApplication app = builder.Build();
 // no https redirection: Kestrel listens on loopback http only, behind the Apache reverse proxy that terminates TLS

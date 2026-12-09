@@ -46,11 +46,16 @@ namespace FWO.Test
         [Test]
         public void Decisions_StoreNoDueDate()
         {
+            // read all files first: Assert.Ignore of a missing file may not run inside Assert.Multiple
+            string creation = GenericTables(ReadFile(kTablesFile));
+            string upgrade = GenericTables(ReadFile(kUpgradeFile));
+            string indices = ReadFile(kIndicesFile);
+
             Assert.Multiple(() =>
             {
-                Assert.That(GenericTables(ReadFile(kTablesFile)), Does.Not.Contain("next_recert_date"));
-                Assert.That(GenericTables(ReadFile(kUpgradeFile)), Does.Not.Contain("next_recert_date"));
-                Assert.That(ReadFile(kIndicesFile), Does.Not.Contain("generic.recertification (next_recert_date)"));
+                Assert.That(creation, Does.Not.Contain("next_recert_date"));
+                Assert.That(upgrade, Does.Not.Contain("next_recert_date"));
+                Assert.That(indices, Does.Not.Contain("generic.recertification (next_recert_date)"));
             });
         }
 
@@ -58,6 +63,7 @@ namespace FWO.Test
         public void Views_AreDefinedAndInstalled()
         {
             string views = ReadFile(kViewsFile);
+            string idempotentFiles = ReadFile(kIdempotentFileList);
 
             Assert.Multiple(() =>
             {
@@ -65,7 +71,7 @@ namespace FWO.Test
                 {
                     Assert.That(views, Does.Contain($"CREATE OR REPLACE VIEW {view} AS"), view);
                 }
-                Assert.That(ReadFile(kIdempotentFileList), Does.Contain($"  - {kViewsFileName}"));
+                Assert.That(idempotentFiles, Does.Contain($"  - {kViewsFileName}"));
             });
         }
 

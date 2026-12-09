@@ -7,12 +7,31 @@
     <UserSecretsId>fddbc538-4149-428c-bcb6-90aa210e43a3</UserSecretsId>
   </PropertyGroup>
 
+  <!-- The help tools serve the online help of the UI, whose Razor pages are embedded into this server. The installer
+       copies them to the middleware host next to this project (HelpPages, see the ai role), as the UI sources are only
+       on the frontend host; in the repository they are taken from the UI sources. -->
+  <PropertyGroup>
+    <FwoHelpPagesDir Condition="'$(FwoHelpPagesDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\HelpPages\Index.cshtml')">$(MSBuildThisFileDirectory)..\HelpPages\</FwoHelpPagesDir>
+    <FwoHelpPagesDir Condition="'$(FwoHelpPagesDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\ui\files\FWO.UI\Pages\Help\</FwoHelpPagesDir>
+  </PropertyGroup>
+
   <ItemGroup>
+    <EmbeddedResource Include="$(FwoHelpPagesDir)*.cshtml" LogicalName="FWO.Ai.Mcp.HelpPages.%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="RequireFwoHelpPages" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(FwoHelpPagesDir)Index.cshtml')"
+           Text="The help pages of the UI are missing in $(FwoHelpPagesDir): copy roles/ui/files/FWO.UI/Pages/Help to ..\HelpPages next to this project, as the ai role of the installer does." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.1.0" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\lib\files\FWO.Api.Client\FWO.Api.Client.csproj" />
     <ProjectReference Include="..\..\..\lib\files\FWO.Config.File\FWO.Config.File.csproj" />
   </ItemGroup>
 

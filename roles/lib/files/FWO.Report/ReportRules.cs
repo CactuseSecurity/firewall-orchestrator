@@ -773,8 +773,12 @@ namespace FWO.Report
                 RulebaseLink? nextRbLink = device.RulebaseLinks.FirstOrDefault(_ => _.IsInitial);
                 if (nextRbLink != null)
                 {
-                    foreach (RuleTreeItem row in GetHtmlRows(managementReport, device))
+                    foreach (RuleTreeItem row in GetExportRows(managementReport, device))
                     {
+                        if (IsHeaderRow(row))
+                        {
+                            continue;
+                        }
                         if (row.IsRulebaseReference)
                         {
                             AppendRulebaseReferenceHtml(ref report, managementReport, device, row, ruleDisplayHtml.LabelColumnCount);
@@ -807,17 +811,40 @@ namespace FWO.Report
         }
 
         /// <summary>
-        /// Returns the rows of a rule tree for html: the real rules and, in management rulebases view, the references to
-        /// rulebases listed completely in another rule tree.
+        /// Returns the complete rows of a rule tree for exports in display order, like the interactive report shows them
+        /// fully expanded: policy, ordered layer and section headers, the real rules (including inline layers) and,
+        /// in management rulebases view, the references to rulebases listed completely in another rule tree.
+        /// Falls back to the real rules only if no rule tree was built, and to no rows if no rules are cached either.
         /// </summary>
-        private IEnumerable<RuleTreeItem> GetHtmlRows(ManagementReport managementReport, DeviceReport device)
+        internal IReadOnlyList<RuleTreeItem> GetExportRows(ManagementReport managementReport, DeviceReport device)
         {
-            if (Query.ManagementRulebaseView && UsedRuleTreeBuilder != null
+            if (UsedRuleTreeBuilder != null
                 && UsedRuleTreeBuilder.RuleTreeCache.TryGetValue((managementReport.Id, device.Id), out RuleTreeItem? ruleTree))
             {
-                return ruleTree.ElementsFlat.Where(row => row.IsRule || row.IsRulebaseReference);
+                return [.. ruleTree.ElementsFlat.Where(row => row.IsRule || row.IsRulebaseReference || IsHeaderRow(row))];
             }
-            return _rulesCache[(device.Id, managementReport.Id)].Select(rule => new RuleTreeItem { Data = rule, IsRule = true });
+            if (_rulesCache.TryGetValue((device.Id, managementReport.Id), out Rule[]? rules))
+            {
+                return [.. rules.Select(rule => new RuleTreeItem { Data = rule, IsRule = true })];
+            }
+            return [];
+        }
+
+        /// <summary>
+        /// Checks whether a rule tree row is a policy, ordered layer or section header.
+        /// </summary>
+        internal static bool IsHeaderRow(RuleTreeItem row)
+        {
+            return row.IsOrderedLayerHeader || row.IsSectionHeader || row.IsPolicyHeader;
+        }
+
+        /// <summary>
+        /// Returns the name of the rule tree that lists the rulebase of a reference row completely.
+        /// </summary>
+        internal static string GetReferenceListingTreeName(ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            int listingTreeId = device.ReferencedRulebaseTreeIds.GetValueOrDefault(row.ReferencedRulebaseId);
+            return managementReport.Devices.FirstOrDefault(tree => tree.Id == listingTreeId)?.Name ?? "";
         }
 
         /// <summary>
@@ -826,7 +853,7 @@ namespace FWO.Report
         private void AppendRulebaseReferenceHtml(ref StringBuilder report, ManagementReport managementReport, DeviceReport device, RuleTreeItem row, int labelColumnCount)
         {
             int listingTreeId = device.ReferencedRulebaseTreeIds.GetValueOrDefault(row.ReferencedRulebaseId);
-            string listingTreeName = managementReport.Devices.FirstOrDefault(tree => tree.Id == listingTreeId)?.Name ?? "";
+            string listingTreeName = GetReferenceListingTreeName(managementReport, device, row);
             string anchorId = DeviceReportExtensions.GetRuleTreeAnchorId(managementReport.Id, listingTreeId);
             report.AppendLine($"<tr><td colspan=\"{ColumnCount + labelColumnCount}\"><b>{HtmlOutputEncoder.EncodeText(row.Header)}</b> - {userConfig.GetText("rulebase_listed_above")}: "
                 + $"<a href=\"#{anchorId}\">{HtmlOutputEncoder.EncodeText(listingTreeName)}</a></td></tr>");

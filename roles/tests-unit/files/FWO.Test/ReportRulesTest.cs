@@ -549,6 +549,78 @@ namespace FWO.Test
             }
         }
 
+        private static readonly string[] ExpectedStructuredExportRows =
+        [
+            "layer|Layer A|1", "rule|Mock Rule 1|1.1", "section|Section S|", "rule|Mock Rule 2|1.2",
+            "rule|Mock Rule 3|1.2.1", "section|Empty Section|", "layer|Layer B|2", "rule|Mock Rule 4|2.1"
+        ];
+
+        private static MockReportRules BuildStructuredReport(DynGraphqlQuery query, SimulatedUserConfig? userConfig = null)
+        {
+            MockReportRules.RulebaseId = 0;
+            MockReportRules.RuleId = 0;
+            ManagementReport management = MockReportRules.CreateStructuredManagementReport();
+            MockReportRules reportRules = new(query, userConfig ?? new SimulatedUserConfig(), ReportType.ResolvedRules, () => [management]);
+            reportRules.TryBuildMockRuleTree();
+            return reportRules;
+        }
+
+        private static string[] DescribeExportRows(ReportRules reportRules)
+        {
+            ManagementReport management = reportRules.ReportData.ManagementData.Single();
+            return [.. reportRules.GetExportRows(management, management.Devices.Single()).Select(row =>
+                row.IsOrderedLayerHeader ? $"layer|{row.Data.SectionHeader}|{row.Data.DisplayOrderNumberString}"
+                : row.IsSectionHeader ? $"section|{row.Data.SectionHeader}|{row.Data.DisplayOrderNumberString}"
+                : $"rule|{row.Data.Name}|{row.Data.DisplayOrderNumberString}")];
+        }
+
+        [Test]
+        public void GetExportRows_ContainsHeadersInTreeOrder()
+        {
+            MockReportRules reportRules = BuildStructuredReport(new DynGraphqlQuery(""));
+
+            Assert.That(DescribeExportRows(reportRules), Is.EqualTo(ExpectedStructuredExportRows));
+        }
+
+        [Test]
+        public void GetExportRows_WithRawFilter_OmitsEmptySectionHeaders()
+        {
+            MockReportRules reportRules = BuildStructuredReport(new DynGraphqlQuery("name contains x"));
+
+            string[] rows = DescribeExportRows(reportRules);
+
+            Assert.That(rows, Does.Contain("section|Section S|"));
+            Assert.That(rows, Does.Not.Contain("section|Empty Section|"));
+        }
+
+        [Test]
+        public void GetExportRows_IgnoresCollapseState()
+        {
+            SimulatedUserConfig userConfig = new() { ReportingPersonalPreferredCollapseState = PreferredCollapseState.Collapsed };
+
+            MockReportRules reportRules = BuildStructuredReport(new DynGraphqlQuery(""), userConfig);
+
+            Assert.That(DescribeExportRows(reportRules), Is.EqualTo(ExpectedStructuredExportRows));
+        }
+
+        [Test]
+        public void GetExportRows_WithoutBuiltTree_ReturnsEmpty()
+        {
+            ManagementReport management = MockReportRules.CreateStructuredManagementReport();
+            ReportRules reportRules = new(new DynGraphqlQuery(""), new SimulatedUserConfig(), ReportType.Rules);
+            reportRules.ReportData.ManagementData = [management];
+
+            Assert.That(reportRules.GetExportRows(management, management.Devices.Single()), Is.Empty);
+        }
+
+        [Test]
+        public void TryBuildRuleTree_ElementsCountStillCountsRealRulesOnly()
+        {
+            MockReportRules reportRules = BuildStructuredReport(new DynGraphqlQuery(""));
+
+            Assert.That(reportRules.ReportData.ElementsCount, Is.EqualTo(4));
+        }
+
         [TestCase(PreferredCollapseState.Collapsed, false)]
         [TestCase(PreferredCollapseState.Expanded, true)]
         [TestCase(PreferredCollapseState.Intermediate, true)]

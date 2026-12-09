@@ -3,7 +3,7 @@
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
-- dependencies: update NuGet packages (Anthropic to 13.19.0)
+- dependencies: update NuGet packages (Anthropic to 13.19.0, PuppeteerSharp to 26.0.0)
 
 ## 10.2.0 - 09.12.2026
 

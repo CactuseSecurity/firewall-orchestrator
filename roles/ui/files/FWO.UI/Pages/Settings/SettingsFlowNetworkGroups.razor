@@ -60,14 +60,14 @@ else
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("flow_network_groups"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowNwGroups, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowNwGroups(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowNwGroups, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowNwGroups(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -78,8 +78,8 @@ else
 </div>
 
 <FlowObjectTable TItem="FlowNwGroup"
-                 FilteredItems="FilteredFlowNwGroups"
-                 FilteredCount="FilteredFlowNwGroups.Count"
+                 FilteredItems="GetFilteredFlowNwGroups()"
+                 FilteredCount="GetFilteredFlowNwGroups().Count"
                  TotalCount="flowNwGroups.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
@@ -235,7 +235,10 @@ else
     private List<FlowNwGroupDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowNwGroup> FilteredFlowNwGroups =>
+    /// <summary>
+    /// Returns the network groups matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowNwGroup> GetFilteredFlowNwGroups() =>
         string.IsNullOrWhiteSpace(groupSearchText)
             ? flowNwGroups
             : [.. flowNwGroups.Where(nwGroup => BuildFlowNwGroupSearchText(nwGroup)

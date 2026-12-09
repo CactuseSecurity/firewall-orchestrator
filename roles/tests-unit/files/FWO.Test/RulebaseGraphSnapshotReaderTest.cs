@@ -557,6 +557,6 @@ public class RulebaseGraphSnapshotReaderTest
         public override void SetBestRole(ClaimsPrincipal user, List<string> targetRoleList) { }
         public override void SwitchBack() { }
         public override void DisposeSubscriptions<T>() { }
-        protected override void Dispose(bool disposing) { }
+        protected override void DisposeResources(bool disposing) { }
     }
 }

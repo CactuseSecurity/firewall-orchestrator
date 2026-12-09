@@ -128,21 +128,35 @@
     private void Search()
     {
         results = new();
-        foreach(var entry in actDict)
+        foreach(var entry in actDict.Where(entry => IsSearchedKey(entry.Key) && MatchesSearchString(entry.Value)))
         {
-            if (!(ignoreHelpTexts && entry.Key.StartsWith("H")) && (caseSensitive ? entry.Value.Contains(searchString) : entry.Value.ToLower().Contains(searchString.ToLower())))
-            {
-                results.Add(new TextEntry(){ Key = entry.Key, Text = entry.Value, CustomText = actCustomDict.ContainsKey(entry.Key) ? actCustomDict[entry.Key] : ""});
-            }
+            results.Add(new TextEntry(){ Key = entry.Key, Text = entry.Value, CustomText = actCustomDict.ContainsKey(entry.Key) ? actCustomDict[entry.Key] : ""});
         }
-        foreach(var entry in actCustomDict)
+        // custom texts whose default text did not match; they are always searched case sensitive
+        foreach(var entry in actCustomDict.Where(entry => IsSearchedKey(entry.Key) && entry.Value.Contains(searchString)))
         {
-            if (!(ignoreHelpTexts && entry.Key.StartsWith("H")) && entry.Value.Contains(searchString) && results.FirstOrDefault(x => x.Key == entry.Key) == null)
+            if (results.FirstOrDefault(x => x.Key == entry.Key) == null)
             {
                 results.Add(new TextEntry(){ Key = entry.Key, Text = actDict.ContainsKey(entry.Key) ? actDict[entry.Key] : "", CustomText = entry.Value});
             }
         }
         displayResults = true;
+    }
+
+    /// <summary>
+    /// True if texts with this key are searched: help texts (keys starting with H) are skipped if they are to be ignored.
+    /// </summary>
+    private bool IsSearchedKey(string key)
+    {
+        return !(ignoreHelpTexts && key.StartsWith("H"));
+    }
+
+    /// <summary>
+    /// True if the text contains the search string, case sensitive or not as selected.
+    /// </summary>
+    private bool MatchesSearchString(string text)
+    {
+        return caseSensitive ? text.Contains(searchString) : text.ToLower().Contains(searchString.ToLower());
     }
 
     private async Task Save()

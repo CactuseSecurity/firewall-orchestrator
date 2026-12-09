@@ -236,155 +236,9 @@
 
             foreach(ActionItem action in Actions)
             {
-                ActionCode code = (ActionCode)Enum.Parse(typeof(ActionCode), action.ActionType ?? throw new InvalidOperationException("Missing Action Type!"));
-                if(singleAlert)
-                {
-                    actAlertId = action.AlertId;
-                    headerText = $"  {userConfig.GetText("alert")}: {action.AlertId}  {userConfig.GetText("action")}: {code.ToString()}";
-                }
-                switch(code)
-                {
-                    case ActionCode.AddManagement:
-                        Management newMgmt = JsonSerializer.Deserialize<Management>((action.JsonData
-                                                                                     ?? throw new JsonException("Missing Management Data!")).ToString()
-                                                                                    ?? throw new ArgumentException($"Could not convert Management Data to string!"))
-                                             ?? throw new JsonException($"Management Data not converted!");
-                        if(checkManagementCreateToBeDone(newMgmt))
-                        {
-                            newMgmt.ActionId = action.Number;
-                            newMgmt.Ignore = false;
-                            managementsToDisplay.Add(newMgmt);
-                        }
-                        break;
-                    case ActionCode.ReactivateManagement:
-                        Management reactMgmt = existingManagements.FirstOrDefault(x => x.Id == action.ManagementId) ?? throw new KeyNotFoundException($"Management doesn't exist anymore!");
-                        if(reactMgmt.ImportDisabled)
-                        {
-                            reactMgmt.ActionId = action.Number;
-                            reactMgmt.Ignore = false;
-                            managementsToDisplay.Add(reactMgmt);
-                        }
-                        else
-                        {
-                            // already reactivated
-                            if (showAlreadyDoneMessages)
-                            {
-                                DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E7001"), true);
-                            }
-                        }
-                        break;
-                    case ActionCode.DeleteManagement:
-                        Management? mgmtToDelete = existingManagements.FirstOrDefault(x => x.Id == action.ManagementId);
-                        if(mgmtToDelete != null)
-                        {
-                            mgmtToDelete.ActionId = action.Number;
-                            mgmtToDelete.Delete = true;
-                            mgmtToDelete.Ignore = false;
-                            if(mgmtToDelete.Devices.Count() > 0)
-                            {
-                                mgmtToDelete.AwaitDevice = true;
-                                if(action.AlertId != null)
-                                {
-                                    refAlertText = userConfig.GetText("E7003");
-                                }
-                            }
-                            managementsToDisplay.Add(mgmtToDelete);
-                        }
-                        else
-                        {
-                            // already deleted
-                            if (showAlreadyDoneMessages)
-                            {
-                                DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E7001"), true);
-                            }
-                        }
-                        break;
-                    case ActionCode.AddGatewayToNewManagement:
-                        Device newGateway = JsonSerializer.Deserialize<Device>((action.JsonData
-                                                                                ?? throw new JsonException("Missing Gateway Data!")).ToString()
-                                                                               ?? throw new ArgumentException($"Could not convert Gateway Data to string!"))
-                                            ?? throw new JsonException($"Gateway Data not converted!");
-                        newGateway.Delete = false;
-                        newGateway.Relevant = true;
-                        newGateway.ActionId = action.Number;
-                        newGateway.AwaitMgmt = true;
-                        Management? lastMgmt = managementsToDisplay.LastOrDefault();
-                        if(lastMgmt != null)
-                        {
-                            appendDevToManagement(newGateway, ref lastMgmt);
-                        }
-                        else
-                        {
-                            int mgmtId = await getResultFromAlert(action.RefAlertId);
-                            if(mgmtId != 0)
-                            {
-                                // action from referenced alert has been done 
-                                Management? exMgmt = existingManagements.FirstOrDefault(x => x.Id == mgmtId);
-                                if (exMgmt != null)
-                                {
-                                    appendDevToManagement(newGateway, ref exMgmt);
-                                    exMgmt.Ignore = true;
-                                    managementsToDisplay.Add(exMgmt);
-                                }
-                            }
-                            else
-                            {
-                                refAlertText = userConfig.GetText("E7002") + action.RefAlertId;
-                            }
-                        }
-                        break;
-                    case ActionCode.AddGatewayToExistingManagement:
-                        Device newGatewayToEx = JsonSerializer.Deserialize<Device>((action.JsonData
-                                                                                    ?? throw new JsonException("Missing Gateway Data!")).ToString()
-                                                                                   ?? throw new ArgumentException($"Could not convert Gateway Data to string!"))
-                                                ?? throw new JsonException($"Gateway Data not converted!");
-                        if (checkGatewayCreateToBeDone(newGatewayToEx))
-                        {
-                            appendToRightManagement(newGatewayToEx, action);
-                        }
-                        break;
-                    case ActionCode.ReactivateGateway:
-                        Device gatewayToReact = existingDevices.FirstOrDefault(x => x.Id == action.DeviceId) ?? throw new KeyNotFoundException($"Gateway doesn't exist anymore!");
-                        if (gatewayToReact.ImportDisabled)
-                        {
-                            appendToRightManagement(gatewayToReact, action);
-                        }
-                        else
-                        {
-                            // already reactivated
-                            if (showAlreadyDoneMessages)
-                            {
-                                DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E7001"), true);
-                            }
-                        }
-                        break;
-                    case ActionCode.DeleteGateway:
-                        Management? mgmtToCut = managementsToDisplay.FirstOrDefault(x => x.Id == action.ManagementId);
-                        if(mgmtToCut != null)
-                        {
-                            markDeviceForDelete(ref mgmtToCut, action);
-                        }
-                        else
-                        {
-                            mgmtToCut = existingManagements.FirstOrDefault(x => x.Id == action.ManagementId);
-                            if(mgmtToCut != null)
-                            {
-                                markDeviceForDelete(ref mgmtToCut, action);
-                                mgmtToCut.Ignore = true;
-                                managementsToDisplay.Add(mgmtToCut);
-                            }
-                        }
-
-                        break;
-                    case ActionCode.WaitForTempLoginFailureToPass:
-
-                        break;
-                }
+                await AnalyzeAction(action, singleAlert);
             }
-            foreach(ActionItem actToDelete in Actions.Where(x => x.Done == true))
-            {
-                Actions.Remove(actToDelete);
-            }
+            Actions.RemoveAll(x => x.Done == true);
             if(managementsToDisplay.Count == 0)
             {
                 somethingToDo = false;
@@ -507,13 +361,7 @@
             Management? exMgmt = existingManagements.FirstOrDefault(exMgmt => exMgmt.Name == discMgmt.Name && exMgmt.ConfigPath == discMgmt.ConfigPath && exMgmt.SuperManagerId == discMgmt.SuperManagerId);
             if (exMgmt != null)
             {
-                if (!exMgmt.ImportDisabled)
-                {
-                    DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E5106"), true);
-                    return;
-                }
-                await ChangeManagementState(exMgmt, false);
-                devCounter = managementsToDisplay[managementsToDisplay.FindIndex(x => x.Id == exMgmt.Id)].Devices.Count();
+                devCounter = await ConfirmExistingManagement(discMgmt, exMgmt);
             }
             else
             {
@@ -580,26 +428,55 @@
         }
     }
 
+    /// <summary>
+    /// Confirms a discovered management that already exists: a disabled one is reactivated, an active one is
+    /// already in the requested state. In both cases the action counts as executed and its gateways are kept.
+    /// </summary>
+    /// <returns>the number of gateways still to be confirmed for this management</returns>
+    private async Task<int> ConfirmExistingManagement(Management discMgmt, Management exMgmt)
+    {
+        if (exMgmt.ImportDisabled)
+        {
+            await ChangeManagementState(exMgmt, false);
+        }
+        else
+        {
+            DisplayMessageInUi(null, "AutoDiscovery", userConfig.GetText("E5106") + exMgmt.Name, false);
+        }
+        if (discMgmt.Id == exMgmt.Id)
+        {
+            return discMgmt.Devices.Length;
+        }
+        // the management of an add action was created meanwhile, so the gateways waiting for it go to the existing one
+        discMgmt.Id = exMgmt.Id;
+        return activateDeviceChanges(discMgmt);
+    }
+
+    /// <summary>
+    /// Turns the add-gateway actions that directly follow the add action of the management into actions on the now
+    /// existing management, and releases the gateways of the management for confirmation. The gateways are taken from
+    /// the given management itself: another displayed management can have the same id.
+    /// </summary>
+    /// <returns>the number of gateway actions that wait for this management</returns>
     private int activateDeviceChanges(Management discMgmt)
     {
-        bool goAhead = true;
         int devCounter = 0;
         foreach(ActionItem act in Actions.Where(x => x.Number > discMgmt.ActionId))
         {
-            if(goAhead && act.ActionType == ActionCode.AddGatewayToNewManagement.ToString())
+            if(act.ActionType != ActionCode.AddGatewayToNewManagement.ToString())
             {
-                act.ManagementId = discMgmt.Id;
-                act.ActionType = ActionCode.AddGatewayToExistingManagement.ToString();
-                foreach(Device dev in managementsToDisplay[managementsToDisplay.FindIndex(x => x.Id == act.ManagementId)].Devices)
-                {
-                    dev.AwaitMgmt = false;
-                    dev.Management.Id = discMgmt.Id;
-                }
-                devCounter++;
+                break;
             }
-            else
+            act.ManagementId = discMgmt.Id;
+            act.ActionType = ActionCode.AddGatewayToExistingManagement.ToString();
+            devCounter++;
+        }
+        if(devCounter > 0)
+        {
+            foreach(Device dev in discMgmt.Devices)
             {
-                goAhead = false;
+                dev.AwaitMgmt = false;
+                dev.Management.Id = discMgmt.Id;
             }
         }
         return devCounter;
@@ -688,8 +565,9 @@
             {
                 return;
             }
-            int index = managementsToDisplay.FindIndex(x => x.Id == discoveredDevice.Management.Id);
-            Management? mgmtToIgnore = index >= 0 ? managementsToDisplay[index] : null;
+            // the displayed management that holds the gateway: another one can have the same id
+            Management? mgmtToIgnore = managementsToDisplay.FirstOrDefault(mgmt => mgmt.Devices.Any(dev => ReferenceEquals(dev, discoveredDevice)))
+                ?? managementsToDisplay.FirstOrDefault(mgmt => mgmt.Id == discoveredDevice.Management.Id);
             if (mgmtToIgnore != null && mgmtToIgnore.Devices.FirstOrDefault(y => y.Relevant == true) == null)
             {
                 managementsToDisplay.Remove(mgmtToIgnore);
@@ -1059,37 +937,40 @@
             List<Management> managementsToDisplayCopy = new List<Management>(managementsToDisplay); // original List will be changed inbetween
             foreach(Management management in managementsToDisplayCopy)
             {
-                foreach(Device device in management.Devices)
-                {
-                    if(device.Relevant && device.Delete)
-                    {
-                        await ChangeDeviceState(device, true);
-                    }
-                }
-                if(!management.Ignore)
-                {
-                    if (management.Delete)
-                    {
-                        await ChangeManagementState(management, true);
-                    }
-                    else
-                    {
-                        await ConfirmManagement(management);
-                    }
-                }
-                foreach(Device device in management.Devices)
-                {
-                    if(device.Relevant && !device.Delete)
-                    {
-                        device.Management.Id = management.Id;
-                        await ConfirmDevice(device);
-                    }
-                }
+                await DoManagementChanges(management);
             }
         }
         catch (System.Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("do_all_changes"), "", false);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the gateways marked for deletion, then changes the management itself, then confirms its remaining gateways,
+    /// so that new gateways are added to an existing management.
+    /// </summary>
+    private async Task DoManagementChanges(Management management)
+    {
+        foreach(Device device in management.Devices.Where(device => device.Relevant && device.Delete))
+        {
+            await ChangeDeviceState(device, true);
+        }
+        if(!management.Ignore)
+        {
+            if (management.Delete)
+            {
+                await ChangeManagementState(management, true);
+            }
+            else
+            {
+                await ConfirmManagement(management);
+            }
+        }
+        foreach(Device device in management.Devices.Where(device => device.Relevant && !device.Delete))
+        {
+            device.Management.Id = management.Id;
+            await ConfirmDevice(device);
         }
     }
 }

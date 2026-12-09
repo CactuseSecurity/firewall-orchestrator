@@ -176,7 +176,7 @@ namespace FWO.Test
 
             Assert.That(props, Has.Count.EqualTo(1));
             Assert.That(props[0], Does.Contain("Rejected"));
-            Assert.That(props[0], Does.Contain("color:red"));
+            Assert.That(props[0], Does.Contain("class=\"text-danger\""));
         }
 
         [Test]
@@ -371,7 +371,7 @@ namespace FWO.Test
 
             Assert.That(props, Has.Count.EqualTo(1));
             Assert.That(props[0], Does.Contain("Interface no permission"));
-            Assert.That(props[0], Does.Contain("color:red"));
+            Assert.That(props[0], Does.Contain("class=\"text-danger\""));
         }
 
         [Test]
@@ -514,5 +514,102 @@ namespace FWO.Test
             Assert.That(result, Is.False);
         }
 
+
+        private static string? GetPropMarkup(ModellingConnection connection, Dictionary<string, string> props, string propKey, out SimulatedUserConfig userConfig)
+        {
+            ConnectionTable table = new();
+            userConfig = new SimulatedUserConfig();
+            SetPrivateMember(table, "userConfig", userConfig);
+            MethodInfo method = GetInstanceMethod("GetModellingPropMarkup", typeof(ModellingConnection), typeof(Dictionary<string, string>), typeof(string));
+            return (string?)method.Invoke(table, [connection, props, propKey]);
+        }
+
+        private static Dictionary<string, string> PropsOf(params ConState[] states)
+        {
+            return states.ToDictionary(state => state.ToString(), _ => "");
+        }
+
+        private static void AssertShows(ModellingConnection connection, Dictionary<string, string> props, ConState state, string textKey)
+        {
+            string? markup = GetPropMarkup(connection, props, state.ToString(), out SimulatedUserConfig userConfig);
+
+            Assert.That(markup, Is.Not.Null);
+            Assert.That(markup, Does.Contain($"title=\"{userConfig.PureLine(textKey)}\""));
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_InterfaceRequested_ShowsWarning()
+        {
+            AssertShows(new ModellingConnection(), PropsOf(ConState.InterfaceRequested), ConState.InterfaceRequested, "C9007");
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_InterfaceRequestedWithRejected_ShowsNothing()
+        {
+            string? markup = GetPropMarkup(new ModellingConnection(), PropsOf(ConState.InterfaceRequested, ConState.InterfaceRejected), nameof(ConState.InterfaceRequested), out _);
+
+            Assert.That(markup, Is.Null);
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_InterfaceRejected_ShowsFailure()
+        {
+            AssertShows(new ModellingConnection(), PropsOf(ConState.InterfaceRejected), ConState.InterfaceRejected, "C9011");
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_InterfaceDecommissioned_ShowsFailure()
+        {
+            AssertShows(new ModellingConnection(), PropsOf(ConState.InterfaceDecommissioned), ConState.InterfaceDecommissioned, "C9026");
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_InterfaceNoPermissionAlone_ShowsFailure()
+        {
+            AssertShows(new ModellingConnection(), PropsOf(ConState.InterfaceNoPermission), ConState.InterfaceNoPermission, "C9028");
+        }
+
+        [TestCase(ConState.InterfaceRequested)]
+        [TestCase(ConState.InterfaceRejected)]
+        [TestCase(ConState.InterfaceDecommissioned)]
+        public void GetModellingPropMarkup_InterfaceNoPermissionWithOtherInterfaceState_ShowsNothing(ConState otherState)
+        {
+            string? markup = GetPropMarkup(new ModellingConnection(), PropsOf(ConState.InterfaceNoPermission, otherState), nameof(ConState.InterfaceNoPermission), out _);
+
+            Assert.That(markup, Is.Null);
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_Requested_ShowsWarning()
+        {
+            AssertShows(new ModellingConnection(), PropsOf(ConState.Requested), ConState.Requested, "C9008");
+        }
+
+        [TestCase(ConState.EmptyAppRoles, false, "C9013")]
+        [TestCase(ConState.EmptyAppRoles, true, "C9015")]
+        [TestCase(ConState.DeletedObjects, false, "C9014")]
+        [TestCase(ConState.DeletedObjects, true, "C9016")]
+        [TestCase(ConState.EmptySvcGrps, false, "C9018")]
+        [TestCase(ConState.EmptySvcGrps, true, "C9019")]
+        public void GetModellingPropMarkup_InterfaceDependentText_UsesMatchingKey(ConState state, bool isInterface, string textKey)
+        {
+            AssertShows(new ModellingConnection { IsInterface = isInterface }, PropsOf(state), state, textKey);
+        }
+
+        [TestCase(ConState.DocumentationOnly, "C9020")]
+        [TestCase(ConState.ForeignNonProdObjects, "C9030")]
+        [TestCase(ConState.LabelsNotFittingMode, "C9035")]
+        public void GetModellingPropMarkup_WarningStates_ShowWarning(ConState state, string textKey)
+        {
+            AssertShows(new ModellingConnection(), PropsOf(state), state, textKey);
+        }
+
+        [Test]
+        public void GetModellingPropMarkup_UnknownKey_ShowsNothing()
+        {
+            string? markup = GetPropMarkup(new ModellingConnection(), new Dictionary<string, string> { ["Unknown"] = "" }, "Unknown", out _);
+
+            Assert.That(markup, Is.Null);
+        }
     }
 }

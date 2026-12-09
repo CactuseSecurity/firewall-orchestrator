@@ -46,8 +46,10 @@ internal class HarnessFwoAgentFactoryTest
     private const string kJsonContentType = "application/json";
     private const string kOllamaError = """{"error":"model 'test-model' not found"}""";
 
-    private static readonly List<string> kReporterTools = [HarnessTestSetup.kCurrentUserTool];
-    private static readonly List<string> kAdminTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kRoleRestrictedTool];
+    private static readonly List<string> kReporterTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool];
+    private static readonly List<string> kAdminTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool, HarnessTestSetup.kRoleRestrictedTool];
     private static readonly List<string> kReporterRoles = [Roles.Reporter];
     private static readonly List<string> kNoRoles = [];
 

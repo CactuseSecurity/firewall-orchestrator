@@ -98,6 +98,7 @@ namespace FWO.Test
             // single batch (one data-only rollback call); afterwards the latest config row is removed.
             RecordingRollbackApiConn apiConnection = new()
             {
+                RemainingImportIds = new Queue<long?>([99]),
                 ManagementImportIds = [99, 10]
             };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
@@ -110,6 +111,190 @@ namespace FWO.Test
                 Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
                 Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
             });
+        }
+
+        [Test]
+        public async Task IncompleteImportCanBeRolledBackFromDialog()
+        {
+            RecordingRollbackApiConn apiConnection = new() { RemainingImportIds = new Queue<long?>([88]) };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
+            List<bool> closingStates = [];
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context,
+                [new ImportControl { ControlId = 88, StartTime = DateTime.Now.AddMinutes(-3) }], closingStates);
+
+            Assert.That(dialog.FindAll("#fullRollbackConfirm"), Is.Empty);
+            dialog.Find("button.btn-danger").Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
+                Assert.That(closingStates, Is.EqualTo((List<bool>)[false]));
+            });
+        }
+
+        [Test]
+        public async Task FullRollbackRequiresConfirmationAndCanBeCancelled()
+        {
+            RecordingRollbackApiConn apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<bool> closingStates = [];
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context, null, closingStates);
+
+            Assert.That(dialog.Find("button.btn-danger").HasAttribute("disabled"), Is.True);
+            dialog.Find("#fullRollbackConfirm").Change(true);
+            Assert.That(dialog.Find("button.btn-danger").HasAttribute("disabled"), Is.False);
+            dialog.Find("button.btn-secondary").Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.GetLastImportCallCount, Is.Zero);
+                Assert.That(closingStates, Is.EqualTo((List<bool>)[false]));
+                Assert.That(dialog.FindAll(".modal-open"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ConfirmedFullRollbackRemovesLatestConfiguration()
+        {
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([88]),
+                ManagementImportIds = [88]
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<bool> closingStates = [];
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context, [], closingStates);
+
+            dialog.Find("#fullRollbackConfirm").Change(true);
+            dialog.Find("button.btn-danger").Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.GetLastImportCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+                Assert.That(closingStates, Is.EqualTo((List<bool>)[false]));
+            });
+        }
+
+        [Test]
+        public async Task UnauthorizedUserSeesDisabledRollbackAction()
+        {
+            RecordingRollbackApiConn apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true, role: Roles.Auditor);
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context,
+                [new ImportControl { ControlId = 4 }], []);
+
+            Assert.That(dialog.Find("button.btn-danger").HasAttribute("disabled"), Is.True);
+        }
+
+        [Test]
+        public async Task RollbackQueryFailuresAreReported()
+        {
+            RecordingRollbackApiConn apiConnection = new() { ThrowOnGetLastImportCall = 1 };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<Exception?> errors = [];
+            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
+
+            await InvokePrivateAsync(component, "Rollback");
+
+            Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task FailedSingleRollbackAndLatestConfigurationDeleteAreReported()
+        {
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([88]),
+                ThrowOnRollback = true,
+                ThrowOnDelete = true
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<Exception?> errors = [];
+            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
+
+            await InvokePrivateAsync(component, "Rollback");
+            await InvokePrivateAsync(component, "deleteLatestConfigOfManagement");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+                Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task FullRollbackHandlesFailureDuringImportEnumeration()
+        {
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([88]),
+                ThrowOnGetImportIds = true
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<Exception?> errors = [];
+            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            // a failed enumeration must not roll back data or remove the latest config
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
+                Assert.That(apiConnection.RollbackImportCallCount, Is.Zero);
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task RollbackWithoutImportReportsNoImportFound()
+        {
+            RecordingRollbackApiConn apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
+            List<(Exception? Error, bool IsError)> messages = [];
+            ImportRollback component = RenderRollbackComponent(context,
+                onMessage: (error, _, _, isError) => messages.Add((error, isError)));
+
+            await InvokePrivateAsync(component, "Rollback");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Error, Is.Null);
+                Assert.That(messages[0].IsError, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task InitialFullRollbackQueryFailureIsReported()
+        {
+            RecordingRollbackApiConn apiConnection = new() { ThrowOnGetLastImportCall = 1 };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<Exception?> errors = [];
+            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task PopupCloseResetsRollbackMode()
+        {
+            RecordingRollbackApiConn apiConnection = new();
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context, null, []);
+            ImportRollback rollback = dialog.FindComponent<ImportRollback>().Instance;
+
+            dialog.Find("button.popup-close").Click();
+
+            Assert.That(rollback.RollbackMode, Is.False);
         }
 
         [Test]
@@ -180,7 +365,7 @@ namespace FWO.Test
             field.SetValue(component, value);
         }
 
-        private static BunitContext CreateContext(ApiConnection apiConnection, bool fullRollbackAllowed)
+        private static BunitContext CreateContext(ApiConnection apiConnection, bool fullRollbackAllowed, string role = Roles.Admin)
         {
             SimulatedGlobalConfig globalConfig = new() { AllowFullRollback = fullRollbackAllowed };
 
@@ -188,23 +373,40 @@ namespace FWO.Test
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new RollbackAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<AuthenticationStateProvider>(new RollbackAuthStateProvider(role));
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(apiConnection);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
-            context.Services.AddSingleton<UserConfig>(UserConfig.ForTextOnly(globalConfig));
+            UserConfig userConfig = UserConfig.ForTextOnly(globalConfig);
+            userConfig.User.Roles = [role];
+            context.Services.AddSingleton<UserConfig>(userConfig);
             return context;
         }
 
-        private static ImportRollback RenderRollbackComponent(BunitContext context, int managementId = 1)
+        private static ImportRollback RenderRollbackComponent(BunitContext context, int managementId = 1,
+            Action<Exception?, string, string, bool>? onMessage = null)
         {
             IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
                 .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
-                    .Add(p => p.Value, (_, _, _, _) => { })
+                    .Add(p => p.Value, onMessage ?? ((_, _, _, _) => { }))
                     .AddChildContent<ImportRollback>(rollback => rollback
                         .Add(p => p.ManagementId, managementId))));
             return wrapper.FindComponent<ImportRollback>().Instance;
+        }
+
+        private static IRenderedComponent<CascadingAuthenticationState> RenderRollbackDialog(BunitContext context,
+            ImportControl[]? incompleteImports, List<bool> closingStates)
+        {
+            return context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(p => p.Value, (_, _, _, _) => { })
+                    .AddChildContent<ImportRollback>(rollback => rollback
+                        .Add(p => p.ManagementId, 42)
+                        .Add(p => p.LastIncompleteImport, incompleteImports)
+                        .Add(p => p.RollbackMode, true)
+                        .Add(p => p.RollbackModeChanged, EventCallback.Factory.Create<bool>(new object(), _ => { }))
+                        .Add(p => p.Closing, EventCallback.Factory.Create<bool>(new object(), closingStates.Add)))));
         }
 
         private static async Task InvokePrivateAsync(object component, string methodName, params object?[]? args)
@@ -240,6 +442,14 @@ namespace FWO.Test
             public int GetLastImportCallCount { get; private set; }
             public int RollbackImportCallCount { get; private set; }
             public int DeleteLatestConfigCallCount { get; private set; }
+            public int ThrowOnGetLastImportCall { get; init; }
+            public bool ThrowOnRollback { get; init; }
+            public bool ThrowOnDelete { get; init; }
+            public bool ThrowOnGetImportIds { get; init; }
+
+            // sequence of "latest import id" answers returned by getLastImport; a null id signals
+            // that no import exists for the management.
+            public Queue<long?> RemainingImportIds { get; init; } = new([null]);
 
             // import ids returned by getImportIdsByManagement for the full-management rollback.
             public IReadOnlyList<long> ManagementImportIds { get; init; } = [];
@@ -252,23 +462,32 @@ namespace FWO.Test
                 }
                 if (query == ImportQueries.getLastImport && typeof(QueryResponseType) == typeof(List<ImportControl>))
                 {
-                    // the full rollback only needs to see that exactly one import exists to proceed
                     GetLastImportCallCount++;
-                    return Task.FromResult((QueryResponseType)(object)new List<ImportControl> { new() { ControlId = 1 } });
+                    if (GetLastImportCallCount == ThrowOnGetLastImportCall)
+                        throw new InvalidOperationException("Import lookup failed");
+                    long? nextId = RemainingImportIds.Count > 0 ? RemainingImportIds.Dequeue() : null;
+                    List<ImportControl> result = nextId == null ? [] : [new ImportControl { ControlId = nextId.Value }];
+                    return Task.FromResult((QueryResponseType)(object)result);
                 }
                 if (query == ImportQueries.getImportIdsByManagement && typeof(QueryResponseType) == typeof(List<ImportControl>))
                 {
+                    if (ThrowOnGetImportIds)
+                        throw new InvalidOperationException("Import enumeration failed");
                     List<ImportControl> result = ManagementImportIds.Select(id => new ImportControl { ControlId = id }).ToList();
                     return Task.FromResult((QueryResponseType)(object)result);
                 }
                 if (query == ImportQueries.rollbackImport && typeof(QueryResponseType) == typeof(ReturnId))
                 {
                     RollbackImportCallCount++;
+                    if (ThrowOnRollback)
+                        throw new InvalidOperationException("Rollback failed");
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 if (query == ImportQueries.deleteLatestConfigOfManagement && typeof(QueryResponseType) == typeof(ReturnId))
                 {
                     DeleteLatestConfigCallCount++;
+                    if (ThrowOnDelete)
+                        throw new InvalidOperationException("Delete failed");
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 throw new NotImplementedException($"Unexpected query: {query}");

@@ -656,52 +656,68 @@ else
     {
         try
         {
-            if(extStateHandler!= null && intTicket.Id > 0)
+            if(extStateHandler == null || intTicket.Id <= 0)
             {
-                LastRequestDate = intTicket.CreationDate.Date.ToString("dd.MM.yyyy");
-                if(extStateHandler.IsDone(intTicket.StateId))
-                {
-                    ChangeStatus = $"{userConfig.GetText("last_successful")}: {intTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {intTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {intTicket.Requester?.Name}";
-                }
-                else
-                {
-                    string? lastResponse = await GetLastResponse(intTicket);
-                    if(extStateHandler.IsInProgress(intTicket.StateId))
-                    {
-                        if(lastResponse != null && IsTempError(lastResponse))
-                        {
-                            string errorText = userConfig.GetText("temp_error_extended") + ": " + lastResponse;
-                            ChangeStatus = $"{userConfig.GetText("temp_error")}: {errorText}";
-                        }
-                        else
-                        {
-                            ChangeStatus = userConfig.GetText("in_process");
-                        }
-                    }
-                    else
-                    {
-                        if(lastResponse != null)
-                        {
-                            string errorText = states.Name[intTicket.StateId] + ": " + lastResponse;
-                            ChangeStatus = $"{userConfig.GetText("implementation_error")}: {errorText}";
-                        }
-                        else
-                        {
-                            ChangeStatus = userConfig.GetText("implementation_error");
-                        }
-                        await InvokeAsync(StateHasChanged);
-                        if(firstErrorMessage)
-                        {
-                            firstErrorMessage = false;
-                            DisplayMessageInUi(null, userConfig.GetText("implementation_error"), userConfig.ModRolloutErrorText, true);
-                        }
-                    }
-                }
+                return;
+            }
+            LastRequestDate = intTicket.CreationDate.Date.ToString("dd.MM.yyyy");
+            if(extStateHandler.IsDone(intTicket.StateId))
+            {
+                ChangeStatus = $"{userConfig.GetText("last_successful")}: {intTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {intTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {intTicket.Requester?.Name}";
+                return;
+            }
+            string? lastResponse = await GetLastResponse(intTicket);
+            if(extStateHandler.IsInProgress(intTicket.StateId))
+            {
+                SetInProgressStatus(lastResponse);
+            }
+            else
+            {
+                await SetImplementationErrorStatus(intTicket, lastResponse);
             }
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("refresh_state"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Sets the change status of a request that is still in process: a temporary error with the last response if the
+    /// last response was one, otherwise "in process".
+    /// </summary>
+    private void SetInProgressStatus(string? lastResponse)
+    {
+        if(lastResponse != null && IsTempError(lastResponse))
+        {
+            string errorText = userConfig.GetText("temp_error_extended") + ": " + lastResponse;
+            ChangeStatus = $"{userConfig.GetText("temp_error")}: {errorText}";
+        }
+        else
+        {
+            ChangeStatus = userConfig.GetText("in_process");
+        }
+    }
+
+    /// <summary>
+    /// Shows the implementation error of the ticket, and a message box for the first error of the page.
+    /// </summary>
+    private async Task SetImplementationErrorStatus(WfTicket intTicket, string? lastResponse)
+    {
+        if(lastResponse != null)
+        {
+            string errorText = states.Name[intTicket.StateId] + ": " + lastResponse;
+            ChangeStatus = $"{userConfig.GetText("implementation_error")}: {errorText}";
+        }
+        else
+        {
+            ChangeStatus = userConfig.GetText("implementation_error");
+        }
+        await InvokeAsync(StateHasChanged);
+        if(firstErrorMessage)
+        {
+            firstErrorMessage = false;
+            DisplayMessageInUi(null, userConfig.GetText("implementation_error"), userConfig.ModRolloutErrorText, true);
         }
     }
 

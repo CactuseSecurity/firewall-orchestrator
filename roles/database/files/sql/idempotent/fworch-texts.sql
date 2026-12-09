@@ -5640,6 +5640,8 @@ INSERT INTO txt VALUES ('E7002', 'German',  'Bitte zuerst Aktion ausf&uuml;hren 
 INSERT INTO txt VALUES ('E7002', 'English', 'Please apply first action of alert ');
 INSERT INTO txt VALUES ('E7003', 'German',  'Bitte zuerst zugeh&ouml;rige Gateways l&ouml;schen');
 INSERT INTO txt VALUES ('E7003', 'English', 'Please delete related gateways first');
+INSERT INTO txt VALUES ('E7004', 'German',  'Bitte zuerst das Management dieses Gateways anlegen');
+INSERT INTO txt VALUES ('E7004', 'English', 'Please add the management of this gateway first');
 INSERT INTO txt VALUES ('E7011', 'German',  'Import l&auml;uft zu lange');
 INSERT INTO txt VALUES ('E7011', 'English', 'Import running too long');
 INSERT INTO txt VALUES ('E7012', 'German',  'Kein Import f&uuml;r aktives Management');

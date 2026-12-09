@@ -13604,15 +13604,6 @@
                   }
                 },
                 {
-                  "name": "get_rules_for_owner",
-                  "definition": {
-                    "function": {
-                      "name": "get_rules_for_owner",
-                      "schema": "public"
-                    }
-                  }
-                },
-                {
                   "name": "get_rules_for_tenant",
                   "definition": {
                     "function": {
@@ -43255,12 +43246,6 @@
                   "role": "reviewer"
                 }
               ]
-            },
-            {
-              "function": {
-                "name": "get_rules_for_owner",
-                "schema": "public"
-              }
             },
             {
               "function": {

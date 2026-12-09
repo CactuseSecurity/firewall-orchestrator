@@ -1,6 +1,7 @@
-.nav-tabs-rsb {
-    top: 0 !important;
-    background-color: #054887 !important;
+/* .nav-tabs raises the specificity above ".sticky-group .sticky-marker" (top) and .nav-tabs-dark (background) */
+.nav-tabs.nav-tabs-rsb {
+    top: 0;
+    background-color: #054887;
 }
 
 .nav-tabs-dark {
@@ -31,8 +32,9 @@
     background-color: #03335E;
 }
 
+/* :hover is more specific than .nav-link-active-rsb and .nav-link-inactive-rsb */
 .nav-link-rsb-hover:hover {
-    background-color: #054887 !important;
+    background-color: #054887;
 }
 
 .nav-tabs-body {
@@ -54,7 +56,6 @@
 }
 
 .nav-tabs-body .pt-3 {
-    padding-top: 1rem !important;
     flex: 1;
     display: flex;
     flex-direction: column;

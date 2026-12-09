@@ -1,3 +1,4 @@
-﻿.bg-success-subtle {
-    background: rgb(83, 175, 36, 0.5) !important
+﻿/* own class instead of Bootstrap's bg-success-subtle, whose utility rule is !important */
+.edit-list-item {
+    background-color: rgb(83, 175, 36, 0.5);
 }

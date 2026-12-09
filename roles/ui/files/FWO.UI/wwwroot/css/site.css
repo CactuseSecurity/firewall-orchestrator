@@ -19,7 +19,8 @@ a,
     color: #0366d6;
 }
 
-app {
+/* root element of the Blazor app in Pages/_Host.cshtml */
+.app-root {
     position: relative;
     display: flex;
     flex-direction: column;

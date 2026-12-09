@@ -70,6 +70,7 @@ namespace FWO.Test
             public int NewReqElementCallCount { get; private set; }
             public int UpdateReqElementCallCount { get; private set; }
             public int UpdateReqElementObjectTaskIdCallCount { get; private set; }
+            public object? LastUpdateReqElementObjectTaskIdVariables { get; private set; }
             public int DeleteReqElementCallCount { get; private set; }
             public int NewImplTaskCallCount { get; private set; }
             public int UpdateImplTaskCallCount { get; private set; }
@@ -304,7 +305,9 @@ namespace FWO.Test
                 if (query == RequestQueries.updateRequestElementObjectTaskId)
                 {
                     UpdateReqElementObjectTaskIdCallCount++;
-                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedReqElementId });
+                    LastUpdateReqElementObjectTaskIdVariables = variables;
+                    long updatedId = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = updatedId });
                 }
                 if (query == RequestQueries.deleteRequestElement)
                 {
@@ -631,6 +634,161 @@ namespace FWO.Test
                 Assert.That(savedAccessTask.Elements[0].ObjectTaskId, Is.Null);
                 Assert.That(savedAccessTask.Elements[1].ObjectTaskId, Is.EqualTo(210));
                 Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(1));
+            });
+        }
+
+        [TestCase(WfTaskType.group_create, ElemFieldType.source)]
+        [TestCase(WfTaskType.group_create, ElemFieldType.service)]
+        [TestCase(WfTaskType.group_modify, ElemFieldType.source)]
+        [TestCase(WfTaskType.group_modify, ElemFieldType.service)]
+        public async Task LinkTicketObjectTasks_UsesLocalEntityCorrelationForGroupMembers(
+            WfTaskType groupTaskType, ElemFieldType memberField)
+        {
+            WfDbAccessTestApiConn apiConnection = new();
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+            string field = memberField.ToString();
+            string requestAction = groupTaskType == WfTaskType.group_modify
+                ? RequestAction.addAfterCreation.ToString()
+                : RequestAction.create.ToString();
+            WfReqElement sourceExistingMember = new() { Field = field, RequestAction = requestAction };
+            WfReqElement savedExistingMember = new() { Id = 111, Field = field, RequestAction = requestAction };
+            if (memberField == ElemFieldType.service)
+            {
+                sourceExistingMember.FlowServiceObjectId = 17;
+                savedExistingMember.FlowServiceObjectId = 17;
+            }
+            else
+            {
+                sourceExistingMember.FlowNetworkObjectId = 17;
+                savedExistingMember.FlowNetworkObjectId = 17;
+            }
+            WfReqTask sourceObjectTask = new()
+            {
+                WorkflowEntityId = -8,
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString()
+            };
+            WfReqTask sourceGroupTask = new()
+            {
+                WorkflowEntityId = -9,
+                TaskNumber = 2,
+                TaskType = groupTaskType.ToString(),
+                Elements =
+                [
+                    sourceExistingMember,
+                    new WfReqElement
+                    {
+                        Field = field,
+                        RequestAction = requestAction,
+                        ObjectTaskEntityId = -8
+                    }
+                ]
+            };
+            WfReqTask savedObjectTask = new()
+            {
+                Id = 210,
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString()
+            };
+            WfReqTask savedGroupTask = new()
+            {
+                Id = 110,
+                TaskNumber = 2,
+                TaskType = groupTaskType.ToString(),
+                Elements =
+                [
+                    savedExistingMember,
+                    new WfReqElement { Id = 112, Field = field, RequestAction = requestAction }
+                ]
+            };
+
+            MethodInfo method = typeof(WfDbAccess).GetMethod("LinkTicketObjectTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await (Task)method.Invoke(dbAccess,
+                [new WfTicket { Tasks = [sourceObjectTask, sourceGroupTask] },
+                 new WfTicket { Tasks = [savedObjectTask, savedGroupTask] }])!;
+
+            object? updateVariables = apiConnection.LastUpdateReqElementObjectTaskIdVariables;
+            Assert.That(updateVariables, Is.Not.Null);
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedGroupTask.Elements[0].ObjectTaskId, Is.Null);
+                Assert.That(savedGroupTask.Elements[1].ObjectTaskId, Is.EqualTo(210));
+                Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(1));
+                Assert.That(updateVariables!.GetType().GetProperty("id")?.GetValue(updateVariables), Is.EqualTo(112L));
+                Assert.That(updateVariables.GetType().GetProperty("objectTaskId")?.GetValue(updateVariables), Is.EqualTo(210L));
+            });
+        }
+
+        [Test]
+        public async Task LinkTicketObjectTasks_DoesNotCorrelateUnknownGroupMemberEntityId()
+        {
+            WfDbAccessTestApiConn apiConnection = new();
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+            WfReqTask sourceObjectTask = new()
+            {
+                WorkflowEntityId = -8,
+                Title = "same-name",
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements =
+                [
+                    new WfReqElement
+                    {
+                        Field = ElemFieldType.source.ToString(),
+                        Name = "same-name",
+                        IpString = "192.0.2.10"
+                    }
+                ]
+            };
+            WfReqTask sourceGroupTask = new()
+            {
+                WorkflowEntityId = -9,
+                TaskNumber = 2,
+                TaskType = WfTaskType.group_create.ToString(),
+                Elements =
+                [
+                    new WfReqElement
+                    {
+                        Field = ElemFieldType.source.ToString(),
+                        Name = "same-name",
+                        IpString = "192.0.2.10",
+                        ObjectTaskEntityId = -99
+                    }
+                ]
+            };
+            WfReqTask savedObjectTask = new()
+            {
+                Id = 210,
+                Title = "same-name",
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString()
+            };
+            WfReqTask savedGroupTask = new()
+            {
+                Id = 110,
+                TaskNumber = 2,
+                TaskType = WfTaskType.group_create.ToString(),
+                Elements =
+                [
+                    new WfReqElement
+                    {
+                        Id = 112,
+                        Field = ElemFieldType.source.ToString(),
+                        Name = "same-name",
+                        IpString = "192.0.2.10"
+                    }
+                ]
+            };
+
+            MethodInfo method = typeof(WfDbAccess).GetMethod("LinkTicketObjectTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await (Task)method.Invoke(dbAccess,
+                [new WfTicket { Tasks = [sourceObjectTask, sourceGroupTask] },
+                 new WfTicket { Tasks = [savedObjectTask, savedGroupTask] }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedGroupTask.Elements.Single().ObjectTaskId, Is.Null);
+                Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(0));
             });
         }
 

@@ -158,7 +158,7 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Resolves temporary API entity references in access elements to the persisted request-task IDs.
+        /// Resolves temporary API entity references in access and group elements to the persisted request-task IDs.
         /// </summary>
         private async Task LinkTicketObjectTasks(WfTicket sourceTicket, WfTicket ticket)
         {
@@ -175,17 +175,19 @@ namespace FWO.Services.Workflow
                 }
             }
 
-            foreach (WfReqTask sourceAccessTask in sourceTicket.Tasks.Where(task =>
-                task.TaskType == WfTaskType.access.ToString()))
+            foreach (WfReqTask sourceReferenceTask in sourceTicket.Tasks.Where(task =>
+                task.TaskType == WfTaskType.access.ToString()
+                || task.TaskType == WfTaskType.group_create.ToString()
+                || task.TaskType == WfTaskType.group_modify.ToString()))
             {
-                WfReqTask? accessTask = FindTaskByTaskNumber(ticket, sourceAccessTask.TaskNumber);
-                if (accessTask == null)
+                WfReqTask? persistedReferenceTask = FindTaskByTaskNumber(ticket, sourceReferenceTask.TaskNumber);
+                if (persistedReferenceTask == null)
                 {
                     continue;
                 }
 
                 List<(WfReqElement Element, long ObjectTaskId)> links =
-                    LinkObjectReferencesForTask(sourceAccessTask, accessTask, persistedObjectTaskIds);
+                    LinkObjectReferencesForTask(sourceReferenceTask, persistedReferenceTask, persistedObjectTaskIds);
                 foreach ((WfReqElement element, long objectTaskId) in links)
                 {
                     await UpdateTicketTaskReferenceInDb(element, objectTaskId);
@@ -212,17 +214,17 @@ namespace FWO.Services.Workflow
         }
 
         private static List<(WfReqElement Element, long ObjectTaskId)> LinkObjectReferencesForTask(
-            WfReqTask sourceAccessTask, WfReqTask accessTask,
+            WfReqTask sourceReferenceTask, WfReqTask persistedReferenceTask,
             Dictionary<long, long> persistedObjectTaskIds)
         {
             List<(WfReqElement Element, long ObjectTaskId)> links = [];
-            foreach (WfReqElement sourceElement in sourceAccessTask.Elements
+            foreach (WfReqElement sourceElement in sourceReferenceTask.Elements
                 .Where(element => element.ObjectTaskEntityId is < 0))
             {
-                List<WfReqElement> sourceFieldElements = sourceAccessTask.Elements
+                List<WfReqElement> sourceFieldElements = sourceReferenceTask.Elements
                     .Where(element => element.Field == sourceElement.Field)
                     .ToList();
-                List<WfReqElement> targetFieldElements = accessTask.Elements
+                List<WfReqElement> targetFieldElements = persistedReferenceTask.Elements
                     .Where(element => element.Field == sourceElement.Field)
                     .ToList();
                 int index = sourceFieldElements.IndexOf(sourceElement);

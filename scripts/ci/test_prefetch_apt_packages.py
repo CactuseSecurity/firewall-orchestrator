@@ -245,12 +245,80 @@ def apt_get_missing(_: str) -> None:
     return None
 
 
-def fake_apt(returncode: int, stdout: str, stderr: str = "") -> object:
+def fake_apt(returncode: int, stdout: str, stderr: str = "", records: str = "") -> object:
+    """Stand in for apt-get install --print-uris and apt-cache show."""
+
     def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if command[1:3] == ["show", "--no-all-versions"]:
+            return subprocess.CompletedProcess(command, 0, records, "")
         assert command[1:4] == ["install", "--print-uris", "-qq"]
         return subprocess.CompletedProcess(command, returncode, stdout, stderr)
 
     return run
+
+
+def sdk_record(sha512: str | None = PAYLOAD_SHA512, size: int = len(PAYLOAD)) -> str:
+    """An apt-cache show stanza of the SDK as the Ubuntu index has it."""
+    strong = f"SHA512: {sha512}\n" if sha512 else ""
+    return (
+        "Package: dotnet-sdk-10.0\n"
+        "Architecture: amd64\n"
+        "Version: 10.0.115-0ubuntu1~24.04.1\n"
+        "Depends: dotnet-runtime-10.0 (= 10.0.15-0ubuntu1~24.04.1),\n"
+        " aspnetcore-runtime-10.0 (= 10.0.15-0ubuntu1~24.04.1)\n"
+        f"Filename: {POOL_PATH.replace('%7e', '~')}\n"
+        f"Size: {size}\n"
+        "MD5sum: 0123456789abcdef0123456789abcdef\n"
+        f"SHA256: {hashlib.sha256(PAYLOAD).hexdigest().upper()}\n"
+        f"{strong}"
+        "Description-md5: fedcba9876543210fedcba9876543210\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        (FILENAME, ("dotnet-sdk-10.0", "10.0.115-0ubuntu1~24.04.1", "amd64")),
+        ("libldap2-dev_2.6.10+dfsg-0ubuntu0.24.04.1_all.deb", ("libldap2-dev", "2.6.10+dfsg-0ubuntu0.24.04.1", "all")),
+        ("python3-yaml_1%3a6.0.1-2build2_amd64.deb", ("python3-yaml", "1:6.0.1-2build2", "amd64")),
+        ("not-a-package.deb", None),
+        ("a_b_c_d.deb", None),
+        ("dotnet-sdk-10.0_10.0.115_amd64.tar", None),
+    ],
+)
+def test_parse_deb_filename_reads_name_version_and_architecture(
+    filename: str, expected: tuple[str, str, str] | None
+) -> None:
+    assert prefetch.parse_deb_filename(filename) == expected
+
+
+def test_parse_package_records_keep_the_strongest_hash() -> None:
+    sha256_only = (
+        "Package: dotnet-host-10.0\nArchitecture: amd64\nVersion: 10.0.15-0ubuntu1~24.04.1\nSize: 12\n"
+        "MD5sum: 00\nSHA256: 0A\n"
+    )
+    md5_only = "Package: legacy\nArchitecture: all\nVersion: 1\nSize: 1\nMD5sum: 00\n"
+    no_size = "Package: broken\nArchitecture: all\nVersion: 1\nSHA512: 00\n"
+
+    records = prefetch.parse_package_records(f"{sdk_record()}\n{sha256_only}\n{md5_only}\n{no_size}")
+
+    assert records == {
+        ("dotnet-sdk-10.0", "10.0.115-0ubuntu1~24.04.1", "amd64"): (len(PAYLOAD), "SHA512", PAYLOAD_SHA512),
+        ("dotnet-host-10.0", "10.0.15-0ubuntu1~24.04.1", "amd64"): (12, "SHA256", "0a"),
+    }
+
+
+def test_with_strong_hashes_replaces_the_md5_of_print_uris() -> None:
+    md5 = AptDownload(ARCHIVE + POOL_PATH, FILENAME, len(PAYLOAD), "MD5Sum", "00")
+    unknown = AptDownload(ARCHIVE + "pool/x.deb", "x_1_all.deb", 1, "MD5Sum", "00")
+    resized = AptDownload(ARCHIVE + POOL_PATH, FILENAME, len(PAYLOAD) + 1, "MD5Sum", "00")
+    records = prefetch.parse_package_records(sdk_record())
+
+    assert prefetch.with_strong_hashes([md5, unknown, resized], records) == [
+        sdk_download(ARCHIVE + POOL_PATH),
+        unknown,
+        resized,
+    ]
 
 
 def test_main_prefetches_from_the_mirror_list(
@@ -260,9 +328,12 @@ def test_main_prefetches_from_the_mirror_list(
     mirror_list.write_text(f"{AZURE}\tpriority:1\n{ARCHIVE}\tpriority:2\n", encoding="utf-8")
     archives = tmp_path / "archives"
     archives.mkdir()
-    apt_output = f"'mirror+file:{mirror_list}/{POOL_PATH}' {FILENAME} {len(PAYLOAD)} SHA512:{PAYLOAD_SHA512}\n"
+    # apt-get --print-uris always names the MD5 sum, the strong hash comes from apt-cache show.
+    apt_output = (
+        f"'mirror+file:{mirror_list}/{POOL_PATH}' {FILENAME} {len(PAYLOAD)} MD5Sum:0123456789abcdef0123456789abcdef\n"
+    )
     monkeypatch.setattr(prefetch.shutil, "which", apt_get_found)
-    monkeypatch.setattr(prefetch.subprocess, "run", fake_apt(0, apt_output))
+    monkeypatch.setattr(prefetch.subprocess, "run", fake_apt(0, apt_output, records=sdk_record()))
     monkeypatch.setattr(prefetch.urllib.request, "urlopen", FakeMirrors({AZURE + POOL_PATH: PAYLOAD}))
 
     exit_code = prefetch.main(["dotnet-sdk-10.0", "--mirror-list", str(mirror_list), "--archives-dir", str(archives)])
@@ -270,6 +341,25 @@ def test_main_prefetches_from_the_mirror_list(
     assert exit_code == 0
     assert (archives / FILENAME).read_bytes() == PAYLOAD
     assert "1 of 1 files in the apt cache" in capsys.readouterr().out
+
+
+def test_main_skips_a_file_apt_cache_has_no_strong_hash_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    archives = tmp_path / "archives"
+    archives.mkdir()
+    apt_output = f"'{ARCHIVE}{POOL_PATH}' {FILENAME} {len(PAYLOAD)} MD5Sum:0123456789abcdef0123456789abcdef\n"
+    monkeypatch.setattr(prefetch.shutil, "which", apt_get_found)
+    monkeypatch.setattr(prefetch.subprocess, "run", fake_apt(0, apt_output, records=""))
+    mirrors = FakeMirrors({ARCHIVE + POOL_PATH: PAYLOAD})
+    monkeypatch.setattr(prefetch.urllib.request, "urlopen", mirrors)
+
+    assert prefetch.main(["dotnet-sdk-10.0", "--archives-dir", str(archives)]) == 0
+
+    assert mirrors.opened == []
+    output = capsys.readouterr().out
+    assert "apt names no supported hash (MD5Sum)" in output
+    assert "0 of 1 files in the apt cache" in output
 
 
 def test_main_succeeds_when_apt_cannot_resolve_the_packages(

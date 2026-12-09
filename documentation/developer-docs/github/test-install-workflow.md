@@ -332,7 +332,9 @@ mirror of its list when a download fails, never when it is slow. So each install
 cache (`/var/cache/apt/archives`), the largest first and four at a time. A mirror that delivers less
 than 2 MB/s over 10 seconds is given up for the next one of the mirror list; the last one is used at
 any rate. A file goes into the cache only once its size and hash match apt's signed package index,
-and apt checks them again before it installs it. The step log names the mirror and the rate of each
+and apt checks them again before it installs it. As `--print-uris` names only the MD5 sum, the
+SHA512 (or SHA256) of each file is read from the index with `apt-cache show --no-all-versions
+<name>=<version>`; a file without one is left to apt. The step log names the mirror and the rate of each
 file. The step never fails the job (`continue-on-error`): whatever it does not deliver, apt downloads
 itself. Where apt has no such package, e.g. on Ubuntu 22.04, which provides no .NET 10 packages, the
 step prefetches nothing and the installer takes its usual fallback.

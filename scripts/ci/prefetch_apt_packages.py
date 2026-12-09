@@ -10,7 +10,8 @@ minimum rate and tries the next one; the last one is used at whatever rate it de
 
 The installer is not involved: it still installs the packages through apt, which finds them in its
 cache and uses them only when their size and hash match its signed package indexes. This script
-places a file there only after it has checked the same size and hash itself.
+places a file there only after it has checked the same size and hash itself. ``apt-get --print-uris``
+names only the MD5 sum of a file, so its SHA512 or SHA256 is taken from ``apt-cache show``.
 
 The prefetch only saves time. Whatever it does not deliver, apt downloads as usual, so no error
 here fails the job: they are reported as warnings.
@@ -27,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -47,8 +49,17 @@ SOCKET_TIMEOUT_SECONDS = 30.0
 CHUNK_SIZE = 256 * 1024
 CACHED_FILE_MODE = 0o644
 PRINT_URIS_FIELD_COUNT = 4
-# apt prints the strongest hash its index has; the Ubuntu and Debian indexes carry SHA512 and SHA256.
+DEB_FILENAME_FIELD_COUNT = 3
+DEB_SUFFIX = ".deb"
+# The hashes a file is verified against, strongest first. apt-get --print-uris names only the MD5
+# sum, so the strong hash is read from the package index through apt-cache show.
 HASH_ALGORITHMS = {"SHA512": "sha512", "SHA256": "sha256"}
+
+PackageKey = tuple[str, str, str]
+"""Package name, version and architecture of a .deb file."""
+
+PackageRecord = tuple[int, str, str]
+"""Size, hash name and lower case hash value of a .deb file as the package index has it."""
 
 
 class Response(Protocol):
@@ -107,6 +118,52 @@ def parse_print_uris(text: str) -> list[AptDownload]:
             continue
         downloads.append(AptDownload(uri, filename, int(size), hash_name, hash_value.lower()))
     return downloads
+
+
+def parse_deb_filename(filename: str) -> PackageKey | None:
+    """Return name, version and architecture of a .deb file name as apt prints it, or None."""
+    if not filename.endswith(DEB_SUFFIX):
+        return None
+    fields = filename[: -len(DEB_SUFFIX)].split("_")
+    if len(fields) != DEB_FILENAME_FIELD_COUNT or not all(fields):
+        return None
+    name, version, architecture = fields
+    # apt writes the colon of an epoch as %3a.
+    return name, urllib.parse.unquote(version), architecture
+
+
+def parse_package_records(text: str) -> dict[PackageKey, PackageRecord]:
+    """Return the size and strongest hash of every complete stanza of ``apt-cache show`` output."""
+    records: dict[PackageKey, PackageRecord] = {}
+    for stanza in text.split("\n\n"):
+        fields: dict[str, str] = {}
+        for line in stanza.splitlines():
+            name, separator, value = line.partition(":")
+            if separator and not line[:1].isspace():
+                fields[name] = value.strip()
+        size = fields.get("Size", "")
+        key = (fields.get("Package", ""), fields.get("Version", ""), fields.get("Architecture", ""))
+        strong = next(((name, fields[name]) for name in HASH_ALGORITHMS if fields.get(name)), None)
+        if all(key) and size.isdigit() and strong is not None:
+            records[key] = (int(size), strong[0], strong[1].lower())
+    return records
+
+
+def with_strong_hashes(downloads: Sequence[AptDownload], records: dict[PackageKey, PackageRecord]) -> list[AptDownload]:
+    """
+    Return the downloads with the strong hash of their package record instead of a weaker one.
+
+    A download without a record of the same size keeps its hash, so that fetch skips it.
+    """
+    result: list[AptDownload] = []
+    for download in downloads:
+        key = parse_deb_filename(download.filename)
+        record = records.get(key) if key is not None else None
+        if download.hash_name in HASH_ALGORITHMS or record is None or record[0] != download.size:
+            result.append(download)
+            continue
+        result.append(AptDownload(download.uri, download.filename, download.size, record[1], record[2]))
+    return result
 
 
 def read_mirrors(text: str) -> list[str]:
@@ -254,6 +311,20 @@ def list_downloads(packages: Sequence[str]) -> str:
     return result.stdout
 
 
+def list_package_records(downloads: Sequence[AptDownload]) -> str:
+    """Return the ``apt-cache show`` stanzas of the downloads' package versions, or an empty string."""
+    keys = {key for download in downloads if (key := parse_deb_filename(download.filename)) is not None}
+    apt_cache = shutil.which("apt-cache")
+    if not keys or apt_cache is None:
+        return ""
+    versions = sorted(f"{name}={version}" for name, version, _ in keys)
+    # A version apt cannot find makes apt-cache fail, but it still prints the others.
+    result = subprocess.run(  # noqa: S603 - fixed program, package versions from apt-get
+        [apt_cache, "show", "--no-all-versions", *versions], check=False, capture_output=True, text=True
+    )
+    return result.stdout
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the command line parser."""
     parser = argparse.ArgumentParser(description="Download apt packages into apt's cache from a fast mirror")
@@ -270,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     """Prefetch the packages; always succeed, as apt downloads whatever is left."""
     arguments = build_parser().parse_args(argv)
     downloads = parse_print_uris(list_downloads(arguments.packages))
+    downloads = with_strong_hashes(downloads, parse_package_records(list_package_records(downloads)))
     if not downloads:
         report("Nothing to prefetch: the packages are installed or apt could not resolve them.")
         return 0

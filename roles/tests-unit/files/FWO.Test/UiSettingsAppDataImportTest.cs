@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -13,6 +14,7 @@ using FWO.Services.EventMediator.Events;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -233,6 +235,164 @@ internal sealed class UiSettingsAppDataImportTest
         });
     }
 
+    [Test]
+    public async Task AppDataImport_SaveAppliesPathsAddedAndRemovedInThePage()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+        await using BunitContext context = CreateContext(globalConfig, new AppDataImportApiConnection(), CreateMiddlewareClient(), Roles.Admin);
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context, messages);
+        page.WaitForAssertion(() => Assert.That(page.FindAll(".input-group-sm input[type='text']"), Has.Count.EqualTo(2)));
+
+        await page.InvokeAsync(() => page.FindAll(".input-group-sm input[type='text']")[0].Change("/usr/local/fworch/scripts/customizing/more_apps.py"));
+        await page.InvokeAsync(() => page.FindAll(".input-group-sm button")[0].Click());
+        await page.InvokeAsync(() => page.FindAll(".input-group-sm input[type='text']")[1].Change("/usr/local/fworch/etc/more_subnets.json"));
+        await page.InvokeAsync(() => page.FindAll(".input-group-sm button")[1].Click());
+        await page.InvokeAsync(() => FindRemovalBadge(page, "/usr/local/fworch/scripts/customizing/apps").Click());
+        await page.InvokeAsync(() => FindRemovalBadge(page, "/usr/local/fworch/etc/subnets").Click());
+        await page.InvokeAsync(() => page.Find("#importAppDataScriptArgs").Change("--changed"));
+        await page.InvokeAsync(() => page.FindAll("button.btn-primary").Single(button => button.TextContent.Trim() == userConfig.GetText("save")).Click());
+
+        SettingsAppDataImport component = page.FindComponent<SettingsAppDataImport>().Instance;
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonSerializer.Deserialize<List<string>>(globalConfig.ImportAppDataPath), Is.EqualTo(
+                new List<string> { "/usr/local/fworch/scripts/customizing/more_apps" }));
+            Assert.That(JsonSerializer.Deserialize<List<string>>(globalConfig.ImportSubnetDataPath), Is.EqualTo(
+                new List<string> { "/usr/local/fworch/etc/more_subnets" }));
+            Assert.That(globalConfig.ImportAppDataScriptArgs, Is.EqualTo("--changed"));
+            Assert.That(GetField<List<string>>(component, "PathsToAdd"), Is.Empty);
+            Assert.That(GetField<List<string>>(component, "PathsToDeleteSubnet"), Is.Empty);
+            Assert.That(messages.Select(message => (message.Message, message.IsError)), Is.EqualTo(
+                new List<(string, bool)> { (userConfig.GetText("U5301"), false) }));
+        });
+    }
+
+    [Test]
+    public async Task AppDataImport_SaveWithoutImporterChangesKeepsPaths()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+        string appDataPath = globalConfig.ImportAppDataPath;
+        string subnetDataPath = globalConfig.ImportSubnetDataPath;
+        await using BunitContext context = CreateContext(globalConfig, new AppDataImportApiConnection(), CreateMiddlewareClient(), Roles.Admin);
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context, messages);
+        page.WaitForAssertion(() => Assert.That(page.FindAll("#importAppDataScriptArgs"), Has.Count.EqualTo(1)));
+
+        await page.InvokeAsync(() => page.FindAll("button.btn-primary").Single(button => button.TextContent.Trim() == userConfig.GetText("save")).Click());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(globalConfig.ImportAppDataPath, Is.EqualTo(appDataPath));
+            Assert.That(globalConfig.ImportSubnetDataPath, Is.EqualTo(subnetDataPath));
+            Assert.That(messages.Select(message => (message.Message, message.IsError)), Is.EqualTo(
+                new List<(string, bool)> { (userConfig.GetText("U5301"), false) }));
+        });
+    }
+
+    [Test]
+    public async Task AppDataImport_ShowsLoadingAndReportsErrors_WhenConfigCannotBeRead()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+        globalConfig.Dispose();
+        await using BunitContext context = CreateContext(globalConfig, new AppDataImportApiConnection(), CreateMiddlewareClient(), Roles.Admin);
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context, messages);
+        page.WaitForAssertion(() => Assert.That(messages, Has.Count.EqualTo(1)));
+
+        await page.InvokeAsync(() => InvokeTask(page.FindComponent<SettingsAppDataImport>().Instance, "Save"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(page.FindComponents<Loading>(), Has.Count.EqualTo(1));
+            Assert.That(page.FindAll("#importAppDataScriptArgs"), Is.Empty);
+            Assert.That(messages[0].Exception, Is.TypeOf<ObjectDisposedException>());
+            Assert.That((messages[0].Title, messages[0].Message), Is.EqualTo((userConfig.GetText("read_config"), userConfig.GetText("E5301"))));
+            Assert.That(messages[1].Exception, Is.TypeOf<ArgumentException>());
+            Assert.That(messages[1].IsError, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task AppDataImport_EmptyCsvImportShowsNoDataHintUntilPopupIsClosed()
+    {
+        await using BunitContext context = CreateContext(CreateGlobalConfig(), new AppDataImportApiConnection(), CreateMiddlewareClient());
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context);
+        SettingsAppDataImport component = page.FindComponent<SettingsAppDataImport>().Instance;
+
+        await page.InvokeAsync(() => Invoke(component, "OnCSVAppServerImportEvent", new AppServerImportEventArgs(true)));
+        string hint = page.Find(".modal-body .alert-info").TextContent.Trim();
+        await page.InvokeAsync(() => page.Find(".popup-close").Click());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hint, Is.EqualTo(userConfig.GetText("E9400")));
+            Assert.That(page.FindAll(".modal-body"), Is.Empty);
+            Assert.That(GetField<bool>(component, "ShowCSVImportPopUp"), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task AppDataImport_IgnoresMissingAndSuccessfulEvents()
+    {
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        await using BunitContext context = CreateContext(CreateGlobalConfig(), new AppDataImportApiConnection(), CreateMiddlewareClient());
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context, messages);
+        SettingsAppDataImport component = page.FindComponent<SettingsAppDataImport>().Instance;
+
+        await page.InvokeAsync(() => Invoke(component, "OnFileUploadEvent", [null]));
+        await page.InvokeAsync(() => Invoke(component, "OnFileUploadEvent", new FileUploadEventArgs(true, "apps.csv", null)));
+        await page.InvokeAsync(() => Invoke(component, "OnCSVAppServerImportEvent", [null]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(messages, Is.Empty);
+            Assert.That(GetField<bool>(component, "ShowCSVImportPopUp"), Is.False);
+            Assert.That(page.FindAll(".modal-body"), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task AppDataImport_ListsTypesBySortOrderAndNameAndDisablesInactiveTypes()
+    {
+        AppDataImportApiConnection apiConnection = new()
+        {
+            Types =
+            [
+                new OwnerResponsibleType { Id = 1, Name = "Owner type", SortOrder = 1, Active = true, AllowModelling = true, AllowRecertification = true },
+                new OwnerResponsibleType { Id = 2, Name = "backup type", SortOrder = 1, Active = false, AllowModelling = true, AllowRecertification = true },
+                new OwnerResponsibleType { Id = 3, Name = "Main type", SortOrder = 0, Active = true, AllowModelling = true, AllowRecertification = true }
+            ]
+        };
+        await using BunitContext context = CreateContext(CreateGlobalConfig(), apiConnection, CreateMiddlewareClient());
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+
+        IRenderedComponent<CascadingAuthenticationState> page = RenderComponent(context);
+
+        page.WaitForAssertion(() =>
+        {
+            Assert.That(page.FindAll(".settings-check-group-title").Select(title => title.TextContent.Trim()), Is.EqualTo(new List<string>
+            {
+                "Main type",
+                $"backup type ({userConfig.GetText("inactive")})",
+                "Owner type"
+            }));
+            Assert.That(page.Find("#cbx_type_2_auditor").HasAttribute("disabled"), Is.True);
+            Assert.That(page.Find("#cbx_type_1_auditor").HasAttribute("disabled"), Is.False);
+            Assert.That(page.Find("#cbx_type_1_auditor").HasAttribute("checked"), Is.True);
+        });
+    }
+
+    private static IElement FindRemovalBadge(IRenderedComponent<CascadingAuthenticationState> page, string path)
+    {
+        return page.FindAll("li").Single(item => item.TextContent.Trim() == path).QuerySelector("span.badge")
+            ?? throw new InvalidOperationException($"no removal badge for {path}");
+    }
+
     private static SimulatedGlobalConfig CreateGlobalConfig()
     {
         return new SimulatedGlobalConfig
@@ -265,8 +425,13 @@ internal sealed class UiSettingsAppDataImportTest
     }
 
     private static BunitContext CreateContext(SimulatedGlobalConfig globalConfig,
-        AppDataImportApiConnection apiConnection, MockMiddlewareClient middlewareClient)
+        AppDataImportApiConnection apiConnection, MockMiddlewareClient middlewareClient, string? userRole = null)
     {
+        SimulatedUserConfig userConfig = new() { ModIconify = false };
+        if (userRole != null)
+        {
+            userConfig.User.Roles = [userRole];
+        }
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddAuthorizationCore();
@@ -274,7 +439,7 @@ internal sealed class UiSettingsAppDataImportTest
         context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
         context.Services.AddSingleton<ApiConnection>(apiConnection);
         context.Services.AddSingleton<GlobalConfig>(globalConfig);
-        context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+        context.Services.AddSingleton<UserConfig>(userConfig);
         context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
         context.Services.AddSingleton<FWO.Services.EventMediator.Interfaces.IEventMediator>(new RecordingEventMediator());
         context.Services.AddScoped<DomEventService>();
@@ -343,17 +508,17 @@ internal sealed class UiSettingsAppDataImportTest
     private sealed class AppDataImportApiConnection : SimulatedApiConnection
     {
         public bool ThrowOnUpsert { get; init; }
+        public List<OwnerResponsibleType> Types { get; init; } =
+        [
+            new OwnerResponsibleType { Id = 1, Name = "Owner type", Active = true, AllowModelling = true, AllowRecertification = true }
+        ];
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
             string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             if (query == OwnerQueries.getOwnerResponsibleTypes && typeof(QueryResponseType) == typeof(List<OwnerResponsibleType>))
             {
-                List<OwnerResponsibleType> types =
-                [
-                    new OwnerResponsibleType { Id = 1, Name = "Owner type", Active = true, AllowModelling = true, AllowRecertification = true }
-                ];
-                return Task.FromResult((QueryResponseType)(object)types);
+                return Task.FromResult((QueryResponseType)(object)Types.ToList());
             }
             if (query == ConfigQueries.upsertConfigItems)
             {

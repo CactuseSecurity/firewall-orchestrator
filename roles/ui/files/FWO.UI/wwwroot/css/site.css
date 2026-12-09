@@ -14,7 +14,8 @@ a,
     color: var(--bs-link-color);
 }
 
-app {
+/* root element of the Blazor app in Pages/_Host.cshtml */
+.app-root {
     position: relative;
     display: flex;
     flex-direction: column;

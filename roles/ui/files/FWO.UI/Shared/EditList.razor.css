@@ -1,3 +1,4 @@
-﻿.bg-success-subtle {
-    background: color-mix(in srgb, var(--fwo-success) 50%, transparent) !important
+﻿/* own class instead of Bootstrap's bg-success-subtle, whose utility rule is !important */
+.edit-list-item {
+    background: color-mix(in srgb, var(--fwo-success) 50%, transparent);
 }

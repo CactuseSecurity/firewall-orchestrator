@@ -108,7 +108,7 @@
                         <TimeObjectSelector FlowIntegration="FlowIntegration"
                             SelectedId="SelectedFlowTimeObjectId"
                             SelectedName="@SelectedFlowTimeObjectName"
-                            TicketTimeObjects="TicketTimeObjects"
+                            TicketTimeObjects="GetTicketTimeObjects()"
                             SelectedIdChanged="OnFlowTimeObjectIdChanged"
                             SelectedNameChanged="OnFlowTimeObjectNameChanged"
                             TimeObjectSelected="OnFlowTimeObjectSelected" />
@@ -311,7 +311,10 @@
     private string SelectedFlowTimeObjectDisplayName => SelectedFlowTimeObjectName;
     private FlowIntegrationConfig FlowIntegration => FlowIntegrationConfig.Parse(userConfig.ReqFlowIntegration);
     private bool CanEditDateOnly(string fieldKey) => EffectiveTimeObjectElement == null && CanEditField(fieldKey);
-    private IReadOnlyList<FlowTimeObject> TicketTimeObjects => [.. TimeObjectReferenceResolver.GetTicketTimeElements(WfHandler.ActTicket.Tasks)
+    /// <summary>
+    /// Returns the time objects of the ticket as selectable flow time objects.
+    /// </summary>
+    private IReadOnlyList<FlowTimeObject> GetTicketTimeObjects() => [.. TimeObjectReferenceResolver.GetTicketTimeElements(WfHandler.ActTicket.Tasks)
         .Select(element => new FlowTimeObject
         {
             Id = TimeObjectReferenceResolver.GetSelectorId(element),

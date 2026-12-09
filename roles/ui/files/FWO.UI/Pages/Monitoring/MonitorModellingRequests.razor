@@ -111,7 +111,7 @@ else
             <div class="form-group row">
                 <label class="col-sm-4 col-form-label col-form-label-sm">@userConfig.GetText("ticket_status"):</label>
                 <div class="col-sm-7">
-                    <Dropdown ElementType="int" @bind-SelectedElement="SelectedTicketStateId" ElementToString="TicketStateName" Elements="AvailableTicketStateIds">
+                    <Dropdown ElementType="int" @bind-SelectedElement="SelectedTicketStateId" ElementToString="TicketStateName" Elements="GetAvailableTicketStateIds()">
                         <ElementTemplate Context="stateId">
                             @TicketStateName(stateId)
                         </ElementTemplate>
@@ -156,7 +156,10 @@ else
     private OwnerRequestStatus ChangeStatusRow = new();
     private OwnerRequestStatus ChangeTicketStateRow = new();
     private List<string> ConfiguredImplementationStatuses = [];
-    private List<int> AvailableTicketStateIds => [.. States.Name.Keys.Order()];
+    /// <summary>
+    /// Returns the ids of all ticket states, sorted, as a new list.
+    /// </summary>
+    private List<int> GetAvailableTicketStateIds() => [.. States.Name.Keys.Order()];
     private string SelectedImplementationStatus = "";
     private int SelectedTicketStateId = 0;
     private long? DummyAppRoleId;

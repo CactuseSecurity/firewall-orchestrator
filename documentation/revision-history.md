@@ -1,6 +1,7 @@
 # Firewall Orchestrator Revision History
 
-## 10.1.1 - 08.12.2026
+## 10.2.0 - Unreleased
+
 - UI: themes with corporate design colours replace the colour scheme of the navigation bar
   - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
   - saved themes apply to all open sessions without reload; the help pages use the same theme
@@ -8,6 +9,12 @@
   - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
   - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
   - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
+- new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO
+- AI chat: every run names the page of the UI the user is on (AG-UI `forwardedProps.page`, path without query and fragment, at most 128 characters of letters, digits and `/-_.`, other values are refused). The AI harness appends a note naming it (`<ui_page>…</ui_page>`) to the new user message, which stays in the conversation, so the user can ask about "this page" and the model knows the page of every message
+- AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
+- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
+  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks

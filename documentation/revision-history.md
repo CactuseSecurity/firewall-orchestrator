@@ -1,5 +1,9 @@
 # Firewall Orchestrator Revision History
 
+## 10.1.1 - 09.12.2026
+- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
+  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
   - when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
@@ -40,8 +44,6 @@
   - the Authenticate sections are imported, as rulebases "01a Override Authenticate" and "04a Authenticate"; the names (and uids) of the other rulebases stay as they are
   - upgrade note: on the first import of each Guardicore management after the upgrade, rules whose position changes by the new order by creation time are recorded once as moved
   - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
-- CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
-  - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 
 ## 10.0.1 - 04.12.2026
 

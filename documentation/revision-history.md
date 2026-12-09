@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - Unreleased
+## 10.2.1 - Unreleased
+
+- integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+
+## 10.2.0 - 09.12.2026
 
 - new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO
 - AI chat: every run names the page of the UI the user is on (AG-UI `forwardedProps.page`, path without query and fragment, at most 128 characters of letters, digits and `/-_.`, other values are refused). The AI harness appends a note naming it (`<ui_page>…</ui_page>`) to the new user message, which stays in the conversation, so the user can ask about "this page" and the model knows the page of every message

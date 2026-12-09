@@ -1,11 +1,13 @@
 """
-Policy test that keeps the Dependabot groups for the pip pins shared by the importer and the scripts in sync.
+Policy test that keeps the Dependabot groups for the pip pins shared by the requirements files in sync.
 
-CI installs roles/importer/files/importer/requirements.txt and scripts/requirements.txt with one pip command, so a pin
-present in both files must be bumped in both at once, or pip fails with ResolutionImpossible. .github/dependabot.yml
-lists these shared pins in two groups and in the cooldown of the pip entry covering both directories. This test fails
-when a pin becomes shared without being added to the groups and the cooldown, or stops being shared but stays in the
-groups; the cooldown also holds other packages (ruff), so a pin that is no longer shared may stay there. It also fails
+The installer (requirements.txt), the importer (roles/importer/files/importer/requirements.txt) and the scripts
+(scripts/requirements.txt) pin some packages in more than one file. CI installs the importer and scripts files with one
+pip command, so a mismatched pin fails with ResolutionImpossible, and the installer pins are meant to move in step too.
+.github/dependabot.yml covers all three directories with one pip entry and lists the pins shared by at least two of the
+files in two groups and in the cooldown of that entry. This test fails when a pin becomes shared without being added to
+the groups and the cooldown, or stops being shared but stays in the groups; the cooldown also holds other packages
+(ruff), so a pin that is no longer shared may stay there, and cryptography is left out of it on purpose. It also fails
 when the shared group loses group-by: dependency-name, when either shared group applies to the wrong update type, or
 when another group of the same update type comes first and would take the shared pins.
 """
@@ -13,22 +15,34 @@ when another group of the same update type comes first and would take the shared
 from __future__ import annotations
 
 import re
+from collections import Counter
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import yaml
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 REPOSITORY_ROOT = Path(__file__).parents[2]
 DEPENDABOT_CONFIG_PATH = REPOSITORY_ROOT / ".github" / "dependabot.yml"
+ROOT_DIRECTORY = "/"
 IMPORTER_DIRECTORY = "/roles/importer/files/importer"
 SCRIPTS_DIRECTORY = "/scripts"
+SHARED_DIRECTORIES = (ROOT_DIRECTORY, IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY)
 REQUIREMENTS_FILE_NAME = "requirements.txt"
-IMPORTER_REQUIREMENTS_PATH = REPOSITORY_ROOT / IMPORTER_DIRECTORY.lstrip("/") / REQUIREMENTS_FILE_NAME
-SCRIPTS_REQUIREMENTS_PATH = REPOSITORY_ROOT / SCRIPTS_DIRECTORY.lstrip("/") / REQUIREMENTS_FILE_NAME
+REQUIREMENTS_PATHS = tuple(
+    REPOSITORY_ROOT / directory.lstrip("/") / REQUIREMENTS_FILE_NAME for directory in SHARED_DIRECTORIES
+)
+# a pin is shared, and must be grouped, when it occurs in at least this many requirements files
+SHARED_PIN_MIN_FILES = 2
 PIP_ECOSYSTEM = "pip"
-SHARED_GROUP = "importer-and-scripts-shared"
-SHARED_SECURITY_GROUP = "importer-and-scripts-shared-security"
+SHARED_GROUP = "pip-shared"
+SHARED_SECURITY_GROUP = "pip-shared-security"
+# Shared pins left out of the cooldown on purpose: cryptography keeps Dependabot's default cooldown, as it had before
+# the installer requirements joined the shared entry (see the cooldown comment in dependabot.yml).
+COOLDOWN_EXCEPTIONS = frozenset({"cryptography"})
 GROUP_BY_KEY = "group-by"
 GROUP_BY_DEPENDENCY_NAME = "dependency-name"
 APPLIES_TO_KEY = "applies-to"
@@ -60,8 +74,14 @@ def requirement_names(text: str) -> set[str]:
     return names
 
 
+def shared_pin_names(requirements: Sequence[str]) -> set[str]:
+    """Return the normalized package names pinned in at least SHARED_PIN_MIN_FILES of the requirements files."""
+    counts = Counter(name for text in requirements for name in requirement_names(text))
+    return {name for name, count in counts.items() if count >= SHARED_PIN_MIN_FILES}
+
+
 def shared_pip_entry(config: dict[str, object]) -> dict[str, object]:
-    """Return the pip entry of the Dependabot config whose directories cover the importer and the scripts."""
+    """Return the pip entry of the Dependabot config whose directories cover the root, the importer and the scripts."""
     updates = cast("list[object]", config.get("updates") or [])
     for update in updates:
         if not isinstance(update, dict):
@@ -71,10 +91,10 @@ def shared_pip_entry(config: dict[str, object]) -> dict[str, object]:
         if (
             entry.get("package-ecosystem") == PIP_ECOSYSTEM
             and isinstance(directories, list)
-            and {IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY} <= set(cast("list[object]", directories))
+            and set(SHARED_DIRECTORIES) <= set(cast("list[object]", directories))
         ):
             return entry
-    msg = f"no pip entry in dependabot.yml covers both {IMPORTER_DIRECTORY} and {SCRIPTS_DIRECTORY}"
+    msg = f"no pip entry in dependabot.yml covers all of {list(SHARED_DIRECTORIES)}"
     raise AssertionError(msg)
 
 
@@ -144,9 +164,9 @@ def cooldown_includes(entry: dict[str, object]) -> set[str]:
     return {normalize_package_name(name) for name in string_list(cast("dict[str, object]", cooldown).get("include"))}
 
 
-def shared_pin_drift(config: dict[str, object], importer_requirements: str, scripts_requirements: str) -> list[str]:
-    """Return a description of every way the Dependabot config disagrees with the pins shared by both files."""
-    shared = requirement_names(importer_requirements) & requirement_names(scripts_requirements)
+def shared_pin_drift(config: dict[str, object], requirements: Sequence[str]) -> list[str]:
+    """Return a description of every way the Dependabot config disagrees with the pins shared by the files."""
+    shared = shared_pin_names(requirements)
     entry = shared_pip_entry(config)
     problems: list[str] = []
     for group_name in (SHARED_GROUP, SHARED_SECURITY_GROUP):
@@ -155,7 +175,7 @@ def shared_pin_drift(config: dict[str, object], importer_requirements: str, scri
             problems.append(f"{group_name} lacks shared pins {missing}")
         if extra := sorted(patterns - shared):
             problems.append(f"{group_name} lists pins that are not shared {extra}")
-    if missing_cooldown := sorted(shared - cooldown_includes(entry)):
+    if missing_cooldown := sorted(shared - COOLDOWN_EXCEPTIONS - cooldown_includes(entry)):
         problems.append(f"cooldown.include lacks shared pins {missing_cooldown}")
     return problems + group_settings_drift(entry) + group_order_drift(entry)
 
@@ -166,9 +186,8 @@ def load_dependabot_config() -> dict[str, object]:
 
 
 def test_dependabot_groups_match_shared_pip_pins() -> None:
-    importer_requirements = IMPORTER_REQUIREMENTS_PATH.read_text(encoding="utf-8")
-    scripts_requirements = SCRIPTS_REQUIREMENTS_PATH.read_text(encoding="utf-8")
-    assert shared_pin_drift(load_dependabot_config(), importer_requirements, scripts_requirements) == []
+    requirements = [path.read_text(encoding="utf-8") for path in REQUIREMENTS_PATHS]
+    assert shared_pin_drift(load_dependabot_config(), requirements) == []
 
 
 def test_requirement_names_ignores_specifiers_markers_and_comments() -> None:
@@ -184,16 +203,23 @@ def test_requirement_names_ignores_specifiers_markers_and_comments() -> None:
     assert requirement_names(text) == {"pre-commit", "gitpython", "some-package-name"}
 
 
-def test_shared_pip_entry_requires_both_directories() -> None:
+def test_shared_pin_names_counts_pins_in_at_least_two_files() -> None:
+    texts = ["requests==2.0\ncryptography==1.0\n", "cryptography==1.0\nnetaddr==1.0\n", "Requests==2.0\npydantic==2\n"]
+    assert shared_pin_names(texts) == {"cryptography", "requests"}
+
+
+def test_shared_pip_entry_requires_all_three_directories() -> None:
     config: dict[str, object] = {
-        "updates": [{"package-ecosystem": PIP_ECOSYSTEM, "directories": [IMPORTER_DIRECTORY]}],
+        "updates": [{"package-ecosystem": PIP_ECOSYSTEM, "directories": [IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY]}],
     }
     with pytest.raises(AssertionError, match="no pip entry"):
         shared_pip_entry(config)
 
 
+ROOT_SAMPLE = "ansible==12.0\npsycopg2-binary==2.9\n"
 IMPORTER_SAMPLE = "requests==2.0\nurllib3==2.0\npydantic==2.0\n"
 SCRIPTS_SAMPLE = "Requests==2.0\nurllib3==2.0; python_version >= '3.11'\nGitPython==3.0\n"
+SAMPLE_REQUIREMENTS = [ROOT_SAMPLE, IMPORTER_SAMPLE, SCRIPTS_SAMPLE]
 
 
 SAMPLE_PINS = ["requests", "urllib3"]
@@ -216,7 +242,7 @@ def config_with_groups(groups: dict[str, object], cooldown: list[str]) -> dict[s
             {"package-ecosystem": "github-actions", "directory": "/"},
             {
                 "package-ecosystem": PIP_ECOSYSTEM,
-                "directories": [IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY],
+                "directories": list(SHARED_DIRECTORIES),
                 "groups": groups,
                 "cooldown": {"default-days": 30, "include": ["ruff", *cooldown]},
             },
@@ -231,14 +257,14 @@ def sample_config(shared: list[str], security: list[str], cooldown: list[str]) -
 
 def test_shared_pin_drift_accepts_matching_config() -> None:
     config = sample_config(["requests", "urllib3"], ["urllib3", "requests"], ["requests", "urllib3"])
-    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == []
+    assert shared_pin_drift(config, SAMPLE_REQUIREMENTS) == []
 
 
 def test_shared_pin_drift_requires_shared_group_before_bundle() -> None:
     groups = sample_groups(SAMPLE_PINS, SAMPLE_PINS)
     reordered = {BUNDLE_GROUP: groups[BUNDLE_GROUP], **groups}
     config = config_with_groups(reordered, SAMPLE_PINS)
-    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+    assert shared_pin_drift(config, SAMPLE_REQUIREMENTS) == [
         f"{SHARED_GROUP} must come before ['{BUNDLE_GROUP}']: Dependabot uses the first group that matches",
     ]
 
@@ -246,7 +272,7 @@ def test_shared_pin_drift_requires_shared_group_before_bundle() -> None:
 def test_shared_pin_drift_requires_security_group_before_other_security_groups() -> None:
     other_security_group = {"other-security": {"applies-to": "security-updates", "patterns": ["*"]}}
     config = config_with_groups({**other_security_group, **sample_groups(SAMPLE_PINS, SAMPLE_PINS)}, SAMPLE_PINS)
-    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+    assert shared_pin_drift(config, SAMPLE_REQUIREMENTS) == [
         f"{SHARED_SECURITY_GROUP} must come before ['other-security']: Dependabot uses the first group that matches",
     ]
 
@@ -254,7 +280,7 @@ def test_shared_pin_drift_requires_security_group_before_other_security_groups()
 def test_shared_pin_drift_requires_group_by_dependency_name() -> None:
     groups = {**sample_groups(SAMPLE_PINS, SAMPLE_PINS), SHARED_GROUP: {"patterns": SAMPLE_PINS}}
     config = config_with_groups(groups, SAMPLE_PINS)
-    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+    assert shared_pin_drift(config, SAMPLE_REQUIREMENTS) == [
         f"{SHARED_GROUP} must set group-by: dependency-name",
     ]
 
@@ -262,36 +288,32 @@ def test_shared_pin_drift_requires_group_by_dependency_name() -> None:
 def test_shared_pin_drift_requires_security_group_to_apply_to_security_updates() -> None:
     groups = {**sample_groups(SAMPLE_PINS, SAMPLE_PINS), SHARED_SECURITY_GROUP: {"patterns": SAMPLE_PINS}}
     config = config_with_groups(groups, SAMPLE_PINS)
-    assert shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE) == [
+    assert shared_pin_drift(config, SAMPLE_REQUIREMENTS) == [
         f"{SHARED_SECURITY_GROUP} must set applies-to: security-updates",
     ]
 
 
 @pytest.mark.parametrize(
-    ("config", "importer", "scripts", "expected"),
+    ("config", "requirements", "expected"),
     [
         (
             sample_config(["requests"], ["requests", "urllib3"], ["requests", "urllib3"]),
-            IMPORTER_SAMPLE,
-            SCRIPTS_SAMPLE,
+            SAMPLE_REQUIREMENTS,
             [f"{SHARED_GROUP} lacks shared pins ['urllib3']"],
         ),
         (
             sample_config(["requests", "urllib3"], ["requests"], ["requests", "urllib3"]),
-            IMPORTER_SAMPLE,
-            SCRIPTS_SAMPLE,
+            SAMPLE_REQUIREMENTS,
             [f"{SHARED_SECURITY_GROUP} lacks shared pins ['urllib3']"],
         ),
         (
             sample_config(["requests", "urllib3"], ["requests", "urllib3"], ["requests"]),
-            IMPORTER_SAMPLE,
-            SCRIPTS_SAMPLE,
+            SAMPLE_REQUIREMENTS,
             ["cooldown.include lacks shared pins ['urllib3']"],
         ),
         (
             sample_config(["requests", "urllib3"], ["requests", "urllib3"], ["requests", "urllib3"]),
-            IMPORTER_SAMPLE + "gitpython==3.0\n",
-            SCRIPTS_SAMPLE,
+            [ROOT_SAMPLE, IMPORTER_SAMPLE + "gitpython==3.0\n", SCRIPTS_SAMPLE],
             [
                 f"{SHARED_GROUP} lacks shared pins ['gitpython']",
                 f"{SHARED_SECURITY_GROUP} lacks shared pins ['gitpython']",
@@ -300,20 +322,28 @@ def test_shared_pin_drift_requires_security_group_to_apply_to_security_updates()
         ),
         (
             sample_config(["requests", "urllib3"], ["requests", "urllib3"], ["requests", "urllib3"]),
-            IMPORTER_SAMPLE,
-            "requests==2.0\n",
+            [ROOT_SAMPLE, IMPORTER_SAMPLE, "requests==2.0\n"],
             [
                 f"{SHARED_GROUP} lists pins that are not shared ['urllib3']",
                 f"{SHARED_SECURITY_GROUP} lists pins that are not shared ['urllib3']",
             ],
         ),
+        (
+            sample_config(SAMPLE_PINS, SAMPLE_PINS, SAMPLE_PINS),
+            [ROOT_SAMPLE + "pydantic==2.0\n", IMPORTER_SAMPLE, SCRIPTS_SAMPLE],
+            [
+                f"{SHARED_GROUP} lacks shared pins ['pydantic']",
+                f"{SHARED_SECURITY_GROUP} lacks shared pins ['pydantic']",
+                "cooldown.include lacks shared pins ['pydantic']",
+            ],
+        ),
     ],
-    ids=["group", "security-group", "cooldown", "new-shared-pin", "pin-no-longer-shared"],
+    ids=["group", "security-group", "cooldown", "new-shared-pin", "pin-no-longer-shared", "root-and-importer-pin"],
 )
 def test_shared_pin_drift_detects_drift(
-    config: dict[str, object], importer: str, scripts: str, expected: list[str]
+    config: dict[str, object], requirements: list[str], expected: list[str]
 ) -> None:
-    assert shared_pin_drift(config, importer, scripts) == expected
+    assert shared_pin_drift(config, requirements) == expected
 
 
 def test_shared_pin_drift_reports_missing_group() -> None:
@@ -321,10 +351,16 @@ def test_shared_pin_drift_reports_missing_group() -> None:
         "updates": [
             {
                 "package-ecosystem": PIP_ECOSYSTEM,
-                "directories": [IMPORTER_DIRECTORY, SCRIPTS_DIRECTORY],
+                "directories": list(SHARED_DIRECTORIES),
                 "groups": {SHARED_GROUP: {"patterns": ["requests", "urllib3"]}},
             },
         ],
     }
     with pytest.raises(AssertionError, match=SHARED_SECURITY_GROUP):
-        shared_pin_drift(config, IMPORTER_SAMPLE, SCRIPTS_SAMPLE)
+        shared_pin_drift(config, SAMPLE_REQUIREMENTS)
+
+
+def test_shared_pin_drift_exempts_cryptography_from_the_cooldown() -> None:
+    pins = [*SAMPLE_PINS, "cryptography"]
+    requirements = [ROOT_SAMPLE + "cryptography==50.0\n", IMPORTER_SAMPLE + "cryptography==50.0\n", SCRIPTS_SAMPLE]
+    assert shared_pin_drift(sample_config(pins, pins, SAMPLE_PINS), requirements) == []

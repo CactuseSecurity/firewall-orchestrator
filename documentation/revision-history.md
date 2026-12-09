@@ -1,5 +1,9 @@
 # Firewall Orchestrator Revision History
 
+## 10.2.1 - Unreleased
+
+- CI: the required Ubuntu 24.04 test install runs as three parallel jobs (integration tests, CA rotation, certificate reset), and each install downloads the .NET SDK packages from the first apt mirror that is fast enough (#5959), see documentation/developer-docs/github/test-install-workflow.md
+
 ## 10.2.0 - Unreleased
 
 - new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO

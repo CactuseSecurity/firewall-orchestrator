@@ -12,6 +12,12 @@ because they are what those checks exist for:
   system whose installer Python (3.10) gets ansible-core 2.18 instead of 2.19,
 - a Dependabot pip pull request runs the Python unit tests on every supported version.
 
+The Ubuntu 24.04 install, the one branch protection requires, runs as three jobs in parallel: the
+integration tests, a CA rotation and a certificate reset each start from a fresh install of their
+own. A pull request waits for the longest of them instead of all three in a row. The other systems
+run everything in one job, which saves runners after a merge, when nobody waits for them. They form
+a matrix of their own, so that the required check does not wait for them either.
+
 The rules live in side-effect free functions so that they can be unit tested. ``main`` only
 reads the event from the command line and writes the plan as step outputs.
 
@@ -26,8 +32,13 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-# Branch protection requires this check name, so the Ubuntu 24.04 job keeps it.
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+# Branch protection requires this check name. The gate job that waits for the Ubuntu 24.04 install
+# jobs reports it; the install jobs themselves are named "<this label>: <scenario>".
 REQUIRED_INSTALL_LABEL = "Test install on ubuntu-latest"
 DEFAULT_INSTALL_OS = "ubuntu-24.04"
 ANSIBLE_CORE_218_OS = "ubuntu-22.04"
@@ -38,6 +49,40 @@ INSTALL_LABELS = {
     NEWEST_INSTALL_OS: "Test install on ubuntu-26.04",
 }
 ALL_INSTALL_OS = [ANSIBLE_CORE_218_OS, DEFAULT_INSTALL_OS, NEWEST_INSTALL_OS]
+
+
+@dataclass(frozen=True)
+class InstallScenario:
+    """What an install job tests after its install; the workflow gates its steps on these flags."""
+
+    key: str
+    title: str
+    integration_tests: bool
+    ca_rotation: bool
+    certificate_reset: bool
+    # Without a rotation before it, the reset would find no retired CA name recorded, and the
+    # test of a record with several names would not run. The job adds one as a rotation would.
+    seed_retired_ca_name: bool = False
+
+
+# The flags that select the tests of an install job, each run by exactly one split scenario.
+INSTALL_TEST_FLAGS = ("integration_tests", "ca_rotation", "certificate_reset")
+FULL_SCENARIO = InstallScenario("full", "all tests", integration_tests=True, ca_rotation=True, certificate_reset=True)
+SPLIT_SCENARIOS = [
+    InstallScenario(
+        "integration", "integration tests", integration_tests=True, ca_rotation=False, certificate_reset=False
+    ),
+    InstallScenario("ca-rotation", "CA rotation", integration_tests=False, ca_rotation=True, certificate_reset=False),
+    InstallScenario(
+        "certificate-reset",
+        "certificate reset",
+        integration_tests=False,
+        ca_rotation=False,
+        certificate_reset=True,
+        seed_retired_ca_name=True,
+    ),
+]
+SPLIT_INSTALL_OS = frozenset({DEFAULT_INSTALL_OS})
 # The Python of RHEL/Rocky and Debian 12 installations, see scripts/install-ansible-from-venv.sh.
 PULL_REQUEST_PYTHON_VERSIONS = ["3.11"]
 ALL_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14"]
@@ -80,11 +125,49 @@ class Plan:
     install_os: list[str]
     python_versions: list[str]
     reasons: list[str]
+    # After a merge every install job counts; on a pull request only the required Ubuntu 24.04 ones.
+    all_required: bool = False
 
-    def install_matrix(self) -> dict[str, list[dict[str, str]]]:
-        """Return the install matrix in the form the workflow's strategy.matrix expects."""
-        entries = [{"os": os_name, "label": INSTALL_LABELS[os_name]} for os_name in self.install_os]
-        return {"include": entries}
+    def required_install_matrix(self) -> dict[str, list[dict[str, str | bool]]]:
+        """Return the matrix of the install jobs the required check waits for: the Ubuntu 24.04 ones."""
+        return matrix(
+            job for os_name in self.install_os if os_name == DEFAULT_INSTALL_OS for job in self.install_jobs(os_name)
+        )
+
+    def other_install_matrix(self) -> dict[str, list[dict[str, str | bool]]]:
+        """Return the matrix of the install jobs on the other systems, which the required check does not wait for."""
+        return matrix(
+            job for os_name in self.install_os if os_name != DEFAULT_INSTALL_OS for job in self.install_jobs(os_name)
+        )
+
+    def install_jobs(self, os_name: str) -> list[dict[str, str | bool]]:
+        """Return the install jobs of one system: the split scenarios, or one job running everything."""
+        base_label = INSTALL_LABELS[os_name]
+        required = self.all_required or os_name == DEFAULT_INSTALL_OS
+        if os_name not in SPLIT_INSTALL_OS:
+            return [install_job(os_name, base_label, FULL_SCENARIO, required)]
+        return [
+            install_job(os_name, f"{base_label}: {scenario.title}", scenario, required) for scenario in SPLIT_SCENARIOS
+        ]
+
+
+def matrix(jobs: Iterable[dict[str, str | bool]]) -> dict[str, list[dict[str, str | bool]]]:
+    """Return install jobs in the form the workflow's strategy.matrix expects."""
+    return {"include": list(jobs)}
+
+
+def install_job(os_name: str, label: str, scenario: InstallScenario, required: bool) -> dict[str, str | bool]:
+    """Return one entry of the install matrix."""
+    return {
+        "os": os_name,
+        "label": label,
+        "scenario": scenario.key,
+        "integration_tests": scenario.integration_tests,
+        "ca_rotation": scenario.ca_rotation,
+        "certificate_reset": scenario.certificate_reset,
+        "seed_retired_ca_name": scenario.seed_retired_ca_name,
+        "required": required,
+    }
 
 
 def is_merged_run(event: RunEvent) -> bool:
@@ -106,6 +189,7 @@ def select_plan(event: RunEvent) -> Plan:
             install_os=list(ALL_INSTALL_OS),
             python_versions=list(ALL_PYTHON_VERSIONS),
             reasons=["merged into develop or main, or started manually with the full plan: all checks"],
+            all_required=True,
         )
 
     install_os = [DEFAULT_INSTALL_OS]
@@ -136,8 +220,12 @@ def read_changed_files(file_path: str | None) -> list[str]:
 
 def render_outputs(plan: Plan) -> str:
     """Render the plan as GITHUB_OUTPUT lines."""
+    other_installs = plan.other_install_matrix()
     lines = [
-        f"install_matrix={json.dumps(plan.install_matrix(), separators=(',', ':'))}",
+        f"required_install_matrix={json.dumps(plan.required_install_matrix(), separators=(',', ':'))}",
+        f"other_install_matrix={json.dumps(other_installs, separators=(',', ':'))}",
+        # GitHub refuses a matrix without entries, so the workflow skips the job instead.
+        f"other_installs={'true' if other_installs['include'] else 'false'}",
         f"python_versions={json.dumps(plan.python_versions, separators=(',', ':'))}",
     ]
     return "\n".join(lines) + "\n"
@@ -145,7 +233,8 @@ def render_outputs(plan: Plan) -> str:
 
 def render_summary(plan: Plan) -> str:
     """Render the plan as a Markdown job summary."""
-    installs = ", ".join(INSTALL_LABELS[os_name] for os_name in plan.install_os)
+    entries = plan.required_install_matrix()["include"] + plan.other_install_matrix()["include"]
+    installs = ", ".join(str(entry["label"]) for entry in entries)
     lines = [
         "### Test plan",
         "",

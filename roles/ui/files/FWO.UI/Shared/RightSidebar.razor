@@ -459,24 +459,32 @@
             var mgtUpdated = managementsUpdate.ManagementData.FirstOrDefault(m => m.Id == id);
             if (mgtUpdated != null)
             {
-                if (objType == ObjCategory.all || objType == ObjCategory.nobj)
-                {
-                    mgt.Objects = mgtUpdated.Objects;
-                    mgt.ReportObjects = mgtUpdated.ReportObjects;
-                }
-                if (objType == ObjCategory.all || objType == ObjCategory.nsrv)
-                {
-                    mgt.Services = mgtUpdated.Services;
-                    mgt.ReportServices = mgtUpdated.ReportServices;
-                }
-                if (objType == ObjCategory.all || objType == ObjCategory.user)
-                {
-                    mgt.Users = mgtUpdated.Users;
-                    mgt.ReportUsers = mgtUpdated.ReportUsers;
-                }
+                TakeOverFetchedObjects(mgt, mgtUpdated, objType);
             }
             await hasChangedCallback();
         });
+    }
+
+    /// <summary>
+    /// Takes the fetched objects, services or users (or all of them) over into the displayed management.
+    /// </summary>
+    private static void TakeOverFetchedObjects(ManagementReport mgt, ManagementReport mgtUpdated, ObjCategory objType)
+    {
+        if (objType == ObjCategory.all || objType == ObjCategory.nobj)
+        {
+            mgt.Objects = mgtUpdated.Objects;
+            mgt.ReportObjects = mgtUpdated.ReportObjects;
+        }
+        if (objType == ObjCategory.all || objType == ObjCategory.nsrv)
+        {
+            mgt.Services = mgtUpdated.Services;
+            mgt.ReportServices = mgtUpdated.ReportServices;
+        }
+        if (objType == ObjCategory.all || objType == ObjCategory.user)
+        {
+            mgt.Users = mgtUpdated.Users;
+            mgt.ReportUsers = mgtUpdated.ReportUsers;
+        }
     }
 
     private async Task FetchReportTabContent(ObjCategory objType, Func<Task> hasChangedCallback, long id)

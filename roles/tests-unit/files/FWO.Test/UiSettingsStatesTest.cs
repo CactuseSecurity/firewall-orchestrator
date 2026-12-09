@@ -1101,6 +1101,87 @@ namespace FWO.Test
             });
         }
 
+        private static async Task<List<int>> RunAddActionTargetStates(WfStateAction action)
+        {
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn());
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Is.Not.Empty));
+            SetPrivateField(component.Instance, "usedStateIds", new List<int>());
+
+            GetPrivateMethod("AddActionTargetStates").Invoke(component.Instance, [action]);
+
+            return [.. GetPrivateField<List<int>>(component.Instance, "usedStateIds")];
+        }
+
+        private static WfStateAction AutoPromoteAction(string externalParams)
+        {
+            return new WfStateAction { Name = "Promote", ActionType = nameof(StateActionTypes.AutoPromote), ExternalParams = externalParams };
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AutoPromotePlainTarget_AddsTargetState()
+        {
+            List<int> used = await RunAddActionTargetStates(AutoPromoteAction("7"));
+
+            Assert.That(used, Is.EqualTo(new List<int> { 7 }));
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AutoPromoteNegativeTarget_IsIgnored()
+        {
+            List<int> used = await RunAddActionTargetStates(AutoPromoteAction("-1"));
+
+            Assert.That(used, Is.Empty);
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AutoPromoteConditional_AddsNonNegativeTargets()
+        {
+            string conditional = System.Text.Json.JsonSerializer.Serialize(new ConditionalAutoPromoteParams
+            {
+                IfCompliantState = 21,
+                IfNotCompliantState = -2,
+                ErrorState = 23
+            });
+
+            List<int> used = await RunAddActionTargetStates(AutoPromoteAction(conditional));
+
+            Assert.That(used.OrderBy(id => id), Is.EqualTo(new List<int> { 21, 23 }));
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AutoPromoteUnparsable_AddsNothing()
+        {
+            List<int> used = await RunAddActionTargetStates(AutoPromoteAction("{not json"));
+
+            Assert.That(used, Is.Empty);
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AddApproval_AddsApprovalState()
+        {
+            WfStateAction action = new()
+            {
+                Name = "Approve",
+                ActionType = nameof(StateActionTypes.AddApproval),
+                ExternalParams = System.Text.Json.JsonSerializer.Serialize(new ApprovalParams { StateId = 33, ApproverGroup = "ops" })
+            };
+
+            List<int> used = await RunAddActionTargetStates(action);
+
+            Assert.That(used, Is.EqualTo(new List<int> { 33 }));
+        }
+
+        [Test]
+        public async Task AddActionTargetStates_AddApprovalInvalidJson_AddsNothing()
+        {
+            WfStateAction action = new() { Name = "Approve", ActionType = nameof(StateActionTypes.AddApproval), ExternalParams = "{not json" };
+
+            List<int> used = await RunAddActionTargetStates(action);
+
+            Assert.That(used, Is.Empty);
+        }
+
         private static WfState StateWithProvisioningActions(int extRequestsSortOrder, int implTasksSortOrder)
         {
             return new WfState

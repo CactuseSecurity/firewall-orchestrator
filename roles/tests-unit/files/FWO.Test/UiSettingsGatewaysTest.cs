@@ -1,3 +1,5 @@
+using AngleSharp.Dom;
+using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -10,6 +12,10 @@ using FWO.Middleware.Server;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using System.IdentityModel.Tokens.Jwt;
@@ -391,6 +397,236 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task Page_EditShowsTheRulebaseFieldsOfEachDeviceType()
+        {
+            await using BunitContext context = CreatePageContext(CreatePageApiConnection(), Roles.Admin, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, []);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("tbody tr"), Has.Count.EqualTo(5));
+                Assert.That(FindGatewayRow(page, "gw-cisco").TextContent, Does.Contain("cisco-mgr").And.Contain("Cisco FTD"));
+            });
+
+            string fortiForm = await OpenEditForm(page, "gw-forti", userConfig);
+            string restForm = await OpenEditForm(page, "gw-rest", userConfig);
+            string ciscoForm = await OpenEditForm(page, "gw-cisco", userConfig);
+            string legacyForm = await OpenEditForm(page, "gw-cp", userConfig);
+            string juniperForm = await OpenEditForm(page, "gw-juniper", userConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(fortiForm, Does.Not.Contain(userConfig.GetText("local_package")).And.Not.Contain(userConfig.GetText("local_rulebase")));
+                Assert.That(restForm, Does.Contain("readonly").And.Contain("access_rules"));
+                Assert.That(restForm, Does.Not.Contain(userConfig.GetText("global_package")));
+                Assert.That(ciscoForm, Does.Contain(userConfig.GetText("local_package")).And.Contain(userConfig.GetText("global_package")));
+                Assert.That(legacyForm, Does.Contain(userConfig.GetText("local_rulebase")));
+                Assert.That(juniperForm, Does.Not.Contain(userConfig.GetText("local_package")).And.Not.Contain(userConfig.GetText("local_rulebase")));
+            });
+        }
+
+        [Test]
+        public async Task Page_AddAndClone_SaveNewGateways()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreatePageApiConnection();
+            apiConnection.NewDeviceResult = new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 9 }] };
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, messages);
+
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("add_new_gateway")).Click());
+            List<string> dropdownIds = [.. page.FindAll(".modal-body input[id^='dropdown-input-']").Select(input => input.Id!)];
+            List<string> openedMarkups = [];
+            foreach (string dropdownId in dropdownIds)
+            {
+                await page.InvokeAsync(() => page.Find($"#{dropdownId}").Focus());
+                openedMarkups.Add(page.Find(".modal-body").InnerHtml);
+            }
+            page.FindAll(".modal-body input[type='text']")[0].Change("gw-new");
+            page.FindAll(".modal-body input[type='text']")[1].Change("uid-new");
+            page.Find(".modal-body textarea").Change("new gateway");
+            page.Find("#deviceImportDisabled").Change(true);
+            page.Find("#deviceHideInUi").Change(true);
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(openedMarkups[0], Does.Contain("cisco-mgr"));
+                Assert.That(openedMarkups[1], Does.Contain("FortiManager"));
+                Assert.That(messages, Is.Empty);
+                Assert.That(page.FindAll(".modal-body"), Is.Empty);
+                Assert.That(FindGatewayRow(page, "gw-new").TextContent, Does.Contain("9"));
+                Assert.That(apiConnection.Queries.Count(query => query == AuthQueries.addDeviceToTenant), Is.EqualTo(1));
+            });
+
+            await ClickRowButton(page, "gw-cisco", userConfig.GetText("clone"));
+            page.FindAll(".modal-body input[type='text']")[0].Change("  gw-copy  ");
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Single().Message, Is.EqualTo(userConfig.GetText("U0001")));
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "gw-copy"), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Page_SaveFailures_AreReported()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreatePageApiConnection();
+            apiConnection.NewDeviceResult = new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 9 }] };
+            apiConnection.ThrowOnTenantLink = true;
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, messages);
+
+            await ClickRowButton(page, "gw-forti", userConfig.GetText("clone"));
+            page.FindAll(".modal-body input[type='text']")[0].Change("gw-forti-2");
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("save")).Click());
+            apiConnection.ThrowOnSave = true;
+            await ClickRowButton(page, "gw-forti", userConfig.GetText("edit"));
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Select(message => message.Title), Is.EqualTo(new List<string>
+                {
+                    userConfig.GetText("add_device_to_tenant0"), userConfig.GetText("save_gateway")
+                }));
+                Assert.That(messages[0].IsError, Is.False);
+                Assert.That(messages[1].Exception, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(page.FindAll(".modal-body"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Page_Delete_RemovesTheConfirmedGatewayAndReportsFailures()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreatePageApiConnection();
+            apiConnection.DeleteEchoesId = true;
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, messages);
+
+            await ClickRowButton(page, "gw-juniper", userConfig.GetText("delete"));
+            Assert.That(page.Markup, Does.Contain($"{userConfig.GetText("U5103")} gw-juniper?"));
+            await page.InvokeAsync(() => page.Find(".custom-modal-footer .btn-danger").Click());
+
+            Assert.That(page.FindAll("tbody tr").Any(row => row.TextContent.Contains("gw-juniper")), Is.False);
+
+            apiConnection.ThrowOnDelete = true;
+            await ClickRowButton(page, "gw-cp", userConfig.GetText("delete"));
+            await page.InvokeAsync(() => page.Find(".custom-modal-footer .btn-danger").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Single().Title, Is.EqualTo(userConfig.GetText("delete_gateway")));
+                Assert.That(page.FindAll("tbody tr").Count(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == "gw-cp"), Is.EqualTo(1));
+                Assert.That(page.FindComponent<InProgress>().Instance.Display, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task Page_Auditor_CanOpenButNotSaveAGateway()
+        {
+            await using BunitContext context = CreatePageContext(CreatePageApiConnection(), Roles.Auditor, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, []);
+
+            await ClickRowButton(page, "gw-forti", userConfig.GetText("edit"));
+            bool saveDisabled = FindButton(page, userConfig.GetText("save")).HasAttribute("disabled");
+            await page.InvokeAsync(() => page.Find(".popup-close").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saveDisabled, Is.True);
+                Assert.That(page.FindAll(".modal-body"), Is.Empty);
+            });
+        }
+
+        private static async Task<string> OpenEditForm(IRenderedComponent<SettingsGateways> page, string gatewayName, SimulatedUserConfig userConfig)
+        {
+            await ClickRowButton(page, gatewayName, userConfig.GetText("edit"));
+            string form = page.Find(".modal-body").InnerHtml;
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("cancel")).Click());
+            return form;
+        }
+
+        private static BunitContext CreatePageContext(RecordingGatewaysApiConnection apiConnection, string role, out SimulatedUserConfig userConfig)
+        {
+            BunitContext context = new();
+            userConfig = new() { ModIconify = false };
+            userConfig.User.DbId = 7;
+            userConfig.User.Roles = [role];
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
+        }
+
+        private static IRenderedComponent<SettingsGateways> RenderPage(BunitContext context, List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsGateways>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static IElement FindButton(IRenderedComponent<SettingsGateways> page, string text)
+        {
+            return page.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        }
+
+        private static IElement FindGatewayRow(IRenderedComponent<SettingsGateways> page, string gatewayName)
+        {
+            // the name is the third column, after the actions and the id
+            return page.FindAll("tbody tr").Single(row => row.QuerySelectorAll("td")[2].TextContent.Trim() == gatewayName);
+        }
+
+        private static async Task ClickRowButton(IRenderedComponent<SettingsGateways> page, string gatewayName, string buttonText)
+        {
+            await page.InvokeAsync(() => FindGatewayRow(page, gatewayName).QuerySelectorAll("button").Single(button => button.TextContent.Trim() == buttonText).Click());
+        }
+
+        /// <summary>
+        /// Gateways of one management per manufacturer, with a legacy Check Point type, the FortiOS REST type with its
+        /// fixed policy and a manufacturer without rulebase fields.
+        /// </summary>
+        private static RecordingGatewaysApiConnection CreatePageApiConnection()
+        {
+            DeviceType checkPointLegacy = BuildDeviceType(7, "Check Point", "R7x", "Check Point");
+            DeviceType fortiGate = BuildDeviceType(10, "FortiGate", "7", "Fortinet");
+            DeviceType ciscoFtd = BuildDeviceType(20, "Cisco FTD", "7", "Cisco");
+            DeviceType fortiRest = BuildDeviceType(25, "FortiOS REST", "7", "Fortinet");
+            DeviceType juniper = BuildDeviceType(30, "SRX", "21", "Juniper");
+            List<Management> managements =
+            [
+                BuildManagement(1, "fortinet-mgr", 12, "Fortinet"),
+                BuildManagement(2, "cisco-mgr", 20, "Cisco"),
+                BuildManagement(3, "cp-mgr", 7, "Check Point"),
+                BuildManagement(4, "juniper-mgr", 30, "Juniper")
+            ];
+            return new RecordingGatewaysApiConnection
+            {
+                Devices =
+                [
+                    new Device { Id = 1, Name = "gw-forti", Uid = "gw-forti", DeviceType = fortiGate, Management = managements[0] },
+                    new Device { Id = 2, Name = "gw-cisco", Uid = "gw-cisco", DeviceType = ciscoFtd, Management = managements[1], ImportDisabled = true },
+                    new Device { Id = 3, Name = "gw-cp", Uid = "gw-cp", DeviceType = checkPointLegacy, Management = managements[2] },
+                    new Device { Id = 4, Name = "gw-rest", Uid = "gw-rest", DeviceType = fortiRest, Management = managements[0] },
+                    new Device { Id = 5, Name = "gw-juniper", Uid = "gw-juniper", DeviceType = juniper, Management = managements[3] }
+                ],
+                DeviceTypes = [ciscoFtd, checkPointLegacy, fortiGate, BuildDeviceType(12, "FortiManager", "7", "Fortinet"), fortiRest, juniper],
+                Managements = managements
+            };
+        }
+
         private static RecordingGatewaysApiConnection CreateApiConnection()
         {
             return new RecordingGatewaysApiConnection
@@ -577,6 +813,10 @@ namespace FWO.Test
             public ReturnId UpdateDeviceResult { get; set; } = new();
             public ReturnId DeleteDeviceResult { get; set; } = new();
             public bool ThrowOnDeviceQuery { get; set; }
+            public bool ThrowOnSave { get; set; }
+            public bool ThrowOnTenantLink { get; set; }
+            public bool ThrowOnDelete { get; set; }
+            public bool DeleteEchoesId { get; set; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -586,6 +826,18 @@ namespace FWO.Test
                 if (ThrowOnDeviceQuery && query == DeviceQueries.getDeviceDetails)
                 {
                     throw new InvalidOperationException("gateway load failed");
+                }
+
+                if ((ThrowOnSave && (query == DeviceQueries.newDevice || query == DeviceQueries.updateDevice))
+                    || (ThrowOnTenantLink && query == AuthQueries.addDeviceToTenant)
+                    || (ThrowOnDelete && query == DeviceQueries.deleteDevice))
+                {
+                    throw new InvalidOperationException("gateway write failed");
+                }
+
+                if (DeleteEchoesId && query == DeviceQueries.deleteDevice)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { DeletedId = Convert.ToInt32(variables!.GetType().GetProperty("id")!.GetValue(variables)) });
                 }
 
                 if (query == DeviceQueries.getDeviceDetails && typeof(QueryResponseType) == typeof(List<Device>))

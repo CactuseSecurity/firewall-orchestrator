@@ -43,6 +43,20 @@
       register: ai_mcp_sync_result
       tags: [ 'test' ]
 
+    # the help tools of the ai mcp server embed the help pages of the ui, whose sources are only on the
+    # frontend host; FWO.Ai.Mcp.csproj takes them from HelpPages next to the project
+    - name: copy the help pages of the ui to the middleware host for the ai mcp server
+      ansible.posix.synchronize:
+        src: "{{ role_path }}/../ui/files/FWO.UI/Pages/Help/"
+        dest: "{{ ai_dir }}/HelpPages"
+        rsync_opts:
+          - "--delete"
+          - "--include=*.cshtml"
+          - "--exclude=*"
+          - "--chown={{ fworch_user }}:{{ fworch_group }}"
+      register: ai_help_pages_sync_result
+      tags: [ 'test' ]
+
     - name: copy ai harness files to the middleware host
       ansible.posix.synchronize:
         src: "FWO.Ai.Harness"
@@ -55,7 +69,7 @@
 
     - name: track ai deployment changes
       set_fact:
-        ai_mcp_deploy_changed: "{{ ai_mcp_sync_result.changed or installation_mode == 'new' }}"
+        ai_mcp_deploy_changed: "{{ ai_mcp_sync_result.changed or ai_help_pages_sync_result.changed or installation_mode == 'new' }}"
         ai_harness_deploy_changed: "{{ ai_harness_sync_result.changed or installation_mode == 'new' }}"
 
   become: true

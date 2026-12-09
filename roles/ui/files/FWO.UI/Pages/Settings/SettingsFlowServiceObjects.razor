@@ -68,14 +68,14 @@ else
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("all_flow_service_objects"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowSvcObjects, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowSvcObjects(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowSvcObjects, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowSvcObjects(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -87,7 +87,7 @@ else
 <div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
 
 <FlowObjectTable TItem="FlowSvcObject"
-                 FilteredItems="FilteredFlowSvcObjects"
+                 FilteredItems="GetFilteredFlowSvcObjects()"
                  TotalCount="flowSvcObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
@@ -203,7 +203,7 @@ else
                             </div>
                             <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
                                    TableItem="NetworkService"
-                                   Items="selection.FilteredCandidates"
+                                   Items="selection.GetFilteredCandidates()"
                                    PageSize="5"
                                    ColumnReorder="false"
                                    ShowSearchBar="false"
@@ -537,7 +537,10 @@ else
         }
     }
 
-    private List<FlowSvcObject> FilteredFlowSvcObjects =>
+    /// <summary>
+    /// Returns the service objects matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowSvcObject> GetFilteredFlowSvcObjects() =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowSvcObjects
             : [.. flowSvcObjects.Where(svcObject => BuildFlowSvcObjectSearchText(svcObject)
@@ -966,7 +969,10 @@ else
         public NetworkService? SelectedService { get; set; }
         public bool IsSuggested { get; set; }
         public string SearchText { get; set; } = "";
-        public List<NetworkService> FilteredCandidates =>
+        /// <summary>
+        /// Returns the candidates matching the search text, or all of them without a search text.
+        /// </summary>
+        public List<NetworkService> GetFilteredCandidates() =>
             string.IsNullOrWhiteSpace(SearchText)
                 ? Candidates
                 : [.. Candidates.Where(service => BuildCustomServiceSearchText(service)

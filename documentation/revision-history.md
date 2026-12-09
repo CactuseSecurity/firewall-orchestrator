@@ -1,10 +1,7 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - Unreleased
+## 10.2.1 - Unreleased
 
-- new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO
-- AI chat: every run names the page of the UI the user is on (AG-UI `forwardedProps.page`, path without query and fragment, at most 128 characters of letters, digits and `/-_.`, other values are refused). The AI harness appends a note naming it (`<ui_page>…</ui_page>`) to the new user message, which stays in the conversation, so the user can ask about "this page" and the model knows the page of every message
-- AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)
   - Settings > Flow > Network, Service and Time Objects: a table of the objects without flow object per management, also those that can be mapped and that no rule uses yet (they are needed for future rules and flow requests), most blocked rules first, with reason, number of blocked rules, number of rules only this object blocks, status ("not mapped", "mapped, rules follow with the next flow sync", "cannot be mapped") and the blocked rules; objects that cannot be mapped and objects that block no rule can be hidden; all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
   - "Assign to existing" maps the object to an existing custom object with matching technical data (for services the same protocol); "Create new" opens the custom object dialog with the object selected for its management and its name, and objects with the same name and technical data in other managements selected as suggestions; time objects without start and end can now be mapped as well
@@ -20,8 +17,15 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+
+## 10.2.0 - Unreleased
+
+- new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO
+- AI chat: every run names the page of the UI the user is on (AG-UI `forwardedProps.page`, path without query and fragment, at most 128 characters of letters, digits and `/-_.`, other values are refused). The AI harness appends a note naming it (`<ui_page>…</ui_page>`) to the new user message, which stays in the conversation, so the user can ask about "this page" and the model knows the page of every message
+- AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks

@@ -31,6 +31,12 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
       SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+      # Replaces the sonar.exclusions setting of the SonarCloud project, so it must list every exclusion.
+      # Keep it identical in sonarcloud.yml and sonarcloud-pr.yml (scripts/ci/test_sonar_workflow_config.py).
+      # .agents: shared agent instructions (submodule), not product code.
+      # upgrade/8.*.sql: shipped upgrade scripts, which must never change (the idempotent SQL redefines their functions).
+      # bootstrap-icons: vendored third-party files.
+      SONAR_EXCLUSIONS: .agents/**,roles/database/files/upgrade/8.*.sql,roles/ui/files/FWO.UI/wwwroot/css/bootstrap-icons/**
     steps:
       - name: Gate trusted PR sources
         shell: bash
@@ -151,6 +157,7 @@ jobs:
               /d:sonar.token="${SONAR_TOKEN}" \
               /d:sonar.host.url="https://sonarcloud.io" \
               /d:sonar.qualitygate.wait=true \
+              /d:sonar.exclusions="${SONAR_EXCLUSIONS}" \
               /d:sonar.pullrequest.key="${PR_NUMBER}" \
               /d:sonar.pullrequest.branch="${PR_HEAD_REF}" \
               /d:sonar.pullrequest.base="${PR_BASE_REF}" \

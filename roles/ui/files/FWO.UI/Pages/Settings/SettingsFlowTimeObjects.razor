@@ -67,14 +67,14 @@ else
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("all_flow_time_objects"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowTimeObjects, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowTimeObjects(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowTimeObjects, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowTimeObjects(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -86,7 +86,7 @@ else
 <div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
 
 <FlowObjectTable TItem="FlowTimeObject"
-                 FilteredItems="FilteredFlowTimeObjects"
+                 FilteredItems="GetFilteredFlowTimeObjects()"
                  TotalCount="flowTimeObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
@@ -335,7 +335,10 @@ else
     private List<FlowTimeObjectDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowTimeObject> FilteredFlowTimeObjects =>
+    /// <summary>
+    /// Returns the time objects matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowTimeObject> GetFilteredFlowTimeObjects() =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowTimeObjects
             : [.. flowTimeObjects.Where(timeObject => BuildFlowTimeObjectSearchText(timeObject)

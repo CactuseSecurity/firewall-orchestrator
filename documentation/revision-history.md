@@ -7,6 +7,7 @@
 - AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
@@ -41,7 +42,6 @@
   - a flow-relevant task or time element with a start date but no end date is refused when the flow is created, nothing is written; requests without any time bound are still accepted
   - upgrade: no migration; a missing `time_object_bounds` value falls back to `start_and_end`, existing flow time objects keep their start date and hash
 - importer fix (FortiManager): NAT policies with an Internet Service (ISDB) object as source or destination no longer make the import fail with `rulesWithEmptySrcOrDst`; their NAT rules now contain the Internet Service objects like the access rule does (#5903)
-- modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 - Guardicore: align importer, firewall write and provisioning scripts with the Centra API v4 (#5900)
   - importer and firewall write read all criteria of a label (`criteria_limit`); before, the label list cut them off at 128, and writing such a label deleted the rest. A label read incompletely is not written, the importer warns
   - deleted assets are no longer imported as asset groups nor assigned App labels; label groups are imported in their published version, a never published one empty

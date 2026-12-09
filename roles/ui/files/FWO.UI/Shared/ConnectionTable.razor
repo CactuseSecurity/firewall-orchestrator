@@ -346,55 +346,67 @@
         {
             foreach (var prop in connection.Props)
             {
-                switch (prop.Key)
+                string? propMarkup = GetModellingPropMarkup(connection, connection.Props, prop.Key);
+                if (propMarkup != null)
                 {
-                    case nameof(ConState.InterfaceRequested):
-                        if (!connection.Props.ContainsKey(ConState.InterfaceRejected.ToString()))
-                        {
-                            relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9007")}\">{Exclamation()}</span>");
-                        }
-                        break;
-                    case nameof(ConState.InterfaceRejected):
-                        relevantProps.Add($"<span style=\"color:red\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9011")}\">{false.ShowAsHtml()}</span>");
-                        break;
-                    case nameof(ConState.InterfaceDecommissioned):
-                        relevantProps.Add($"<span style=\"color:red\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9026")}\">{false.ShowAsHtml()}</span>");
-                        break;
-                    case nameof(ConState.InterfaceNoPermission):
-                        if (!connection.Props.ContainsKey(ConState.InterfaceRequested.ToString()) &&
-                            !connection.Props.ContainsKey(ConState.InterfaceRejected.ToString()) &&
-                            !connection.Props.ContainsKey(ConState.InterfaceDecommissioned.ToString()))
-                        {      
-                            relevantProps.Add($"<span style=\"color:red\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9028")}\">{false.ShowAsHtml()}</span>");
-                        }
-                        break;
-                    case nameof(ConState.Requested):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9008")}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.EmptyAppRoles):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{(connection.IsInterface ? userConfig.PureLine("C9015") : userConfig.PureLine("C9013"))}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.DeletedObjects):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{(connection.IsInterface ? userConfig.PureLine("C9016") : userConfig.PureLine("C9014"))}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.EmptySvcGrps):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{( connection.IsInterface ? userConfig.PureLine("C9019") : userConfig.PureLine("C9018") )}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.DocumentationOnly):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9020")}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.ForeignNonProdObjects):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9030")}\">{Exclamation()}</span>");
-                        break;
-                    case nameof(ConState.LabelsNotFittingMode):
-                        relevantProps.Add($"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine("C9035")}\">{Exclamation()}</span>");
-                        break;
-                    default:
-                        break;
+                    relevantProps.Add(propMarkup);
                 }
             }
         }
         return relevantProps;
+    }
+
+    /// <summary>
+    /// Returns the status icon of a modelling property, or null if the property is not shown.
+    /// </summary>
+    private string? GetModellingPropMarkup(ModellingConnection connection, Dictionary<string, string> props, string propKey)
+    {
+        switch (propKey)
+        {
+            case nameof(ConState.InterfaceRequested):
+                return props.ContainsKey(ConState.InterfaceRejected.ToString()) ? null : WarningPropMarkup("C9007");
+            case nameof(ConState.InterfaceRejected):
+                return FailedPropMarkup("C9011");
+            case nameof(ConState.InterfaceDecommissioned):
+                return FailedPropMarkup("C9026");
+            case nameof(ConState.InterfaceNoPermission):
+                bool interfaceStateShown = props.ContainsKey(ConState.InterfaceRequested.ToString()) ||
+                    props.ContainsKey(ConState.InterfaceRejected.ToString()) ||
+                    props.ContainsKey(ConState.InterfaceDecommissioned.ToString());
+                return interfaceStateShown ? null : FailedPropMarkup("C9028");
+            case nameof(ConState.Requested):
+                return WarningPropMarkup("C9008");
+            case nameof(ConState.EmptyAppRoles):
+                return WarningPropMarkup(connection.IsInterface ? "C9015" : "C9013");
+            case nameof(ConState.DeletedObjects):
+                return WarningPropMarkup(connection.IsInterface ? "C9016" : "C9014");
+            case nameof(ConState.EmptySvcGrps):
+                return WarningPropMarkup(connection.IsInterface ? "C9019" : "C9018");
+            case nameof(ConState.DocumentationOnly):
+                return WarningPropMarkup("C9020");
+            case nameof(ConState.ForeignNonProdObjects):
+                return WarningPropMarkup("C9030");
+            case nameof(ConState.LabelsNotFittingMode):
+                return WarningPropMarkup("C9035");
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Markup of a warning sign with the localized text of the given key as tooltip.
+    /// </summary>
+    private string WarningPropMarkup(string tooltipTextKey)
+    {
+        return $"<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine(tooltipTextKey)}\">{Exclamation()}</span>";
+    }
+
+    /// <summary>
+    /// Markup of a failure sign in the danger colour with the localized text of the given key as tooltip.
+    /// </summary>
+    private string FailedPropMarkup(string tooltipTextKey)
+    {
+        return $"<span class=\"text-danger\" data-toggle=\"tooltip\" title=\"{userConfig.PureLine(tooltipTextKey)}\">{false.ShowAsHtml()}</span>";
     }
 
     private List<string> CollectImplementationProps(ModellingConnection connection)

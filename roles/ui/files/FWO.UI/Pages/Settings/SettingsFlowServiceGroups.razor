@@ -60,14 +60,14 @@ else
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("flow_service_groups"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowSvcGroups, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowSvcGroups(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowSvcGroups, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowSvcGroups(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -78,8 +78,8 @@ else
 </div>
 
 <FlowObjectTable TItem="FlowSvcGroup"
-                 FilteredItems="FilteredFlowSvcGroups"
-                 FilteredCount="FilteredFlowSvcGroups.Count"
+                 FilteredItems="GetFilteredFlowSvcGroups()"
+                 FilteredCount="GetFilteredFlowSvcGroups().Count"
                  TotalCount="flowSvcGroups.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
@@ -237,7 +237,10 @@ else
     private List<FlowSvcGroupDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowSvcGroup> FilteredFlowSvcGroups =>
+    /// <summary>
+    /// Returns the service groups matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowSvcGroup> GetFilteredFlowSvcGroups() =>
         string.IsNullOrWhiteSpace(groupSearchText)
             ? flowSvcGroups
             : [.. flowSvcGroups.Where(svcGroup => BuildFlowSvcGroupSearchText(svcGroup)

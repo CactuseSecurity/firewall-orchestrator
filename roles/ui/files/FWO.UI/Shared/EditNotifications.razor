@@ -16,7 +16,7 @@
 <button type="button" class="col-sm-1 btn btn-sm btn-success" @onclick="AddNotification" @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
 
 <div class="m-2 vheight75">
-    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="FwoNotification" Items="DisplayedNotifications" PageSize="0" ColumnReorder="true">
+    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="FwoNotification" Items="GetDisplayedNotifications()" PageSize="0" ColumnReorder="true">
         <Column TableItem="FwoNotification" Title="@(userConfig.GetText("action"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
             <Template>
                 <div class="btn-group">
@@ -303,7 +303,10 @@
     public NotificationDeadline? DeadlineFilter { get; set; }
 
     private List<FwoNotification> Notifications = [];
-    private List<FwoNotification> DisplayedNotifications =>
+    /// <summary>
+    /// Returns the notifications matching the deadline and id filters.
+    /// </summary>
+    private List<FwoNotification> GetDisplayedNotifications() =>
         [.. Notifications
             .Where(notification => DeadlineFilter == null || notification.Deadline == DeadlineFilter)
             .Where(notification => NotificationIds == null || NotificationIds.Contains(notification.Id))];
@@ -544,19 +547,23 @@
         return (recipientOption, recipientValue);
     }
 
+    private static readonly IReadOnlyList<int> kMainResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeMain];
+    private static readonly IReadOnlyList<int> kSupportingResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeSupporting];
+    private static readonly IReadOnlyList<int> kSupportingThenMainResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeSupporting, GlobalConst.kOwnerResponsibleTypeMain];
+
     private bool TryCreateSelectionFromLegacyRecipient(EmailRecipientOption recipientOption, out EmailRecipientSelection selection)
     {
         selection = new EmailRecipientSelection();
         switch (recipientOption)
         {
             case EmailRecipientOption.OwnerMainResponsible:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeMain], false, out selection);
+                return TryCreateSelectionForActiveTypes(kMainResponsibleTypeIds, false, out selection);
             case EmailRecipientOption.OwnerGroupOnly:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeSupporting], false, out selection);
+                return TryCreateSelectionForActiveTypes(kSupportingResponsibleTypeIds, false, out selection);
             case EmailRecipientOption.AllOwnerResponsibles:
                 return TryCreateSelectionForActiveTypes(ActiveOwnerResponsibleTypeIds(), false, out selection);
             case EmailRecipientOption.FallbackToMainResponsibleIfOwnerGroupEmpty:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeSupporting, GlobalConst.kOwnerResponsibleTypeMain], true, out selection);
+                return TryCreateSelectionForActiveTypes(kSupportingThenMainResponsibleTypeIds, true, out selection);
             default:
                 return false;
         }

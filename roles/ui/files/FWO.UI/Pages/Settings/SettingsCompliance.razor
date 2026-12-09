@@ -156,6 +156,7 @@ else
     private ComplianceCheckJobStatus? violationsDeleteStatus;
     private PeriodicTimer? compliancePollingTimer;
     private CancellationTokenSource? compliancePollingCts;
+    private bool disposed;
 
     private static string DeleteAllQuery => ComplianceQueries.deleteAllViolations;
 
@@ -260,6 +261,7 @@ else
             {
                 InvalidOperationException invalidOperation = new(response.ErrorMessage ?? response.StatusDescription ?? "Compliance check start failed.");
 
+                EndComplianceCheckWithFailure(invalidOperation.Message);
                 DisplayMessageInUi(invalidOperation, userConfig.GetText("H5849"), response.Content ?? string.Empty, true);
 
                 return;
@@ -271,22 +273,48 @@ else
         }
         catch (Exception exception)
         {
-            complianceCheckStatus.Status = ComplianceCheckExecutionStatus.Failed;
-            complianceCheckStatus.Message = exception.Message;
+            EndComplianceCheckWithFailure(exception.Message);
             DisplayMessageInUi(exception, userConfig.GetText("H5849"), exception.Message, true);
         }
     }
 
+    /// <summary>
+    /// Ends a compliance check that could not be started or followed: stops the status polling,
+    /// enables the run button again and shows the failure with its reason.
+    /// </summary>
+    /// <param name="reason">The reason shown below the run button.</param>
+    private void EndComplianceCheckWithFailure(string reason)
+    {
+        StopComplianceStatusPolling();
+        complianceCheckRunning = false;
+        complianceCheckStatus = new()
+        {
+            Status = ComplianceCheckExecutionStatus.Failed,
+            Message = reason
+        };
+    }
+
     private async Task StartComplianceStatusPolling()
     {
-        compliancePollingCts?.CancelAsync();
-        compliancePollingTimer?.Dispose();
+        // the page may have been left while the start request was running: nothing would dispose a new timer
+        if (disposed)
+        {
+            return;
+        }
+
+        StopComplianceStatusPolling();
 
         compliancePollingCts = new CancellationTokenSource();
         compliancePollingTimer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        CancellationToken pollingToken = compliancePollingCts.Token;
 
         await RefreshComplianceStatus();
-        _ = PollComplianceStatus(compliancePollingCts.Token);
+
+        // the first refresh already stops the polling when the job has finished or its status cannot be read
+        if (compliancePollingCts != null)
+        {
+            _ = PollComplianceStatus(pollingToken);
+        }
     }
 
     private async Task PollComplianceStatus(CancellationToken token)
@@ -309,16 +337,25 @@ else
                 });
             }
         }
-        catch (OperationCanceledException opCancelEx)
+        catch (OperationCanceledException opCancelEx) when (token.IsCancellationRequested)
         {
             Log.WriteDebug(userConfig.GetText("H5849"), "Compliance Polling stopped.", opCancelEx.Message);
         }
         catch (Exception ex)
         {
-            Log.WriteError(userConfig.GetText("H5849"), ex.Message, ex);
-            DisplayMessageInUi(ex, userConfig.GetText("H5849"), ex.Message, true);
-        }
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
 
+            Log.WriteError(userConfig.GetText("H5849"), ex.Message, ex);
+            await InvokeAsync(() =>
+            {
+                EndComplianceCheckWithFailure(ex.Message);
+                DisplayMessageInUi(ex, userConfig.GetText("H5849"), ex.Message, true);
+                StateHasChanged();
+            });
+        }
     }
 
     private async Task RefreshComplianceStatus()
@@ -335,10 +372,7 @@ else
             InvalidOperationException invalidOperationException = new(response.ErrorMessage ?? response.StatusDescription ?? "Compliance status fetch failed.");
 
             DisplayMessageInUi(invalidOperationException, userConfig.GetText("H5849"), response.Content ?? string.Empty, true);
-
-            StopComplianceStatusPolling();
-
-            complianceCheckRunning = false;
+            EndComplianceCheckWithFailure(invalidOperationException.Message);
 
             return;
         }
@@ -380,6 +414,7 @@ else
     /// </summary>
     public void Dispose()
     {
+        disposed = true;
         StopComplianceStatusPolling();
     }
 }

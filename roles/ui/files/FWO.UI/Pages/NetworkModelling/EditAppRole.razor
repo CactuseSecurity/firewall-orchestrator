@@ -226,32 +226,37 @@
         if(AppRoleHandler != null && Display && firstTry)
         {
             firstTry = false;
-            if(AppRoleHandler.NamingConvention.NetworkAreaRequired)
-            {
-                if(areas.Count == 0)
-                {
-                    DisplayMessageInUi(null, userConfig.GetText("E9002"), "", true);
-                }
-                else
-                {
-                    foreach(var area in areas)
-                    {
-                        AppRoleHandler.CountMembers(area);
-                    }
-                    CustomSortAreas();
-                    ModellingNetworkArea? existArea = areas.FirstOrDefault(a => a.IdString == AppRoleHandler.ActAppRole.Area?.IdString);
-                    if(existArea != null)
-                    {
-                        AppRoleHandler.ActAppRole.Area = existArea;
-                    }
-                    await OnSelectedAreaChanged(AppRoleHandler.AddMode ? areas.First() : AppRoleHandler.ActAppRole.Area);
-                }
-            }
-            else
+            if(!AppRoleHandler.NamingConvention.NetworkAreaRequired)
             {
                 AppRoleHandler.AppServersInArea = AppRoleHandler.AvailableAppServers.Where(x => !x.IsDeleted).ToList();
             }
+            else if(areas.Count == 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("E9002"), "", true);
+            }
+            else
+            {
+                await InitAreaSelection(AppRoleHandler);
+            }
         }
+    }
+
+    /// <summary>
+    /// Counts the members of the areas, sorts them and selects the area of the app role (the first area in add mode).
+    /// </summary>
+    private async Task InitAreaSelection(ModellingAppRoleHandler appRoleHandler)
+    {
+        foreach(var area in areas)
+        {
+            appRoleHandler.CountMembers(area);
+        }
+        CustomSortAreas();
+        ModellingNetworkArea? existArea = areas.FirstOrDefault(a => a.IdString == appRoleHandler.ActAppRole.Area?.IdString);
+        if(existArea != null)
+        {
+            appRoleHandler.ActAppRole.Area = existArea;
+        }
+        await OnSelectedAreaChanged(appRoleHandler.AddMode ? areas.First() : appRoleHandler.ActAppRole.Area);
     }
 
     private string DisplayAreaWithObjectCount(ModellingNetworkArea area)

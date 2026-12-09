@@ -14,6 +14,10 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.1.1 - 09.12.2026
+- Settings > Flow lists the network, service and time objects that keep rules out of the flow data, per management with the number of blocked rules. Admins map them to an existing or a new custom flow object, choose the leading object of a management or remove a wrong mapping; the affected managements are then synchronized again.
+- The flow sync raises an alert per management with the blocked rules and objects, and logs each run with its duration.
+
 ### 10.1.0 - 04.12.2026
 - The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.
 - Administrators can configure the AI provider and enable the chat and modelling reason check for selected roles. The chat asks for approval before changing data.

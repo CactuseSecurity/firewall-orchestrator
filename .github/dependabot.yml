@@ -62,7 +62,6 @@ updates:
         patterns:
           - "graphql-core"
           - "netaddr"
-          - "python-dateutil"
           - "requests"
           - "urllib3"
       # group-by applies to version updates only; keep security updates for the same pins together too
@@ -71,7 +70,6 @@ updates:
         patterns:
           - "graphql-core"
           - "netaddr"
-          - "python-dateutil"
           - "requests"
           - "urllib3"
       pip-importer-minor-and-patch:
@@ -86,16 +84,12 @@ updates:
         - "ruff"
         - "graphql-core"
         - "netaddr"
-        - "python-dateutil"
         - "requests"
         - "urllib3"
     ignore:
       # scrapli >=2026.5 is the native libscrapli rewrite (scrapli 2); the ASA importer still uses the scrapli 1 API
       - dependency-name: "scrapli"
         versions: [">=2026.5"]
-      # python-dateutil >=4 requires Python >=3.11; the installer and importer still support Python 3.10
-      - dependency-name: "python-dateutil"
-        versions: [">=4"]
       # pre-commit >=4.7 requires Python >=3.11. requirements.txt pins 4.6.2 for Python 3.10 and
       # 4.7.0 for 3.11+; ignore rules match the package name, not a marker line, so this keeps
       # the 3.10 line safe but also freezes the 3.11+ line until Python 3.10 support is dropped

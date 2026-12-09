@@ -13,7 +13,6 @@
   - generic items can only be recertified for the device types assigned to the owner responsible type (settings, #5788); new JWT claim `x-hasura-generic-recert-dev-types`; without assignment no generic items can be recertified
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
-## 10.1.0 - 04.12.2026
 ## 10.2.0 - Unreleased
 
 - new AI MCP tools `list_help_pages` and `get_help_page` (read-only, every FWO user role): list the pages of the online help and return a page as Markdown in the requested language, with its texts (including customized texts, English where the language has none) read from the API with the JWT of the caller. The help pages of the UI are embedded into the MCP server when it is built, so the installer copies them to the middleware host (`HelpPages` next to `FWO.Ai.Mcp`). The agent instructions point the AI to the online help for questions on how to use FWO

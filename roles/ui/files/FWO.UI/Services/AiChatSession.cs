@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using FWO.Ai.Client;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.Logging;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.AI;
 
@@ -13,8 +15,12 @@ namespace FWO.Ui.Services
     /// memory of the circuit: it survives navigating between pages, and is lost on reload, logout or "new chat". The
     /// harness is stateless, so every run sends the conversation the harness returned at the end of the previous run,
     /// followed by the new message or the answers to the approval requests (see <see cref="AgentConversation"/>). Each
-    /// run is sent with the access token of the session, so the harness applies the roles of the user. The conversation
-    /// is dropped when another user (or no user) is logged in to the circuit.
+    /// run is sent with the access token of the session, so the harness applies the roles of the user, and with the page
+    /// of the UI the user is on when the run starts (see <see cref="AgentUiPage"/>), which the harness appends as a note
+    /// to a new user message; the note comes back in the conversation, but the entries of the panel show the user's text
+    /// only. It is also sent with the language the user has chosen (see <see cref="AgentUiLanguage"/>), which the
+    /// instructions of the agent name. The conversation is dropped when another user (or no user) is logged in to the
+    /// circuit.
     /// </summary>
     /// <remarks>
     /// Runs go on in the background, also while the panel is minimized. <see cref="Changed"/> is raised from the thread of
@@ -58,6 +64,8 @@ namespace FWO.Ui.Services
         private readonly IFwoAgentChatClientFactory chatClientFactory;
         private readonly IAccessTokenSource accessTokenSource;
         private readonly AuthenticationStateProvider authenticationStateProvider;
+        private readonly NavigationManager navigationManager;
+        private readonly UserConfig userConfig;
         private readonly object stateLock = new();
         private readonly List<AiChatEntry> entries = [];
         private List<ChatMessage> conversation = [];
@@ -82,12 +90,16 @@ namespace FWO.Ui.Services
         /// <param name="accessTokenSource">Provides the access token of the session for each run</param>
         /// <param name="authenticationStateProvider">Authentication state of the session, to drop the conversation when
         /// the user changes</param>
+        /// <param name="navigationManager">Navigation of the session, telling the page the user is on when a run starts</param>
+        /// <param name="userConfig">Configuration of the user of the session, telling the language the user has chosen</param>
         public AiChatSession(IFwoAgentChatClientFactory chatClientFactory, IAccessTokenSource accessTokenSource,
-            AuthenticationStateProvider authenticationStateProvider)
+            AuthenticationStateProvider authenticationStateProvider, NavigationManager navigationManager, UserConfig userConfig)
         {
             this.chatClientFactory = chatClientFactory;
             this.accessTokenSource = accessTokenSource;
             this.authenticationStateProvider = authenticationStateProvider;
+            this.navigationManager = navigationManager;
+            this.userConfig = userConfig;
             authenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
         }
 
@@ -353,11 +365,12 @@ namespace FWO.Ui.Services
                 stopRequested = false;
                 runThreadId = threadId;
             }
+            ChatOptions options = AgentConversation.CreateRunOptions(runThreadId, newRunId, GetCurrentPage(), GetCurrentLanguage());
             NotifyChanged();
             AiChatRun run = new();
             try
             {
-                await StreamRunAsync(messages, runThreadId, newRunId, run, answer, cancellation.Token);
+                await StreamRunAsync(messages, options, run, answer, cancellation.Token);
                 lock (stateLock)
                 {
                     if (generation == conversationGeneration)
@@ -391,14 +404,13 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Streams the run, showing the answer text in the entry while it grows. The run is sent with its own run id, so
-        /// that <see cref="Cancel"/> can stop it.
+        /// Streams the run, showing the answer text in the entry while it grows. The options send the run with its own run
+        /// id, so that <see cref="Cancel"/> can stop it, and with the page the user is on and the user's language.
         /// </summary>
-        private async Task StreamRunAsync(List<ChatMessage> messages, string? runThreadId, string runRunId, AiChatRun run, AiChatEntry answer,
+        private async Task StreamRunAsync(List<ChatMessage> messages, ChatOptions options, AiChatRun run, AiChatEntry answer,
             CancellationToken cancellationToken)
         {
             IChatClient chatClient = chatClientFactory.CreateChatClient(_ => accessTokenSource.GetAccessToken());
-            ChatOptions options = AgentConversation.CreateRunOptions(runThreadId, runRunId);
             await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(messages, options, cancellationToken))
             {
                 if (run.Apply(update))
@@ -661,6 +673,46 @@ namespace FWO.Ui.Services
             {
                 Log.WriteWarning(kLogTitle, $"Could not check the user of the AI chat after an authentication change: {exception.Message}");
             }
+        }
+
+        /// <summary>
+        /// Returns the page of the UI the user is on: its path relative to the base of the UI, in lower case and without
+        /// query and fragment (e.g. "report/generation", empty for the start page). Null if the page is not known or its
+        /// path cannot be sent (see <see cref="AgentUiPage.IsValid"/>), e.g. for an address the user typed with other
+        /// characters; the run is then sent without page.
+        /// </summary>
+        internal string? GetCurrentPage()
+        {
+            string page;
+            try
+            {
+                page = NavigationPathHelper.GetBaseRelativePath(navigationManager.Uri, navigationManager.BaseUri);
+            }
+            catch (InvalidOperationException exception)
+            {
+                Log.WriteDebug(kLogTitle, $"The page of the user is not known, the run is sent without it: {exception.Message}");
+                return null;
+            }
+            return AgentUiPage.IsValid(page) ? page : null;
+        }
+
+        /// <summary>
+        /// Returns the language the user has chosen in the UI, e.g. "German". Null if it is not known or cannot be sent
+        /// (see <see cref="AgentUiLanguage.IsValid"/>); the run is then sent without language.
+        /// </summary>
+        internal string? GetCurrentLanguage()
+        {
+            string language;
+            try
+            {
+                language = userConfig.GetUserLanguage();
+            }
+            catch (ObjectDisposedException exception)
+            {
+                Log.WriteDebug(kLogTitle, $"The language of the user is not known, the run is sent without it: {exception.Message}");
+                return null;
+            }
+            return AgentUiLanguage.IsValid(language) ? language : null;
         }
 
         /// <summary>

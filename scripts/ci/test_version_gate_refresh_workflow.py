@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,10 @@ PULL_REQUEST_LIMIT = 200
 RUN_WAIT_SECONDS = 5
 RUN_WAIT_BUDGET_SECONDS = 10
 BUDGETED_POLLS = RUN_WAIT_BUDGET_SECONDS // RUN_WAIT_SECONDS
+RERUN_MAX_AGE_DAYS = 30
+# Old enough that GitHub refuses the re-run, and a whole number of weeks for the comment.
+EXPIRED_RUN_AGE_DAYS = 35
+TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 SCRIPT_INDENT = " " * 10
 
 
@@ -62,17 +67,29 @@ def execute_refresh_loop(
     open_pull_request_total: int | None = None,
     current_heads: tuple[tuple[int, str], ...] | None = None,
     failed_head_lookups: tuple[int, ...] = (),
+    draft_pull_requests: tuple[int, ...] = (),
+    run_ages_days: tuple[tuple[int, int], ...] = (),
+    raw_run_created_at: tuple[tuple[int, str], ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """
     Execute the refresh loop with mocked pull requests and workflow runs.
 
     current_heads is what GitHub reports as the head of a pull request right before the re-run;
-    by default the head has not moved since the pull request list was read.
+    by default the head has not moved since the pull request list was read. run_ages_days sets
+    how many days ago a run was created (default: now). Like GitHub, the mock refuses to re-run
+    a run that is at least RERUN_MAX_AGE_DAYS old. raw_run_created_at sets the created_at field
+    of a run verbatim, for values the refresh cannot read.
     """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     api_log = tmp_path / "api-log"
     rerun_log = tmp_path / "rerun-log"
+    now = datetime.now(timezone.utc)
+    run_created_at = {
+        run_id: (now - timedelta(days=age_days)).strftime(TIMESTAMP_FORMAT) for run_id, age_days in run_ages_days
+    }
+    run_created_at.update(raw_run_created_at)
+    expired_run_ids = [run_id for run_id, age_days in run_ages_days if age_days >= RERUN_MAX_AGE_DAYS]
     write_executable(
         fake_bin / "gh",
         """#!/bin/sh
@@ -110,10 +127,16 @@ elif [ "$1" = "api" ]; then
             ;;
     esac
     printf '%s\n' "$MOCK_RUN_LINES" | awk -F '\t' -v sha="$head_sha" \
-        '$1 == sha { print $2 "\t" $3; exit }'
+        '$1 == sha { print $2 "\t" $3 "\t" $4; exit }'
 elif [ "$1" = "run" ] && [ "$2" = "rerun" ]; then
     run_id="$3"
     printf '%s\n' "$run_id" >> "$MOCK_RERUN_LOG"
+    case " $MOCK_EXPIRED_RUN_IDS " in
+        *" $run_id "*)
+            echo "run $run_id cannot be rerun; Unable to retry this workflow run because it was created over a month ago" >&2
+            exit 1
+            ;;
+    esac
     case " $MOCK_FAILED_RUN_IDS " in
         *" $run_id "*) exit 1 ;;
     esac
@@ -150,6 +173,7 @@ exit 0
             "LANGUAGE": "C",
             "LC_ALL": "C",
             "MOCK_API_LOG": str(api_log),
+            "MOCK_EXPIRED_RUN_IDS": " ".join(str(run_id) for run_id in expired_run_ids),
             "MOCK_CURRENT_HEADS": "\n".join(f"{number} {head_sha}" for number, head_sha in effective_current_heads),
             "MOCK_FAILED_HEAD_LOOKUPS": " ".join(str(number) for number in failed_head_lookups),
             "MOCK_FAILED_RUN_IDS": " ".join(str(run_id) for run_id in failed_run_ids),
@@ -160,13 +184,18 @@ exit 0
             "RUN_WAIT_SECONDS": str(RUN_WAIT_SECONDS),
             "MOCK_OPEN_PR_TOTAL": "" if open_pull_request_total is None else str(open_pull_request_total),
             "MOCK_PR_COUNT": str(effective_pull_request_count),
-            "MOCK_PR_LINES": "\n".join(f"{number} {head_sha}" for number, head_sha in pull_requests),
+            "MOCK_PR_LINES": "\n".join(
+                f"{number} {head_sha} {str(number in draft_pull_requests).lower()}"
+                for number, head_sha in pull_requests
+            ),
             "MOCK_RERUN_LOG": str(rerun_log),
             "MOCK_RUN_LINES": "\n".join(
-                f"{head_sha}\t{run_id}\t{status}" for head_sha, run_id, status in workflow_runs
+                f"{head_sha}\t{run_id}\t{status}\t{run_created_at.get(run_id, now.strftime(TIMESTAMP_FORMAT))}"
+                for head_sha, run_id, status in workflow_runs
             ),
             "PATH": f"{fake_bin}:{environment['PATH']}",
             "PULL_REQUEST_LIMIT": str(PULL_REQUEST_LIMIT),
+            "RERUN_MAX_AGE_DAYS": str(RERUN_MAX_AGE_DAYS),
             "SINGLE_PR": "",
         }
     )
@@ -442,6 +471,130 @@ def test_rerun_failure_is_accumulated_without_stopping_the_loop(tmp_path: Path) 
     assert "PR #46: could not re-run 903." in completed.stderr
     assert "PR #47: re-running version gate run 904." in completed.stdout
     assert "Could not refresh the version gate for 1 pull request(s)." in completed.stderr
+
+
+def test_expired_run_of_a_draft_is_only_logged(tmp_path: Path) -> None:
+    """A draft cannot merge, and ready for review starts a fresh gate run, see #5866."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((60, "head-g"),),
+        workflow_runs=(("head-g", 910, "completed"),),
+        draft_pull_requests=(60,),
+        run_ages_days=((910, EXPIRED_RUN_AGE_DAYS),),
+    )
+
+    assert completed.returncode == 0
+    # GitHub would refuse the re-run, so it is not even tried.
+    assert rerun_ids == []
+    assert (
+        f"PR #60: run 910 is {EXPIRED_RUN_AGE_DAYS} days old and cannot be re-run; the pull request is a draft"
+        in completed.stdout
+    )
+    assert "::warning::" not in completed.stdout
+    assert completed.stderr == ""
+
+
+def test_expired_run_of_a_ready_pull_request_only_warns(tmp_path: Path) -> None:
+    """Nothing the refresh does would change an expired run, so it names it instead of failing, see #5866."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((61, "head-h"),),
+        workflow_runs=(("head-h", 911, "completed"),),
+        run_ages_days=((911, EXPIRED_RUN_AGE_DAYS),),
+    )
+
+    assert completed.returncode == 0
+    assert rerun_ids == []
+    assert (
+        f"::warning::PR #61: version gate run 911 is {EXPIRED_RUN_AGE_DAYS} days old and cannot be re-run, "
+        "so its result may be stale." in completed.stdout
+    )
+    assert completed.stderr == ""
+
+
+def test_expired_runs_do_not_stop_the_refresh_of_other_pull_requests(tmp_path: Path) -> None:
+    """Expired runs are reported on the way, the rest of the loop still re-runs."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((62, "head-i"), (63, "head-j"), (64, "head-k")),
+        workflow_runs=(("head-i", 912, "completed"), ("head-j", 913, "completed"), ("head-k", 914, "completed")),
+        draft_pull_requests=(62,),
+        run_ages_days=((912, EXPIRED_RUN_AGE_DAYS), (913, EXPIRED_RUN_AGE_DAYS)),
+    )
+
+    assert completed.returncode == 0
+    assert rerun_ids == ["914"]
+    assert "PR #62: run 912 is" in completed.stdout
+    assert "::warning::PR #63: version gate run 913" in completed.stdout
+    assert "PR #64: re-running version gate run 914." in completed.stdout
+    assert completed.stderr == ""
+
+
+def test_run_exactly_at_the_age_limit_is_not_rerun(tmp_path: Path) -> None:
+    """The limit is inclusive: a run of RERUN_MAX_AGE_DAYS is reported, not re-run."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((69, "head-p"),),
+        workflow_runs=(("head-p", 919, "completed"),),
+        run_ages_days=((919, RERUN_MAX_AGE_DAYS),),
+    )
+
+    assert completed.returncode == 0
+    assert rerun_ids == []
+    assert f"::warning::PR #69: version gate run 919 is {RERUN_MAX_AGE_DAYS} days old" in completed.stdout
+
+
+def test_rejected_rerun_of_a_younger_run_still_fails(tmp_path: Path) -> None:
+    """Only the age of the run is reported instead of counted, not any re-run failure."""
+    completed, _ = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((68, "head-o"),),
+        workflow_runs=(("head-o", 918, "completed"),),
+        run_ages_days=((918, RERUN_MAX_AGE_DAYS - 1),),
+        failed_run_ids=(918,),
+    )
+
+    assert completed.returncode == 1
+    assert "PR #68: re-running version gate run 918." in completed.stdout
+    assert "PR #68: could not re-run 918." in completed.stderr
+    assert "Could not refresh the version gate for 1 pull request(s)." in completed.stderr
+
+
+# jq's @tsv turns a missing created_at into an empty field, and date -d "" would read it as today.
+@pytest.mark.parametrize("created_at", ["", "not-a-date"])
+def test_unreadable_run_age_is_rerun_and_a_refusal_fails(tmp_path: Path, created_at: str) -> None:
+    """
+    Without an age the refresh cannot tell an expired run, so it takes the safe side, see #5867.
+
+    Treating the run as expired instead would leave a possibly stale green gate with a warning only.
+    """
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((71, "head-r"),),
+        workflow_runs=(("head-r", 921, "completed"),),
+        raw_run_created_at=((921, created_at),),
+        failed_run_ids=(921,),
+    )
+
+    assert completed.returncode == 1
+    assert rerun_ids == ["921"]
+    assert "::warning::" not in completed.stdout
+    assert "PR #71: could not re-run 921." in completed.stderr
+    assert "Could not refresh the version gate for 1 pull request(s)." in completed.stderr
+
+
+def test_unreadable_run_age_is_rerun(tmp_path: Path) -> None:
+    """A run whose re-run GitHub accepts is refreshed normally, whatever its created_at says."""
+    completed, rerun_ids = execute_refresh_loop(
+        tmp_path,
+        pull_requests=((72, "head-s"),),
+        workflow_runs=(("head-s", 922, "completed"),),
+        raw_run_created_at=((922, "not-a-date"),),
+    )
+
+    assert completed.returncode == 0
+    assert rerun_ids == ["922"]
+    assert completed.stderr == ""
 
 
 @pytest.mark.parametrize(

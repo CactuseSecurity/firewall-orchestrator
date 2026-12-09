@@ -433,6 +433,40 @@ internal class UiSharedEditorTest : UiSharedEditorTestBase
     }
 
     [Test]
+    public async Task TargetDatesEditor_EndOnlyDropsStartOfSelectedTimeObject()
+    {
+        await using BunitContext context = new();
+        context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig
+        {
+            ReqFlowIntegration = new FlowIntegrationConfig
+            {
+                TimeObjectBounds = FlowIntegrationTimeObjectBoundsOptions.EndOnly
+            }.ToConfigValue()
+        });
+        context.Services.AddSingleton<DomEventService>();
+        context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+        IRenderedComponent<TargetDatesEditor> cut = context.Render<TargetDatesEditor>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.Model, new TargetDatesEditorModel()));
+
+        await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "OnTimeObjectSelected",
+            new FlowTimeObject
+            {
+                Id = 301,
+                Name = "Business Hours",
+                StartTime = new DateTime(2026, 8, 1, 8, 0, 0),
+                EndTime = new DateTime(2026, 8, 1, 17, 0, 0)
+            });
+        TargetDatesEditorModel editingModel = UiRequestWorkflowTest.GetMember<TargetDatesEditorModel>(cut.Instance, "editingModel");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(editingModel.BeginDate, Is.Null);
+            Assert.That(editingModel.EndDate, Is.EqualTo(new DateTime(2026, 8, 1, 17, 0, 0)));
+        });
+    }
+
+    [Test]
     public async Task TargetDatesEditor_SavesSelectedTimeObjectModel()
     {
         await using BunitContext context = CreateContext();

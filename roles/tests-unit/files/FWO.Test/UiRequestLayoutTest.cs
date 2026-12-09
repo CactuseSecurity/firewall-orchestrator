@@ -101,6 +101,51 @@ namespace FWO.Test
             Assert.DoesNotThrow(() => userConfig.SetExecutionMode(Roles.Auditor));
         }
 
+        [Test]
+        public async Task RequestLayout_AdminSeesEveryActiveWorkflowPhase()
+        {
+            await using BunitContext context = CreateContextWithUserConfig([Roles.Admin], approvalActive: true, planningActive: true,
+                out RequestLayoutTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            IRenderedComponent<RequestLayout> layout = RenderLayout(context);
+            layout.WaitForAssertion(() => Assert.That(apiConnection.QueryRoles, Has.Count.EqualTo(2)));
+            await layout.InvokeAsync(() => context.Services.GetRequiredService<DomEventService>().InvokeNavbarHeightChanged(0));
+
+            StateMatrix matrix = GetPrivateField<StateMatrix>(layout.Instance, "stateMatrix");
+            matrix.PhaseActive[WorkflowPhases.implementation] = true;
+            matrix.PhaseActive[WorkflowPhases.review] = true;
+            userConfig.SetExecutionMode(Roles.Admin);
+            RenderedComponentRenderExtensions.Render(layout, parameters => parameters
+                .Add(p => p.Body, builder => builder.AddContent(0, "request body")));
+
+            layout.WaitForAssertion(() =>
+            {
+                string[] hrefs = [.. layout.FindAll("a[href]").Select(link => link.GetAttribute("href")!)];
+                Assert.That(hrefs, Does.Contain("request/ticketsoverview"));
+                Assert.That(hrefs, Does.Contain("request/tickets"));
+                Assert.That(hrefs, Does.Contain("request/approvals"));
+                Assert.That(hrefs, Does.Contain("request/plannings"));
+                Assert.That(hrefs, Does.Contain("request/implementations"));
+                Assert.That(hrefs, Does.Contain("request/reviews"));
+            });
+        }
+
+        [Test]
+        public async Task RequestLayout_RequesterTicketLinkFollowsReducedViewSetting()
+        {
+            await using BunitContext context = CreateContextWithUserConfig([Roles.Requester], approvalActive: false, planningActive: false,
+                out RequestLayoutTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            IRenderedComponent<RequestLayout> layout = RenderLayout(context);
+            layout.WaitForAssertion(() => Assert.That(apiConnection.QueryRoles, Has.Count.EqualTo(2)));
+            await layout.InvokeAsync(() => context.Services.GetRequiredService<DomEventService>().InvokeNavbarHeightChanged(0));
+            Assert.That(layout.FindAll("a[href='request/ticketsoverview']"), Has.Count.EqualTo(1));
+
+            userConfig.ReqReducedView = true;
+            userConfig.SetExecutionMode(Roles.Requester);
+            RenderedComponentRenderExtensions.Render(layout, parameters => parameters
+                .Add(p => p.Body, builder => builder.AddContent(0, "request body")));
+            layout.WaitForAssertion(() => Assert.That(layout.FindAll("a[href='request/ticketsoverview']"), Is.Empty));
+        }
+
         private static T GetPrivateField<T>(RequestLayout component, string fieldName)
         {
             FieldInfo? field = typeof(RequestLayout).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);

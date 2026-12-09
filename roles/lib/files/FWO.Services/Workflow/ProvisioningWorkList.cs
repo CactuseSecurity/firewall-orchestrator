@@ -79,6 +79,9 @@ namespace FWO.Services.Workflow
     /// </summary>
     public interface IProvisioningModeSource
     {
+        /// <summary>Whether a management receives no new workflow requests.</summary>
+        bool IsManagementIgnoredInWorkflows(int managementId);
+
         /// <summary>Implementation mode of a management for rules or for objects.</summary>
         ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask);
 
@@ -246,6 +249,11 @@ namespace FWO.Services.Workflow
             }
             if (reqTask.ImplementationTasks.Count == 0)
             {
+                if (reqTask.ManagementId is int managementId && modes.IsManagementIgnoredInWorkflows(managementId))
+                {
+                    Log.WriteDebug(kLogTitle, $"Request task {reqTask.Id} has no implementation tasks and its management is ignored in workflows.");
+                    return;
+                }
                 Log.WriteDebug(kLogTitle, $"Request task {reqTask.Id} has no implementation tasks; it is implemented by a person.");
                 AddWaitForPerson(reqTask, null, modes);
                 return;
@@ -290,6 +298,7 @@ namespace FWO.Services.Workflow
         private bool TryAddExternalTicketSystemEntry(WfReqTask reqTask, bool isRuleTask, IProvisioningModeSource modes)
         {
             if (reqTask.ManagementId is not int managementId || managementId <= 0
+                || modes.IsManagementIgnoredInWorkflows(managementId)
                 || modes.GetImplementationMode(managementId, isRuleTask) != ProvisioningImplementationMode.RerouteToExternalTicketSystem)
             {
                 return false;

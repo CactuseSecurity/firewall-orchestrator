@@ -189,6 +189,8 @@ namespace FWO.Services.Workflow
                             dbAcc = new WfDbAccess(DisplayMessageInUi, userConfig, apiConnection, ActionHandler, true, Phase, false) { ChangerId = ChangerId };
                             await stateMatrixDict.Init(Phase, apiConnection, states);
                             MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];
+                            await EnsureDevicesLoaded();
+                            await LoadIgnoredInWorkflows(apiConnection);
                         });
                     }
                     else

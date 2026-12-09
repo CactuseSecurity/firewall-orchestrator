@@ -38,6 +38,17 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Checks the effective target of a new manual task. A gateway uses its own effective setting, including an
+        /// override of its management; a task without gateway uses its management or the request management.
+        /// </summary>
+        private bool IsNewImplTaskTargetIgnored(WfReqTask reqTask, WfImplTask implTask)
+        {
+            return implTask.DeviceId is > 0
+                ? IgnoredInWorkflows.IsGatewayIgnored(implTask.DeviceId)
+                : IgnoredInWorkflows.IsManagementIgnored(implTask.ManagementId ?? reqTask.ManagementId);
+        }
+
+        /// <summary>
         /// Loads the managements and gateways ignored in workflows for the loaded devices and managements. The middleware
         /// server does not load the managements at initialization, so they are loaded here for the check only.
         /// </summary>

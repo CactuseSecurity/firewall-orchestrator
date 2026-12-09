@@ -1,4 +1,6 @@
 using System.Reflection;
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
@@ -102,6 +104,73 @@ namespace FWO.Test
         private static List<int?> DeviceIds(WfReqTask reqTask)
         {
             return [.. reqTask.ImplementationTasks.Select(implTask => implTask.DeviceId)];
+        }
+
+        [TestCase(ReqDeviceInputOptions.enterInReqTask)]
+        [TestCase(ReqDeviceInputOptions.oneTaskForAllDevices)]
+        public async Task AccessTask_AllSelectedGatewaysIgnored_CreatesNoTask(ReqDeviceInputOptions input)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WorkflowIgnoreList ignored = new([kManagementId, kIgnoredManagementId], api.Gateways.Select(gateway => gateway.Id));
+            WfHandler handler = CreateHandler(api, ignored, input);
+            WfReqTask reqTask = CreateAccessTask(kAllDevicesMarker);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.ImplementationTasks, Is.Empty);
+        }
+
+        [TestCase(ReqDeviceInputOptions.enterInReqTask)]
+        [TestCase(ReqDeviceInputOptions.oneTaskForAllDevices)]
+        public async Task AccessTask_AllSelectedWithoutGateways_KeepsMissingTargetFallback(ReqDeviceInputOptions input)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.Gateways.Clear();
+            WfHandler handler = CreateHandler(api, WorkflowIgnoreList.None, input);
+            WfReqTask reqTask = CreateAccessTask(kAllDevicesMarker);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(new List<int?> { null }));
+        }
+
+        [Test]
+        public async Task InitForActionExecution_LoadsExclusionsBeforeRuleTaskCreation()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection settings = CreateApi();
+            ActionInitializationApi api = new(settings);
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null);
+            WfReqTask reqTask = CreateRuleDeleteTask(kIgnoredManagementGatewayId);
+
+            bool initialized = await handler.InitForActionExecution();
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(initialized, Is.True);
+                Assert.That(handler.Devices, Has.Count.EqualTo(settings.Gateways.Count));
+                Assert.That(handler.IgnoredInWorkflows.IsManagementIgnored(kIgnoredManagementId), Is.True);
+                Assert.That(handler.IgnoredInWorkflows.IsGatewayIgnored(kIgnoredManagementGatewayId), Is.True);
+                Assert.That(handler.IgnoredInWorkflows.IsGatewayIgnored(kFirstGatewayId), Is.False);
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+            });
+        }
+
+        private sealed class ActionInitializationApi(InMemoryDeviceSpecificSettingsApiConnection settings) : SimulatedApiConnection
+        {
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null,
+                QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RequestQueries.getStates)
+                {
+                    return Task.FromResult((T)(object)new List<WfState>());
+                }
+                if (query == RequestQueries.getActiveStateMatrixConfiguration)
+                {
+                    return Task.FromResult((T)(object)new List<WorkflowConfiguration> { new() { Id = 1, Name = "current" } });
+                }
+                return settings.SendQueryAsync<T>(query, variables, operationName, chunkingOptions);
+            }
         }
 
         [Test]

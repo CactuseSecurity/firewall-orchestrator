@@ -25,7 +25,7 @@ namespace FWO.Test
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
-        private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]}}";
+        private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]},\"node\":" + kVisibleNodesFilter + "}";
         private const string kModellerRole = "modeller";
         private const string kRecertifierRole = "recertifier";
         private const string kReporterRole = "reporter";

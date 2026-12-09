@@ -11027,6 +11027,46 @@
                         "_in": [
                           "ignoreInWorkflows"
                         ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -11056,6 +11096,46 @@
                       "config_key": {
                         "_in": [
                           "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
                         ]
                       }
                     }
@@ -11131,6 +11211,46 @@
                       "config_key": {
                         "_in": [
                           "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
                         ]
                       }
                     }
@@ -11228,6 +11348,46 @@
                         "_in": [
                           "ignoreInWorkflows"
                         ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -11245,6 +11405,46 @@
                       "config_key": {
                         "_in": [
                           "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
                         ]
                       }
                     }

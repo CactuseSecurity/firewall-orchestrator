@@ -47,6 +47,8 @@ namespace FWO.Test
         /// </summary>
         private sealed class FixedModes(int? planningEndState = null) : IProvisioningModeSource
         {
+            public bool IsManagementIgnoredInWorkflows(int managementId) => false;
+
             private static readonly List<int> kNoGateways = [];
 
             /// <summary>Gateways the rules of an implementation task take effect on, by implementation task id.</summary>

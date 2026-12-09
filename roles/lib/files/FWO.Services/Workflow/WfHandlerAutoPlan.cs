@@ -72,6 +72,11 @@ namespace FWO.Services.Workflow
         /// <param name="reqTask">Access task to create the implementation tasks for.</param>
         private async Task AutoCreateAccessImplTasks(WfReqTask reqTask)
         {
+            if (reqTask.HasAllDevicesSelected() && Devices.Count > 0 && WorkflowDevices.Count == 0)
+            {
+                Log.WriteInfo(kAutoPlanLogTitle, $"No implementation task created for request task {reqTask.Id}: all gateways are ignored in workflows.");
+                return;
+            }
             List<int?> targets = await DetermineAccessTargets(reqTask);
             // the fallback is only for a missing target, not for targets planned manually or ignored in workflows
             bool noTargetFound = targets.Count == 0;

@@ -178,11 +178,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
+        /// <summary>Adds a new implementation task on a target participating in workflows.</summary>
+        /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task AddImplTask()
         {
             if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask))
             {
                 return;
+            }
+            if (IsNewImplTaskTargetIgnored(ActReqTask, ActImplTask))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
             }
             if (dbAcc != null)
             {

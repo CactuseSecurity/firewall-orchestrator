@@ -25,7 +25,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             List<JsonNode> Kept)
         {
             /// <summary>The addresses of the list: those of the included entries without those of the exclusions.</summary>
-            public IpAddressSet Addresses()
+            public IpAddressSet AddressesWithoutExclusions()
             {
                 IpAddressSet addresses = IpAddressSet.Of(Included.Select(entry => entry.Interval));
                 addresses.Remove(IpAddressSet.Of(Excluded.Select(entry => entry.Interval)));
@@ -78,7 +78,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>The addresses of an IP list: its included entries without its exclusions.</summary>
-        public static IpAddressSet Addresses(JsonNode ipList) => Read(ipList).Addresses();
+        public static IpAddressSet Addresses(JsonNode ipList) => Read(ipList).AddressesWithoutExclusions();
 
         /// <summary>
         /// Returns the entries that give an existing IP list its target addresses, or null if it already has them. The
@@ -95,7 +95,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         public static JsonArray? TargetEntries(JsonNode ipList, List<IpInterval> keep, List<IpInterval> remove, bool replace)
         {
             Entries current = Read(ipList);
-            IpAddressSet currentSet = current.Addresses();
+            IpAddressSet currentSet = current.AddressesWithoutExclusions();
             IpAddressSet target = replace ? new IpAddressSet() : currentSet.Copy();
             target.Remove(IpAddressSet.Of(remove));
             target.Add(IpAddressSet.Of(keep));

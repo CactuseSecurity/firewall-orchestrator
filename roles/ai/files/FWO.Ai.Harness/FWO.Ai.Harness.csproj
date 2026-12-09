@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.3.0" />
-    <PackageReference Include="Google.GenAI" Version="1.27.0" />
+    <PackageReference Include="Google.GenAI" Version="2.4.0" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.26.0" />
     <!-- the AG-UI server of Microsoft Agent Framework; both hosting packages are only published as previews -->
     <PackageReference Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" Version="1.26.0-preview.261023.1" />

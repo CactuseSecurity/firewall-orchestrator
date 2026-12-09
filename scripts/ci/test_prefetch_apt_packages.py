@@ -336,9 +336,8 @@ def test_main_prefetches_from_the_mirror_list(
     monkeypatch.setattr(prefetch.subprocess, "run", fake_apt(0, apt_output, records=sdk_record()))
     monkeypatch.setattr(prefetch.urllib.request, "urlopen", FakeMirrors({AZURE + POOL_PATH: PAYLOAD}))
 
-    exit_code = prefetch.main(["dotnet-sdk-10.0", "--mirror-list", str(mirror_list), "--archives-dir", str(archives)])
+    prefetch.main(["dotnet-sdk-10.0", "--mirror-list", str(mirror_list), "--archives-dir", str(archives)])
 
-    assert exit_code == 0
     assert (archives / FILENAME).read_bytes() == PAYLOAD
     assert "1 of 1 files in the apt cache" in capsys.readouterr().out
 
@@ -354,7 +353,7 @@ def test_main_skips_a_file_apt_cache_has_no_strong_hash_for(
     mirrors = FakeMirrors({ARCHIVE + POOL_PATH: PAYLOAD})
     monkeypatch.setattr(prefetch.urllib.request, "urlopen", mirrors)
 
-    assert prefetch.main(["dotnet-sdk-10.0", "--archives-dir", str(archives)]) == 0
+    prefetch.main(["dotnet-sdk-10.0", "--archives-dir", str(archives)])
 
     assert mirrors.opened == []
     output = capsys.readouterr().out
@@ -368,7 +367,7 @@ def test_main_succeeds_when_apt_cannot_resolve_the_packages(
     monkeypatch.setattr(prefetch.shutil, "which", apt_get_found)
     monkeypatch.setattr(prefetch.subprocess, "run", fake_apt(100, "", "E: Unable to locate package dotnet-sdk-10.0"))
 
-    assert prefetch.main(["dotnet-sdk-10.0"]) == 0
+    prefetch.main(["dotnet-sdk-10.0"])
 
     output = capsys.readouterr().out
     assert "Unable to locate package" in output
@@ -378,6 +377,6 @@ def test_main_succeeds_when_apt_cannot_resolve_the_packages(
 def test_main_succeeds_without_apt(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(prefetch.shutil, "which", apt_get_missing)
 
-    assert prefetch.main(["dotnet-sdk-10.0"]) == 0
+    prefetch.main(["dotnet-sdk-10.0"])
 
     assert "apt-get not found" in capsys.readouterr().out

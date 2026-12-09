@@ -337,14 +337,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Prefetch the packages; always succeed, as apt downloads whatever is left."""
+def main(argv: list[str] | None = None) -> None:
+    """Prefetch the packages. Problems are only warnings, as apt downloads whatever is left."""
     arguments = build_parser().parse_args(argv)
     downloads = parse_print_uris(list_downloads(arguments.packages))
     downloads = with_strong_hashes(downloads, parse_package_records(list_package_records(downloads)))
     if not downloads:
         report("Nothing to prefetch: the packages are installed or apt could not resolve them.")
-        return 0
+        return
     mirror_list: Path = arguments.mirror_list
     mirrors = read_mirrors(mirror_list.read_text(encoding="utf-8")) if mirror_list.is_file() else []
     report(f"Prefetching {len(downloads)} files, mirrors in order: {', '.join(mirrors) or 'none'}")
@@ -360,8 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     with ThreadPoolExecutor(max_workers=max(arguments.parallel, 1)) as executor:
         cached = sum(executor.map(prefetcher.fetch, largest_first))
     report(f"{cached} of {len(downloads)} files in the apt cache after {time.monotonic() - started:.1f}s")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

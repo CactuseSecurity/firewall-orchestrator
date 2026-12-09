@@ -266,9 +266,16 @@ namespace FWO.Ui.Display
             result.AppendJoin("<br>", Array.ConvertAll(rule.EnforcingGateways, gw => EnforcingGatewayToHtml(gw.Content, reportType)));
             return result.ToString();
         }
-        public static string DisplaySectionHeader(Rule rule, int ColumnCount)
+        /// <summary>
+        /// Row of a policy, ordered layer or section header: the hierarchical number in the first cell and the
+        /// header text spanning the remaining columns, as in the interactive report.
+        /// </summary>
+        /// <param name="rule">Placeholder rule of the header row.</param>
+        /// <param name="columnCount">Number of columns of the rule table, including the number column.</param>
+        public static string DisplaySectionHeader(Rule rule, int columnCount)
         {
-            return $"<tr><td class=\"bg-gray\" colspan=\"{ColumnCount}\"><b>{HtmlOutputEncoder.EncodeText(rule.SectionHeader)}</b></td></tr>";
+            return $"<tr><td>{HtmlOutputEncoder.EncodeText(rule.DisplayOrderNumberString)}</td>"
+                + $"<td class=\"bg-gray\" colspan=\"{columnCount - 1}\"><b>{HtmlOutputEncoder.EncodeText(rule.SectionHeader)}</b></td></tr>";
         }
 
         public static string DisplayNextRecert(RuleMetadata ruleMetadata)

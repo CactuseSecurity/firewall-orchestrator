@@ -770,23 +770,19 @@ namespace FWO.Report
                 report.AppendLine("<table>");
                 AppendRuleHeadlineHtml(ref report, ruleDisplayHtml);
 
-                RulebaseLink? nextRbLink = device.RulebaseLinks.FirstOrDefault(_ => _.IsInitial);
-                if (nextRbLink != null)
+                foreach (RuleTreeItem row in GetExportRows(managementReport, device))
                 {
-                    foreach (RuleTreeItem row in GetExportRows(managementReport, device))
+                    if (IsHeaderRow(row))
                     {
-                        if (IsHeaderRow(row))
-                        {
-                            continue;
-                        }
-                        if (row.IsRulebaseReference)
-                        {
-                            AppendRulebaseReferenceHtml(ref report, managementReport, device, row, ruleDisplayHtml.LabelColumnCount);
-                        }
-                        else
-                        {
-                            AppendRuleHtml(ref report, row.Data, chapterNumber, ruleDisplayHtml, GatewayHitContext.For(managementReport, device, row.Data, Query.ManagementRulebaseView));
-                        }
+                        report.AppendLine(RuleDisplayHtml.DisplaySectionHeader(row.Data, GetRuleTableColumnCount(ruleDisplayHtml)));
+                    }
+                    else if (row.IsRulebaseReference)
+                    {
+                        AppendRulebaseReferenceHtml(ref report, managementReport, device, row, ruleDisplayHtml.LabelColumnCount);
+                    }
+                    else
+                    {
+                        AppendRuleHtml(ref report, row.Data, chapterNumber, ruleDisplayHtml, GatewayHitContext.For(managementReport, device, row.Data, Query.ManagementRulebaseView));
                     }
                 }
                 report.AppendLine("</table>");
@@ -895,10 +891,26 @@ namespace FWO.Report
                 report.AppendLine($"<td>{RuleDisplayBase.DisplayLastModified(rule)}</td>");
             }
             report.AppendLine("</tr>");
-            if (ReportType == ReportType.UnusedRules)
+        }
+
+        /// <summary>
+        /// Number of columns of the html rule table of this report type, as written by <see cref="AppendRuleHeadlineHtml"/>.
+        /// </summary>
+        private int GetRuleTableColumnCount(RuleDisplayHtml labelDisplay)
+        {
+            // name, source zone, source, destination zone, destination, services, action, track, enabled, uid, comment
+            int columnCount = 11 + labelDisplay.LabelColumnCount;
+            if (!ReportType.IsRulebaseReport())
             {
-                report.AppendLine(RuleDisplayHtml.DisplaySectionHeader(rule, ColumnCount + ruleDisplayHtml.LabelColumnCount));
+                columnCount++; // number
             }
+            columnCount += ReportType switch
+            {
+                ReportType.Recertification => 5, // next recert, owner, ip matches, last hit, last modified
+                ReportType.UnusedRules => 2,     // last hit, last modified
+                _ => 1                           // last modified
+            };
+            return columnCount;
         }
 
         private void AppendObjectsForManagementHtml(ref StringBuilder report, int chapterNumber, ManagementReport managementReport)

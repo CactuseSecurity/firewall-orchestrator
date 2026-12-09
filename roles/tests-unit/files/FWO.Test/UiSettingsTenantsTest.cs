@@ -67,6 +67,67 @@ namespace FWO.Test
             });
         }
 
+        private static List<ManagementSelect> CreateManagementsAllInvisible()
+        {
+            return
+            [
+                new ManagementSelect { Id = 1, Visible = false, Shared = false, Devices = [new DeviceSelect { Id = 11, Visible = false, Shared = false }, new DeviceSelect { Id = 12, Visible = false, Shared = false }] },
+                new ManagementSelect { Id = 2, Visible = false, Shared = false, Devices = [new DeviceSelect { Id = 21, Visible = false, Shared = false }] }
+            ];
+        }
+
+        [Test]
+        public void SetGatewayVisible_MakesOnlyListedGatewayVisibleAndSetsShared()
+        {
+            List<ManagementSelect> managements = CreateManagementsAllInvisible();
+            MethodInfo method = typeof(SettingsTenants).GetMethod("SetGatewayVisible", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            method.Invoke(null, [managements, new TenantGateway { VisibleGateway = new Device { Id = 12 }, Shared = true }]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(managements[0].Devices[0].Visible, Is.False);
+                Assert.That(managements[0].Devices[1].Visible, Is.True);
+                Assert.That(managements[0].Devices[1].Shared, Is.True);
+                Assert.That(managements[1].Devices[0].Visible, Is.False);
+                Assert.That(managements[1].Devices[0].Shared, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RestoreDeviceVisibility_AppliesTenantManagementsAndGateways()
+        {
+            Tenant tenant = new()
+            {
+                Id = 5,
+                TenantManagements = [new TenantManagement { VisibleManagement = new Management { Id = 2 }, Shared = true }],
+                TenantGateways = [new TenantGateway { VisibleGateway = new Device { Id = 11 }, Shared = true }]
+            };
+            UiSettingsTenantsApiConn api = new(tenant);
+            await using BunitContext context = CreateContext(Roles.Admin, out _);
+            context.Services.AddSingleton<ApiConnection>(api);
+            context.Services.AddSingleton<MiddlewareClient>(new TestMiddlewareClient());
+            IRenderedComponent<SettingsTenants> page = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<SettingsTenants>()).FindComponent<SettingsTenants>();
+            page.WaitForElement("button.btn-success");
+            List<ManagementSelect> managements = CreateManagementsAllInvisible();
+            MethodInfo method = typeof(SettingsTenants).GetMethod("RestoreDeviceVisibility", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await page.InvokeAsync(() => (Task)method.Invoke(page.Instance, [managements])!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.LastQuery, Is.EqualTo(AuthQueries.getTenants));
+                Assert.That(managements[0].Visible, Is.False);
+                Assert.That(managements[1].Visible, Is.True);
+                Assert.That(managements[1].Shared, Is.True);
+                Assert.That(managements[0].Devices[0].Visible, Is.True);
+                Assert.That(managements[0].Devices[0].Shared, Is.True);
+                Assert.That(managements[0].Devices[1].Visible, Is.False);
+                Assert.That(managements[1].Devices[0].Visible, Is.False);
+            });
+        }
+
         [Test]
         public async Task Render_ShowsTenantsAndProtectsTenantZero()
         {
@@ -787,6 +848,20 @@ namespace FWO.Test
                     || query == AuthQueries.addTenantToManagement
                     || query == AuthQueries.addTenantToGateway;
             }
+        }
+    }
+    internal class UiSettingsTenantsApiConn(Tenant tenant) : SimulatedApiConnection
+    {
+        public string? LastQuery { get; private set; }
+
+        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            LastQuery = query;
+            if (typeof(QueryResponseType) == typeof(List<Tenant>))
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<Tenant> { tenant });
+            }
+            return base.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
         }
     }
 }

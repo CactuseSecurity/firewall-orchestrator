@@ -308,17 +308,37 @@ CREATE OR REPLACE VIEW view_rule_changes AS
 
 --- changes ---------------------------------------------------------------------------------
 
+-- the column lists are explicit, so that a column added to one of the element views cannot shift the union
 CREATE OR REPLACE VIEW view_changes AS
- 	(SELECT * FROM view_obj_changes)  UNION
-  	(SELECT * FROM view_rule_changes) UNION
-  	(SELECT * FROM view_svc_changes)  UNION
- 	(SELECT * FROM view_user_changes)
- 	ORDER BY change_time,mgm_name,change_admin,change_element_order;
+	(SELECT abs_change_id, local_change_id, change_request_info, change_element, change_element_order,
+		old_id, new_id, change_documented, change_type_id, change_type, change_comment, obj_comment, change_time,
+		mgm_name, mgm_id, dev_name, dev_id, change_admin, change_admin_id, doku_admin, doku_admin_id,
+		security_relevant, unique_name, change_diffs, change_new_element
+	FROM view_obj_changes) UNION
+	(SELECT abs_change_id, local_change_id, change_request_info, change_element, change_element_order,
+		old_id, new_id, change_documented, change_type_id, change_type, change_comment, obj_comment, change_time,
+		mgm_name, mgm_id, dev_name, dev_id, change_admin, change_admin_id, doku_admin, doku_admin_id,
+		security_relevant, unique_name, change_diffs, change_new_element
+	FROM view_rule_changes) UNION
+	(SELECT abs_change_id, local_change_id, change_request_info, change_element, change_element_order,
+		old_id, new_id, change_documented, change_type_id, change_type, change_comment, obj_comment, change_time,
+		mgm_name, mgm_id, dev_name, dev_id, change_admin, change_admin_id, doku_admin, doku_admin_id,
+		security_relevant, unique_name, change_diffs, change_new_element
+	FROM view_svc_changes) UNION
+	(SELECT abs_change_id, local_change_id, change_request_info, change_element, change_element_order,
+		old_id, new_id, change_documented, change_type_id, change_type, change_comment, obj_comment, change_time,
+		mgm_name, mgm_id, dev_name, dev_id, change_admin, change_admin_id, doku_admin, doku_admin_id,
+		security_relevant, unique_name, change_diffs, change_new_element
+	FROM view_user_changes)
+	ORDER BY change_time,mgm_name,change_admin,change_element_order;
 
 CREATE OR REPLACE VIEW view_reportable_changes AS
- 	SELECT * FROM view_changes
---	WHERE change_type_id = 3 AND security_relevant
- 	ORDER BY change_time,mgm_name,change_admin,change_element_order;
+	SELECT abs_change_id, local_change_id, change_request_info, change_element, change_element_order,
+		old_id, new_id, change_documented, change_type_id, change_type, change_comment, obj_comment, change_time,
+		mgm_name, mgm_id, dev_name, dev_id, change_admin, change_admin_id, doku_admin, doku_admin_id,
+		security_relevant, unique_name, change_diffs, change_new_element
+	FROM view_changes
+	ORDER BY change_time,mgm_name,change_admin,change_element_order;
 
 -- einheitliche View auf source und destination aller regeln - Verwendung in ChangeList bei tenant-Filterung
 CREATE OR REPLACE VIEW view_rule_source_or_destination AS

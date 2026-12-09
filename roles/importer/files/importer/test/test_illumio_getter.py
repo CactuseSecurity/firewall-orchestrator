@@ -57,8 +57,11 @@ def patch_routes(mocker: MockerFixture, routes: dict[str, list[requests.Response
     """Answer each GET by its url from the responses listed for it, in order; return the calls made."""
     calls: list[tuple[str, Any, Any]] = []
 
-    def fake_get(url: str, params: Any = None, headers: Any = None, timeout: Any = None) -> requests.Response:
+    def fake_get(
+        url: str, params: Any = None, headers: Any = None, timeout: Any = None, allow_redirects: bool = True
+    ) -> requests.Response:
         assert timeout is not None
+        assert allow_redirects is False
         calls.append((url, params, headers))
         return routes[url].pop(0)
 
@@ -171,6 +174,31 @@ class TestNativeConfig:
         with pytest.raises(FwLoginFailedError, match="is unreachable: ConnectTimeout: connect timeout") as exc_info:
             il_getter.get_native_config(BASE_URL, API_KEY, 1)
         assert API_KEY.secret not in str(exc_info.value)
+
+    def test_transport_error_hides_url_credentials(self, mocker: MockerFixture) -> None:
+        error = requests.exceptions.ProxyError("Cannot connect to proxy http://proxyuser:proxypass@proxy.example:3128")
+        patch_get(mocker, error)
+
+        with pytest.raises(FwLoginFailedError, match="is unreachable: ProxyError") as exc_info:
+            il_getter.get_native_config(BASE_URL, API_KEY, 1)
+        assert "proxypass" not in str(exc_info.value)
+        assert "proxyuser" not in str(exc_info.value)
+
+    @pytest.mark.parametrize("status_code", [301, 302, 307, 308])
+    def test_redirect_is_not_followed(self, status_code: int, mocker: MockerFixture) -> None:
+        location = f"https://user:pw@elsewhere.example/api/v2/product_version?key={API_KEY.secret}"
+        get = patch_get(mocker, make_response(status_code, "moved", {"Location": location}))
+
+        with pytest.raises(
+            FwLoginFailedError, match=rf"HTTP {status_code} redirect to .*elsewhere.example"
+        ) as exc_info:
+            il_getter.get_native_config(BASE_URL, API_KEY, 1)
+
+        message = str(exc_info.value)
+        assert "user:pw" not in message
+        assert API_KEY.secret not in message
+        assert get.call_count == 1
+        assert get.call_args.kwargs["allow_redirects"] is False
 
     def test_wrong_api_key(self, mocker: MockerFixture) -> None:
         patch_get(mocker, make_response(401))

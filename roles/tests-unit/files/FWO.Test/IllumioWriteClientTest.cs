@@ -22,6 +22,8 @@ namespace FWO.Test
     {
         private const string kIpListsPath = "/orgs/1/sec_policy/draft/ip_lists";
         private const string kIpListHref = kIpListsPath + "/17";
+        private const string kActiveIpListsPath = "/orgs/1/sec_policy/active/ip_lists";
+        private const string kActiveIpListHref = kActiveIpListsPath + "/17";
         private const string kProvisionPath = "/orgs/1/sec_policy";
         private const string kRevertPath = "/orgs/1/sec_policy/delete";
         private const string kAppRoleName = "AR4711-001";
@@ -35,22 +37,38 @@ namespace FWO.Test
 
         private static string IpLists(string name, string dataSet = "FWO", params string[] ranges) => IpListsWithHref(kIpListHref, name, dataSet, ranges);
 
-        private static string IpListsWithHref(string href, string name, string dataSet, params string[] ranges)
+        private static string IpListsWithHref(string href, string name, string dataSet, params string[] ranges) =>
+            PendingIpLists(href, name, dataSet, null, ranges);
+
+        /// <summary>IP lists as the draft lookup returns them, with the pending draft change (update_type) if any.</summary>
+        private static string PendingIpLists(string href, string name, string dataSet, string? updateType, params string[] ranges)
         {
             JsonArray entries = [.. ranges.Select(range => (JsonNode?)new JsonObject { ["from_ip"] = range })];
-            JsonObject ipList = new() { ["href"] = href, ["name"] = name, ["ip_ranges"] = entries, ["external_data_set"] = dataSet };
+            JsonObject ipList = new()
+            {
+                ["href"] = href,
+                ["name"] = name,
+                ["ip_ranges"] = entries,
+                ["external_data_set"] = dataSet,
+                ["update_type"] = updateType
+            };
             JsonArray ipLists = [ipList];
             return ipLists.ToJsonString();
         }
 
-        /// <summary>A PCE whose draft policy holds the given IP lists (as answer to every name lookup).</summary>
-        private static FirewallSimulation Simulation(Func<string, string>? ipListsByName = null)
+        /// <summary>
+        /// A PCE whose draft policy holds the given IP lists (as answer to every name lookup), and whose active policy holds
+        /// the given active IP lists (none by default).
+        /// </summary>
+        private static FirewallSimulation Simulation(Func<string, string>? ipListsByName = null, Func<string, string>? activeIpListsByName = null)
         {
             Func<string, string> lookup = ipListsByName ?? (_ => kNoIpLists);
+            Func<string, string> activeLookup = activeIpListsByName ?? (_ => kNoIpLists);
             FirewallSimulation simulation = new();
             simulation.Handler = request => (request.Method, request.Resource) switch
             {
                 (Method.Get, kIpListsPath) => FirewallWriteTestSupport.Ok(lookup(request.QueryParameters.GetValueOrDefault("name", ""))),
+                (Method.Get, kActiveIpListsPath) => FirewallWriteTestSupport.Ok(activeLookup(request.QueryParameters.GetValueOrDefault("name", ""))),
                 (Method.Post, kIpListsPath) => FirewallWriteTestSupport.Response(HttpStatusCode.Created, $$"""{"href":"{{kIpListHref}}"}"""),
                 (Method.Post, kProvisionPath) => FirewallWriteTestSupport.Response(HttpStatusCode.Created, """{"version":4}"""),
                 _ => FirewallWriteTestSupport.Response(HttpStatusCode.NoContent, "")
@@ -126,6 +144,137 @@ namespace FWO.Test
                 Assert.That(result.Steps[0].Message, Does.StartWith(FirewallWriteClient.kAlreadyPresentNote));
                 Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message, Does.StartWith("Nothing to provision"));
                 Assert.That(Writes(simulation), Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// An earlier task wrote the IP list, but did not provision it (failed revert or crash): the retry finds it as
+        /// requested in the draft and provisions it, instead of answering "Nothing to provision".
+        /// </summary>
+        [TestCase("create")]
+        [TestCase("update")]
+        public async Task RetryOfAnUnprovisionedWrite_ProvisionsThePendingIpList(string updateType)
+        {
+            FirewallSimulation simulation = Simulation(_ => PendingIpLists(kIpListHref, kIpListName, "FWO", updateType, "10.0.0.1"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("10.0.0.1")));
+
+            List<RecordedFirewallRequest> writes = Writes(simulation);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps[0].Message, Does.StartWith(FirewallWriteClient.kAlreadyPresentNote));
+                Assert.That(result.Steps[0].Message, Does.Contain("pending draft change is provisioned"));
+                Assert.That(writes, Has.Count.EqualTo(1));
+                Assert.That(writes[0].Resource, Is.EqualTo(kProvisionPath));
+                Assert.That(ChangeSubset(writes[0]), Is.EqualTo(kChangedIpList));
+            });
+        }
+
+        [Test]
+        public async Task RetryOfAnUnprovisionedDelete_ProvisionsTheDeletionFoundInTheDraft()
+        {
+            FirewallSimulation simulation = Simulation(_ => PendingIpLists(kIpListHref, kIpListName, "FWO", "delete", "10.0.0.1"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_delete, Member("10.0.0.1", action: RequestAction.delete)));
+
+            List<RecordedFirewallRequest> writes = Writes(simulation);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps[0].Message, Does.StartWith(FirewallWriteClient.kAlreadyDeletedNote));
+                Assert.That(writes.Exists(request => request.Method == Method.Delete), Is.False, "not deleted again");
+                Assert.That(ChangeSubset(writes.Single()), Is.EqualTo(kChangedIpList));
+            });
+        }
+
+        /// <summary>An IP list deleted in the draft only is still in the active policy, whether or not the draft lookup returns it.</summary>
+        [Test]
+        public async Task RetryOfAnUnprovisionedDelete_ProvisionsTheDeletionOfTheActiveIpList()
+        {
+            FirewallSimulation simulation = Simulation(activeIpListsByName: _ => IpListsWithHref(kActiveIpListHref, kIpListName, "FWO", "10.0.0.1"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_delete, Member("10.0.0.1", action: RequestAction.delete)));
+
+            RecordedFirewallRequest activeLookup = simulation.Requests.Single(request => request.Resource == kActiveIpListsPath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps[0].Message, Does.Contain("deleted in the draft policy only"));
+                Assert.That(activeLookup.QueryParameters["name"], Is.EqualTo(kIpListName));
+                Assert.That(ChangeSubset(Writes(simulation).Single()), Is.EqualTo(kChangedIpList), "the draft href is provisioned");
+            });
+        }
+
+        [Test]
+        public async Task DeleteOfAnIpListOnlyInTheActivePolicy_ThatFwoDidNotCreate_ProvisionsNothing()
+        {
+            FirewallSimulation simulation = Simulation(activeIpListsByName: _ => IpListsWithHref(kActiveIpListHref, kIpListName, "other"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_delete, Member("10.0.0.1", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps[0].Message, Does.Contain("does not exist"));
+                Assert.That(Writes(simulation), Is.Empty);
+            });
+        }
+
+        [TestCase("/orgs/1/sec_policy/draft/ip_lists/17")]
+        [TestCase("/orgs/2/sec_policy/active/ip_lists/17")]
+        [TestCase("https://elsewhere.example.com/orgs/1/sec_policy/active/ip_lists/17")]
+        [TestCase("/orgs/1/sec_policy/active/ip_lists/x17")]
+        public async Task DeleteOfAnActiveIpListWithAnUnexpectedHref_ProvisionsNothing(string href)
+        {
+            FirewallSimulation simulation = Simulation(activeIpListsByName: _ => IpListsWithHref(href, kIpListName, "FWO"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_delete, Member("10.0.0.1", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Message, Does.Contain("no active IP list"));
+                Assert.That(Writes(simulation), Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// A group to write whose IP list an earlier task deleted without provisioning: the deletion is reverted, so that the
+        /// IP list is changed in place and not provisioned as deleted.
+        /// </summary>
+        [Test]
+        public async Task WriteOfAnIpListPendingDeletion_RevertsTheDeletionFirst()
+        {
+            int nameLookups = 0;
+            FirewallSimulation simulation = Simulation(name => name.Length > 0 && ++nameLookups == 1
+                ? PendingIpLists(kIpListHref, kIpListName, "FWO", "delete", "10.0.0.2/32")
+                : IpListsWithHref(kIpListHref, kIpListName, "FWO", "10.0.0.2/32"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("10.0.0.1")));
+
+            List<RecordedFirewallRequest> writes = Writes(simulation);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(writes[0].Resource, Is.EqualTo(kRevertPath));
+                Assert.That(ChangeSubset(writes[0]), Is.EqualTo(kChangedIpList));
+                Assert.That(writes[1].Method, Is.EqualTo(Method.Put));
+                Assert.That(writes[1].Resource, Is.EqualTo(kIpListHref));
+                Assert.That(Ranges(writes[1].Body), Is.EqualTo(new List<string> { "10.0.0.1/32" }));
+                Assert.That(ChangeSubset(writes[2]), Is.EqualTo(kChangedIpList));
+            });
+        }
+
+        [Test]
+        public async Task WriteOfAnIpListPendingDeletion_WhoseRevertFails_FailsWithoutWriting()
+        {
+            FirewallSimulation simulation = Simulation(_ => PendingIpLists(kIpListHref, kIpListName, "FWO", "delete", "10.0.0.2/32"));
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kRevertPath
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """[{"token":"revert_failed"}]""") : answer(request);
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("10.0.0.1")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Steps[0].Message, Does.StartWith($"The IP list '{kIpListName}' is pending deletion"));
+                Assert.That(result.Error?.NativeCode, Is.EqualTo("revert_failed"));
+                Assert.That(Writes(simulation).Exists(request => request.Resource == kIpListHref || request.Resource == kProvisionPath), Is.False);
             });
         }
 

@@ -53,20 +53,53 @@ class IlLabelResolver:
     def __init__(self, labels: list[IlLabel], label_groups: list[IlLabelGroup]) -> None:
         self.labels_by_href: dict[str, IlLabel] = {label.href: label for label in labels}
         self.label_groups_by_href: dict[str, IlLabelGroup] = {group.href: group for group in label_groups}
+        self.expanded_label_groups: dict[str, list[str]] = {}
 
-    def expand_label_group(self, href: str, depth: int = 0) -> list[str]:
-        """Return the hrefs of the labels of a label group and of its nested label groups."""
-        group = self.label_groups_by_href.get(href)
-        if group is None:
-            FWOLogger.warning(f"Illumio label group {href} is referenced but unknown, it matches no workload")
-            return []
-        if depth >= il_const.IL_MAX_LABEL_GROUP_DEPTH:
-            FWOLogger.warning(f"Illumio label group {href} nests too deep, leaving out its label groups")
-            return [label.href for label in group.labels]
-        hrefs = [label.href for label in group.labels]
-        for sub_group in group.sub_groups:
-            hrefs += self.expand_label_group(sub_group.href, depth + 1)
-        return hrefs
+    def expand_label_group(self, href: str) -> list[str]:
+        """
+        Return the hrefs of the labels of a label group and of its nested label groups, each label once.
+
+        Every label group is visited once, level by level, so that a label group nested on several paths or in a cycle
+        costs no repeated expansion; the result is kept for further references to the label group.
+        """
+        expanded = self.expanded_label_groups.get(href)
+        if expanded is None:
+            expanded = self.collect_label_hrefs(href)
+            self.expanded_label_groups[href] = expanded
+        return list(expanded)
+
+    def collect_label_hrefs(self, href: str) -> list[str]:
+        """Return the hrefs of the labels of a label group and of the label groups nested in it, up to the depth limit."""
+        label_hrefs: dict[str, None] = {}
+        visited = {href}
+        level = [href]
+        depth = 0
+        while level:
+            next_level = self.collect_label_group_level(level, visited, label_hrefs)
+            if next_level and depth >= il_const.IL_MAX_LABEL_GROUP_DEPTH:
+                FWOLogger.warning(f"Illumio label group {href} nests too deep, leaving out its label groups")
+                break
+            level = next_level
+            depth += 1
+        return list(label_hrefs)
+
+    def collect_label_group_level(self, level: list[str], visited: set[str], label_hrefs: dict[str, None]) -> list[str]:
+        """
+        Add the labels of one level of nested label groups to the label hrefs and return the label groups of the next
+        level that are not visited yet.
+        """
+        next_level: list[str] = []
+        for group_href in level:
+            group = self.label_groups_by_href.get(group_href)
+            if group is None:
+                FWOLogger.warning(f"Illumio label group {group_href} is referenced but unknown, it matches no workload")
+                continue
+            label_hrefs.update(dict.fromkeys(label.href for label in group.labels))
+            for sub_group in group.sub_groups:
+                if sub_group.href not in visited:
+                    visited.add(sub_group.href)
+                    next_level.append(sub_group.href)
+        return next_level
 
     def get_label_hrefs(self, actor: IlActor) -> list[str]:
         """

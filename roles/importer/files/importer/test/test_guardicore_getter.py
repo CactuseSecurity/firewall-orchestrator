@@ -7,11 +7,19 @@ from fw_modules.guardicoremanagementREST import gc_const, gc_getter
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from pytest_mock import MockerFixture
 
+HTTP_REDIRECT_MIN = 300
+HTTP_REDIRECT_MAX = 399
+REDIRECT_LOCATION = "https://user:pw@elsewhere.example/api"
 
-def build_response(payload: object, status_code: int = 200) -> unittest.mock.MagicMock:
+
+def build_response(
+    payload: object, status_code: int = 200, headers: dict[str, str] | None = None
+) -> unittest.mock.MagicMock:
     response = unittest.mock.MagicMock()
     response.json.return_value = payload
     response.status_code = status_code
+    response.headers = headers or {}
+    response.is_redirect = HTTP_REDIRECT_MIN <= status_code <= HTTP_REDIRECT_MAX
     if status_code >= 400:
         response.raise_for_status.side_effect = requests.exceptions.HTTPError(f"status {status_code}")
     return response
@@ -29,6 +37,27 @@ class TestLogin:
         session.post.return_value = build_response({}, status_code=403)
         with pytest.raises(FwLoginFailedError):
             gc_getter.login(session, "https://gc", "u", "p")
+
+    def test_redirect_is_not_followed(self) -> None:
+        session = unittest.mock.MagicMock()
+        session.post.return_value = build_response({}, status_code=302, headers={"Location": REDIRECT_LOCATION})
+
+        with pytest.raises(
+            FwLoginFailedError, match=r"HTTP 302 redirect to .*elsewhere\.example.* is not followed"
+        ) as exc:
+            gc_getter.login(session, "https://gc", "u", "p")
+
+        assert "user:pw" not in str(exc.value)
+        assert session.post.call_args.kwargs["allow_redirects"] is False
+
+    def test_transport_error_hides_url_credentials(self) -> None:
+        session = unittest.mock.MagicMock()
+        session.post.side_effect = requests.exceptions.ProxyError("Cannot connect to proxy http://pu:pp@proxy:3128")
+
+        with pytest.raises(FwLoginFailedError, match="Cannot connect to proxy") as exc:
+            gc_getter.login(session, "https://gc", "u", "p")
+
+        assert "pu:pp" not in str(exc.value)
 
     def test_missing_token_raises(self) -> None:
         session = unittest.mock.MagicMock()
@@ -119,6 +148,25 @@ class TestPaging:
         session.get.return_value = build_response({}, status_code=500)
         with pytest.raises(FwApiCallFailedError):
             gc_getter.get_page(session, "https://gc/x", {})
+
+    def test_redirect_of_page_is_not_followed(self) -> None:
+        session = unittest.mock.MagicMock()
+        session.get.return_value = build_response({}, status_code=307, headers={"Location": REDIRECT_LOCATION})
+
+        with pytest.raises(FwApiCallFailedError, match=r"HTTP 307 redirect to .*elsewhere\.example") as exc:
+            gc_getter.get_page(session, "https://gc/x", {})
+
+        assert "user:pw" not in str(exc.value)
+        assert session.get.call_args.kwargs["allow_redirects"] is False
+
+    def test_transport_error_of_page_hides_url_credentials(self) -> None:
+        session = unittest.mock.MagicMock()
+        session.get.side_effect = requests.exceptions.ProxyError("Cannot connect to proxy http://pu:pp@proxy:3128")
+
+        with pytest.raises(FwApiCallFailedError, match="Cannot connect to proxy") as exc:
+            gc_getter.get_page(session, "https://gc/x", {})
+
+        assert "pu:pp" not in str(exc.value)
 
     def test_get_total(self) -> None:
         assert gc_getter.get_total({"total": 4}) == 4

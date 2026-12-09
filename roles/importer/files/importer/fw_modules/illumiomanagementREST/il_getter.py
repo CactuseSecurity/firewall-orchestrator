@@ -9,7 +9,7 @@ from fw_modules.illumiomanagementREST import il_const
 from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
-from fwo_redaction import redact_secret_in_text
+from fwo_redaction import redact_secret_in_text, redact_url_credentials
 
 HTTP_CONTENT_TYPE_JSON = "application/json"
 HTTP_STATUS_OK = 200
@@ -75,17 +75,24 @@ def call_pce(
     headers: dict[str, str] | None = None,
 ) -> requests.Response:
     """
-    Send a GET request to the PCE.
+    Send a GET request to the PCE. A redirect is not followed, so that the API key goes to the configured PCE only.
 
     Raises:
-        FwLoginFailedError: If the PCE cannot be reached or rejects the API key.
+        FwLoginFailedError: If the PCE cannot be reached, answers with a redirect or rejects the API key.
 
     """
     try:
-        response = session.get(url, params=params, headers=headers, timeout=FWO_HTTP_TIMEOUT)
+        response = session.get(url, params=params, headers=headers, timeout=FWO_HTTP_TIMEOUT, allow_redirects=False)
     except requests.exceptions.RequestException as exc:
-        reason = redact_secret_in_text(f"{type(exc).__name__}: {exc}", api_key.secret)
+        reason = redact_url_credentials(redact_secret_in_text(f"{type(exc).__name__}: {exc}", api_key.secret))
         raise FwLoginFailedError(f"Illumio PCE {url} is unreachable: {reason}") from exc
+    if response.is_redirect:
+        location = redact_url_credentials(redact_secret_in_text(response.headers.get("Location", ""), api_key.secret))
+        raise FwLoginFailedError(
+            f"Illumio PCE {url} answered with HTTP {response.status_code} redirect to "
+            f"'{location[: il_const.IL_MAX_ERROR_LOCATION_LENGTH]}', which is not followed: "
+            "check the host name and port of the management."
+        )
     if response.status_code == HTTP_STATUS_UNAUTHORIZED:
         raise FwLoginFailedError(
             f"Illumio PCE {url} rejected the API key ({describe_answer(response, api_key)}): "

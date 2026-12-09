@@ -24,10 +24,13 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>an IP list is deleted by the rendered <see cref="FirewallWriteOperation.LabelDelete"/> call with its looked up id;
     /// one that does not exist any more counts as deleted,</item>
     /// <item>only IP lists FWO created (external data set <see cref="IllumioWriteDefaults.kExternalDataSet"/>) are changed,
-    /// renamed or deleted; an IP list of the same name that FWO did not create fails the step.</item>
+    /// renamed or deleted; an IP list of the same name that FWO did not create fails the step,</item>
+    /// <item>an FWO IP list whose draft change is still pending (an earlier task wrote it, but did not provision it, e.g.
+    /// after a failed revert or a crash) is provisioned with the task when it already is as requested; one pending deletion
+    /// is restored by reverting its deletion before it is written.</item>
     /// </list>
     /// All changes go to the draft policy. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists the
-    /// session changed (change_subset), and <see cref="Discard"/> reverts their draft changes after an error.
+    /// session changed or found pending (change_subset), and <see cref="Discard"/> reverts their draft changes after an error.
     /// </summary>
     public class IllumioWriteClient : FirewallWriteClient
     {
@@ -39,13 +42,20 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kHrefField = "href";
         private const string kNameField = "name";
         private const string kRangesField = "ip_ranges";
+        private const string kUpdateTypeField = "update_type";
+        private const string kUpdateTypeCreate = "create";
+        private const string kUpdateTypeUpdate = "update";
+        private const string kUpdateTypeDelete = "delete";
+        private const string kActiveIpListsPath = "/sec_policy/active/ip_lists";
         private const string kMaxResultsParameter = "max_results";
         private const int kMaxResults = 500;
         private const int kDefaultOrgId = 1;
         private const int kStatusOk = 200;
+        private const string kPendingDeletionNote = "The IP list is deleted in the draft policy only; the deletion is provisioned with the task.";
 
         private readonly string orgPath;
         private readonly string ipListPathPrefix;
+        private readonly string activeIpListPathPrefix;
         private readonly List<string> changedIpLists = [];
         private string authorization = "";
 
@@ -56,9 +66,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             orgPath = kOrgPathPrefix + OrgId(management).ToString(CultureInfo.InvariantCulture);
             ipListPathPrefix = orgPath + IllumioWriteDefaults.kIpListsPath + "/";
+            activeIpListPathPrefix = orgPath + kActiveIpListsPath + "/";
         }
 
-        /// <summary>The IP lists (draft hrefs) the session changed and has not provisioned yet.</summary>
+        /// <summary>The IP lists (draft hrefs) the session changed or found pending, and has not provisioned yet.</summary>
         public IReadOnlyList<string> ChangedIpLists => changedIpLists;
 
         /// <summary>
@@ -123,9 +134,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return;
             }
-            RestRequest request = new(orgPath + IllumioWriteDefaults.kRevertPath, Method.Put);
-            request.AddStringBody(new JsonObject { [kChangeSubsetField] = ChangeSubset() }.ToJsonString(), ContentType.Json);
-            RestResponse response = await SendAuthenticated(request);
+            RestResponse response = await SendAuthenticated(RevertRequest(changedIpLists));
             if (response.IsSuccessful)
             {
                 Log.WriteInfo(kLogCategory, $"Reverted the draft changes of {changedIpLists.Count} IP list(s) on '{Management.Name}'.");
@@ -154,6 +163,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             string name = NameOf(request);
             JsonObject? ipList = await FindIpList(request, name);
+            if (ipList != null && IsOwned(ipList) && UpdateType(ipList) == kUpdateTypeDelete)
+            {
+                if (await RevertDeletion(request, ipList, name) is FirewallStepResult revertFailure)
+                {
+                    return revertFailure;
+                }
+                ipList = await FindIpList(request, name);
+            }
             if (ipList == null && FormerName(request) is string formerName && await FindIpList(request, formerName) is JsonObject formerList)
             {
                 return await RenameIpList(request, formerList, formerName, name);
@@ -169,9 +186,42 @@ namespace FWO.ExternalSystems.FirewallWrite
             JsonArray? entries = TargetEntries(request, ipList);
             if (entries == null)
             {
-                return Succeeded(request, $"{kAlreadyPresentNote} The IP list already has the requested addresses.");
+                return AlreadyPresent(request, ipList);
             }
             return await UpdateIpList(request, ipList, new JsonObject { [kRangesField] = entries });
+        }
+
+        /// <summary>
+        /// The result of a write whose IP list already has the requested addresses. If they are only in the draft policy
+        /// (created or changed by an earlier task that did not provision them), the IP list is provisioned with the task.
+        /// </summary>
+        private FirewallStepResult AlreadyPresent(RenderedFirewallRequest request, JsonObject ipList)
+        {
+            string updateType = UpdateType(ipList);
+            if (updateType != kUpdateTypeCreate && updateType != kUpdateTypeUpdate)
+            {
+                return Succeeded(request, $"{kAlreadyPresentNote} The IP list already has the requested addresses.");
+            }
+            Track(ValidIpListHref(Text(ipList[kHrefField])));
+            return Succeeded(request, $"{kAlreadyPresentNote} The IP list has the requested addresses in the draft policy; " +
+                "its pending draft change is provisioned with the task.");
+        }
+
+        /// <summary>
+        /// Reverts the pending draft deletion of an FWO IP list that is to be written, so that it is changed in place and
+        /// its rules keep referencing it; null if that worked, else the failed step.
+        /// </summary>
+        private async Task<FirewallStepResult?> RevertDeletion(RenderedFirewallRequest request, JsonObject ipList, string name)
+        {
+            string href = ValidIpListHref(Text(ipList[kHrefField]));
+            RestResponse response = await SendAuthenticated(RevertRequest([href]));
+            if (response.IsSuccessful)
+            {
+                Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': reverted the pending draft deletion of the IP list '{name}'.");
+                return null;
+            }
+            FirewallStepResult result = ToResult(request, response, false);
+            return result with { Message = $"The IP list '{name}' is pending deletion in the draft policy, and reverting the deletion failed. {result.Message}".Trim() };
         }
 
         private async Task<FirewallStepResult> CreateIpList(RenderedFirewallRequest request)
@@ -236,13 +286,18 @@ namespace FWO.ExternalSystems.FirewallWrite
             JsonObject? ipList = await FindIpList(request, name);
             if (ipList == null)
             {
-                return Succeeded(request, $"{kAlreadyDeletedNote} The IP list does not exist.");
+                return await DeletedInDraft(request, name);
             }
             if (!IsOwned(ipList))
             {
                 return NotOwnedFailure(request, name);
             }
             string href = ValidIpListHref(Text(ipList[kHrefField]));
+            if (UpdateType(ipList) == kUpdateTypeDelete)
+            {
+                Track(href);
+                return Succeeded(request, $"{kAlreadyDeletedNote} {kPendingDeletionNote}");
+            }
             Dictionary<string, FirewallPlaceholderValue> values = new()
             {
                 { FirewallWritePlaceholders.LabelId, new(href[ipListPathPrefix.Length..], false) }
@@ -261,7 +316,24 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Provisions the IP lists the session changed, and nothing else: the drafts of others stay unprovisioned. Without
+        /// The result of a delete whose IP list is not in the draft policy. If an FWO IP list of the name is still in the
+        /// active policy, its deletion is pending in the draft (deleted by an earlier task that did not provision it) and
+        /// is provisioned with the task.
+        /// </summary>
+        private async Task<FirewallStepResult> DeletedInDraft(RenderedFirewallRequest request, string name)
+        {
+            JsonObject? activeList = await FindIpList(request, name, orgPath + kActiveIpListsPath);
+            if (activeList == null || !IsOwned(activeList))
+            {
+                return Succeeded(request, $"{kAlreadyDeletedNote} The IP list does not exist.");
+            }
+            string activeId = IpListId(Text(activeList[kHrefField]), activeIpListPathPrefix);
+            Track(ipListPathPrefix + activeId);
+            return Succeeded(request, $"{kAlreadyDeletedNote} {kPendingDeletionNote}");
+        }
+
+        /// <summary>
+        /// Provisions the IP lists the session changed or found pending, and nothing else: the drafts of others stay unprovisioned. Without
         /// changes there is nothing to provision.
         /// </summary>
         private async Task<FirewallStepResult> Provision(RenderedFirewallRequest request)
@@ -283,10 +355,20 @@ namespace FWO.ExternalSystems.FirewallWrite
             return result;
         }
 
-        private JsonObject ChangeSubset()
+        private JsonObject ChangeSubset() => ChangeSubset(changedIpLists);
+
+        private static JsonObject ChangeSubset(List<string> hrefs)
         {
-            JsonArray ipLists = [.. changedIpLists.Select(href => (JsonNode?)new JsonObject { [kHrefField] = href })];
+            JsonArray ipLists = [.. hrefs.Select(href => (JsonNode?)new JsonObject { [kHrefField] = href })];
             return new JsonObject { [kIpListsField] = ipLists };
+        }
+
+        /// <summary>Returns the call that reverts the draft changes of the IP lists.</summary>
+        private RestRequest RevertRequest(List<string> hrefs)
+        {
+            RestRequest request = new(orgPath + IllumioWriteDefaults.kRevertPath, Method.Put);
+            request.AddStringBody(new JsonObject { [kChangeSubsetField] = ChangeSubset(hrefs) }.ToJsonString(), ContentType.Json);
+            return request;
         }
 
         private void Track(string href)
@@ -298,13 +380,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Looks an IP list up by its name in the draft policy; null if it does not exist. The name filter of the PCE matches
-        /// parts of names, so the exact name is picked from the answer, which must hold all matches: an answer of the most
-        /// objects the PCE returns at once may be cut off. (X-Total-Count cannot tell, it counts the IP lists without filter.)
+        /// Looks an IP list up by its name in the draft policy, or in the policy of the given IP list path; null if it does
+        /// not exist. The name filter of the PCE matches parts of names, so the exact name is picked from the answer, which
+        /// must hold all matches: an answer of the most objects the PCE returns at once may be cut off. (X-Total-Count
+        /// cannot tell, it counts the IP lists without filter.)
         /// </summary>
-        private async Task<JsonObject?> FindIpList(RenderedFirewallRequest request, string name)
+        private async Task<JsonObject?> FindIpList(RenderedFirewallRequest request, string name, string? ipListsPath = null)
         {
-            RestRequest listRequest = new(orgPath + IllumioWriteDefaults.kIpListsPath, Method.Get);
+            RestRequest listRequest = new(ipListsPath ?? orgPath + IllumioWriteDefaults.kIpListsPath, Method.Get);
             listRequest.AddQueryParameter(kNameField, name);
             listRequest.AddQueryParameter(kMaxResultsParameter, kMaxResults.ToString(CultureInfo.InvariantCulture));
             RestResponse response = await SendAuthenticated(listRequest);
@@ -328,14 +411,26 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <exception cref="FirewallWriteException">Thrown if the href is no draft IP list of the org.</exception>
         private string ValidIpListHref(string href)
         {
-            string id = href.StartsWith(ipListPathPrefix, StringComparison.Ordinal) ? href[ipListPathPrefix.Length..] : "";
-            if (id.Length == 0 || !id.All(char.IsAsciiDigit))
-            {
-                throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError,
-                    $"The PCE named '{href}' as IP list, which is no draft IP list of org path '{orgPath}'.");
-            }
+            IpListId(href, ipListPathPrefix);
             return href;
         }
+
+        /// <summary>Returns the id of an IP list href under the path prefix (draft or active IP lists of the org).</summary>
+        /// <exception cref="FirewallWriteException">Thrown if the href is no IP list under the path prefix.</exception>
+        private string IpListId(string href, string pathPrefix)
+        {
+            string id = href.StartsWith(pathPrefix, StringComparison.Ordinal) ? href[pathPrefix.Length..] : "";
+            if (id.Length == 0 || !id.All(char.IsAsciiDigit))
+            {
+                string policy = pathPrefix == ipListPathPrefix ? "draft" : "active";
+                throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError,
+                    $"The PCE named '{href}' as IP list, which is no {policy} IP list of org path '{orgPath}'.");
+            }
+            return id;
+        }
+
+        /// <summary>The pending draft change of an IP list: create, update or delete; empty if it has none.</summary>
+        private static string UpdateType(JsonObject ipList) => Text(ipList[kUpdateTypeField]);
 
         private static bool IsOwned(JsonObject ipList) => Text(ipList[IllumioWriteDefaults.kExternalDataSetField]) == IllumioWriteDefaults.kExternalDataSet;
 

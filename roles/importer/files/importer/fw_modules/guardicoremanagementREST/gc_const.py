@@ -10,6 +10,7 @@ GC_ASSETS_ENDPOINT = "/api/v4.0/assets"
 GC_PAGE_SIZE = 1000  # the list endpoints return at most 1024 objects per page
 GC_MAX_PAGES = 10000  # guards against an endless paging loop if the API keeps returning full pages
 GC_TOKEN_KEYS = ("access_token", "token")
+GC_MAX_ERROR_LOCATION_LENGTH = 200  # characters of a redirect target named in an error message
 # without criteria_limit the label list returns at most 128 criteria per label (Centra v52.8), while the counters
 # (e.g. dynamic_criteria_counter) name the real number; the limit is far above any real label
 GC_LABEL_CRITERIA_LIMIT = 100000

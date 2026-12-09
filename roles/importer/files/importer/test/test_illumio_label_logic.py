@@ -53,6 +53,18 @@ def actor(**fields: Any) -> IlActor:
     return IlActor.model_validate(fields)
 
 
+class CountingLookup(dict[str, IlLabelGroup]):
+    """Label groups by href that count how often a label group is looked up."""
+
+    def __init__(self, groups: dict[str, IlLabelGroup]) -> None:
+        super().__init__(groups)
+        self.count = 0
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self.count += 1
+        return super().get(key, default)
+
+
 @pytest.fixture
 def resolver() -> IlLabelResolver:
     labels = [
@@ -99,12 +111,57 @@ class TestLabelGroups:
         assert resolver.expand_label_group(f"{GROUPS}/missing") == []
         assert "unknown" in warning.call_args.args[0]
 
-    def test_nesting_is_cut_at_the_depth_limit(self, resolver: IlLabelResolver, mocker: MockerFixture) -> None:
+    def test_label_group_nested_in_itself_is_expanded_once(
+        self, resolver: IlLabelResolver, mocker: MockerFixture
+    ) -> None:
         warning = mocker.patch("fwo_log.FWOLogger.warning")
 
-        hrefs = resolver.expand_label_group(f"{GROUPS}/loop")
+        assert resolver.expand_label_group(f"{GROUPS}/loop") == [WEB]
+        warning.assert_not_called()
 
-        assert hrefs == [WEB] * (il_const.IL_MAX_LABEL_GROUP_DEPTH + 1)
+    def test_cycle_of_label_groups_yields_the_labels_of_all_its_groups(self) -> None:
+        groups = [make_group("a", "role", [WEB], ["b"]), make_group("b", "role", [API], ["a"])]
+        cyclic = IlLabelResolver([], groups)
+
+        assert cyclic.expand_label_group(f"{GROUPS}/a") == [WEB, API]
+        assert cyclic.expand_label_group(f"{GROUPS}/b") == [API, WEB]
+
+    def test_branching_cycles_and_diamonds_are_expanded_in_linear_time(self) -> None:
+        # each group references the next one twice and itself twice: without a visited set about 4^n expansions
+        chain_length = 60
+        groups = [
+            make_group(f"g{index}", "role", [f"/orgs/1/labels/l{index}"], [f"g{index + 1}"] * 2 + [f"g{index}"] * 2)
+            for index in range(chain_length - 1)
+        ]
+        groups.append(make_group(f"g{chain_length - 1}", "role", [f"/orgs/1/labels/l{chain_length - 1}"], ["g0"]))
+        branching = IlLabelResolver([], groups)
+        lookups = CountingLookup(branching.label_groups_by_href)
+        branching.label_groups_by_href = lookups
+
+        hrefs = branching.expand_label_group(f"{GROUPS}/g0")
+
+        assert hrefs == [f"/orgs/1/labels/l{index}" for index in range(chain_length)]
+        assert lookups.count == chain_length
+
+    def test_expansion_is_kept_and_returned_as_copy(self, resolver: IlLabelResolver) -> None:
+        first = resolver.expand_label_group(f"{GROUPS}/all")
+        first.append(TEST)
+
+        assert resolver.expand_label_group(f"{GROUPS}/all") == [DB, WEB, API]
+        assert list(resolver.expanded_label_groups) == [f"{GROUPS}/all"]
+
+    def test_nesting_is_cut_at_the_depth_limit(self, mocker: MockerFixture) -> None:
+        warning = mocker.patch("fwo_log.FWOLogger.warning")
+        chain_length = il_const.IL_MAX_LABEL_GROUP_DEPTH + 2
+        groups = [
+            make_group(f"g{index}", "role", [f"/orgs/1/labels/l{index}"], [f"g{index + 1}"])
+            for index in range(chain_length)
+        ]
+        deep = IlLabelResolver([], groups)
+
+        hrefs = deep.expand_label_group(f"{GROUPS}/g0")
+
+        assert hrefs == [f"/orgs/1/labels/l{index}" for index in range(il_const.IL_MAX_LABEL_GROUP_DEPTH + 1)]
         assert "nests too deep" in warning.call_args.args[0]
 
 

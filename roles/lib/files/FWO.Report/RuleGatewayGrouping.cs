@@ -11,6 +11,13 @@ namespace FWO.Report
     public sealed record RuleGatewayGroups(Dictionary<int, List<Rule>> RulesPerGateway, List<Rule> RulesWithoutGateway);
 
     /// <summary>
+    /// Rule groups without the excluded gateways, and the rules that were active on excluded gateways only.
+    /// </summary>
+    /// <param name="Groups">The groups of the gateways that were not excluded.</param>
+    /// <param name="RulesOnExcludedGatewaysOnly">Rules that are active on no gateway besides the excluded ones.</param>
+    public sealed record RuleGatewayExclusion(RuleGatewayGroups Groups, List<Rule> RulesOnExcludedGatewaysOnly);
+
+    /// <summary>
     /// Assigns rules to the gateways that use them. A rule belongs to its rulebase, and one rulebase can be linked to
     /// several gateways, so a rule may be assigned to more than one gateway.
     /// </summary>
@@ -51,6 +58,33 @@ namespace FWO.Report
             }
 
             return new RuleGatewayGroups(rulesPerGateway, rulesWithoutGateway);
+        }
+
+        /// <summary>
+        /// Removes gateways from grouped rules, e.g. the gateways left out of all workflows, which get no ticket. A rule
+        /// that is also active on another gateway stays with that gateway.
+        /// </summary>
+        /// <param name="groups">Rules grouped by gateway.</param>
+        /// <param name="excludedGatewayIds">Gateways to remove.</param>
+        /// <returns>The remaining groups and the rules that were active on removed gateways only.</returns>
+        public static RuleGatewayExclusion ExcludeGateways(RuleGatewayGroups groups, IReadOnlySet<int> excludedGatewayIds)
+        {
+            Dictionary<int, List<Rule>> keptRulesPerGateway = [];
+            List<Rule> excludedRules = [];
+            foreach ((int gatewayId, List<Rule> rules) in groups.RulesPerGateway)
+            {
+                if (excludedGatewayIds.Contains(gatewayId))
+                {
+                    excludedRules.AddRange(rules.Where(rule => !excludedRules.Contains(rule)));
+                }
+                else
+                {
+                    keptRulesPerGateway.Add(gatewayId, rules);
+                }
+            }
+            List<Rule> keptRules = [.. keptRulesPerGateway.Values.SelectMany(rules => rules)];
+            List<Rule> rulesOnExcludedGatewaysOnly = [.. excludedRules.Where(rule => !keptRules.Contains(rule))];
+            return new RuleGatewayExclusion(new RuleGatewayGroups(keptRulesPerGateway, groups.RulesWithoutGateway), rulesOnExcludedGatewaysOnly);
         }
 
         /// <summary>

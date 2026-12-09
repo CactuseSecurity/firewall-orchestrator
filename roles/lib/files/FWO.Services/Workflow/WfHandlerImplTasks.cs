@@ -277,7 +277,8 @@ namespace FWO.Services.Workflow
         {
             if (apiConnection != null)
             {
-                List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<Device> devices = await DropIgnoredGateways(reqTask, foundGateways);
                 WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, devices.Count);
                 foreach (var device in devices)
                 {

@@ -1,3 +1,4 @@
+using FWO.Basics;
 using System.Text.Json;
 using NUnit.Framework;
 
@@ -23,7 +24,8 @@ namespace FWO.Test
         private const string kImporterSettingsFilter =
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
-            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
+        private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]}}";
         private const string kModellerRole = "modeller";
         private const string kRecertifierRole = "recertifier";
         private const string kReporterRole = "reporter";
@@ -97,6 +99,11 @@ namespace FWO.Test
         [TestCase(kRecertifierRole)]
         [TestCase(kReporterRole)]
         [TestCase(kReporterViewAllRole)]
+        [TestCase(Roles.Requester)]
+        [TestCase(Roles.Approver)]
+        [TestCase(Roles.Planner)]
+        [TestCase(Roles.Implementer)]
+        [TestCase(Roles.Reviewer)]
         public void ReadOnlyRole_OnlyReadsTheDeviceSpecificSettingsTables(string role)
         {
             List<string> violations = [];
@@ -129,7 +136,8 @@ namespace FWO.Test
 
         /// <summary>
         /// The roles that run the variance analysis read only the settings it needs: the modelling settings, the object types
-        /// excluded from provisioning and whether objects may be deleted (obsolete labels), not the credentials and templates
+        /// excluded from provisioning, whether objects may be deleted (obsolete labels) and whether a management is ignored in
+        /// workflows, not the credentials and templates
         /// of the other settings.
         /// </summary>
         [TestCase(kModellerRole)]
@@ -146,12 +154,35 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The workflow roles read only whether a management or gateway is ignored in workflows, to leave it out of the
+        /// selection lists and the path analysis results; no other device specific setting.
+        /// </summary>
+        [TestCase(Roles.Requester)]
+        [TestCase(Roles.Approver)]
+        [TestCase(Roles.Planner)]
+        [TestCase(Roles.Implementer)]
+        [TestCase(Roles.Reviewer)]
+        public void WorkflowRole_OnlyReadsTheIgnoreInWorkflowsSetting(string role)
+        {
+            List<JsonElement> permissions = ReadPermissions(kValueTable, "select_permissions")
+                .Where(permission => RoleOf(permission) == role)
+                .ToList();
+            Assert.That(permissions, Has.Count.EqualTo(1));
+            Assert.That(ReadFilter(permissions[0]), Is.EqualTo(kWorkflowSettingsFilter));
+        }
+
+        /// <summary>
         /// Roles limited to their visible managements read the global and device type nodes, but only the management and
         /// gateway nodes they may see: the nodes carry the names of the managements and gateways.
         /// </summary>
         [TestCase(kModellerRole)]
         [TestCase(kRecertifierRole)]
         [TestCase(kReporterRole)]
+        [TestCase(Roles.Requester)]
+        [TestCase(Roles.Approver)]
+        [TestCase(Roles.Planner)]
+        [TestCase(Roles.Implementer)]
+        [TestCase(Roles.Reviewer)]
         public void TenantRestrictedRole_ReadsOnlyTheNodesOfItsVisibleManagements(string role)
         {
             List<JsonElement> permissions = ReadPermissions(kNodeTable, "select_permissions")

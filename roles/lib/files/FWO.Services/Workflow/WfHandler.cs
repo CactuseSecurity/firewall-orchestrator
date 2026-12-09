@@ -226,6 +226,7 @@ namespace FWO.Services.Workflow
             {
                 await LoadVisibleManagements(activeApiConnection);
             }
+            await LoadIgnoredInWorkflows(activeApiConnection);
             AllOwners = await activeApiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwners);
             await stateMatrixDict.Init(Phase, activeApiConnection, states);
             MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];

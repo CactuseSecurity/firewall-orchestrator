@@ -126,5 +126,48 @@ namespace FWO.Test
             Assert.That(groups.RulesPerGateway, Is.Empty);
             Assert.That(groups.RulesWithoutGateway, Has.Count.EqualTo(1));
         }
+
+
+        [Test]
+        public void ExcludeGateways_KeepsRulesOfOtherGatewaysAndListsRulesOnExcludedGatewaysOnly()
+        {
+            Rule sharedRule = BuildRule(1);
+            Rule excludedOnlyRule = BuildRule(2);
+            Rule keptRule = BuildRule(3);
+            Rule ruleWithoutGateway = BuildRule(4);
+            RuleGatewayGroups groups = new(new Dictionary<int, List<Rule>>
+            {
+                { kGatewayId, [sharedRule, excludedOnlyRule] },
+                { kSecondGatewayId, [sharedRule, keptRule] }
+            }, [ruleWithoutGateway]);
+            HashSet<int> excluded = [kGatewayId];
+
+            RuleGatewayExclusion exclusion = RuleGatewayGrouping.ExcludeGateways(groups, excluded);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exclusion.Groups.RulesPerGateway.Keys, Is.EqualTo((List<int>)[kSecondGatewayId]));
+                Assert.That(exclusion.Groups.RulesPerGateway[kSecondGatewayId], Is.EqualTo(new List<Rule> { sharedRule, keptRule }));
+                Assert.That(exclusion.Groups.RulesWithoutGateway, Is.EqualTo(new List<Rule> { ruleWithoutGateway }));
+                Assert.That(exclusion.RulesOnExcludedGatewaysOnly, Is.EqualTo(new List<Rule> { excludedOnlyRule }),
+                    "a rule also active on another gateway is deleted there");
+            });
+        }
+
+        [Test]
+        public void ExcludeGateways_WithoutExcludedGateways_KeepsEverything()
+        {
+            Rule rule = BuildRule(1);
+            RuleGatewayGroups groups = new(new Dictionary<int, List<Rule>> { { kGatewayId, [rule] } }, []);
+            HashSet<int> none = [];
+
+            RuleGatewayExclusion exclusion = RuleGatewayGrouping.ExcludeGateways(groups, none);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exclusion.Groups.RulesPerGateway[kGatewayId], Is.EqualTo(new List<Rule> { rule }));
+                Assert.That(exclusion.RulesOnExcludedGatewaysOnly, Is.Empty);
+            });
+        }
     }
 }

@@ -35,7 +35,7 @@
                     @if (CanEditField(WorkflowEditableFieldKeys.Management))
                     {
                     <Dropdown ElementType="Management" SelectedElement="Management" SelectedElementChanged="OnManagementChanged"
-                            ElementToString="@(d => d.Name)" Elements="Managements" Nullable="true">
+                            ElementToString="@(d => d.Name)" Elements="SelectableManagements" Nullable="true">
                             <ElementTemplate Context="management">
                                 @management.Name
                             </ElementTemplate>
@@ -146,7 +146,7 @@
                     @if (CanEditField(WorkflowEditableFieldKeys.Gateway))
                     {
                         <Dropdown ElementType="Device" SelectedElement="RuleDevice" SelectedElementChanged="OnRuleDeviceChanged"
-                            ElementToString="@(d => d.Name ?? string.Empty)" Elements="WfHandler.Devices" Nullable="true">
+                            ElementToString="@(d => d.Name ?? string.Empty)" Elements="SelectableRuleDevices" Nullable="true">
                             <ElementTemplate Context="device">
                                 @device.Name
                             </ElementTemplate>
@@ -266,6 +266,13 @@
     public bool NeedsManualDeviceSelection => userConfig.ReqDeviceInput != ReqDeviceInputOptions.never;
     public IEnumerable<Device> SelectableDevices => selectableDevices;
 
+    // Managements and gateways ignored in workflows are not offered; those already stored in the task stay selectable,
+    // so that editing an open task does not drop them.
+    private List<Management> SelectableManagements => WfHandler.IgnoredInWorkflows.WithoutIgnoredManagements(Managements,
+        WfHandler.ActReqTask.ManagementId is int managementId ? [managementId] : []);
+    private List<Device> SelectableRuleDevices => WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices,
+        [WfHandler.ActReqTask.GetRuleDeviceId()]);
+
     private WfReqElement? SelectedTimeObjectElement => TimeObjectElementHelper.Find(WfHandler.ActReqTask.Elements);
     private WfReqElement? EffectiveTimeObjectElement => TimeObjectReferenceResolver.FindParallelTimeElement(
         WfHandler.ActTicket.Tasks, WfHandler.ActReqTask, null, null) ?? SelectedTimeObjectElement;
@@ -344,8 +351,8 @@
         List<int> selectedDeviceIds = WfHandler.ActReqTask.GetDeviceList().ToList();
         if ((selectedDeviceIds.Count == 0 && NeedsManualDeviceSelection)
             || WfHandler.ActReqTask.HasAllDevicesSelected()
-            || (selectedDeviceIds.Count > 0 && selectedDeviceIds.Count == WfHandler.Devices.Count
-                && !WfHandler.Devices.Select(x => x.Id).Except(selectedDeviceIds).Any()))
+            || (selectedDeviceIds.Count > 0 && selectedDeviceIds.Count == WfHandler.WorkflowDevices.Count
+                && !WfHandler.WorkflowDevices.Select(x => x.Id).Except(selectedDeviceIds).Any()))
         {
             SelectedDevices = [GetAllDevicesOption()];
         }
@@ -408,7 +415,7 @@
         allDevicesOption.Name = userConfig.GetText("all");
         selectableDevices.Clear();
         selectableDevices.Add(allDevicesOption);
-        selectableDevices.AddRange(WfHandler.Devices);
+        selectableDevices.AddRange(WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices, WfHandler.ActReqTask.GetDeviceList()));
     }
 
     private Task OnTaskTypeChanged(WfTaskType value)

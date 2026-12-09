@@ -222,7 +222,7 @@
 <PromoteObject @bind-Promote="WfHandler.DisplayApproveMode" CloseParent="Close" CancelParent="Cancel" ObjectName="@userConfig.GetText("approval")" WithComment="true" Save="ConfApproveTask" StatefulObject="WfHandler.ActApproval" StateMatrix="WfHandler.ActStateMatrix" States="States"/>
 <DisplayApprovals @bind-Display="WfHandler.DisplayApprovalReqMode" WfHandler="WfHandler" ResetParent="ResetApprovalsPopup" Approvals="WfHandler.ActReqTask.Approvals" States="States" ReadOnlyMode="IsRequestTaskReadOnly()"/>
 <CommentObject @bind-Display="WfHandler.DisplayReqTaskCommentMode" ResetParent="InitComments" ObjectName="@WfHandler.ActReqTask.Title" Save="ConfAddComment"/>
-<DisplayPathAnalysis @bind-Display="WfHandler.DisplayPathAnalysisMode" ReqTask="WfHandler.ActReqTask"/>
+<DisplayPathAnalysis @bind-Display="WfHandler.DisplayPathAnalysisMode" ReqTask="WfHandler.ActReqTask" IgnoredInWorkflows="WfHandler.IgnoredInWorkflows"/>
 @if(WfHandler.ActionHandler != null)
 {
     <EditConnPopup @bind-Display="WfHandler.ActionHandler.DisplayConnectionMode" ConnHandler="WfHandler.ActionHandler.ConnHandler"/>

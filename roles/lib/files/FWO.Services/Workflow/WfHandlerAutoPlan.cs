@@ -67,14 +67,15 @@ namespace FWO.Services.Workflow
         /// Creates the implementation tasks of an access task: one per entered or found gateway whose settings allow the
         /// automatic creation and whose implementation mode for new rules is Automatic, or one without gateway when all
         /// devices are selected and one task is wanted for them. When no gateway can be determined at all, the
-        /// fallback task without gateway is created.
+        /// fallback task without gateway is created. Gateways ignored in workflows get none, and no fallback either.
         /// </summary>
         /// <param name="reqTask">Access task to create the implementation tasks for.</param>
         private async Task AutoCreateAccessImplTasks(WfReqTask reqTask)
         {
             List<int?> targets = await DetermineAccessTargets(reqTask);
-            // the fallback is only for a missing target, not for targets planned manually
+            // the fallback is only for a missing target, not for targets planned manually or ignored in workflows
             bool noTargetFound = targets.Count == 0;
+            targets = await DropIgnoredGateways(reqTask, targets);
             List<int> targetDeviceIds = [.. targets.OfType<int>()];
             await EnsureAutoPlanSettings(targetDeviceIds, kNoIds);
             targets = [.. targets.Where(deviceId => IsAutoPlanned(true, DeviceSpecificScopeType.Gateway, deviceId))];
@@ -104,7 +105,7 @@ namespace FWO.Services.Workflow
             }
             if (reqTask.GetDeviceList().Count > 0)
             {
-                return [.. reqTask.GetResolvedDeviceList(Devices).Distinct().Select(deviceId => (int?)deviceId)];
+                return [.. reqTask.GetResolvedDeviceList(WorkflowDevices).Distinct().Select(deviceId => (int?)deviceId)];
             }
             List<int>? labelWriterGateway = await GetLabelWriterGateway(reqTask);
             if (labelWriterGateway != null)
@@ -211,12 +212,17 @@ namespace FWO.Services.Workflow
         /// Creates the single implementation task of a request task that needs no gateway determination: rule_modify and
         /// rule_delete with the gateway of the rule, every other non-access and non-object task type without gateway.
         /// Created only if the settings of the gateway, or the global settings without gateway, allow it; for rule tasks
-        /// the implementation mode for rules must be Automatic as well.
+        /// the implementation mode for rules must be Automatic as well. A rule gateway ignored in workflows gets none.
         /// </summary>
         private async Task AutoCreateSingleImplTask(WfReqTask reqTask)
         {
             int ruleDeviceId = IsRuleTaskType(reqTask.TaskType) ? reqTask.GetRuleDeviceId() : 0;
             int? deviceId = ruleDeviceId > 0 ? ruleDeviceId : null;
+            if (IgnoredInWorkflows.IsGatewayIgnored(deviceId))
+            {
+                Log.WriteInfo(kAutoPlanLogTitle, $"No implementation task created for request task {reqTask.Id}: gateway {deviceId} is ignored in workflows.");
+                return;
+            }
             if (reqTask.ImplementationTasks.Count == 0 && await IsAutoPlannedForDevice(reqTask, deviceId)
                 && await IsImplementedAutomaticallyOnDevice(reqTask, deviceId))
             {

@@ -9,7 +9,6 @@ namespace FWO.Test
     [Parallelizable]
     internal class GenericRecertHandlerTest
     {
-        private static readonly DateTime kRecertDate = new(2026, 6, 1);
         private const string kUserDn = "cn=recertifier,dc=test";
 
         private static SimulatedUserConfig CreateUserConfig()
@@ -46,7 +45,7 @@ namespace FWO.Test
 
             int written = await handler.RecertifyItems(
                 [Item(1, 7, GenericRecertAction.Recertify, 90), Item(2, 7, GenericRecertAction.Decertify), Item(3, 7, GenericRecertAction.None)],
-                "ok", kRecertDate);
+                "ok");
 
             object[] decisions = Decisions(api);
             Assert.Multiple(() =>
@@ -55,10 +54,23 @@ namespace FWO.Test
                 Assert.That(decisions, Has.Length.EqualTo(2));
                 Assert.That(SimulatedGenericApiConnection.Read<long>(decisions[0], "config_item_id"), Is.EqualTo(1));
                 Assert.That(SimulatedGenericApiConnection.Read<bool>(decisions[0], "recertified"), Is.True);
-                Assert.That(SimulatedGenericApiConnection.Read<DateTime?>(decisions[0], "next_recert_date"), Is.EqualTo(kRecertDate.AddDays(90)));
                 Assert.That(SimulatedGenericApiConnection.Read<string>(decisions[0], "user_dn"), Is.EqualTo(kUserDn));
                 Assert.That(SimulatedGenericApiConnection.Read<bool>(decisions[1], "recertified"), Is.False);
-                Assert.That(decisions[1].GetType().GetProperty("next_recert_date")!.GetValue(decisions[1]), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task RecertifyItems_SendsNoDatesTheDatabaseOrTheReaderSets()
+        {
+            SimulatedGenericApiConnection api = new();
+
+            await new GenericRecertHandler(api, CreateUserConfig()).RecertifyItems([Item(1, 7, GenericRecertAction.Recertify)], null);
+
+            object decision = Decisions(api).Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(decision.GetType().GetProperty("next_recert_date"), Is.Null);
+                Assert.That(decision.GetType().GetProperty("recert_date"), Is.Null);
             });
         }
 
@@ -69,41 +81,42 @@ namespace FWO.Test
             List<GenericConfigItem> items = [.. Enumerable.Range(0, GenericRecertHandler.kMaxDecisionsPerCall + 1)
                 .Select(index => Item(index, 7, GenericRecertAction.Recertify))];
 
-            int written = await new GenericRecertHandler(api, CreateUserConfig()).RecertifyItems(items, null, kRecertDate);
+            int written = await new GenericRecertHandler(api, CreateUserConfig()).RecertifyItems(items, null);
 
             Assert.That(written, Is.EqualTo(GenericRecertHandler.kMaxDecisionsPerCall + 1));
             Assert.That(api.VariablesOf(GenericQueries.addGenericRecertifications), Has.Count.EqualTo(2));
         }
 
         [Test]
-        public async Task RecertifyOwner_RecertifiesOwnerAndItsItems()
+        public async Task RecertifyOwner_WritesOwnerAndItemDecisionsInOneCall()
         {
             SimulatedGenericApiConnection api = new() { OwnerRecertId = 55 };
             GenericItemOwner owner = new() { Id = 7, RecertInterval = 60 };
 
             long? ownerRecertId = await new GenericRecertHandler(api, CreateUserConfig()).RecertifyOwner(owner,
-                [Item(1, 7, GenericRecertAction.None), Item(2, 8, GenericRecertAction.None)], "all fine", kRecertDate);
+                [Item(1, 7, GenericRecertAction.None), Item(2, 8, GenericRecertAction.None)], "all fine");
 
             object? ownerVariables = api.VariablesOf(GenericQueries.addGenericOwnerRecertification).Single();
-            object[] decisions = Decisions(api);
+            List<object> decisions = SimulatedGenericApiConnection.Read<List<object>>(ownerVariables, "recertifications");
             Assert.Multiple(() =>
             {
                 Assert.That(ownerRecertId, Is.EqualTo(55));
-                Assert.That(SimulatedGenericApiConnection.Read<DateTime>(ownerVariables, "nextRecertDate"), Is.EqualTo(kRecertDate.AddDays(60)));
+                Assert.That(api.Calls, Has.Count.EqualTo(1), "owner and item decisions must be written in one transaction");
                 Assert.That(SimulatedGenericApiConnection.Read<string>(ownerVariables, "userDn"), Is.EqualTo(kUserDn));
-                Assert.That(decisions, Has.Length.EqualTo(1));
+                Assert.That(SimulatedGenericApiConnection.Read<int>(ownerVariables, "ownerId"), Is.EqualTo(7));
+                Assert.That(decisions, Has.Count.EqualTo(1));
                 Assert.That(SimulatedGenericApiConnection.Read<long>(decisions[0], "config_item_id"), Is.EqualTo(1));
-                Assert.That(SimulatedGenericApiConnection.Read<long?>(decisions[0], "owner_recert_id"), Is.EqualTo(55));
+                Assert.That(SimulatedGenericApiConnection.Read<bool>(decisions[0], "recertified"), Is.True);
             });
         }
 
         [Test]
-        public async Task RecertifyOwner_WritesNoItemDecisionsWhenOwnerRecertFails()
+        public async Task RecertifyOwner_ReturnsNullWhenNothingWasWritten()
         {
             SimulatedGenericApiConnection api = new() { OwnerRecertId = null };
 
             long? ownerRecertId = await new GenericRecertHandler(api, CreateUserConfig()).RecertifyOwner(new GenericItemOwner { Id = 7 },
-                [Item(1, 7, GenericRecertAction.None)], null, kRecertDate);
+                [Item(1, 7, GenericRecertAction.None)], null);
 
             Assert.That(ownerRecertId, Is.Null);
             Assert.That(api.VariablesOf(GenericQueries.addGenericRecertifications), Is.Empty);

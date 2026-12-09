@@ -242,7 +242,7 @@ namespace FWO.Middleware.Server
             {
                 user.Ownerships.Clear();
                 user.RecertOwnerships.Clear();
-                user.GenericRecertDevTypeIds.Clear();
+                user.GenericRecertResponsibleIds.Clear();
 
                 // if the user logging in is the main user for an application, add the ownerships
                 List<FwoOwner> directOwnerships = await apiConn.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwnersForUser, new { userDns = new List<string> { user.Dn } });
@@ -278,7 +278,7 @@ namespace FWO.Middleware.Server
 
                 user.Ownerships = user.Ownerships.Distinct().ToList();
                 user.RecertOwnerships = user.RecertOwnerships.Distinct().ToList();
-                user.GenericRecertDevTypeIds = await GetGenericRecertDevTypeIds(apiConn, ownerDns);
+                user.GenericRecertResponsibleIds = await GetGenericRecertResponsibleIds(apiConn, ownerDns);
             }
             catch (Exception exeption) when (!ApiReachability.IndicatesUnreachableApi(exeption))
             {
@@ -287,18 +287,19 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Generic device types the user may recertify: those mapped to the active, recertifying owner responsible
-        /// types the user (or one of the user's groups) holds. Types without mapping allow no generic device type.
+        /// Owner responsibles of the user (or one of the user's groups) through which the user may recertify generic
+        /// items: those whose active, recertifying responsible type is assigned at least one generic device type.
+        /// The API allows a decision only through a responsible of the item's owner that allows the item's device type.
         /// </summary>
-        private static async Task<List<int>> GetGenericRecertDevTypeIds(ApiConnection apiConn, List<string> ownerDns)
+        private static async Task<List<int>> GetGenericRecertResponsibleIds(ApiConnection apiConn, List<string> ownerDns)
         {
             if (ownerDns.Count == 0)
             {
                 return [];
             }
-            List<GenericRecertDevType> devTypes = await apiConn.SendQueryAsync<List<GenericRecertDevType>>(
-                GenericQueries.getGenericRecertDevTypesForDns, new { dns = ownerDns });
-            return [.. devTypes.Select(devType => devType.DevTypId).Distinct().Order()];
+            List<GenericRecertResponsible> responsibles = await apiConn.SendQueryAsync<List<GenericRecertResponsible>>(
+                GenericQueries.getGenericRecertResponsiblesForDns, new { dns = ownerDns });
+            return [.. responsibles.Select(responsible => responsible.OwnerResponsibleId).Distinct().Order()];
         }
 
         /// <summary>

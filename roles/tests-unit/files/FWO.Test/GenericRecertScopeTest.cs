@@ -19,7 +19,7 @@ namespace FWO.Test
     [Parallelizable]
     internal class GenericRecertScopeTest
     {
-        private const string kDevTypesClaim = "x-hasura-generic-recert-dev-types";
+        private const string kResponsiblesClaim = "x-hasura-generic-recert-responsibles";
 
         private sealed class ScopeApiConnection : SimulatedApiConnection
         {
@@ -80,17 +80,17 @@ namespace FWO.Test
         }
 
         [TestCase(new int[0], "{}")]
-        [TestCase(new[] { 1001, 1002 }, "{1001,1002}")]
-        public void Jwt_AlwaysCarriesGenericRecertDevTypes(int[] devTypIds, string expectedClaim)
+        [TestCase(new[] { 11, 12 }, "{11,12}")]
+        public void Jwt_AlwaysCarriesGenericRecertResponsibles(int[] responsibleIds, string expectedClaim)
         {
             using RSA rsa = RSA.Create(2048);
             JwtWriter writer = new(new RsaSecurityKey(rsa));
-            UiUser user = new() { Name = "user", Dn = "cn=user", Roles = ["recertifier"], GenericRecertDevTypeIds = [.. devTypIds] };
+            UiUser user = new() { Name = "user", Dn = "cn=user", Roles = ["recertifier"], GenericRecertResponsibleIds = [.. responsibleIds] };
 
             string jwt = writer.CreateJWT(user, TimeSpan.FromMinutes(5));
 
             JwtSecurityToken token = new JwtSecurityTokenHandler().ReadJwtToken(jwt);
-            Assert.That(token.Claims.Single(claim => claim.Type == kDevTypesClaim).Value, Is.EqualTo(expectedClaim));
+            Assert.That(token.Claims.Single(claim => claim.Type == kResponsiblesClaim).Value, Is.EqualTo(expectedClaim));
         }
     }
 }

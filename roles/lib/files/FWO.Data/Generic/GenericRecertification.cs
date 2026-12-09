@@ -4,22 +4,18 @@ using Newtonsoft.Json;
 namespace FWO.Data.Generic
 {
     /// <summary>
-    /// Identity of a generic config item (management and uid), which stays the same across item versions.
+    /// Recertification decision for one generic config item (generic.recertification, append-only), as read from
+    /// generic.latest_recertification: the latest decision of the item, identified by management and uid across its versions.
+    /// The next due date is not stored; <see cref="GenericRecertCalculator"/> computes it from the recertification date.
     /// </summary>
-    public class GenericItemRef
+    public class GenericRecertification
     {
         [JsonProperty("mgm_id"), JsonPropertyName("mgm_id")]
         public int MgmId { get; set; }
 
         [JsonProperty("item_uid"), JsonPropertyName("item_uid")]
         public string ItemUid { get; set; } = "";
-    }
 
-    /// <summary>
-    /// Recertification decision for one generic config item (generic.recertification, append-only).
-    /// </summary>
-    public class GenericRecertification
-    {
         [JsonProperty("id"), JsonPropertyName("id")]
         public long Id { get; set; }
 
@@ -41,14 +37,8 @@ namespace FWO.Data.Generic
         [JsonProperty("comment"), JsonPropertyName("comment")]
         public string? Comment { get; set; }
 
-        [JsonProperty("next_recert_date"), JsonPropertyName("next_recert_date")]
-        public DateTime? NextRecertDate { get; set; }
-
         [JsonProperty("owner_recert_id"), JsonPropertyName("owner_recert_id")]
         public long? OwnerRecertId { get; set; }
-
-        [JsonProperty("config_item"), JsonPropertyName("config_item")]
-        public GenericItemRef? ConfigItem { get; set; }
     }
 
     /// <summary>
@@ -73,9 +63,6 @@ namespace FWO.Data.Generic
 
         [JsonProperty("comment"), JsonPropertyName("comment")]
         public string? Comment { get; set; }
-
-        [JsonProperty("next_recert_date"), JsonPropertyName("next_recert_date")]
-        public DateTime? NextRecertDate { get; set; }
 
         [JsonProperty("report_id"), JsonPropertyName("report_id")]
         public long? ReportId { get; set; }

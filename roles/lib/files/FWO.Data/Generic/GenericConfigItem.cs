@@ -103,7 +103,8 @@ namespace FWO.Data.Generic
         public GenericRecertification? LastRecertification { get; set; }
 
         /// <summary>
-        /// Date the item is due for recertification; null for decertified items.
+        /// Date the item is due for recertification. A decertified item is due from its decertification on,
+        /// as long as it is still active, so it stays in the recertification until it is removed or recertified.
         /// </summary>
         [NewtonsoftJsonIgnore, SystemTextJsonIgnore]
         public DateTime? NextRecertDate { get; set; }

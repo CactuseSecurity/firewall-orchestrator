@@ -228,6 +228,6 @@ class ShutdownRequestedError(Exception):
 class FwoGenericConfigError(FwoImporterError):
     """Raised when the config items of a generic (non-firewall) device cannot be read or parsed"""
 
-    def __init__(self, message: str = "Reading generic config items failed"):
+    def __init__(self, message: str = "Reading generic config items failed") -> None:
         self.message = message
         super().__init__(self.message)

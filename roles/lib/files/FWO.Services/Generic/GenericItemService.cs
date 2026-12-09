@@ -66,29 +66,48 @@ namespace FWO.Services.Generic
         }
 
         /// <summary>
-        /// All recertification decisions for items of the given managements, latest first.
+        /// Latest recertification decision of each item of the given managements (one row per item, not the whole
+        /// append-only history).
         /// </summary>
-        public async Task<List<GenericRecertification>> GetRecertifications(List<int> mgmIds, int pageSize = kDefaultPageSize)
+        public async Task<List<GenericRecertification>> GetLatestRecertifications(List<int> mgmIds, int pageSize = kDefaultPageSize)
         {
             if (mgmIds.Count == 0)
             {
                 return [];
             }
-            return await FetchAll<GenericRecertification>(GenericQueries.getGenericRecertifications, pageSize,
+            return await FetchAll<GenericRecertification>(GenericQueries.getLatestGenericRecertifications, pageSize,
                 (limit, offset) => new { mgmIds, limit, offset });
+        }
+
+        /// <summary>
+        /// Owners and generic device types the given owner responsibles (the user's JWT claim) may recertify.
+        /// </summary>
+        public async Task<List<GenericRecertResponsible>> GetRecertScope(List<int> responsibleIds)
+        {
+            if (responsibleIds.Count == 0)
+            {
+                return [];
+            }
+            return await apiConnection.SendQueryAsync<List<GenericRecertResponsible>>(GenericQueries.getGenericRecertScope, new { responsibleIds });
         }
 
         /// <summary>
         /// Active config items with their latest recertification decision and due date.
         /// </summary>
-        public async Task<List<GenericConfigItem>> GetItemsWithRecertState(List<int> mgmIds, List<int>? ownerIds, int initialRecertPeriodDays, int pageSize = kDefaultPageSize)
+        /// <param name="mgmIds">Managements whose items are read.</param>
+        /// <param name="ownerIds">Owners whose items are read; null for all owners.</param>
+        /// <param name="initialRecertPeriodDays">Days after first seen an item without decision is due.</param>
+        /// <param name="recertPeriodDays">Days after a recertification an item is due again, if its owner has no own interval.</param>
+        /// <param name="pageSize">Elements per API call.</param>
+        public async Task<List<GenericConfigItem>> GetItemsWithRecertState(List<int> mgmIds, List<int>? ownerIds,
+            int initialRecertPeriodDays, int recertPeriodDays, int pageSize = kDefaultPageSize)
         {
             List<GenericConfigItem> items = await GetItems(mgmIds, ownerIds, pageSize);
             if (items.Count > 0)
             {
                 List<int> itemMgmIds = [.. items.Select(item => item.MgmId).Distinct()];
-                List<GenericRecertification> recertifications = await GetRecertifications(itemMgmIds, pageSize);
-                GenericRecertCalculator.ApplyRecertifications(items, recertifications, initialRecertPeriodDays);
+                List<GenericRecertification> latestDecisions = await GetLatestRecertifications(itemMgmIds, pageSize);
+                GenericRecertCalculator.ApplyRecertifications(items, latestDecisions, initialRecertPeriodDays, recertPeriodDays);
             }
             return items;
         }

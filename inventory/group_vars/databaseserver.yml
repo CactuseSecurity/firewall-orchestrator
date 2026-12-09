@@ -40,4 +40,5 @@ database_idempotent_files:
   - fworch-rule-recert.sql
   - fworch-texts.sql
   - fworch-views-changes.sql
+  - fworch-views-generic.sql
   - fworch-ai.sql

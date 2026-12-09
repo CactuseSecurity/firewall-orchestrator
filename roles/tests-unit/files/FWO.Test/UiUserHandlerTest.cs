@@ -83,37 +83,43 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetOwnershipsFromOwnerLdap_DerivesGenericRecertDevTypesFromUserAndGroupDns()
+        public async Task GetOwnershipsFromOwnerLdap_DerivesGenericRecertResponsiblesFromUserAndGroupDns()
         {
+            // a responsible appears once per device type of its responsible type
             OwnershipApiConnection apiConnection = new()
             {
-                DevTypes = [new() { OwnerResponsibleTypeId = 1, DevTypId = 1002 }, new() { OwnerResponsibleTypeId = 2, DevTypId = 1001 }, new() { OwnerResponsibleTypeId = 3, DevTypId = 1001 }]
+                Responsibles =
+                [
+                    new() { OwnerResponsibleId = 12, OwnerId = 1, DevTypId = 1002 },
+                    new() { OwnerResponsibleId = 11, OwnerId = 1, DevTypId = 1001 },
+                    new() { OwnerResponsibleId = 12, OwnerId = 1, DevTypId = 1001 }
+                ]
             };
             UiUser user = new()
             {
                 Dn = "uid=user1,ou=users,dc=example,dc=com",
                 Groups = ["cn=group1,ou=groups,dc=example,dc=com"],
-                GenericRecertDevTypeIds = [1099]
+                GenericRecertResponsibleIds = [1099]
             };
 
             await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnection, user);
 
-            int queryIndex = apiConnection.Queries.IndexOf(GenericQueries.getGenericRecertDevTypesForDns);
+            int queryIndex = apiConnection.Queries.IndexOf(GenericQueries.getGenericRecertResponsiblesForDns);
             List<string> dns = (List<string>)apiConnection.Variables[queryIndex]!.GetType().GetProperty("dns")!.GetValue(apiConnection.Variables[queryIndex])!;
-            Assert.That(user.GenericRecertDevTypeIds, Is.EqualTo([1001, 1002]));
+            Assert.That(user.GenericRecertResponsibleIds, Is.EqualTo([11, 12]));
             Assert.That(dns, Is.EquivalentTo(["uid=user1,ou=users,dc=example,dc=com", "cn=group1,ou=groups,dc=example,dc=com"]));
         }
 
         [Test]
-        public async Task GetOwnershipsFromOwnerLdap_WithoutDnsAllowsNoGenericDevTypes()
+        public async Task GetOwnershipsFromOwnerLdap_WithoutDnsAllowsNoGenericRecertification()
         {
-            OwnershipApiConnection apiConnection = new() { DevTypes = [new() { DevTypId = 1001 }] };
-            UiUser user = new() { Dn = "", GenericRecertDevTypeIds = [1001] };
+            OwnershipApiConnection apiConnection = new() { Responsibles = [new() { OwnerResponsibleId = 11, DevTypId = 1001 }] };
+            UiUser user = new() { Dn = "", GenericRecertResponsibleIds = [1001] };
 
             await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnection, user);
 
-            Assert.That(user.GenericRecertDevTypeIds, Is.Empty);
-            Assert.That(apiConnection.Queries, Does.Not.Contain(GenericQueries.getGenericRecertDevTypesForDns));
+            Assert.That(user.GenericRecertResponsibleIds, Is.Empty);
+            Assert.That(apiConnection.Queries, Does.Not.Contain(GenericQueries.getGenericRecertResponsiblesForDns));
         }
 
         [Test]
@@ -649,7 +655,7 @@ namespace FWO.Test
         {
             public List<string> Queries { get; } = [];
             public List<object?> Variables { get; } = [];
-            public List<GenericRecertDevType> DevTypes { get; set; } = [];
+            public List<GenericRecertResponsible> Responsibles { get; set; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -660,7 +666,7 @@ namespace FWO.Test
                     string value when value == OwnerQueries.getOwnersForUser => new List<FwoOwner> { new() { Id = 1 } },
                     string value when value == OwnerQueries.getOwnersFromGroups => new List<FwoOwner> { new() { Id = 2 } },
                     string value when value == OwnerQueries.getOwnersForDnsWithRecertification => new List<FwoOwner> { new() { Id = 3 } },
-                    string value when value == GenericQueries.getGenericRecertDevTypesForDns => DevTypes,
+                    string value when value == GenericQueries.getGenericRecertResponsiblesForDns => Responsibles,
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };
                 return Task.FromResult((QueryResponseType)result);
@@ -691,7 +697,7 @@ namespace FWO.Test
                     string value when value == OwnerQueries.getOwnersForUser => DirectOwners,
                     string value when value == OwnerQueries.getOwnersFromGroups => GroupOwners,
                     string value when value == OwnerQueries.getOwnersForDnsWithRecertification => RecertOwners,
-                    string value when value == GenericQueries.getGenericRecertDevTypesForDns => new List<GenericRecertDevType>(),
+                    string value when value == GenericQueries.getGenericRecertResponsiblesForDns => new List<GenericRecertResponsible>(),
                     string value when value == RequestQueries.getWorkflowVisibilityGroups => VisibilityGroups,
                     string value when value == ConfigQueries.getConfigItemByKey => ConfigItems,
                     _ => throw new AssertionException($"Unexpected query: {query}")
@@ -723,7 +729,7 @@ namespace FWO.Test
                     string value when value == AuthQueries.upsertUiUser => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = kNewUserId }] },
                     string value when value == OwnerQueries.getOwnersForUser => new List<FwoOwner>(),
                     string value when value == OwnerQueries.getOwnersForDnsWithRecertification => new List<FwoOwner>(),
-                    string value when value == GenericQueries.getGenericRecertDevTypesForDns => new List<GenericRecertDevType>(),
+                    string value when value == GenericQueries.getGenericRecertResponsiblesForDns => new List<GenericRecertResponsible>(),
                     string value when value == RequestQueries.getWorkflowVisibilityGroups => new List<WorkflowVisibilityGroup>(),
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };
@@ -813,7 +819,7 @@ namespace FWO.Test
                     string value when value == AuthQueries.updateUserLastLogin => new ReturnId { PasswordMustBeChanged = false },
                     string value when value == OwnerQueries.getOwnersForUser => new List<FwoOwner>(),
                     string value when value == OwnerQueries.getOwnersForDnsWithRecertification => new List<FwoOwner>(),
-                    string value when value == GenericQueries.getGenericRecertDevTypesForDns => new List<GenericRecertDevType>(),
+                    string value when value == GenericQueries.getGenericRecertResponsiblesForDns => new List<GenericRecertResponsible>(),
                     string value when value == RequestQueries.getWorkflowVisibilityGroups => throw visibilityFailure,
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };

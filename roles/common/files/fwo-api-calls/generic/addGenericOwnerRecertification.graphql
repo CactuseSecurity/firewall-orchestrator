@@ -3,15 +3,16 @@ mutation addGenericOwnerRecertification(
   $userDn: String!
   $recertified: Boolean!
   $comment: String
-  $nextRecertDate: timestamptz
+  $recertifications: [generic_recertification_insert_input!]!
 ) {
+  # the owner recertification and the decisions of its items are written in one transaction
   insert_generic_owner_recertification_one(
     object: {
       owner_id: $ownerId
       user_dn: $userDn
       recertified: $recertified
       comment: $comment
-      next_recert_date: $nextRecertDate
+      recertifications: { data: $recertifications }
     }
   ) {
     id

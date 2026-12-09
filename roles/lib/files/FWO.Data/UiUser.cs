@@ -58,10 +58,11 @@ namespace FWO.Data
         public List<int> RecertOwnerships { get; set; } = [];
 
         /// <summary>
-        /// Generic (non-firewall) device types whose items the user may recertify, derived at login from the
-        /// owner responsible types through which the user may recertify.
+        /// Owner responsibles (owner_responsible ids) of the user or the user's groups through which the user may recertify
+        /// generic (non-firewall) config items, derived at login: each allows the generic device types its active,
+        /// recertifying responsible type is assigned, for its own owner only.
         /// </summary>
-        public List<int> GenericRecertDevTypeIds { get; set; } = [];
+        public List<int> GenericRecertResponsibleIds { get; set; } = [];
         public List<int> WorkflowVisibilityGroupIds { get; set; } = [];
 
 
@@ -90,7 +91,7 @@ namespace FWO.Data
             Roles = user.Roles;
             Ownerships = user.Ownerships;
             RecertOwnerships = user.RecertOwnerships;
-            GenericRecertDevTypeIds = user.GenericRecertDevTypeIds;
+            GenericRecertResponsibleIds = user.GenericRecertResponsibleIds;
             WorkflowVisibilityGroupIds = user.WorkflowVisibilityGroupIds;
             if (user.LdapConnection != null)
             {

@@ -312,7 +312,7 @@ namespace FWO.Middleware.Server
                     return [];
                 }
                 List<GenericConfigItem> items = await service.GetItemsWithRecertState(
-                    [.. managements.Select(management => management.Id)], null, globalConfig.InitialRecertificationPeriod);
+                    [.. managements.Select(management => management.Id)], null, globalConfig.InitialRecertificationPeriod, globalConfig.RecertificationPeriod);
                 DateTime now = DateTime.Now;
                 return items
                     .Where(item => item.OwnerId != null && GenericRecertCalculator.IsDueWithin(item, now, globalConfig.RecertificationNoticePeriod))

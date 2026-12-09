@@ -38,6 +38,9 @@ create table generic.config_item
 -- recertification decisions per item; append-only
 -- config_item_id is the certified version, the item itself is identified by its (mgm_id, item_uid),
 -- so a decision stays valid for later versions until the next due date
+-- the next due date is not stored: readers compute it from recert_date (set by the database) and the owner's
+-- recertification interval, so a client cannot push it out; generic.latest_recertification gives the latest
+-- decision per item (see roles/database/files/sql/idempotent/fworch-views-generic.sql)
 create table generic.recertification
 (
 	id BIGSERIAL PRIMARY KEY,
@@ -47,7 +50,6 @@ create table generic.recertification
 	recertified BOOLEAN NOT NULL DEFAULT false,
 	recert_date TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 	comment VARCHAR,
-	next_recert_date TIMESTAMP WITH TIME ZONE,
 	owner_recert_id BIGINT
 );
 
@@ -60,7 +62,6 @@ create table generic.owner_recertification
 	recertified BOOLEAN NOT NULL DEFAULT false,
 	recert_date TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 	comment VARCHAR,
-	next_recert_date TIMESTAMP WITH TIME ZONE,
 	report_id BIGINT
 );
 

@@ -32,9 +32,27 @@ match and action as columns; the details of an item show the whole config line.
 |---|---|
 | `generic.device_type_key_config` | Per device type settings, see below. |
 | `generic.config_item` | One item per row, versioned like `firewall.rule` (`created` / `removed` import IDs). Only one active version per `(mgm_id, item_uid)`. |
-| `generic.recertification` | Recertification decisions, append-only. `config_item_id` is the certified version; the decision applies to the item (`mgm_id`, `item_uid`) until its next due date. |
-| `generic.owner_recertification` | Owner-level recertification of all generic items of an owner. |
-| `generic.responsible_type_dev_type` | Generic device types the users of an owner responsible type may recertify (#5788). A responsible type without rows may not recertify generic items. |
+| `generic.recertification` | Recertification decisions, append-only. `config_item_id` is the certified version; the decision applies to the item (`mgm_id`, `item_uid`) across its versions. No due date is stored, see *Recertification state*. |
+| `generic.owner_recertification` | Owner-level recertification of all generic items of an owner, written together with the decisions of its items in one transaction. |
+| `generic.responsible_type_dev_type` | Generic device types the responsibles of an owner responsible type may recertify, for their own owner (#5788). A responsible type without rows may not recertify generic items. |
+
+Views (`roles/database/files/sql/idempotent/fworch-views-generic.sql`, read-only in Hasura):
+
+| View | Content |
+|---|---|
+| `generic.latest_recertification` | The latest decision per item (`mgm_id`, `item_uid`). Readers use it instead of the whole decision history. |
+| `generic.recert_responsible_dev_type` | Each owner responsible of an active, recertifying responsible type with its owner and the generic device types the type allows. |
+| `generic.config_item_recert_responsible` | The owner responsibles that may recertify a config item: responsibles of the item's owner whose type allows the device type of the item's management. |
+
+### Recertification state
+
+The due date of an item is computed when reading, from the latest decision (`GenericRecertCalculator`):
+
+- no decision: the initial recertification period after the item was first seen,
+- recertified: the owner's recertification interval (or the general recertification period) after `recert_date`,
+  which the database sets,
+- decertified: the decertification date. A decertified item that is still active stays due, so it remains in the
+  recertification page, report 62 and the daily notification until it is removed from the device or recertified.
 
 Key configuration columns:
 
@@ -157,12 +175,17 @@ Import and storage of the items, and their GraphQL permissions, do not depend on
 ## Access
 
 - Config items are written by the `importer` role only.
-- `recertifier` may only add decisions for items and owners in `x-hasura-recertifiable-owners`, of device types in
-  `x-hasura-generic-recert-dev-types`, with `user_dn` equal to its own DN (`x-hasura-uuid`); `recert_date` is set by
-  the database.
-- `x-hasura-generic-recert-dev-types` is derived at login: the device types assigned (settings, owner responsible
-  types) to the active, recertifying responsible types the user or one of the user's groups holds. It applies per user
-  to all owners the user may recertify; "proxies for owner A, load balancers for owner B" cannot be expressed.
+- `recertifier` may only add decisions for items and owners in `x-hasura-recertifiable-owners`, with `user_dn` equal
+  to its own DN (`x-hasura-uuid`), and only if one of the owner responsibles in `x-hasura-generic-recert-responsibles`
+  belongs to the item's owner and its responsible type allows the item's device type
+  (`config_item.recert_responsibles`). `recert_date` is set by the database; there is no writable due date.
+- An owner recertification needs a responsible of this owner in `x-hasura-generic-recert-responsibles`; its item
+  decisions are inserted with it (nested insert), so a rejected decision rejects the whole owner recertification.
+- `x-hasura-generic-recert-responsibles` is derived at login and token refresh: the IDs of the owner responsibles of
+  the user or one of the user's groups whose active, recertifying responsible type is assigned generic device types
+  (settings, owner responsible types). The device types apply per owner: a user may recertify proxies for owner A
+  and load balancers for owner B, and a type without device types allows no generic items for its owner even if
+  the user may recertify that owner through another type.
 - `reporter` sees items of its visible managements, `recertifier` and `modeller` additionally only items of their owners.
 - The daily recertification check (rule-by-rule mode) adds due generic items to the rule recertification notification.
 
@@ -172,5 +195,6 @@ needs them yet. A future endpoint has to follow the REST rules (`fwo-rest-api`: 
 `X-Has-More`, bounded inputs) and must not widen what a caller may see.
 
 The permissions are checked against a running installation by the integration test
-`roles/tests-integration/tasks/test-generic-recert.yml` (decisions per owner, device type and DN, read filters
-per role, and the device type claim at login and token refresh).
+`roles/tests-integration/tasks/test-generic-recert.yml` (decisions per owner, device type and DN, owner
+recertifications in one transaction, read filters per role, the latest decision per item, and the responsibles
+claim at login and token refresh).

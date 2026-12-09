@@ -16,6 +16,7 @@ namespace FWO.Test
         public List<GenericItemManagement> Managements { get; set; } = [];
         public List<GenericConfigItem> Items { get; set; } = [];
         public List<GenericRecertification> Recertifications { get; set; } = [];
+        public List<GenericRecertResponsible> RecertResponsibles { get; set; } = [];
         public long? OwnerRecertId { get; set; } = 77;
         public List<(string Query, object? Variables)> Calls { get; } = [];
 
@@ -53,10 +54,15 @@ namespace FWO.Test
                 List<int>? ownerIds = query == GenericQueries.getGenericConfigItemsOfOwners ? Read<List<int>>(variables, "ownerIds") : null;
                 return Page(Items.Where(item => mgmIds.Contains(item.MgmId) && (ownerIds == null || (item.OwnerId != null && ownerIds.Contains(item.OwnerId.Value)))), variables);
             }
-            if (query == GenericQueries.getGenericRecertifications)
+            if (query == GenericQueries.getLatestGenericRecertifications)
             {
                 List<int> mgmIds = Read<List<int>>(variables, "mgmIds");
-                return Page(Recertifications.Where(recert => recert.ConfigItem != null && mgmIds.Contains(recert.ConfigItem.MgmId)), variables);
+                return Page(Recertifications.Where(recert => mgmIds.Contains(recert.MgmId)), variables);
+            }
+            if (query == GenericQueries.getGenericRecertScope)
+            {
+                List<int> responsibleIds = Read<List<int>>(variables, "responsibleIds");
+                return RecertResponsibles.Where(responsible => responsibleIds.Contains(responsible.OwnerResponsibleId)).ToList();
             }
             if (query == GenericQueries.addGenericRecertifications)
             {

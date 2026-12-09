@@ -82,6 +82,7 @@
     public List<int> ReadableOwnerIds { get; set; } = [];
 
     private List<GenericItemManagement> managements = [];
+    private HashSet<(int OwnerId, int DevTypId)> recertScope = [];
     private List<GenericKeyConfig> keyConfigs = [];
     private List<GenericConfigItem> items = [];
     private bool loading;
@@ -96,12 +97,7 @@
     private bool CanRecertify => userConfig.CanUseAnyRole(Roles.Admin, Roles.Recertifier);
     private bool AnySelected => items.Any(item => item.SelectedAction != GenericRecertAction.None);
     private bool CanRecertifySelectedOwner => SelectedOwner != null
-        && (IsAdmin || (RecertifiableOwnerIds.Contains(SelectedOwner.Id) && AllowedDevTypeIds.Count > 0));
-
-    /// <summary>
-    /// Generic device types the user may recertify (from the JWT); admins may recertify all.
-    /// </summary>
-    private List<int> AllowedDevTypeIds => userConfig.User.GenericRecertDevTypeIds;
+        && (IsAdmin || (RecertifiableOwnerIds.Contains(SelectedOwner.Id) && recertScope.Any(scope => scope.OwnerId == SelectedOwner.Id)));
 
     protected override async Task OnInitializedAsync()
     {
@@ -110,6 +106,12 @@
             GenericItemService service = new(apiConnection);
             keyConfigs = await service.GetKeyConfigs();
             managements = await service.GetGenericManagements(keyConfigs);
+            if (managements.Count > 0 && CanRecertify && !IsAdmin)
+            {
+                // owners and device types of the user's responsibles (JWT claim); admins may recertify all
+                List<GenericRecertResponsible> responsibles = await service.GetRecertScope(userConfig.User.GenericRecertResponsibleIds);
+                recertScope = [.. responsibles.Select(responsible => (responsible.OwnerId, responsible.DevTypId))];
+            }
         }
         catch (Exception exception)
         {
@@ -137,7 +139,7 @@
         {
             GenericItemService service = new(apiConnection);
             List<GenericConfigItem> allItems = await service.GetItemsWithRecertState(
-                [.. managements.Select(management => management.Id)], OwnerScope(), userConfig.InitialRecertificationPeriod, userConfig.ElementsPerFetch);
+                [.. managements.Select(management => management.Id)], OwnerScope(), userConfig.InitialRecertificationPeriod, userConfig.RecertificationPeriod, userConfig.ElementsPerFetch);
             DateTime now = DateTime.Now;
             items = [.. allItems.Where(item => GenericRecertCalculator.IsDueWithin(item, now, lookAheadDays))];
             loaded = true;
@@ -162,7 +164,7 @@
     private bool CanWriteItem(GenericConfigItem item)
     {
         return CanRecertify && (IsAdmin || (item.OwnerId != null && RecertifiableOwnerIds.Contains(item.OwnerId.Value)
-            && item.Management != null && AllowedDevTypeIds.Contains(item.Management.DevTypId)));
+            && item.Management != null && recertScope.Contains((item.OwnerId.Value, item.Management.DevTypId))));
     }
 
     private void OpenCommentPopup(bool forOwner)
@@ -193,7 +195,7 @@
             else
             {
                 List<GenericConfigItem> selectedItems = [.. items.Where(item => item.SelectedAction != GenericRecertAction.None && CanWriteItem(item))];
-                await handler.RecertifyItems(selectedItems, comment, DateTime.Now);
+                await handler.RecertifyItems(selectedItems, comment);
             }
         }
         catch (Exception exception)
@@ -207,7 +209,7 @@
     {
         FwoOwner owner = SelectedOwner!;
         GenericItemService service = new(apiConnection);
-        // only items of device types the user may recertify; the API rejects all others
+        // only items of device types the user may recertify for this owner; the API rejects all others
         List<GenericConfigItem> ownerItems = [.. (await service.GetItems([.. managements.Select(management => management.Id)], [owner.Id], userConfig.ElementsPerFetch))
             .Where(CanWriteItem)];
         if (ownerItems.Count == 0)
@@ -216,6 +218,6 @@
             return;
         }
         GenericItemOwner genericOwner = new() { Id = owner.Id, Name = owner.Name, ExtAppId = owner.ExtAppId, RecertInterval = owner.RecertInterval };
-        await handler.RecertifyOwner(genericOwner, ownerItems, comment, DateTime.Now);
+        await handler.RecertifyOwner(genericOwner, ownerItems, comment);
     }
 }

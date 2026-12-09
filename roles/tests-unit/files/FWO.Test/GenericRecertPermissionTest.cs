@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -10,7 +11,7 @@ namespace FWO.Test
     /// </summary>
     [TestFixture]
     [Parallelizable]
-    internal class GenericRecertPermissionTest
+    internal partial class GenericRecertPermissionTest
     {
         private const string kMetadataFile = "replace_metadata.json";
         private const string kSchema = "generic";
@@ -20,7 +21,14 @@ namespace FWO.Test
         private const string kImporter = "importer";
 
         private static readonly List<string> kDecisionTables = ["recertification", "owner_recertification"];
-        private static readonly List<string> kGenericTables = ["device_type_key_config", "config_item", "recertification", "owner_recertification", "responsible_type_dev_type"];
+        private const string kResponsiblesClaim = "x-hasura-generic-recert-responsibles";
+
+        private static readonly List<string> kGenericTables =
+        [
+            "device_type_key_config", "config_item", "recertification", "owner_recertification", "responsible_type_dev_type",
+            "latest_recertification", "recert_responsible_dev_type", "config_item_recert_responsible"
+        ];
+        private static readonly List<string> kScopeViews = ["recert_responsible_dev_type", "config_item_recert_responsible"];
 
         private static readonly Lazy<FileInfo?> kMetadataFileInfo = new(LocateMetadata);
 
@@ -66,12 +74,69 @@ namespace FWO.Test
                     Assert.That(check, Does.Contain("{\"user_dn\":{\"_eq\":\"x-hasura-uuid\"}}"), table);
                     Assert.That(check, Does.Contain("{\"owner_id\":{\"_in\":\"x-hasura-recertifiable-owners\"}}"), table);
                     Assert.That(Columns(permission), Does.Not.Contain("recert_date"), $"{table}: recert date must be set by the database");
+                    Assert.That(Columns(permission), Does.Not.Contain("next_recert_date"), $"{table}: the due date is computed when reading");
                     Assert.That(Columns(permission), Does.Not.Contain("id"), table);
                 });
             }
             string itemCheck = JsonSerializer.Serialize(Permission(ReadTable("recertification")!.Value, "insert_permissions", kRecertifier).GetProperty("check"));
             Assert.That(itemCheck, Does.Contain("\"config_item\":{\"owner_id\":{\"_in\":\"x-hasura-recertifiable-owners\"}}"));
-            Assert.That(itemCheck, Does.Contain("\"config_item\":{\"management\":{\"dev_typ_id\":{\"_in\":\"x-hasura-generic-recert-dev-types\"}}}"));
+            Assert.That(itemCheck, Does.Contain("{\"config_item\":{\"recert_responsibles\":{\"owner_responsible_id\":{\"_in\":\"" + kResponsiblesClaim + "\"}}}}"));
+        }
+
+        /// <summary>
+        /// An owner recertification needs one of the user's responsibles of this owner that may recertify generic items,
+        /// so a recertifier without generic device types for the owner cannot record one.
+        /// </summary>
+        [Test]
+        public void OwnerDecisions_NeedAGenericResponsibleOfTheOwner()
+        {
+            JsonElement table = ReadTable("owner_recertification")!.Value;
+            string check = JsonSerializer.Serialize(Permission(table, "insert_permissions", kRecertifier).GetProperty("check"));
+
+            Assert.That(check, Does.Contain("{\"recert_responsible_dev_types\":{\"owner_responsible_id\":{\"_in\":\"" + kResponsiblesClaim + "\"}}}"));
+            Assert.That(RemoteTable(table, "recert_responsible_dev_types"), Is.EqualTo("recert_responsible_dev_type"));
+        }
+
+        /// <summary>
+        /// The scope views are read-only and a recertifier only reads the rows of its own responsibles.
+        /// </summary>
+        [Test]
+        public void ScopeViews_AreReadOnlyAndFilteredByTheClaim()
+        {
+            foreach (string view in kScopeViews)
+            {
+                JsonElement table = ReadTable(view)!.Value;
+                Assert.Multiple(() =>
+                {
+                    Assert.That(Roles(table, "insert_permissions"), Is.Empty, view);
+                    Assert.That(Roles(table, "update_permissions"), Is.Empty, view);
+                    Assert.That(Roles(table, "delete_permissions"), Is.Empty, view);
+                    Assert.That(JsonSerializer.Serialize(Permission(table, "select_permissions", kRecertifier).GetProperty("filter")),
+                        Is.EqualTo("{\"owner_responsible_id\":{\"_in\":\"" + kResponsiblesClaim + "\"}}"), view);
+                });
+            }
+            Assert.That(RemoteTable(ReadTable("config_item")!.Value, "recert_responsibles"), Is.EqualTo("config_item_recert_responsible"));
+        }
+
+        /// <summary>
+        /// The latest decision per item is read with the same row filters as the decisions themselves.
+        /// </summary>
+        [Test]
+        public void LatestDecisions_AreReadLikeTheDecisions()
+        {
+            JsonElement decisions = ReadTable("recertification")!.Value;
+            JsonElement latest = ReadTable("latest_recertification")!.Value;
+            Assert.Multiple(() =>
+            {
+                Assert.That(Roles(latest, "select_permissions"), Is.EquivalentTo(Roles(decisions, "select_permissions")));
+                foreach (string role in Roles(decisions, "select_permissions"))
+                {
+                    string decisionFilter = JsonSerializer.Serialize(Permission(decisions, "select_permissions", role).GetProperty("filter"));
+                    string latestFilter = JsonSerializer.Serialize(Permission(latest, "select_permissions", role).GetProperty("filter"));
+                    Assert.That(SessionVariables(latestFilter), Is.EquivalentTo(SessionVariables(decisionFilter)), role);
+                    Assert.That(latestFilter, Does.Not.Contain("config_item"), role);
+                }
+            });
         }
 
         [Test]
@@ -123,6 +188,21 @@ namespace FWO.Test
             return table.TryGetProperty(kind, out JsonElement permissions)
                 ? [.. permissions.EnumerateArray().Select(entry => entry.GetProperty("role").GetString() ?? "")]
                 : [];
+        }
+
+        private static List<string> SessionVariables(string filter)
+        {
+            return [.. SessionVariablePattern().Matches(filter).Select(match => match.Value).Distinct()];
+        }
+
+        [GeneratedRegex("x-hasura-[a-z-]+")]
+        private static partial Regex SessionVariablePattern();
+
+        private static string? RemoteTable(JsonElement table, string relationship)
+        {
+            return table.GetProperty("array_relationships").EnumerateArray()
+                .Single(entry => entry.GetProperty("name").GetString() == relationship)
+                .GetProperty("using").GetProperty("manual_configuration").GetProperty("remote_table").GetProperty("name").GetString();
         }
 
         private static List<string> Columns(JsonElement permission)

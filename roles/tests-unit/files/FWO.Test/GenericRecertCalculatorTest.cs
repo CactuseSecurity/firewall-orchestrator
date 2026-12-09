@@ -10,21 +10,23 @@ namespace FWO.Test
         private static readonly DateTime kFirstSeen = new(2026, 1, 1);
         private static readonly DateTime kNow = new(2026, 6, 1);
 
-        private static GenericConfigItem Item(int mgmId, string uid, DateTime? firstSeen = null)
+        private const int kInitialPeriod = 30;
+        private const int kRecertPeriod = 365;
+
+        private static GenericConfigItem Item(int mgmId, string uid, int? ownerInterval = null)
         {
-            return new GenericConfigItem { MgmId = mgmId, ItemUid = uid, FirstSeen = firstSeen ?? kFirstSeen };
+            return new GenericConfigItem
+            {
+                MgmId = mgmId,
+                ItemUid = uid,
+                FirstSeen = kFirstSeen,
+                Owner = new GenericItemOwner { Id = 1, RecertInterval = ownerInterval }
+            };
         }
 
-        private static GenericRecertification Decision(long id, int mgmId, string uid, DateTime date, bool recertified, DateTime? next)
+        private static GenericRecertification Decision(long id, int mgmId, string uid, DateTime date, bool recertified)
         {
-            return new GenericRecertification
-            {
-                Id = id,
-                RecertDate = date,
-                Recertified = recertified,
-                NextRecertDate = next,
-                ConfigItem = new GenericItemRef { MgmId = mgmId, ItemUid = uid }
-            };
+            return new GenericRecertification { Id = id, MgmId = mgmId, ItemUid = uid, RecertDate = date, Recertified = recertified };
         }
 
         [Test]
@@ -34,36 +36,61 @@ namespace FWO.Test
             GenericConfigItem otherManagement = Item(2, "r1");
             List<GenericRecertification> decisions =
             [
-                Decision(1, 1, "r1", new DateTime(2026, 2, 1), true, new DateTime(2027, 2, 1)),
-                Decision(3, 1, "r1", new DateTime(2026, 3, 1), true, new DateTime(2027, 3, 1)),
-                Decision(2, 1, "r1", new DateTime(2026, 3, 1), false, null),
-                new GenericRecertification { Id = 9, RecertDate = new DateTime(2026, 5, 1) }
+                Decision(1, 1, "r1", new DateTime(2026, 2, 1), true),
+                Decision(3, 1, "r1", new DateTime(2026, 3, 1), true),
+                Decision(2, 1, "r1", new DateTime(2026, 3, 1), false),
             ];
 
-            GenericRecertCalculator.ApplyRecertifications([item, otherManagement], decisions, 30);
+            GenericRecertCalculator.ApplyRecertifications([item, otherManagement], decisions, kInitialPeriod, kRecertPeriod);
 
             Assert.Multiple(() =>
             {
                 Assert.That(item.LastRecertification?.Id, Is.EqualTo(3));
-                Assert.That(item.NextRecertDate, Is.EqualTo(new DateTime(2027, 3, 1)));
+                Assert.That(item.NextRecertDate, Is.EqualTo(new DateTime(2026, 3, 1).AddDays(kRecertPeriod)));
                 Assert.That(item.IsDecertified, Is.False);
                 Assert.That(otherManagement.LastRecertification, Is.Null);
-                Assert.That(otherManagement.NextRecertDate, Is.EqualTo(kFirstSeen.AddDays(30)));
+                Assert.That(otherManagement.NextRecertDate, Is.EqualTo(kFirstSeen.AddDays(kInitialPeriod)));
             });
         }
 
         [Test]
-        public void ApplyRecertifications_DecertifiedItemIsNotDue()
+        public void ApplyRecertifications_DueDateFollowsTheOwnerInterval()
+        {
+            GenericConfigItem item = Item(1, "r1", ownerInterval: 90);
+
+            GenericRecertCalculator.ApplyRecertifications([item], [Decision(1, 1, "r1", kNow, true)], kInitialPeriod, kRecertPeriod);
+
+            Assert.That(item.NextRecertDate, Is.EqualTo(kNow.AddDays(90)));
+        }
+
+        [Test]
+        public void ApplyRecertifications_DecertifiedItemStaysDueFromTheDecertification()
         {
             GenericConfigItem item = Item(1, "r1");
+            DateTime decertified = kNow.AddDays(-100);
 
-            GenericRecertCalculator.ApplyRecertifications([item], [Decision(1, 1, "r1", kNow, false, null)], 30);
+            GenericRecertCalculator.ApplyRecertifications([item], [Decision(1, 1, "r1", decertified, false)], kInitialPeriod, kRecertPeriod);
 
             Assert.Multiple(() =>
             {
                 Assert.That(item.IsDecertified, Is.True);
-                Assert.That(item.NextRecertDate, Is.Null);
-                Assert.That(GenericRecertCalculator.IsDueWithin(item, kNow, 10000), Is.False);
+                Assert.That(item.NextRecertDate, Is.EqualTo(decertified));
+                Assert.That(GenericRecertCalculator.IsDueWithin(item, kNow, 0), Is.True);
+            });
+        }
+
+        [Test]
+        public void ApplyRecertifications_RecertifyingADecertifiedItemMakesItDueLater()
+        {
+            GenericConfigItem item = Item(1, "r1");
+            List<GenericRecertification> decisions = [Decision(1, 1, "r1", kNow.AddDays(-10), false), Decision(2, 1, "r1", kNow, true)];
+
+            GenericRecertCalculator.ApplyRecertifications([item], decisions, kInitialPeriod, kRecertPeriod);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(item.IsDecertified, Is.False);
+                Assert.That(GenericRecertCalculator.IsDueWithin(item, kNow, 30), Is.False);
             });
         }
 

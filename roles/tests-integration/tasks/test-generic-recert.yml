@@ -1,12 +1,17 @@
 ---
 # Generic (non-firewall) recertification (#5786, #5788, #5792):
-# - the recertifier may only record decisions for items of its recertifiable owners and generic device types,
-#   under its own DN; the recertification date is set by the database; decisions cannot be changed or deleted,
-# - reporters and recertifiers only read the items they may see,
-# - the JWT claim x-hasura-generic-recert-dev-types follows the device types of the user's responsible types,
-#   at login and at token refresh, and is an empty set without assignment.
-# The fixtures (owners, a responsible type, two managements, items) are created for the first sample user and
-# removed again in any case.
+# - the recertifier may only record decisions for items of its recertifiable owners, under its own DN, and only
+#   through a responsible of the item's owner whose type allows the item's device type: the device types of one
+#   owner do not apply to another owner of the user,
+# - an owner recertification and the decisions of its items are written together or not at all, and need a
+#   responsible of the owner that may recertify generic items,
+# - the recertification date is set by the database, the due date is not stored; decisions cannot be changed or deleted,
+# - reporters and recertifiers only read the items they may see; the latest decision per item is read from a view,
+# - the JWT claim x-hasura-generic-recert-responsibles carries the user's responsibles whose types allow generic
+#   device types, at login and at token refresh, and is an empty set without assignment.
+# The fixtures (owners, two responsible types, two managements, items) are created for the first sample user and
+# removed again in any case: the user is responsible for owner A through a type allowing the proxy device type and
+# for owner B through a recertifying type without generic device types.
 
 - name: "generic recert: names of the fixtures"
   set_fact:
@@ -20,6 +25,9 @@
     generic_insert_owner_recert: >-
       mutation addGenericOwnerRecertification($ownerRecert: generic_owner_recertification_insert_input!) {
         insert_generic_owner_recertification_one(object: $ownerRecert) { id } }
+    generic_read_latest: >-
+      query readLatestGenericRecertifications($mgmIds: [Int!]!) {
+        generic_latest_recertification(where: {mgm_id: {_in: $mgmIds}}, order_by: {item_uid: asc}) { item_uid recertified } }
     generic_update_recert: >-
       mutation changeGenericRecertification($id: bigint!) {
         update_generic_recertification(where: {id: {_eq: $id}}, _set: {recertified: false}) { affected_rows } }
@@ -64,8 +72,8 @@
 - name: "generic recert: without assignment the user may recertify no generic device type"
   assert:
     that:
-      - generic_claims_login['x-hasura-generic-recert-dev-types'] == '{}'
-    fail_msg: "unexpected claim at login: {{ generic_claims_login['x-hasura-generic-recert-dev-types'] | default('missing') }}"
+      - generic_claims_login['x-hasura-generic-recert-responsibles'] == '{}'
+    fail_msg: "unexpected claim at login: {{ generic_claims_login['x-hasura-generic-recert-responsibles'] | default('missing') }}"
 
 - name: "generic recert: keep the DN of the first sample user"
   set_fact:
@@ -83,9 +91,13 @@
             INSERT INTO owner (name, app_id_external) VALUES ('{{ generic_fixture }}_A', '{{ generic_fixture }}_A'), ('{{ generic_fixture }}_B', '{{ generic_fixture }}_B');
             INSERT INTO owner_responsible_type (id, name, active, sort_order, allow_modelling, allow_recertification)
               VALUES ((SELECT max(id) + 1 FROM owner_responsible_type), '{{ generic_fixture }}', true, 999, false, true);
+            INSERT INTO owner_responsible_type (id, name, active, sort_order, allow_modelling, allow_recertification)
+              VALUES ((SELECT max(id) + 1 FROM owner_responsible_type), '{{ generic_fixture }}_nogeneric', true, 999, false, true);
             INSERT INTO owner_responsible (owner_id, dn, responsible_type)
               VALUES ((SELECT id FROM owner WHERE name = '{{ generic_fixture }}_A'), '{{ generic_user_dn }}',
-                      (SELECT id FROM owner_responsible_type WHERE name = '{{ generic_fixture }}'));
+                      (SELECT id FROM owner_responsible_type WHERE name = '{{ generic_fixture }}')),
+                     ((SELECT id FROM owner WHERE name = '{{ generic_fixture }}_B'), '{{ generic_user_dn }}',
+                      (SELECT id FROM owner_responsible_type WHERE name = '{{ generic_fixture }}_nogeneric'));
             INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id)
               VALUES ((SELECT id FROM owner_responsible_type WHERE name = '{{ generic_fixture }}'), {{ generic_skyhigh_dev_typ_id }});
             INSERT INTO management (dev_typ_id, mgm_name, import_credential_id, ssh_hostname, do_not_import)
@@ -110,6 +122,8 @@
           SELECT json_build_object(
             'owner_a', (SELECT id FROM owner WHERE name = '{{ generic_fixture }}_A'),
             'owner_b', (SELECT id FROM owner WHERE name = '{{ generic_fixture }}_B'),
+            'responsible_a', (SELECT owner_responsible.id FROM owner_responsible JOIN owner ON owner.id = owner_responsible.owner_id
+                              WHERE owner.name = '{{ generic_fixture }}_A'),
             'mgm_proxy', (SELECT mgm_id FROM management WHERE mgm_name = '{{ generic_fixture }}_proxy'),
             'mgm_other', (SELECT mgm_id FROM management WHERE mgm_name = '{{ generic_fixture }}_other'),
             'items', (SELECT json_object_agg(item_uid, id) FROM generic.config_item
@@ -126,9 +140,10 @@
           x-hasura-user-id: "0"
           x-hasura-tenant-id: "0"
           x-hasura-uuid: "{{ generic_user_dn }}"
-          x-hasura-recertifiable-owners: "{{ '{' ~ generic_ids_query.query_result[0].ids.owner_a ~ '}' }}"
+          x-hasura-recertifiable-owners: >-
+            {{ '{' ~ generic_ids_query.query_result[0].ids.owner_a ~ ',' ~ generic_ids_query.query_result[0].ids.owner_b ~ '}' }}
           x-hasura-editable-owners: "{}"
-          x-hasura-generic-recert-dev-types: "{{ '{' ~ generic_skyhigh_dev_typ_id ~ '}' }}"
+          x-hasura-generic-recert-responsibles: "{{ '{' ~ generic_ids_query.query_result[0].ids.responsible_a ~ '}' }}"
           x-hasura-visible-managements: >-
             {{ '{' ~ generic_ids_query.query_result[0].ids.mgm_proxy ~ ',' ~ generic_ids_query.query_result[0].ids.mgm_other ~ '}' }}
           x-hasura-visible-devices: "{}"
@@ -149,12 +164,13 @@
       changed_when: false
       no_log: true
 
-    - name: "generic recert: the refreshed token carries the assigned device type"
+    - name: "generic recert: the refreshed token carries only the responsible whose type allows a generic device type"
       assert:
         that:
-          - claims['x-hasura-generic-recert-dev-types'] == '{' ~ generic_skyhigh_dev_typ_id ~ '}'
+          - claims['x-hasura-generic-recert-responsibles'] == '{' ~ generic_ids.responsible_a ~ '}'
           - generic_ids.owner_a | string in claims['x-hasura-recertifiable-owners']
-        fail_msg: "unexpected claims after refresh: {{ claims['x-hasura-generic-recert-dev-types'] | default('missing') }}"
+          - generic_ids.owner_b | string in claims['x-hasura-recertifiable-owners']
+        fail_msg: "unexpected claims after refresh: {{ claims['x-hasura-generic-recert-responsibles'] | default('missing') }}"
       vars:
         claims: "{{ lookup('ansible.builtin.template', 'jwt-claims.j2', template_vars={'jwt': generic_refresh.json.AccessToken}) | from_json }}"
 
@@ -171,7 +187,7 @@
         - name: "recertifier recertifies an item of its owner and device type"
           vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
           expect: ok
-        - name: "recertifier cannot recertify an item of another owner"
+        - name: "recertifier cannot recertify an item of its other owner whose responsible type allows no generic device type"
           vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['b'] }}", owner_id: "{{ generic_ids.owner_b }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
           expect: rejected
         - name: "recertifier cannot claim another owner's item for its own owner"
@@ -186,11 +202,18 @@
         - name: "recertifier cannot set the recertification date"
           vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true, recert_date: "2000-01-01T00:00:00Z"}]}
           expect: rejected
-        - name: "recertifier recertifies its owner"
+        - name: "recertifier cannot set a due date"
+          vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true, next_recert_date: "2100-01-01T00:00:00Z"}]}
+          expect: rejected
+        - name: "recertifier recertifies its owner together with the owner's item"
           query: "{{ generic_insert_owner_recert }}"
-          vars: {ownerRecert: {owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}}
+          vars: {ownerRecert: {owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true, recertifications: {data: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}}}
           expect: ok
-        - name: "recertifier cannot recertify another owner"
+        - name: "an owner recertification with a forbidden item decision is not written at all"
+          query: "{{ generic_insert_owner_recert }}"
+          vars: {ownerRecert: {owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true, recertifications: {data: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}, {config_item_id: "{{ generic_ids['items']['c'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}}}
+          expect: rejected
+        - name: "recertifier cannot recertify its other owner without a generic responsible"
           query: "{{ generic_insert_owner_recert }}"
           vars: {ownerRecert: {owner_id: "{{ generic_ids.owner_b }}", user_dn: "{{ generic_user_dn }}", recertified: true}}
           expect: rejected
@@ -206,7 +229,10 @@
         db: "{{ fworch_db_name }}"
         query: >
           SELECT count(*) AS decisions,
-                 count(*) FILTER (WHERE recert_date > now() - interval '1 hour' AND user_dn = %(dn)s) AS dated_by_database
+                 count(*) FILTER (WHERE recert_date > now() - interval '1 hour' AND user_dn = %(dn)s) AS dated_by_database,
+                 count(*) FILTER (WHERE owner_recert_id IS NOT NULL) AS owner_decisions,
+                 (SELECT count(*) FROM generic.owner_recertification
+                  WHERE owner_id IN (SELECT owner_id FROM generic.config_item WHERE id IN (%(a)s, %(b)s))) AS owner_recertifications
           FROM generic.recertification WHERE config_item_id IN (%(a)s, %(b)s, %(c)s)
         named_args:
           dn: "{{ generic_user_dn }}"
@@ -217,11 +243,13 @@
       become: true
       become_user: postgres
 
-    - name: "generic recert: exactly the accepted decision was stored"
+    - name: "generic recert: exactly the accepted decisions were stored"
       assert:
         that:
-          - generic_decisions.query_result[0].decisions == 1
-          - generic_decisions.query_result[0].dated_by_database == 1
+          - generic_decisions.query_result[0].decisions == 2
+          - generic_decisions.query_result[0].dated_by_database == 2
+          - generic_decisions.query_result[0].owner_decisions == 1
+          - generic_decisions.query_result[0].owner_recertifications == 1
         fail_msg: "unexpected decisions: {{ generic_decisions.query_result }}"
 
     - name: "generic recert: items visible to each role"
@@ -247,7 +275,7 @@
         - name: "recertifier reads the items of its owners"
           role: recertifier
           session: "{{ generic_recertifier_session }}"
-          expected: [a, c]
+          expected: [a, b, c]
         - name: "reporter reads the items of its visible managements"
           role: reporter
           session: "{{ generic_recertifier_session | combine({'x-hasura-visible-managements': '{' ~ generic_ids.mgm_proxy ~ '}'}) }}"
@@ -267,6 +295,22 @@
       loop_control:
         loop_var: result
         label: "{{ result.item.name }}"
+
+    - name: "generic recert: the recertifier reads the latest decision per item"
+      include_tasks: test-generic-recert-case.yml
+      vars:
+        generic_case_name: "recertifier reads one latest decision per item"
+        generic_case_role: recertifier
+        generic_case_session: "{{ generic_recertifier_session }}"
+        generic_case_query: "{{ generic_read_latest }}"
+        generic_case_vars: {mgmIds: ["{{ generic_ids.mgm_proxy }}", "{{ generic_ids.mgm_other }}"]}
+        generic_case_expect: ok
+
+    - name: "generic recert: two decisions for item a give one latest decision"
+      assert:
+        that:
+          - generic_case_result.json.data.generic_latest_recertification | map(attribute='item_uid') | list == ['a']
+        fail_msg: "unexpected latest decisions: {{ generic_case_result.content | default('-') }}"
 
     - name: "generic recert: remove the device type of the responsible type"
       postgresql_query:
@@ -296,8 +340,8 @@
     - name: "generic recert: without the assignment the refreshed token allows no generic device type"
       assert:
         that:
-          - claims['x-hasura-generic-recert-dev-types'] == '{}'
-        fail_msg: "unexpected claim after removing the assignment: {{ claims['x-hasura-generic-recert-dev-types'] | default('missing') }}"
+          - claims['x-hasura-generic-recert-responsibles'] == '{}'
+        fail_msg: "unexpected claim after removing the assignment: {{ claims['x-hasura-generic-recert-responsibles'] | default('missing') }}"
       vars:
         claims: "{{ lookup('ansible.builtin.template', 'jwt-claims.j2', template_vars={'jwt': generic_second_refresh.json.AccessToken}) | from_json }}"
 
@@ -311,7 +355,7 @@
           DO $do$ BEGIN
             DELETE FROM management WHERE mgm_name LIKE '{{ generic_fixture }}_%';
             DELETE FROM owner WHERE name LIKE '{{ generic_fixture }}_%';
-            DELETE FROM owner_responsible_type WHERE name = '{{ generic_fixture }}';
+            DELETE FROM owner_responsible_type WHERE name IN ('{{ generic_fixture }}', '{{ generic_fixture }}_nogeneric');
           END $do$
       become: true
       become_user: postgres

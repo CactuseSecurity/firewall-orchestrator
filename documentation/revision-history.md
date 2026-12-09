@@ -10,7 +10,8 @@
   - new report types: generic items (61), generic recertification (62) and unused generic items (63)
   - recertification page: recertify single generic items or all generic items of an owner
   - the daily recertification check includes due generic items in the rule recertification notification
-  - generic items can only be recertified for the device types assigned to the owner responsible type (settings, #5788); new JWT claim `x-hasura-generic-recert-dev-types`; without assignment no generic items can be recertified
+  - generic items can only be recertified through a responsible of the item's owner whose responsible type is assigned the item's device type (settings, #5788), so the device types apply per owner; new JWT claim `x-hasura-generic-recert-responsibles` (the user's owner responsibles that may recertify generic items); without assignment no generic items can be recertified
+  - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
 ## 10.2.0 - Unreleased

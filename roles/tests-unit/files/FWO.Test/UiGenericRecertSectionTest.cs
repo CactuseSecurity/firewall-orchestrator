@@ -20,6 +20,7 @@ namespace FWO.Test
     internal class UiGenericRecertSectionTest
     {
         private const string kPayload = "<b>x</b>\" onmouseover=\"x'";
+        private const int kResponsibleId = 50;
         private static readonly GenericItemManagement kProxy = new() { Id = 1, Name = "proxy-1", DevTypId = 1001 };
 
         private readonly List<(Exception? Exception, string Title, string Text)> messages = [];
@@ -30,6 +31,7 @@ namespace FWO.Test
             {
                 KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
                 Managements = withManagements ? [kProxy] : [],
+                RecertResponsibles = [new GenericRecertResponsible { OwnerResponsibleId = kResponsibleId, OwnerId = 7, DevTypId = 1001 }],
                 Items =
                 [
                     new GenericConfigItem { Id = 1, MgmId = 1, ItemUid = "own", ItemName = kPayload, OwnerId = 7, FirstSeen = DateTime.Now.AddDays(-400), Management = kProxy },
@@ -40,7 +42,7 @@ namespace FWO.Test
         }
 
         private IRenderedComponent<GenericRecertSection> Render(BunitContext context, SimulatedGenericApiConnection api, string role, FwoOwner? owner = null,
-            bool commentRequired = false, List<int>? allowedDevTypes = null)
+            bool commentRequired = false, List<int>? recertifiableOwners = null)
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddBlazorTable();
@@ -49,7 +51,7 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = new() { InitialRecertificationPeriod = 30, RecertificationPeriod = 365, CommentRequired = commentRequired };
             userConfig.User.Roles = [role];
             userConfig.User.Dn = "cn=me";
-            userConfig.User.GenericRecertDevTypeIds = [.. allowedDevTypes ?? [1001]];
+            userConfig.User.GenericRecertResponsibleIds = [kResponsibleId];
             context.Services.AddSingleton<UserConfig>(userConfig);
             Action<Exception?, string, string, bool> displayMessage = (exception, title, text, _) => messages.Add((exception, title, text));
             IRenderedComponent<CascadingValue<Action<Exception?, string, string, bool>>> wrapper =
@@ -57,7 +59,7 @@ namespace FWO.Test
                     .Add(p => p.Value, displayMessage)
                     .AddChildContent<GenericRecertSection>(child => child
                         .Add(p => p.SelectedOwner, owner)
-                        .Add(p => p.RecertifiableOwnerIds, [7])
+                        .Add(p => p.RecertifiableOwnerIds, [.. recertifiableOwners ?? [7]])
                         .Add(p => p.ReadableOwnerIds, [7, 8])));
             return wrapper.FindComponent<GenericRecertSection>();
         }
@@ -129,9 +131,10 @@ namespace FWO.Test
             await InvokePrivate(section, "OpenCommentPopup", true);
             await InvokePrivate(section, "Execute");
 
-            Assert.That(api.VariablesOf(GenericQueries.addGenericOwnerRecertification), Has.Count.EqualTo(1));
-            object[] decisions = SimulatedGenericApiConnection.Read<object[]>(api.VariablesOf(GenericQueries.addGenericRecertifications).Single(), "recertifications");
+            List<object> decisions = SimulatedGenericApiConnection.Read<List<object>>(
+                api.VariablesOf(GenericQueries.addGenericOwnerRecertification).Single(), "recertifications");
             Assert.That(decisions.Select(decision => SimulatedGenericApiConnection.Read<long>(decision, "config_item_id")), Is.EquivalentTo([1L, 3L]));
+            Assert.That(api.VariablesOf(GenericQueries.addGenericRecertifications), Is.Empty);
         }
 
         [Test]
@@ -154,7 +157,8 @@ namespace FWO.Test
         {
             await using BunitContext context = new();
             SimulatedGenericApiConnection api = CreateApi();
-            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, new FwoOwner { Id = 7, Name = "App" }, allowedDevTypes: [1002]);
+            api.RecertResponsibles = [new GenericRecertResponsible { OwnerResponsibleId = kResponsibleId, OwnerId = 7, DevTypId = 1002 }];
+            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, new FwoOwner { Id = 7, Name = "App" });
 
             await section.InvokeAsync(() => section.Instance.Load(0));
             await InvokePrivate(section, "OpenCommentPopup", true);
@@ -164,6 +168,41 @@ namespace FWO.Test
             Assert.That(messages.Select(message => message.Text), Does.Contain(new SimulatedUserConfig().GetText("generic_no_items")));
             Assert.That(api.VariablesOf(GenericQueries.addGenericOwnerRecertification), Is.Empty);
             Assert.That(api.VariablesOf(GenericQueries.addGenericRecertifications), Is.Empty);
+        }
+
+        /// <summary>
+        /// The device types of a responsible apply to its own owner only: a recertifier of two owners whose
+        /// responsible for the second owner allows no generic device type cannot recertify that owner's items.
+        /// </summary>
+        [Test]
+        public async Task Recertifier_DevTypesOfOneOwnerDoNotApplyToAnother()
+        {
+            await using BunitContext context = new();
+            SimulatedGenericApiConnection api = CreateApi();
+            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, recertifiableOwners: [7, 8]);
+
+            await section.InvokeAsync(() => section.Instance.Load(0));
+
+            section.WaitForAssertion(() =>
+            {
+                Assert.That(section.Find("#recert1").HasAttribute("disabled"), Is.False);
+                Assert.That(section.Find("#recert2").HasAttribute("disabled"), Is.True);
+            });
+            Assert.That(SimulatedGenericApiConnection.Read<List<int>>(api.VariablesOf(GenericQueries.getGenericRecertScope).Single(), "responsibleIds"),
+                Is.EqualTo([kResponsibleId]));
+        }
+
+        [Test]
+        public async Task Recertifier_CannotRecertifyAnOwnerWithoutGenericScope()
+        {
+            await using BunitContext context = new();
+            SimulatedGenericApiConnection api = CreateApi();
+            IRenderedComponent<GenericRecertSection> section = Render(context, api, Roles.Recertifier, new FwoOwner { Id = 8, Name = "Other" }, recertifiableOwners: [7, 8]);
+
+            await InvokePrivate(section, "OpenCommentPopup", true);
+            await InvokePrivate(section, "Execute");
+
+            Assert.That(api.VariablesOf(GenericQueries.addGenericOwnerRecertification), Is.Empty);
         }
 
         [Test]

@@ -43,7 +43,8 @@ namespace FWO.Report
                 ? [.. recertFilter.RecertOwnerList]
                 : null;
             ct.ThrowIfCancellationRequested();
-            List<GenericConfigItem> items = await service.GetItemsWithRecertState(mgmIds, ownerIds, userConfig.InitialRecertificationPeriod, elementsPerFetch);
+            List<GenericConfigItem> items = await service.GetItemsWithRecertState(mgmIds, ownerIds,
+                userConfig.InitialRecertificationPeriod, userConfig.RecertificationPeriod, elementsPerFetch);
             ReportData = new()
             {
                 GenericKeyConfigs = keyConfigs,

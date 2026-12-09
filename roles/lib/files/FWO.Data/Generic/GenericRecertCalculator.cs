@@ -2,26 +2,28 @@ namespace FWO.Data.Generic
 {
     /// <summary>
     /// Recertification state of generic config items.
-    /// A decision applies to the item (management and uid), not only to the version it was made for:
-    /// the latest decision gives the next due date; an item without any decision is due the initial
-    /// recertification period after it was first seen.
+    /// A decision applies to the item (management and uid), not only to the version it was made for.
+    /// The due date is computed from the latest decision, as the database stores no due date a client could set:
+    /// <list type="bullet">
+    /// <item>no decision: the initial recertification period after the item was first seen,</item>
+    /// <item>recertified: the owner's recertification interval (or the general period) after the recertification,</item>
+    /// <item>decertified: the decertification date, so an item that is still active stays due until it is removed
+    /// from the device or recertified.</item>
+    /// </list>
     /// </summary>
     public static class GenericRecertCalculator
     {
         /// <summary>
         /// Sets <see cref="GenericConfigItem.LastRecertification"/> and <see cref="GenericConfigItem.NextRecertDate"/>
-        /// of all items from the given recertification decisions.
+        /// of all items from the latest recertification decision of each item.
         /// </summary>
-        public static void ApplyRecertifications(IEnumerable<GenericConfigItem> items, IEnumerable<GenericRecertification> recertifications, int initialRecertPeriodDays)
+        public static void ApplyRecertifications(IEnumerable<GenericConfigItem> items, IEnumerable<GenericRecertification> recertifications,
+            int initialRecertPeriodDays, int recertPeriodDays)
         {
             Dictionary<(int, string), GenericRecertification> latestDecisions = [];
             foreach (GenericRecertification recertification in recertifications)
             {
-                if (recertification.ConfigItem == null)
-                {
-                    continue;
-                }
-                (int, string) itemKey = (recertification.ConfigItem.MgmId, recertification.ConfigItem.ItemUid);
+                (int, string) itemKey = (recertification.MgmId, recertification.ItemUid);
                 if (!latestDecisions.TryGetValue(itemKey, out GenericRecertification? latest) || IsLater(recertification, latest))
                 {
                     latestDecisions[itemKey] = recertification;
@@ -32,21 +34,22 @@ namespace FWO.Data.Generic
             {
                 latestDecisions.TryGetValue((item.MgmId, item.ItemUid), out GenericRecertification? latest);
                 item.LastRecertification = latest;
-                item.NextRecertDate = CalcDueDate(item.FirstSeen, latest, initialRecertPeriodDays);
+                item.NextRecertDate = CalcDueDate(item, latest, initialRecertPeriodDays, recertPeriodDays);
             }
         }
 
         /// <summary>
-        /// Due date of an item: from the latest decision, or the initial period after first seen.
-        /// Decertified items are not due any more.
+        /// Due date of an item from its latest decision, see <see cref="GenericRecertCalculator"/>.
         /// </summary>
-        public static DateTime? CalcDueDate(DateTime firstSeen, GenericRecertification? latestDecision, int initialRecertPeriodDays)
+        public static DateTime CalcDueDate(GenericConfigItem item, GenericRecertification? latestDecision, int initialRecertPeriodDays, int recertPeriodDays)
         {
             if (latestDecision == null)
             {
-                return firstSeen.AddDays(initialRecertPeriodDays);
+                return item.FirstSeen.AddDays(initialRecertPeriodDays);
             }
-            return latestDecision.Recertified ? latestDecision.NextRecertDate : null;
+            return latestDecision.Recertified
+                ? CalcNextRecertDate(latestDecision.RecertDate, item.Owner?.RecertInterval, recertPeriodDays)
+                : latestDecision.RecertDate;
         }
 
         /// <summary>

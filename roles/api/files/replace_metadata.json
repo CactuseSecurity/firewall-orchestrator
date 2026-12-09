@@ -163,6 +163,21 @@
               ],
               "array_relationships": [
                 {
+                  "name": "recert_responsibles",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "id": "config_item_id"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "config_item_recert_responsible",
+                        "schema": "generic"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "recertifications",
                   "using": {
                     "foreign_key_constraint_on": {
@@ -532,9 +547,9 @@
                         },
                         {
                           "config_item": {
-                            "management": {
-                              "dev_typ_id": {
-                                "_in": "x-hasura-generic-recert-dev-types"
+                            "recert_responsibles": {
+                              "owner_responsible_id": {
+                                "_in": "x-hasura-generic-recert-responsibles"
                               }
                             }
                           }
@@ -568,7 +583,6 @@
                       "user_dn",
                       "recertified",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ]
                   },
@@ -587,7 +601,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {},
@@ -606,7 +619,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {},
@@ -625,7 +637,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {
@@ -685,7 +696,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {
@@ -754,7 +764,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {
@@ -805,7 +814,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "owner_recert_id"
                     ],
                     "filter": {},
@@ -836,6 +844,21 @@
               ],
               "array_relationships": [
                 {
+                  "name": "recert_responsible_dev_types",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "owner_id": "owner_id"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "recert_responsible_dev_type",
+                        "schema": "generic"
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "recertifications",
                   "using": {
                     "foreign_key_constraint_on": {
@@ -860,6 +883,13 @@
                           }
                         },
                         {
+                          "recert_responsible_dev_types": {
+                            "owner_responsible_id": {
+                              "_in": "x-hasura-generic-recert-responsibles"
+                            }
+                          }
+                        },
+                        {
                           "user_dn": {
                             "_eq": "x-hasura-uuid"
                           }
@@ -870,8 +900,7 @@
                       "owner_id",
                       "user_dn",
                       "recertified",
-                      "comment",
-                      "next_recert_date"
+                      "comment"
                     ]
                   },
                   "comment": "append-only: recertifiers record owner decisions for their recertifiable owners under their own DN"
@@ -888,7 +917,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {},
@@ -906,7 +934,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {},
@@ -924,7 +951,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {
@@ -992,7 +1018,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {
@@ -1069,7 +1094,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {
@@ -1128,7 +1152,6 @@
                       "recertified",
                       "recert_date",
                       "comment",
-                      "next_recert_date",
                       "report_id"
                     ],
                     "filter": {},
@@ -1177,6 +1200,352 @@
                       "dev_typ_id"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "config_item_recert_responsible",
+                "schema": "generic"
+              },
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "config_item_id",
+                      "owner_responsible_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "config_item_id",
+                      "owner_responsible_id"
+                    ],
+                    "filter": {
+                      "owner_responsible_id": {
+                        "_in": "x-hasura-generic-recert-responsibles"
+                      }
+                    }
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "latest_recertification",
+                "schema": "generic"
+              },
+              "object_relationships": [
+                {
+                  "name": "config_item",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "config_item_id": "id"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "config_item",
+                        "schema": "generic"
+                      }
+                    }
+                  }
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "_or": [
+                            {
+                              "_exists": {
+                                "_table": {
+                                  "name": "tenant",
+                                  "schema": "public"
+                                },
+                                "_where": {
+                                  "_and": [
+                                    {
+                                      "tenant_id": {
+                                        "_eq": "x-hasura-tenant-id"
+                                      }
+                                    },
+                                    {
+                                      "tenant_id": {
+                                        "_eq": 1
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "mgm_id": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "owner_id": {
+                            "_in": "x-hasura-editable-owners"
+                          }
+                        }
+                      ]
+                    },
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "_or": [
+                            {
+                              "_exists": {
+                                "_table": {
+                                  "name": "tenant",
+                                  "schema": "public"
+                                },
+                                "_where": {
+                                  "_and": [
+                                    {
+                                      "tenant_id": {
+                                        "_eq": "x-hasura-tenant-id"
+                                      }
+                                    },
+                                    {
+                                      "tenant_id": {
+                                        "_eq": 1
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "mgm_id": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-recertifiable-owners"
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reporter",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "_exists": {
+                            "_table": {
+                              "name": "tenant",
+                              "schema": "public"
+                            },
+                            "_where": {
+                              "_and": [
+                                {
+                                  "tenant_id": {
+                                    "_eq": "x-hasura-tenant-id"
+                                  }
+                                },
+                                {
+                                  "tenant_id": {
+                                    "_eq": 1
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reporter-viewall",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "item_uid",
+                      "id",
+                      "config_item_id",
+                      "owner_id",
+                      "user_dn",
+                      "recertified",
+                      "recert_date",
+                      "comment",
+                      "owner_recert_id"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "recert_responsible_dev_type",
+                "schema": "generic"
+              },
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "owner_responsible_id",
+                      "owner_id",
+                      "dn",
+                      "dev_typ_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "owner_responsible_id",
+                      "owner_id",
+                      "dn",
+                      "dev_typ_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "owner_responsible_id",
+                      "owner_id",
+                      "dev_typ_id"
+                    ],
+                    "filter": {
+                      "owner_responsible_id": {
+                        "_in": "x-hasura-generic-recert-responsibles"
+                      }
+                    }
                   },
                   "comment": ""
                 }

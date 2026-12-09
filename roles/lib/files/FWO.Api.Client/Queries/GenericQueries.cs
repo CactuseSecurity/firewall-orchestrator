@@ -13,10 +13,11 @@ namespace FWO.Api.Client.Queries
         public static readonly string getGenericManagements;
         public static readonly string getGenericConfigItems;
         public static readonly string getGenericConfigItemsOfOwners;
-        public static readonly string getGenericRecertifications;
+        public static readonly string getLatestGenericRecertifications;
         public static readonly string addGenericRecertifications;
         public static readonly string addGenericOwnerRecertification;
-        public static readonly string getGenericRecertDevTypesForDns;
+        public static readonly string getGenericRecertResponsiblesForDns;
+        public static readonly string getGenericRecertScope;
         public static readonly string getGenericRecertDevTypes;
         public static readonly string setGenericRecertDevTypes;
 
@@ -30,10 +31,11 @@ namespace FWO.Api.Client.Queries
                 getGenericManagements = GetQueryText("generic/getGenericManagements.graphql");
                 getGenericConfigItems = genericConfigItemDetailsFragment + GetQueryText("generic/getGenericConfigItems.graphql");
                 getGenericConfigItemsOfOwners = genericConfigItemDetailsFragment + GetQueryText("generic/getGenericConfigItemsOfOwners.graphql");
-                getGenericRecertifications = GetQueryText("generic/getGenericRecertifications.graphql");
+                getLatestGenericRecertifications = GetQueryText("generic/getLatestGenericRecertifications.graphql");
                 addGenericRecertifications = GetQueryText("generic/addGenericRecertifications.graphql");
                 addGenericOwnerRecertification = GetQueryText("generic/addGenericOwnerRecertification.graphql");
-                getGenericRecertDevTypesForDns = GetQueryText("generic/getGenericRecertDevTypesForDns.graphql");
+                getGenericRecertResponsiblesForDns = GetQueryText("generic/getGenericRecertResponsiblesForDns.graphql");
+                getGenericRecertScope = GetQueryText("generic/getGenericRecertScope.graphql");
                 getGenericRecertDevTypes = GetQueryText("generic/getGenericRecertDevTypes.graphql");
                 setGenericRecertDevTypes = GetQueryText("generic/setGenericRecertDevTypes.graphql");
             }

@@ -10,7 +10,8 @@ namespace FWO.Recert
     /// <summary>
     /// Records recertification decisions for generic (non-firewall) config items.
     /// Decisions are only added, never changed: the latest one per item counts.
-    /// The API only accepts decisions for items of the user's recertifiable owners made under the user's own DN.
+    /// The API only accepts decisions made under the user's own DN for items of the user's recertifiable owners, and only
+    /// if one of the user's owner responsibles of the item's owner may recertify the device type of the item.
     /// </summary>
     public class GenericRecertHandler(ApiConnection apiConnection, UserConfig userConfig)
     {
@@ -25,43 +26,47 @@ namespace FWO.Recert
         /// Records the selected decision (recertify or decertify) of each item; items without selection are skipped.
         /// </summary>
         /// <returns>Number of recorded decisions.</returns>
-        public async Task<int> RecertifyItems(IEnumerable<GenericConfigItem> items, string? comment, DateTime recertDate)
+        public async Task<int> RecertifyItems(IEnumerable<GenericConfigItem> items, string? comment)
         {
             List<object> decisions = [.. items
                 .Where(item => item.SelectedAction != GenericRecertAction.None)
-                .Select(item => BuildDecision(item, item.SelectedAction == GenericRecertAction.Recertify, comment, recertDate, null))];
+                .Select(item => BuildDecision(item, item.SelectedAction == GenericRecertAction.Recertify, comment))];
             return await WriteDecisions(decisions);
         }
 
         /// <summary>
-        /// Recertifies an owner and all given generic config items of this owner in one step.
+        /// Recertifies an owner and all given generic config items of this owner in one step: the owner recertification
+        /// and the decisions of its items are written in one API call, so either all of them are stored or none.
         /// </summary>
         /// <returns>Id of the owner recertification, or null if it could not be written.</returns>
-        public async Task<long?> RecertifyOwner(GenericItemOwner owner, List<GenericConfigItem> itemsOfOwner, string? comment, DateTime recertDate)
+        public async Task<long?> RecertifyOwner(GenericItemOwner owner, List<GenericConfigItem> itemsOfOwner, string? comment)
         {
-            DateTime nextRecertDate = GenericRecertCalculator.CalcNextRecertDate(recertDate, owner.RecertInterval, userConfig.RecertificationPeriod);
-            var ownerVariables = new
+            List<object> decisions = [.. itemsOfOwner
+                .Where(item => item.OwnerId == owner.Id)
+                .Select(item => BuildDecision(item, true, comment))];
+            var variables = new
             {
                 ownerId = owner.Id,
                 userDn = userConfig.User.Dn,
                 recertified = true,
                 comment,
-                nextRecertDate
+                recertifications = decisions
             };
-            ReturnId ownerRecert = await apiConnection.SendQueryAsync<ReturnId>(GenericQueries.addGenericOwnerRecertification, ownerVariables);
+            ReturnId ownerRecert = await apiConnection.SendQueryAsync<ReturnId>(GenericQueries.addGenericOwnerRecertification, variables);
             if (ownerRecert.Id == null)
             {
                 Log.WriteWarning(kLogTitle, $"Owner recertification of owner {owner.Id} was not written.");
                 return null;
             }
-            List<object> decisions = [.. itemsOfOwner
-                .Where(item => item.OwnerId == owner.Id)
-                .Select(item => BuildDecision(item, true, comment, recertDate, ownerRecert.Id))];
-            await WriteDecisions(decisions);
+            Log.WriteDebug(kLogTitle, $"Owner {owner.Id} recertified with {decisions.Count} decisions.");
             return ownerRecert.Id;
         }
 
-        private object BuildDecision(GenericConfigItem item, bool recertified, string? comment, DateTime recertDate, long? ownerRecertId)
+        /// <summary>
+        /// One decision; owner recertifications set the reference to themselves when inserting it.
+        /// The recertification date is set by the database and the due date is computed when reading.
+        /// </summary>
+        private object BuildDecision(GenericConfigItem item, bool recertified, string? comment)
         {
             return new
             {
@@ -69,11 +74,7 @@ namespace FWO.Recert
                 owner_id = item.OwnerId,
                 user_dn = userConfig.User.Dn,
                 recertified,
-                comment,
-                next_recert_date = recertified
-                    ? GenericRecertCalculator.CalcNextRecertDate(recertDate, item.Owner?.RecertInterval, userConfig.RecertificationPeriod)
-                    : (DateTime?)null,
-                owner_recert_id = ownerRecertId
+                comment
             };
         }
 

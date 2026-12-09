@@ -951,21 +951,21 @@ namespace FWO.Test
             System.Collections.IEnumerable selections = (System.Collections.IEnumerable)selectionsField!.GetValue(component.Instance)!;
             object selection = selections.Cast<object>().Single();
             PropertyInfo searchTextProperty = selection.GetType().GetProperty("SearchText")!;
-            PropertyInfo filteredCandidatesProperty = selection.GetType().GetProperty("FilteredCandidates")!;
+            MethodInfo filteredCandidatesMethod = selection.GetType().GetMethod("GetFilteredCandidates")!;
 
             searchTextProperty.SetValue(selection, "host");
-            List<NetworkObject> candidatesByType = GetFilteredCandidates(selection, filteredCandidatesProperty);
+            List<NetworkObject> candidatesByType = GetFilteredCandidates(selection, filteredCandidatesMethod);
             Assert.That(candidatesByType.Select(candidate => candidate.Id), Is.EqualTo(kUnmappedNetworkCandidateIds));
             Assert.That(candidatesByType.Select(candidate => candidate.Type.Name), Is.EqualTo(kUnmappedNetworkCandidateTypes));
 
             searchTextProperty.SetValue(selection, "Object C");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
 
             searchTextProperty.SetValue(selection, "13");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
 
             searchTextProperty.SetValue(selection, "obj-c");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
         }
 
         [Test]
@@ -1008,9 +1008,9 @@ namespace FWO.Test
             return context;
         }
 
-        private static List<NetworkObject> GetFilteredCandidates(object selection, PropertyInfo filteredCandidatesProperty)
+        private static List<NetworkObject> GetFilteredCandidates(object selection, MethodInfo filteredCandidatesMethod)
         {
-            return ((System.Collections.IEnumerable)filteredCandidatesProperty.GetValue(selection)!)
+            return ((System.Collections.IEnumerable)filteredCandidatesMethod.Invoke(selection, null)!)
                 .Cast<NetworkObject>()
                 .ToList();
         }

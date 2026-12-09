@@ -67,14 +67,14 @@ else
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
     <h4 class="mb-0">@(userConfig.GetText("flow_network_objects"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowNwObjects, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowNwObjects(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowNwObjects, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowNwObjects(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -85,8 +85,8 @@ else
 </div>
 
 <FlowObjectTable TItem="FlowNwObject"
-                 FilteredItems="FilteredFlowNwObjects"
-                 FilteredCount="FilteredFlowNwObjects.Count"
+                 FilteredItems="GetFilteredFlowNwObjects()"
+                 FilteredCount="GetFilteredFlowNwObjects().Count"
                  TotalCount="flowNwObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
@@ -223,7 +223,7 @@ else
                             </div>
                             <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
                                    TableItem="NetworkObject"
-                                   Items="selection.FilteredCandidates"
+                                   Items="selection.GetFilteredCandidates()"
                                    PageSize="5"
                                    ColumnReorder="false"
                                    ShowSearchBar="false"
@@ -335,7 +335,10 @@ else
     private List<FlowNwObjectDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowNwObject> FilteredFlowNwObjects =>
+    /// <summary>
+    /// Returns the network objects matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowNwObject> GetFilteredFlowNwObjects() =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowNwObjects
             : [.. flowNwObjects.Where(nwObject =>
@@ -706,7 +709,10 @@ else
         public List<NetworkObject> Candidates { get; set; } = [];
         public NetworkObject? SelectedObject { get; set; }
         public string SearchText { get; set; } = "";
-        public List<NetworkObject> FilteredCandidates =>
+        /// <summary>
+        /// Returns the candidates matching the search text, or all of them without a search text.
+        /// </summary>
+        public List<NetworkObject> GetFilteredCandidates() =>
             string.IsNullOrWhiteSpace(SearchText)
                 ? Candidates
                 : [.. Candidates.Where(nwObject => BuildCustomObjectSearchText(nwObject)

@@ -19,6 +19,8 @@ IL_MAX_ORG_ID = 2**31 - 1
 
 # error messages quote at most this many characters of an answer body of the PCE
 IL_MAX_ERROR_BODY_LENGTH = 500
+# error messages quote at most this many characters of a location the PCE names
+IL_MAX_ERROR_LOCATION_LENGTH = 200
 
 # collections of the org; policy objects are read in the active (provisioned) version, as only that is enforced
 IL_LABEL_DIMENSIONS_ENDPOINT = "/label_dimensions"
@@ -82,7 +84,12 @@ IL_DEFAULT_NETWORK_TYPE = "brn"
 IL_MAX_LABEL_GROUP_DEPTH = 100
 # a rule side whose labels expand to more AND-groups is not imported
 IL_MAX_AND_GROUPS = 1000
-IL_SCOPE_RULE_UID_SEPARATOR = "@scope"
+# an intra-scope rule of a rule set with several scopes becomes one rule per scope, uid "<rule href>@scope:<scope key>";
+# the scope key names the labels and label groups of the scope by their last two path segments, e.g. "labels/3&labels/5"
+IL_SCOPE_RULE_UID_SEPARATOR = "@scope:"
+IL_SCOPE_KEY_PATH_SEGMENTS = 2
+IL_GLOBAL_SCOPE_KEY = "all"
+IL_SCOPE_EXCLUSIONS_NOTE = "scope label exclusions not imported, the scope is broader"
 
 
 class IlRuleKind(NamedTuple):

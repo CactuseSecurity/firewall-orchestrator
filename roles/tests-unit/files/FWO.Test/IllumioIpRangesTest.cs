@@ -5,7 +5,10 @@ using System.Text.Json.Nodes;
 
 namespace FWO.Test
 {
-    /// <summary>The entries of Illumio IP lists: written as CIDR blocks or ranges, compared by their addresses, exclusions kept.</summary>
+    /// <summary>
+    /// The entries of Illumio IP lists: written as CIDR blocks or ranges, compared by their addresses without the excluded ones,
+    /// exclusions kept unless they take out target addresses.
+    /// </summary>
     [TestFixture]
     internal class IllumioIpRangesTest
     {
@@ -13,6 +16,8 @@ namespace FWO.Test
         private static readonly List<string> kReplacedRanges = ["10.0.0.2/32", "10.0.0.3/32", "10.0.0.9/32"];
         private static readonly List<string> kModifiedRanges = ["10.0.0.1/32", "10.0.0.3/32"];
         private static readonly List<string> kSplitRanges = ["10.0.0.0/32", "10.0.0.2/31"];
+        private static readonly List<string> kRestoredRanges = ["10.0.0.0/24"];
+        private static readonly List<string> kExcludedIntervals = ["10.1.0.0/16"];
 
         private static IpInterval Interval(string notation)
         {
@@ -71,8 +76,10 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(entries.Included.Select(entry => IpAddressSet.Format(entry.Interval)), Is.EqualTo(kReadIntervals));
-                Assert.That(entries.Kept, Has.Count.EqualTo(2));
-                Assert.That(IllumioIpRanges.Addresses(ipList).Contains(Interval("10.1.2.3")), Is.True, "an exclusion is not taken out of the compared addresses");
+                Assert.That(entries.Excluded.Select(entry => IpAddressSet.Format(entry.Interval)), Is.EqualTo(kExcludedIntervals));
+                Assert.That(entries.Kept, Has.Count.EqualTo(1));
+                Assert.That(IllumioIpRanges.Addresses(ipList).Contains(Interval("10.0.2.3")), Is.True);
+                Assert.That(IllumioIpRanges.Addresses(ipList).Overlaps(Interval("10.1.2.3")), Is.False, "the importer imports a list without its excluded addresses");
             });
         }
 
@@ -96,6 +103,24 @@ namespace FWO.Test
                 Assert.That(Notations(entries), Is.EqualTo(kReplacedRanges));
                 Assert.That(entries![2]!["exclusion"]!.GetValue<bool>(), Is.True);
             });
+        }
+
+        [Test]
+        public void TargetEntries_IsNullIfTheListWithoutItsExclusionsHasTheTarget()
+        {
+            JsonObject ipList = IpList(Entry("10.0.0.0/30"), Entry("10.0.0.3/32", exclusion: true));
+
+            Assert.That(IllumioIpRanges.TargetEntries(ipList, Intervals("10.0.0.0-10.0.0.2"), [], true), Is.Null);
+        }
+
+        [Test]
+        public void TargetEntries_DropsAnExclusionThatTakesOutATargetAddress()
+        {
+            JsonObject ipList = IpList(Entry("10.0.0.0/24"), Entry("10.0.0.5/32", exclusion: true));
+
+            JsonArray? entries = IllumioIpRanges.TargetEntries(ipList, Intervals("10.0.0.5"), [], false);
+
+            Assert.That(Notations(entries), Is.EqualTo(kRestoredRanges), "else the list would be requested again on every run");
         }
 
         [Test]

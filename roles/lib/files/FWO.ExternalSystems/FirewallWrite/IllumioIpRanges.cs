@@ -5,8 +5,9 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// The address entries of an Illumio IP list (<c>ip_ranges</c>): a single address or CIDR block in <c>from_ip</c>, or a
-    /// range from <c>from_ip</c> to <c>to_ip</c>. An entry with <c>exclusion</c> takes its addresses out of the list; FWO
-    /// writes no exclusions and keeps those it finds, as well as entries it cannot read.
+    /// range from <c>from_ip</c> to <c>to_ip</c>. An entry with <c>exclusion</c> takes its addresses out of the list, so the
+    /// addresses of a list are its included entries without its exclusions, as the importer imports them. FWO writes no
+    /// exclusions; it keeps those it finds unless they take out addresses the list is to hold, and keeps entries it cannot read.
     /// </summary>
     public static class IllumioIpRanges
     {
@@ -16,10 +17,21 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kRanges = "ip_ranges";
         private const char kRangeSeparator = '-';
 
-        /// <summary>The included entries of an IP list FWO compares and changes, and the entries it keeps as they are.</summary>
+        /// <summary>The entries of an IP list: included entries and exclusions with their addresses, and entries FWO cannot read.</summary>
         /// <param name="Included">Included entries with their addresses.</param>
-        /// <param name="Kept">Exclusions and entries that are no address, written back unchanged.</param>
-        public sealed record Entries(List<(JsonObject Entry, IpInterval Interval)> Included, List<JsonNode> Kept);
+        /// <param name="Excluded">Exclusions with their addresses.</param>
+        /// <param name="Kept">Entries that are no address, written back unchanged.</param>
+        public sealed record Entries(List<(JsonObject Entry, IpInterval Interval)> Included, List<(JsonObject Entry, IpInterval Interval)> Excluded,
+            List<JsonNode> Kept)
+        {
+            /// <summary>The addresses of the list: those of the included entries without those of the exclusions.</summary>
+            public IpAddressSet Addresses()
+            {
+                IpAddressSet addresses = IpAddressSet.Of(Included.Select(entry => entry.Interval));
+                addresses.Remove(IpAddressSet.Of(Excluded.Select(entry => entry.Interval)));
+                return addresses;
+            }
+        }
 
         /// <summary>Returns the entry of an interval: a CIDR block as from_ip alone, any other range with to_ip.</summary>
         public static JsonObject ToEntry(IpInterval interval)
@@ -45,7 +57,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         public static Entries Read(JsonNode ipList)
         {
             ArgumentNullException.ThrowIfNull(ipList);
-            Entries entries = new([], []);
+            Entries entries = new([], [], []);
             foreach (JsonNode? node in ipList[kRanges] as JsonArray ?? [])
             {
                 if (node is not JsonObject entry)
@@ -53,9 +65,9 @@ namespace FWO.ExternalSystems.FirewallWrite
                     continue;
                 }
                 bool excluded = entry[kExclusion] is JsonValue exclusion && exclusion.TryGetValue(out bool isExcluded) && isExcluded;
-                if (!excluded && IpAddressSet.TryParseInterval(Text(entry[kFromIp]), Text(entry[kToIp]), out IpInterval interval))
+                if (IpAddressSet.TryParseInterval(Text(entry[kFromIp]), Text(entry[kToIp]), out IpInterval interval))
                 {
-                    entries.Included.Add((entry, interval));
+                    (excluded ? entries.Excluded : entries.Included).Add((entry, interval));
                 }
                 else
                 {
@@ -65,15 +77,16 @@ namespace FWO.ExternalSystems.FirewallWrite
             return entries;
         }
 
-        /// <summary>The addresses of the included entries of an IP list.</summary>
-        public static IpAddressSet Addresses(JsonNode ipList) => IpAddressSet.Of(Read(ipList).Included.Select(entry => entry.Interval));
+        /// <summary>The addresses of an IP list: its included entries without its exclusions.</summary>
+        public static IpAddressSet Addresses(JsonNode ipList) => Read(ipList).Addresses();
 
         /// <summary>
         /// Returns the entries that give an existing IP list its target addresses, or null if it already has them. The
         /// target is the members to keep (<paramref name="replace"/>, e.g. for a newly created group), else the current
-        /// addresses without the members to remove plus the members to keep. Current entries inside the target stay as
-        /// they are, missing members are added as one entry each, and addresses of the target that are still not covered
-        /// (the rest of an entry that was partly removed) are added as further entries. Exclusions are kept.
+        /// addresses (without the excluded ones) without the members to remove plus the members to keep. Current entries
+        /// inside the target stay as they are, missing members are added as one entry each, and addresses of the target
+        /// that are still not covered (the rest of an entry that was partly removed) are added as further entries.
+        /// Exclusions are kept unless they take out addresses of the target.
         /// </summary>
         /// <param name="ipList">The IP list as read from the PCE.</param>
         /// <param name="keep">Members the list is to hold.</param>
@@ -82,7 +95,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         public static JsonArray? TargetEntries(JsonNode ipList, List<IpInterval> keep, List<IpInterval> remove, bool replace)
         {
             Entries current = Read(ipList);
-            IpAddressSet currentSet = IpAddressSet.Of(current.Included.Select(entry => entry.Interval));
+            IpAddressSet currentSet = current.Addresses();
             IpAddressSet target = replace ? new IpAddressSet() : currentSet.Copy();
             target.Remove(IpAddressSet.Of(remove));
             target.Add(IpAddressSet.Of(keep));
@@ -104,6 +117,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             foreach (IpInterval interval in rest.Intervals)
             {
                 entries.Add(ToEntry(interval));
+            }
+            foreach ((JsonObject exclusion, IpInterval _) in current.Excluded.Where(entry => !target.Overlaps(entry.Interval)))
+            {
+                entries.Add(exclusion.DeepClone());
             }
             foreach (JsonNode keptEntry in current.Kept)
             {

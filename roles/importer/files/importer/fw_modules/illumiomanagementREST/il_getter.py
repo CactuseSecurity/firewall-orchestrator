@@ -200,7 +200,9 @@ def get_org_path(location: str, org_url: str, base_url: str) -> str:
     """
     org_path = org_url.removeprefix(base_url)
     if not location.startswith(org_path + "/") or ".." in location or "//" in location or "?" in location:
-        raise FwApiCallFailedError(f"Illumio PCE named the unexpected location '{location[:200]}'.")
+        raise FwApiCallFailedError(
+            f"Illumio PCE named the unexpected location '{location[: il_const.IL_MAX_ERROR_LOCATION_LENGTH]}'."
+        )
     return location
 
 

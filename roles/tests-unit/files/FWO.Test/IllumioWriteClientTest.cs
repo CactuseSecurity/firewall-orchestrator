@@ -33,10 +33,12 @@ namespace FWO.Test
         private static readonly List<string> kChangedIpList = [kIpListHref];
         private static readonly List<string> kModifiedRanges = ["10.0.0.1/32", "10.0.0.3/32"];
 
-        private static string IpLists(string name, string dataSet = "FWO", params string[] ranges)
+        private static string IpLists(string name, string dataSet = "FWO", params string[] ranges) => IpListsWithHref(kIpListHref, name, dataSet, ranges);
+
+        private static string IpListsWithHref(string href, string name, string dataSet, params string[] ranges)
         {
             JsonArray entries = [.. ranges.Select(range => (JsonNode?)new JsonObject { ["from_ip"] = range })];
-            JsonObject ipList = new() { ["href"] = kIpListHref, ["name"] = name, ["ip_ranges"] = entries, ["external_data_set"] = dataSet };
+            JsonObject ipList = new() { ["href"] = href, ["name"] = name, ["ip_ranges"] = entries, ["external_data_set"] = dataSet };
             JsonArray ipLists = [ipList];
             return ipLists.ToJsonString();
         }
@@ -159,6 +161,34 @@ namespace FWO.Test
                 Assert.That(result.Steps.Single().Message, Does.Contain("FWO did not create it"));
                 Assert.That(result.Error?.NativeMessage, Does.Contain("FWO did not create it"));
                 Assert.That(Writes(simulation), Is.Empty);
+            });
+        }
+
+        /// <summary>FWO sends its calls, and with them the API key, only to draft IP lists of its org, whatever href the PCE names.</summary>
+        [TestCase("https://elsewhere.example.com/api/v2/orgs/1/sec_policy/draft/ip_lists/17")]
+        [TestCase("//elsewhere.example.com/orgs/1/sec_policy/draft/ip_lists/17")]
+        [TestCase("/orgs/2/sec_policy/draft/ip_lists/17")]
+        [TestCase("/orgs/1/sec_policy/active/ip_lists/17")]
+        [TestCase("/orgs/1/sec_policy/draft/ip_lists/../17")]
+        [TestCase("/orgs/1/sec_policy/draft/ip_lists/")]
+        public async Task IpListsWithAnUnexpectedHref_AreNeitherChangedNorDeleted(string href)
+        {
+            FirewallSimulation modifySimulation = Simulation(_ => IpListsWithHref(href, kIpListName, "FWO", "10.0.0.2/32"));
+            FirewallSimulation deleteSimulation = Simulation(_ => IpListsWithHref(href, kIpListName, "FWO", "10.0.0.2/32"));
+
+            ModifyFirewallResult modified = await Write(modifySimulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1")));
+            ModifyFirewallResult deleted = await Write(deleteSimulation, FirewallWriteTestSupport.Task(WfTaskType.group_delete,
+                Member("10.0.0.2", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(modified.Success, Is.False);
+                Assert.That(modified.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.FirewallError));
+                Assert.That(modified.Message, Does.Contain("no draft IP list"));
+                Assert.That(Writes(modifySimulation), Is.Empty);
+                Assert.That(deleted.Success, Is.False);
+                Assert.That(deleted.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.FirewallError));
+                Assert.That(Writes(deleteSimulation), Is.Empty);
             });
         }
 

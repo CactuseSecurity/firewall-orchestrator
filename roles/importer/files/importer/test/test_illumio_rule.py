@@ -140,7 +140,7 @@ class TestRuleKinds:
 
     def test_disabled_rule_and_disabled_rule_set(self, normalized: FwConfigNormalized) -> None:
         assert get_rule(normalized, f"{BILLING}/sec_rules/10").rule_disabled
-        assert get_rule(normalized, f"{MULTI}/sec_rules/1{il_const.IL_SCOPE_RULE_UID_SEPARATOR}1").rule_disabled
+        assert get_rule(normalized, f"{MULTI}/sec_rules/1{il_const.IL_SCOPE_RULE_UID_SEPARATOR}labels/3").rule_disabled
 
 
 class TestIntraScopeRules:
@@ -213,7 +213,10 @@ class TestIntraScopeRules:
         rulebase = normalized.rulebases[4]
         separator = il_const.IL_SCOPE_RULE_UID_SEPARATOR
 
-        assert list(rulebase.rules) == [f"{MULTI}/sec_rules/1{separator}1", f"{MULTI}/sec_rules/1{separator}2"]
+        assert list(rulebase.rules) == [
+            f"{MULTI}/sec_rules/1{separator}labels/3",
+            f"{MULTI}/sec_rules/1{separator}labels/5",
+        ]
         first, second = rulebase.rules.values()
         assert first.rule_src_labels == [
             {"env": "Production", "role": "Database"},
@@ -222,9 +225,51 @@ class TestIntraScopeRules:
         assert second.rule_src_labels == [{"loc": "DC1", "role": "Database"}, {"loc": "DC1", "role": "Web"}]
         assert first.rule_src_refs == f"{WEB}&{PROD}|{DB}&{PROD}"
         assert first.rule_comment is not None
-        assert "scope 1 of 2: env: Production" in first.rule_comment
+        assert "scope: env: Production" in first.rule_comment
         assert second.rule_comment is not None
-        assert "scope 2 of 2: loc: DC1" in second.rule_comment
+        assert "scope: loc: DC1" in second.rule_comment
+
+    def test_scope_rule_uids_stay_when_a_scope_is_added(self, management_controller: ManagementController) -> None:
+        rule = {"href": "r/1", "consumers": [label(WEB)], "providers": [label(DB)]}
+        separator = il_const.IL_SCOPE_RULE_UID_SEPARATOR
+
+        before = normalize(with_rule_set(rule, [[label(PROD)], [label(DC1)]]), management_controller)
+        after = normalize(
+            with_rule_set(rule, [[label(BILLING_APP)], [label(PROD)], [label(DC1)]]), management_controller
+        )
+
+        before_rules = before.rulebases[0].rules
+        after_rules = after.rulebases[0].rules
+        assert list(before_rules) == [f"r/1{separator}labels/3", f"r/1{separator}labels/5"]
+        assert list(after_rules) == [f"r/1{separator}labels/3", f"r/1{separator}labels/4", f"r/1{separator}labels/5"]
+        for uid, rule_before in before_rules.items():
+            assert after_rules[uid] == rule_before
+
+    def test_scope_key_names_labels_and_label_groups_without_exclusions(
+        self, management_controller: ManagementController
+    ) -> None:
+        rule = {"href": "r/1", "consumers": [label(WEB)], "providers": [label(DB)]}
+        group_scope = [{"label_group": {"href": "/orgs/1/sec_policy/active/label_groups/7"}}, label(PROD)]
+        excluding_scope = [label(DC1), {"label": {"href": PROD}, "exclusion": True}]
+
+        config = normalize(with_rule_set(rule, [group_scope, excluding_scope]), management_controller)
+
+        separator = il_const.IL_SCOPE_RULE_UID_SEPARATOR
+        assert list(config.rulebases[0].rules) == [
+            f"r/1{separator}label_groups/7&labels/3",
+            f"r/1{separator}labels/5",
+        ]
+
+    def test_scopes_with_the_same_labels_are_imported_once_with_the_smallest_key(
+        self, management_controller: ManagementController
+    ) -> None:
+        rule = {"href": "r/1", "consumers": [label(WEB)], "providers": [label(DB)]}
+        excluding_scope = [label(DC1), {"label": {"href": PROD}, "exclusion": True}]
+
+        config = normalize(with_rule_set(rule, [excluding_scope, [label(DC1)], [label(PROD)]]), management_controller)
+
+        separator = il_const.IL_SCOPE_RULE_UID_SEPARATOR
+        assert list(config.rulebases[0].rules) == [f"r/1{separator}labels/3", f"r/1{separator}labels/5"]
 
     def test_global_scope_does_not_restrict(self, normalized: FwConfigNormalized) -> None:
         rule = get_rule(normalized, f"{DEFAULT}/sec_rules/1")
@@ -291,7 +336,19 @@ class TestSides:
         normalized_rule = only_rule(normalize(with_rule_set(rule, [scope]), management_controller))
 
         assert normalized_rule.rule_src_labels == [{"env": "Production", "role": "Web"}]
+        assert normalized_rule.rule_comment == f"[{il_const.IL_SCOPE_EXCLUSIONS_NOTE}]"
         assert any("label exclusions are not imported" in call.args[0] for call in warning.call_args_list)
+
+    def test_scope_of_only_label_exclusions_is_global_with_a_note(
+        self, management_controller: ManagementController
+    ) -> None:
+        rule = {"href": "r/1", "description": "web to db", "consumers": [label(WEB)], "providers": [label(DB)]}
+        scope = [{"label": {"href": DC1}, "exclusion": True}]
+
+        normalized_rule = only_rule(normalize(with_rule_set(rule, [scope]), management_controller))
+
+        assert normalized_rule.rule_src_labels == [{"role": "Web"}]
+        assert normalized_rule.rule_comment == f"web to db [{il_const.IL_SCOPE_EXCLUSIONS_NOTE}]"
 
     def test_unsupported_actor_becomes_placeholder(self, normalized: FwConfigNormalized) -> None:
         rule = get_rule(normalized, f"{BILLING}/deny_rules/2")
@@ -354,7 +411,7 @@ class TestSides:
         assert normalized_rule.rule_src_labels == [{"role": "Web"}]
 
     def test_labels_resolved_as_virtual_services(self, normalized: FwConfigNormalized) -> None:
-        rule = get_rule(normalized, f"{MULTI}/sec_rules/1{il_const.IL_SCOPE_RULE_UID_SEPARATOR}1")
+        rule = get_rule(normalized, f"{MULTI}/sec_rules/1{il_const.IL_SCOPE_RULE_UID_SEPARATOR}labels/3")
 
         assert rule.rule_dst_refs == f"{il_const.IL_UNSUPPORTED_UID_PREFIX}labels resolved as virtual services"
         assert rule.rule_dst_labels is not None
@@ -480,8 +537,10 @@ class TestComments:
         rule = IlRule.model_validate({"href": "r/1", "description": " web ", "stateless": True})
 
         assert get_rule_comment(rule, None) == "web [stateless]"
+        assert get_rule_comment(rule, "scope: env: Production") == "web [stateless; scope: env: Production]"
         assert (
-            get_rule_comment(rule, "scope 1 of 2: env: Production") == "web [stateless; scope 1 of 2: env: Production]"
+            get_rule_comment(rule, "scope: env: Production", [il_const.IL_SCOPE_EXCLUSIONS_NOTE])
+            == f"web [stateless; {il_const.IL_SCOPE_EXCLUSIONS_NOTE}; scope: env: Production]"
         )
 
     def test_comment_without_description(self) -> None:

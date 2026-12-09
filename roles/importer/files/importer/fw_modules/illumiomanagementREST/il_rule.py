@@ -25,6 +25,13 @@ if TYPE_CHECKING:
 ScopeGroups = list["LabelAndGroup"]
 
 
+class IlScope(NamedTuple):
+    """A scope of a rule set: its labels as ORed AND-groups, and its key, which names it in rule uids."""
+
+    groups: ScopeGroups
+    key: str
+
+
 @dataclass
 class IlRuleContext:
     """What normalizing the rules of an org needs: label logic, network objects, services and the gateway."""
@@ -185,10 +192,16 @@ def get_rule_notes(rule: IlRule) -> list[str]:
     return notes
 
 
-def get_rule_comment(rule: IlRule, scope_note: str | None) -> str | None:
+def get_rule_set_notes(rule_set: IlRuleSet) -> list[str]:
+    """Name the properties of the scopes of a rule set the normalized rules cannot express: label exclusions."""
+    has_exclusions = any(actor.exclusion for scope in rule_set.scopes for actor in scope)
+    return [il_const.IL_SCOPE_EXCLUSIONS_NOTE] if has_exclusions else []
+
+
+def get_rule_comment(rule: IlRule, scope_note: str | None, rule_set_notes: list[str] | None = None) -> str | None:
     """Return the description of a rule (it carries the FWO marker), followed by its notes in brackets."""
     description = (rule.description or "").strip()
-    notes = get_rule_notes(rule) + ([scope_note] if scope_note else [])
+    notes = get_rule_notes(rule) + (rule_set_notes or []) + ([scope_note] if scope_note else [])
     if not notes:
         return description or None
     return f"{description} [{'; '.join(notes)}]".strip()
@@ -204,26 +217,26 @@ class RuleInstance:
     scope_note: str | None
 
 
-def get_rule_instances(rule: IlRule, scopes: list[ScopeGroups], resolver: IlLabelResolver) -> list[RuleInstance]:
+def get_rule_instances(rule: IlRule, scopes: list[IlScope], resolver: IlLabelResolver) -> list[RuleInstance]:
     """
     Split a rule by the scopes of its rule set where needed.
 
     An intra-scope rule allows connections within each scope only, so with several scopes it becomes one FWO rule per
-    scope (uid "<href>@scope<n>"); merging the scopes would also allow connections from one scope to another. An
-    extra-scope rule restricts only its providers, to all scopes together, and stays one rule.
+    scope (uid "<href>@scope:<scope key>", which stays when other scopes are added or removed); merging the scopes
+    would also allow connections from one scope to another. An extra-scope rule restricts only its providers, to all
+    scopes together, and stays one rule.
     """
-    all_scope_groups = [group for scope in scopes for group in scope]
+    all_scope_groups = [group for scope in scopes for group in scope.groups]
     if rule.unscoped_consumers:
         return [RuleInstance(rule.href, None, all_scope_groups, None)]
     if len(scopes) == 1:
-        return [RuleInstance(rule.href, scopes[0], scopes[0], None)]
+        return [RuleInstance(rule.href, scopes[0].groups, scopes[0].groups, None)]
     instances: list[RuleInstance] = []
-    for index, scope in enumerate(scopes, start=1):
-        labels = to_rule_labels(scope, resolver) or []
+    for scope in scopes:
+        labels = to_rule_labels(scope.groups, resolver) or []
         scope_text = " | ".join(" & ".join(f"{key}: {value}" for key, value in group.items()) for group in labels)
-        note = f"scope {index} of {len(scopes)}: {scope_text}"
-        uid = f"{rule.href}{il_const.IL_SCOPE_RULE_UID_SEPARATOR}{index}"
-        instances.append(RuleInstance(uid, scope, scope, note))
+        uid = f"{rule.href}{il_const.IL_SCOPE_RULE_UID_SEPARATOR}{scope.key}"
+        instances.append(RuleInstance(uid, scope.groups, scope.groups, f"scope: {scope_text}"))
     return instances
 
 
@@ -254,14 +267,14 @@ def normalize_rule_instance(
         rule_implied=False,
         rule_type=RuleType.ACCESS,
         last_change_admin=None,
-        rule_comment=get_rule_comment(rule, instance.scope_note),
+        rule_comment=get_rule_comment(rule, instance.scope_note, get_rule_set_notes(rule_set)),
         rule_src_labels=consumers.labels,
         rule_dst_labels=providers.labels,
     )
 
 
 def normalize_rule(
-    rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, scopes: list[ScopeGroups], ctx: IlRuleContext
+    rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, scopes: list[IlScope], ctx: IlRuleContext
 ) -> dict[str, RuleNormalized]:
     """Return the FWO rules of an Illumio rule by uid; none, with a warning, if its labels expand too far."""
     try:
@@ -282,14 +295,33 @@ def get_rules_by_kind(rule_set: IlRuleSet) -> list[tuple[il_const.IlRuleKind, li
     return [(kind, sorted(rules, key=lambda rule: get_natural_sort_key(rule.href))) for kind, rules in kinds if rules]
 
 
-def get_scopes(rule_set: IlRuleSet, resolver: IlLabelResolver) -> list[ScopeGroups]:
-    """Return the AND-groups of each scope of a rule set, the scopes sorted; [[{}]] for the global scope."""
+def get_scope_key(scope: list[IlActor]) -> str:
+    """
+    Return the key of a scope from its definition: its labels and label groups, sorted, each by the last two segments of
+    its href (e.g. "labels/3&label_groups/7"); "all" for the global scope. Label exclusions, which are not imported, are
+    left out. Unlike the position of the scope, the key stays when other scopes are added or removed.
+    """
+    refs = [ref.href for actor in scope if not actor.exclusion for ref in (actor.label, actor.label_group) if ref]
+    short_refs = sorted("/".join(href.split("/")[-il_const.IL_SCOPE_KEY_PATH_SEGMENTS :]) for href in refs)
+    return il_const.IL_AND_LABEL_UID_SEPARATOR.join(short_refs) or il_const.IL_GLOBAL_SCOPE_KEY
+
+
+def get_scopes(rule_set: IlRuleSet, resolver: IlLabelResolver) -> list[IlScope]:
+    """
+    Return the scopes of a rule set, sorted by key; one global scope ([{}]) without scopes. Scopes with the same
+    AND-groups are imported once, with the smallest key.
+    """
     context = f"Illumio rule set {rule_set.name} ({rule_set.href}) scope"
-    if any(actor.exclusion for scope in rule_set.scopes for actor in scope):
+    if get_rule_set_notes(rule_set):
         FWOLogger.warning(f"{context}: label exclusions are not imported, the scope is imported without them")
-    scopes = [resolver.get_and_groups(scope, context) for scope in rule_set.scopes or [[]]]
-    unique = {tuple(get_and_group_key(group) for group in scope): scope for scope in scopes}
-    return [unique[key] for key in sorted(unique)]
+    scopes: dict[tuple[tuple[str, ...], ...], IlScope] = {}
+    for actors in rule_set.scopes or [[]]:
+        scope = IlScope(resolver.get_and_groups(actors, context), get_scope_key(actors))
+        groups_key = tuple(get_and_group_key(group) for group in scope.groups)
+        known = scopes.get(groups_key)
+        if known is None or scope.key < known.key:
+            scopes[groups_key] = scope
+    return sorted(scopes.values(), key=lambda scope: scope.key)
 
 
 def normalize_rule_set(rule_set: IlRuleSet, ctx: IlRuleContext) -> list[Rulebase]:

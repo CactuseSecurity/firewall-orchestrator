@@ -45,6 +45,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const int kStatusOk = 200;
 
         private readonly string orgPath;
+        private readonly string ipListPathPrefix;
         private readonly List<string> changedIpLists = [];
         private string authorization = "";
 
@@ -54,6 +55,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             : base(HostUrl(management, IllumioWriteDefaults.kApiBasePath), management, checkCertificates, responseTimeout)
         {
             orgPath = kOrgPathPrefix + OrgId(management).ToString(CultureInfo.InvariantCulture);
+            ipListPathPrefix = orgPath + IllumioWriteDefaults.kIpListsPath + "/";
         }
 
         /// <summary>The IP lists (draft hrefs) the session changed and has not provisioned yet.</summary>
@@ -175,9 +177,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         private async Task<FirewallStepResult> CreateIpList(RenderedFirewallRequest request)
         {
             (RestResponse response, FirewallStepResult result) = await Send(request);
-            if (result.Success)
+            string href = Text(ParseJson(response.Content)?[kHrefField]);
+            if (result.Success && href.Length > 0)
             {
-                Track(Text(ParseJson(response.Content)?[kHrefField]));
+                Track(ValidIpListHref(href));
             }
             return result;
         }
@@ -214,7 +217,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private async Task<FirewallStepResult> UpdateIpList(RenderedFirewallRequest request, JsonObject ipList, JsonObject body)
         {
-            string href = Text(ipList[kHrefField]);
+            string href = ValidIpListHref(Text(ipList[kHrefField]));
             RestRequest updateRequest = new(href, Method.Put);
             updateRequest.AddStringBody(body.ToJsonString(), ContentType.Json);
             Log.WriteDebug(kLogCategory, $"{request.Operation}: changing the IP list '{request.Step.TargetName}'");
@@ -239,10 +242,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return NotOwnedFailure(request, name);
             }
-            string href = Text(ipList[kHrefField]);
+            string href = ValidIpListHref(Text(ipList[kHrefField]));
             Dictionary<string, FirewallPlaceholderValue> values = new()
             {
-                { FirewallWritePlaceholders.LabelId, new(href[(href.LastIndexOf('/') + 1)..], false) }
+                { FirewallWritePlaceholders.LabelId, new(href[ipListPathPrefix.Length..], false) }
             };
             FirewallTemplateRenderer.ResolveRuntimePlaceholders(request, values);
             FirewallStepResult result = await base.Execute(request);
@@ -316,6 +319,22 @@ namespace FWO.ExternalSystems.FirewallWrite
                     $"The PCE returned {ipLists.Count} IP lists whose name contains '{name}', the most it returns at once; there may be more.");
             }
             return ipLists.OfType<JsonObject>().FirstOrDefault(ipList => Text(ipList[kNameField]) == name);
+        }
+
+        /// <summary>
+        /// Returns the href of an IP list as the PCE names it, after checking that it is a draft IP list of the org
+        /// ("/orgs/&lt;org&gt;/sec_policy/draft/ip_lists/&lt;id&gt;"): FWO sends its calls and credentials to no other path.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown if the href is no draft IP list of the org.</exception>
+        private string ValidIpListHref(string href)
+        {
+            string id = href.StartsWith(ipListPathPrefix, StringComparison.Ordinal) ? href[ipListPathPrefix.Length..] : "";
+            if (id.Length == 0 || !id.All(char.IsAsciiDigit))
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError,
+                    $"The PCE named '{href}' as IP list, which is no draft IP list of org path '{orgPath}'.");
+            }
+            return href;
         }
 
         private static bool IsOwned(JsonObject ipList) => Text(ipList[IllumioWriteDefaults.kExternalDataSetField]) == IllumioWriteDefaults.kExternalDataSet;

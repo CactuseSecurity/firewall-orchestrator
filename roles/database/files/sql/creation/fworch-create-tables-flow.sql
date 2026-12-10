@@ -158,3 +158,50 @@ create table flow.svcgroup_member
     svcobj_id bigint NOT NULL,
     primary key (svcgrp_id, svcobj_id)
 );
+
+-- result of the last flow sync of a management: the objects that keep its rules out of the flow data,
+-- replaced on every sync of the management. mgm_id is the management of the blocked rules; with
+-- super-managements the blocking object can belong to another management. Exactly one of obj_id, svc_id
+-- and time_obj_id is set (groups are stored in the same tables as objects and services).
+create table flow.sync_skip_cause
+(
+    skip_cause_id BIGSERIAL PRIMARY KEY,
+    mgm_id integer NOT NULL,
+    obj_id bigint,
+    svc_id bigint,
+    time_obj_id bigint,
+    reason varchar(64) NOT NULL,
+    blocked_rule_count integer NOT NULL,
+    sole_blocker_rule_count integer NOT NULL,
+    sync_time Timestamp with time zone NOT NULL DEFAULT now(),
+    check (num_nonnulls(obj_id, svc_id, time_obj_id) = 1),
+    check (sole_blocker_rule_count between 0 and blocked_rule_count)
+);
+
+-- the rules a skip cause keeps out of the flow data
+create table flow.sync_skip_cause_rule
+(
+    skip_cause_id bigint NOT NULL,
+    rule_id bigint NOT NULL,
+    primary key (skip_cause_id, rule_id)
+);
+
+-- managements whose flow data is to be synchronized again although no import is pending, e.g. after a manual
+-- mapping. The middleware waits until no mapping was saved for a while, so that one sync covers a series of mappings.
+create table flow.sync_request
+(
+    mgm_id integer PRIMARY KEY,
+    first_requested_at Timestamp with time zone NOT NULL DEFAULT now(),
+    last_requested_at Timestamp with time zone NOT NULL DEFAULT now(),
+    run_now boolean NOT NULL DEFAULT FALSE
+);
+
+-- when the flow data of a management was last synchronized, so that the UI can show whether a requested sync is
+-- still running and when it finished
+create table flow.sync_status
+(
+    mgm_id integer PRIMARY KEY,
+    last_started_at Timestamp with time zone,
+    last_finished_at Timestamp with time zone,
+    last_succeeded boolean
+);

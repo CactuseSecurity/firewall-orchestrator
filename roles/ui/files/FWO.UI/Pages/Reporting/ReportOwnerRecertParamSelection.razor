@@ -41,7 +41,7 @@ else
     [Parameter]
     public bool UseLightText { get; set; } = true;
 
-    private string CheckboxLabelClass => UseLightText ? "form-check-label text-white" : "form-check-label";
+    private string CheckboxLabelClass => UseLightText ? "form-check-label text-on-nav" : "form-check-label";
 
     private RenderFragment Fields => @<text>
         <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("C1000"))">

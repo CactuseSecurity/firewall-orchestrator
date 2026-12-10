@@ -25,6 +25,8 @@ fragment networkServiceFlowSyncDetails on firewall_nw_service {
     flat_id: svcgrp_flat_id
     byFlatId: serviceBySvcgrpFlatMemberId {
       svc_id
+      svc_name
+      svc_uid
       svc_port
       svc_port_end
       ip_proto_id

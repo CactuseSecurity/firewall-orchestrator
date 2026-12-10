@@ -1,3 +1,15 @@
+.navigation-sticky {
+    top: 0;
+    z-index: 15;
+}
+
+.alarm-indicator {
+    color: var(--fwo-danger);
+    margin-left: 5px;
+    width: 15px;
+    height: 10px;
+}
+
 .cl-fixed-size {
     width: 36px;
     height: 36px;

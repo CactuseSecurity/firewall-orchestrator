@@ -108,7 +108,8 @@ header {
 .bg-blue h2,
 .bg-blue h3,
 .bg-blue h4,
-.bg-blue h5 {
+.bg-blue h5,
+.sidebar-help h5 {
     color: var(--fwo-nav-fg);
 }
 
@@ -309,9 +310,17 @@ h5 {
     height: 95%;
     z-index: 10;
     color-scheme: dark;
-    background-color: var(--fwo-table-head-bg);
-    color: var(--fwo-table-head-fg);
+    background-color: var(--fwo-nav);
+    color: var(--fwo-nav-fg);
     overflow: auto;
+}
+
+.help-sidebar-panel {
+    width: 250px;
+}
+
+.help-main {
+    margin: 100px 100px 0 350px;
 }
 
 .sidebar-main {
@@ -674,6 +683,10 @@ div.modal-content .sticky-header thead {
 
 .object-task-element-label {
     min-width: 10rem;
+}
+
+.task-member-badge {
+    min-width: 7rem;
 }
 
 .approval-task-network-table {

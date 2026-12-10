@@ -119,8 +119,7 @@
         builder.AddContent(4, value);
         builder.CloseElement();
         builder.OpenElement(5, "span");
-        builder.AddAttribute(6, "class", $"badge {MemberBadgeClass(requestAction)} ml-2 text-nowrap");
-        builder.AddAttribute(7, "style", "min-width: 7rem;");
+        builder.AddAttribute(6, "class", $"badge {MemberBadgeClass(requestAction)} ml-2 text-nowrap task-member-badge");
         builder.AddContent(8, MemberAction(requestAction));
         builder.CloseElement();
         builder.CloseElement();

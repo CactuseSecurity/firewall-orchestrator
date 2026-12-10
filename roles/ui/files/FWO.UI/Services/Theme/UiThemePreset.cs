@@ -1,3 +1,6 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+
 namespace FWO.Ui.Services.Theme
 {
     /// <summary>
@@ -21,11 +24,13 @@ namespace FWO.Ui.Services.Theme
         /// <summary>Key of the default theme, the original FWO colours.</summary>
         public const string kDefaultKey = "fwo";
 
-        private const string kLightText = "#1f2933";
+        /// <summary>Text colour of the light themes, also the dark text tried on the warning colour.</summary>
+        internal const string kLightText = "#1f2933";
+
         private const string kLightTableHeadText = "#334e68";
         private const string kDarkText = "#0f172a";
 
-        private static readonly Dictionary<string, string> kLightStates = new()
+        private static readonly FrozenDictionary<string, string> kLightStates = new Dictionary<string, string>
         {
             ["fwo-nav-border"] = "transparent",
             ["fwo-success"] = "#1f7a4d",
@@ -33,7 +38,7 @@ namespace FWO.Ui.Services.Theme
             ["fwo-danger"] = "#c0392b",
             ["fwo-info"] = "#2a6f97",
             ["fwo-dark"] = "#243447"
-        };
+        }.ToFrozenDictionary();
 
         private static readonly UiThemePreset kFwo = Light(kDefaultKey, new()
         {
@@ -143,16 +148,16 @@ namespace FWO.Ui.Services.Theme
             ["fwo-dark"] = "#64748b"
         });
 
-        private static readonly List<UiThemePreset> kAll = [kFwo, kGraphit, kPetrol, kViolett, kNacht, kOminous];
+        private static readonly ImmutableArray<UiThemePreset> kAll = [kFwo, kGraphit, kPetrol, kViolett, kNacht, kOminous];
 
-        private static readonly Dictionary<UiThemeColorSlot, string> kSlotVariables = new()
+        private static readonly FrozenDictionary<UiThemeColorSlot, string> kSlotVariables = new Dictionary<UiThemeColorSlot, string>
         {
             [UiThemeColorSlot.Brand] = "fwo-brand",
             [UiThemeColorSlot.Nav] = "fwo-nav",
             [UiThemeColorSlot.Heading] = "fwo-heading",
             [UiThemeColorSlot.PageBg] = "fwo-page-bg",
             [UiThemeColorSlot.TableHead] = "fwo-table-head-bg"
-        };
+        }.ToFrozenDictionary();
 
         private UiThemePreset(string key, bool isDark, string darkTextCandidate, string tableHeadDarkCandidate, Dictionary<string, string> baseValues)
         {
@@ -160,7 +165,7 @@ namespace FWO.Ui.Services.Theme
             IsDark = isDark;
             DarkTextCandidate = darkTextCandidate;
             TableHeadDarkCandidate = tableHeadDarkCandidate;
-            BaseValues = baseValues;
+            BaseValues = baseValues.ToFrozenDictionary();
         }
 
         /// <summary>Key stored in the configuration (uiTheme).</summary>

@@ -111,6 +111,19 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A literal style added through the render tree builder counts as static; an interpolated one carries a
+        /// runtime value and stays allowed.
+        /// </summary>
+        [TestCase("builder.AddAttribute(7, \"style\", \"min-width: 7rem;\");", true)]
+        [TestCase("builder.AddAttribute( 7 ,\"style\",\"min-width: 7rem;\");", true)]
+        [TestCase("builder.AddAttribute(7, \"style\", $\"width: {width}px;\");", false)]
+        [TestCase("builder.AddAttribute(7, \"class\", \"task-member-badge\");", false)]
+        public void StaticStyleBuilderAttributeIsDetected(string code, bool expected)
+        {
+            Assert.That(StaticStyleBuilderAttributeRegex().IsMatch(code), Is.EqualTo(expected));
+        }
+
+        /// <summary>
         /// The refreshed look is flat; gradients are gone from every stylesheet.
         /// </summary>
         [Test]
@@ -307,7 +320,7 @@ namespace FWO.Test
         [Test]
         public void NoFixedWhiteOrDarkTextUtility()
         {
-            List<string> offenders = FindFiles(RequireUiRoot(), (root, path) => path.EndsWith(".razor", StringComparison.Ordinal)
+            List<string> offenders = FindFiles(RequireUiRoot(), (root, path) => IsMarkup(path)
                 && FixedTextUtilityRegex().IsMatch(File.ReadAllText(Path.Combine(root.FullName, path))));
 
             Assert.That(offenders, Is.Empty, "Razor files using text-white or text-dark.");
@@ -396,17 +409,30 @@ namespace FWO.Test
                 .Any(declaration => declaration.Value.Contains("gradient(", StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>True when a Razor file has a style attribute without any runtime value.</summary>
+        /// <summary>
+        /// True when a Razor file has a style attribute without any runtime value, written in markup or added as a
+        /// literal through the render tree builder.
+        /// </summary>
         private static bool HasStaticInlineStyle(DirectoryInfo uiRoot, string relativePath)
         {
-            return relativePath.EndsWith(".razor", StringComparison.Ordinal)
-                && StaticStyleAttributeRegex().IsMatch(File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath)));
+            if (!IsMarkup(relativePath))
+            {
+                return false;
+            }
+            string content = File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath));
+            return StaticStyleAttributeRegex().IsMatch(content) || StaticStyleBuilderAttributeRegex().IsMatch(content);
+        }
+
+        /// <summary>True for Razor components and Razor pages (.razor, .cshtml).</summary>
+        private static bool IsMarkup(string relativePath)
+        {
+            return relativePath.EndsWith(".razor", StringComparison.Ordinal) || relativePath.EndsWith(".cshtml", StringComparison.Ordinal);
         }
 
         /// <summary>True when a Razor file has a btn-danger button labelled save or add.</summary>
         private static bool HasRedSaveOrAddButton(DirectoryInfo uiRoot, string relativePath)
         {
-            return relativePath.EndsWith(".razor", StringComparison.Ordinal)
+            return IsMarkup(relativePath)
                 && DangerButtonRegex().Matches(File.ReadAllText(Path.Combine(uiRoot.FullName, relativePath)))
                     .Any(button => SaveOrAddLabelRegex().IsMatch(button.Groups[1].Value));
         }
@@ -431,7 +457,7 @@ namespace FWO.Test
         /// <summary>Lists the UI's stylesheets and Razor files (theme and vendored files excluded) matching the check.</summary>
         private static List<string> FindFiles(DirectoryInfo uiRoot, Func<DirectoryInfo, string, bool> check)
         {
-            return EnumerateSources(uiRoot, "*.css").Concat(EnumerateSources(uiRoot, "*.razor"))
+            return EnumerateSources(uiRoot, "*.css").Concat(EnumerateSources(uiRoot, "*.razor")).Concat(EnumerateSources(uiRoot, "*.cshtml"))
                 .Select(file => ToRelativePath(uiRoot, file))
                 .Where(path => path != kThemeFile && check(uiRoot, path))
                 .OrderBy(path => path, StringComparer.Ordinal)
@@ -534,6 +560,9 @@ namespace FWO.Test
 
         [GeneratedRegex(@"\bstyle=""[^""@]*""", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex StaticStyleAttributeRegex();
+
+        [GeneratedRegex(@"\bAddAttribute\(\s*\d+\s*,\s*""style""\s*,\s*""", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex StaticStyleBuilderAttributeRegex();
 
         [GeneratedRegex(@"<style[^>]*>(.*?)</style>", RegexOptions.Singleline | RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
         private static partial Regex StyleBlockRegex();

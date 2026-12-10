@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Text;
 
 namespace FWO.Ui.Services.Theme
@@ -9,7 +11,6 @@ namespace FWO.Ui.Services.Theme
     public static class UiThemeCss
     {
         private const string kBlack = "#000000";
-        private const string kWarningTextCandidate = "#1f2933";
         private const double kLinkHoverShare = 0.75;
         private const double kBrandOnNavStep = 0.05;
         private const int kBrandOnNavSteps = 20;
@@ -20,9 +21,10 @@ namespace FWO.Ui.Services.Theme
         private const string kDarkSwitchKnob = "url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e\")";
         private const string kDarkSelectArrow = "url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e\")";
 
-        private static readonly List<string> kFilledStates = ["fwo-success", "fwo-danger", "fwo-info", "fwo-dark"];
+        /// <summary>State colours filled behind their own text; warning picks its dark text separately.</summary>
+        internal static readonly ImmutableArray<string> kFilledStates = ["fwo-success", "fwo-danger", "fwo-info", "fwo-dark"];
 
-        private static readonly Dictionary<string, string> kStateTriplets = new()
+        private static readonly FrozenDictionary<string, string> kStateTriplets = new Dictionary<string, string>
         {
             ["bs-light-rgb"] = "fwo-light",
             ["bs-success-rgb"] = "fwo-success",
@@ -34,7 +36,7 @@ namespace FWO.Ui.Services.Theme
             ["fwo-surface-rgb"] = "fwo-surface",
             ["bs-body-color-rgb"] = "fwo-text",
             ["bs-emphasis-color-rgb"] = "fwo-text"
-        };
+        }.ToFrozenDictionary();
 
         /// <summary>
         /// Returns ":root{...}" with the base values, the readable text colours and the RGB triplets of the
@@ -81,7 +83,7 @@ namespace FWO.Ui.Services.Theme
             {
                 Append(css, $"{state}-fg", UiThemeColor.ReadableOn(values[state], preset.DarkTextCandidate));
             }
-            Append(css, "fwo-warning-fg", UiThemeColor.ReadableOn(values["fwo-warning"], kWarningTextCandidate));
+            Append(css, "fwo-warning-fg", UiThemeColor.ReadableOn(values["fwo-warning"], UiThemePreset.kLightText));
         }
 
         /// <summary>

@@ -1,5 +1,7 @@
 @using FWO.Config.Api.Data
 @using FWO.Ui.Services.Theme
+@using System.Collections.Frozen
+@using System.Collections.Immutable
 @using System.Globalization
 
 @inject UserConfig userConfig
@@ -74,7 +76,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach ((List<string> row, int index) in kSampleRows.Select((row, index) => (row, index)))
+                @foreach ((ImmutableArray<string> row, int index) in kSampleRows.Select((row, index) => (row, index)))
                 {
                     <tr class="@(index == kMarkedSampleRow ? "table-warning" : "")">
                         @foreach (string cell in row)
@@ -103,20 +105,20 @@
 
 @code
 {
-    private static readonly Dictionary<UiThemeColorSlot, string> kSlotTextKeys = new()
+    private static readonly FrozenDictionary<UiThemeColorSlot, string> kSlotTextKeys = new Dictionary<UiThemeColorSlot, string>
     {
         [UiThemeColorSlot.Brand] = "ui_theme_brand",
         [UiThemeColorSlot.Nav] = "ui_theme_nav",
         [UiThemeColorSlot.Heading] = "ui_theme_heading",
         [UiThemeColorSlot.PageBg] = "ui_theme_page_bg",
         [UiThemeColorSlot.TableHead] = "ui_theme_table_head"
-    };
+    }.ToFrozenDictionary();
 
     // the sample row shown as a marked (table-warning) row
     private const int kMarkedSampleRow = 1;
 
     // addresses and ports read the same in every language, so the sample rows carry no text keys
-    private static readonly List<List<string>> kSampleRows =
+    private static readonly ImmutableArray<ImmutableArray<string>> kSampleRows =
     [
         ["10.1.0.0/16", "192.168.10.5", "tcp/443"],
         ["10.2.4.0/24", "172.16.0.0/12", "udp/53"],

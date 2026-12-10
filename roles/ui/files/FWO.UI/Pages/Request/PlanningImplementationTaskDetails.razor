@@ -299,8 +299,7 @@
         builder.OpenElement(0, "div");
         builder.AddAttribute(1, "class", "col-12 d-flex align-items-start");
         builder.OpenElement(2, "label");
-        builder.AddAttribute(3, "class", "col-form-label col-form-label-sm mr-2 mb-2 text-nowrap");
-        builder.AddAttribute(4, "style", "min-width: 10rem;");
+        builder.AddAttribute(3, "class", "col-form-label col-form-label-sm mr-2 mb-2 text-nowrap object-task-element-label");
         builder.AddContent(5, userConfig.GetText("members") + ":");
         builder.CloseElement();
         builder.OpenElement(6, "div");
@@ -342,8 +341,7 @@
         {
             TaskListBadge badge = TaskListHelper.MemberChangeBadge(action, userConfig);
             builder.OpenElement(5, "span");
-            builder.AddAttribute(6, "class", $"badge {badge.CssClass} ml-2 text-nowrap");
-            builder.AddAttribute(7, "style", "min-width: 7rem;");
+            builder.AddAttribute(6, "class", $"badge {badge.CssClass} ml-2 text-nowrap task-member-badge");
             builder.AddContent(8, badge.Text);
             builder.CloseElement();
         }
@@ -528,8 +526,7 @@
         builder.OpenElement(2, "div");
         builder.AddAttribute(3, "class", "d-flex align-items-start mb-1");
         builder.OpenElement(4, "label");
-        builder.AddAttribute(5, "class", "col-form-label col-form-label-sm mr-2 mb-0 text-nowrap");
-        builder.AddAttribute(6, "style", "min-width: 10rem;");
+        builder.AddAttribute(5, "class", "col-form-label col-form-label-sm mr-2 mb-0 text-nowrap object-task-element-label");
         builder.AddContent(7, label + ":");
         builder.CloseElement();
         builder.CloseElement();
@@ -639,8 +636,7 @@
         builder.OpenElement(0, "div");
         builder.AddAttribute(1, "class", $"{cssClass} d-flex align-items-start");
         builder.OpenElement(2, "label");
-        builder.AddAttribute(3, "class", "col-form-label col-form-label-sm mr-2 mb-0 text-nowrap");
-        builder.AddAttribute(4, "style", "min-width: 10rem;");
+        builder.AddAttribute(3, "class", "col-form-label col-form-label-sm mr-2 mb-0 text-nowrap object-task-element-label");
         builder.AddContent(5, label + ":");
         builder.CloseElement();
         if (edit != null)

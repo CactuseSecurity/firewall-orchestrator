@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace FWO.Ui.Services.Theme
 {
     /// <summary>
@@ -22,15 +24,13 @@ namespace FWO.Ui.Services.Theme
         /// <summary>Minimum contrast of large or bold text, and the limit below which a finding is severe.</summary>
         public const double kLargeTextMinimum = 3.0;
 
-        private const string kWarningTextCandidate = "#1f2933";
-
         /// <summary>
         /// One checked pair: the colour the admin chose and the colour it is read against.
         /// </summary>
         private sealed record ContrastPair(UiThemeColorSlot Slot, string TextKey, double Minimum,
             Func<UiThemeSelection, UiThemePreset, (string Chosen, string Counter)> Colors);
 
-        private static readonly List<ContrastPair> kPairs =
+        private static readonly ImmutableArray<ContrastPair> kPairs =
         [
             new(UiThemeColorSlot.Brand, "ui_theme_pair_buttons", kTextMinimum,
                 (selection, preset) => (selection.Brand, UiThemeColor.ReadableOn(selection.Brand, preset.DarkTextCandidate))),
@@ -45,8 +45,6 @@ namespace FWO.Ui.Services.Theme
             new(UiThemeColorSlot.TableHead, "ui_theme_pair_table_head", kTextMinimum,
                 (selection, preset) => (selection.TableHead, UiThemeColor.ReadableOn(selection.TableHead, preset.TableHeadDarkCandidate)))
         ];
-
-        private static readonly List<string> kFilledStates = ["fwo-success", "fwo-danger", "fwo-info", "fwo-dark"];
 
         /// <summary>
         /// Returns the pairs of the (sanitized) selection below their minimum contrast; empty when all are readable.
@@ -77,13 +75,13 @@ namespace FWO.Ui.Services.Theme
         public static List<string> CheckStatusColors(UiThemePreset preset)
         {
             List<string> failures = [];
-            foreach (string state in kFilledStates)
+            foreach (string state in UiThemeCss.kFilledStates)
             {
                 string color = preset.BaseValues[state];
                 AddIfBelow(failures, state, color, UiThemeColor.ReadableOn(color, preset.DarkTextCandidate), kTextMinimum);
             }
             string warning = preset.BaseValues["fwo-warning"];
-            AddIfBelow(failures, "fwo-warning", warning, UiThemeColor.ReadableOn(warning, kWarningTextCandidate), kTextMinimum);
+            AddIfBelow(failures, "fwo-warning", warning, UiThemeColor.ReadableOn(warning, UiThemePreset.kLightText), kTextMinimum);
             AddIfBelow(failures, "fwo-dark/fwo-page-bg", preset.BaseValues["fwo-dark"], preset.BaseValues["fwo-page-bg"], kLargeTextMinimum);
             return failures;
         }

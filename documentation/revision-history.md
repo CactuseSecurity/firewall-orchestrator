@@ -3,6 +3,7 @@
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+- dependencies: pin Microsoft.Bcl.Cryptography and Microsoft.Extensions.Validation to 10.0.16 (GHSA-jhxf-6qff-p2jg, GHSA-rqwp-67g9-2w53), which IdentityModel 8.25.0 and bunit 2.15.2 pull in in vulnerable versions and which failed every restore with NU1903; `Microsoft.AspNetCore.*` to 10.0.16 (#5983)
 
 ## 10.2.0 - 09.12.2026
 

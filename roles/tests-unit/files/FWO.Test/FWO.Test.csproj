@@ -23,6 +23,8 @@
 		<PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
 		<PackageReference Include="Moq" Version="4.21.0" />
 		<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+		<!-- transitive pin for CVE-2026-136568 (bunit pulls 10.0.13); remove once bunit pulls >= 10.0.16 -->
+		<PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
 	</ItemGroup>
 
 	<!-- Stylesheets checked by UiPopUpStyleTest. They are embedded at build time, so the test does

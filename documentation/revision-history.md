@@ -3,7 +3,8 @@
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
-- dependencies: update NuGet packages (Anthropic to 13.19.0, PuppeteerSharp to 26.0.0)
+- dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.19.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, PuppeteerSharp to 26.0.0, Quartz to 4.9.2, Scalar.AspNetCore to 3.4.4, SonarAnalyzer.CSharp to 10.38.0.16364)
+- dependencies: pin Microsoft.Bcl.Cryptography and Microsoft.Extensions.Validation to 10.0.16 (fixes CVE-2026-128145, CVE-2026-136568)
 
 ## 10.2.0 - 09.12.2026
 
@@ -13,7 +14,6 @@
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
-- dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.18.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, Quartz to 4.9.2, Scalar.AspNetCore to 3.4.4, SonarAnalyzer.CSharp to 10.38.0.16364)
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks

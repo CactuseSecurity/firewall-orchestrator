@@ -12,6 +12,7 @@ namespace FWO.Test
     public partial class UiThemeConformanceTest
     {
         private const string kThemeFile = "wwwroot/css/fwo-theme.css";
+        private const string kSiteFile = "wwwroot/css/site.css";
         private const string kThemeFileName = "fwo-theme.css";
         private const string kBootstrapFileName = "bootstrap.min.css";
         private const string kUiOutOfReach = "The UI sources are not deployed next to the tests.";
@@ -166,6 +167,22 @@ namespace FWO.Test
             string navigation = File.ReadAllText(Path.Combine(RequireUiRoot().FullName, "Shared/NavigationMenu.razor"));
 
             Assert.That(navigation, Does.Not.Contain("--bg-color"));
+        }
+
+        /// <summary>
+        /// Sidebar link lists nest navbar-dark inside the navigation colour; Bootstrap's fixed white link colours would
+        /// be unreadable on a light navigation colour, so they follow its readable text colour.
+        /// </summary>
+        [TestCase(".bg-blue .navbar-dark", "--bs-navbar-color")]
+        [TestCase(".bg-blue .navbar-dark", "--bs-navbar-hover-color")]
+        [TestCase(".bg-blue .navbar-dark", "--bs-navbar-active-color")]
+        [TestCase(".sidebar-help .navbar-dark", "--bs-navbar-color")]
+        [TestCase(".sidebar-help .navbar-dark", "--bs-navbar-hover-color")]
+        [TestCase(".sidebar-help .navbar-dark", "--bs-navbar-active-color")]
+        public void SidebarLinksFollowTheNavigationText(string selector, string property)
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), selector, property, "var(--fwo-nav-fg)", kSiteFile), Is.True,
+                $"{selector} must set {property} from --fwo-nav-fg.");
         }
 
         /// <summary>
@@ -382,11 +399,12 @@ namespace FWO.Test
 
         /// <summary>
         /// True when a theme rule whose selector list contains the selector sets the property (any property when
-        /// null) to a value containing the expected text.
+        /// null) to a value containing the expected text; reads the theme file unless another stylesheet is given.
         /// </summary>
-        private static bool ThemeSets(DirectoryInfo uiRoot, string selector, string? property, string expectedValuePart)
+        private static bool ThemeSets(DirectoryInfo uiRoot, string selector, string? property, string expectedValuePart,
+            string stylesheet = kThemeFile)
         {
-            return CssRuleRegex().Matches(StripComments(ReadTheme(uiRoot))).Any(rule =>
+            return CssRuleRegex().Matches(StripComments(ReadTheme(uiRoot, stylesheet))).Any(rule =>
                 rule.Groups[1].Value.Split(',').Any(part => part.Trim() == selector)
                 && DeclarationRegex().Matches(rule.Groups[2].Value).Any(declaration =>
                     (property is null || declaration.Groups[1].Value == property)
@@ -481,10 +499,10 @@ namespace FWO.Test
             return CssCommentRegex().Replace(css, "");
         }
 
-        private static string ReadTheme(DirectoryInfo uiRoot)
+        private static string ReadTheme(DirectoryInfo uiRoot, string stylesheet = kThemeFile)
         {
-            FileInfo theme = new(Path.Combine(uiRoot.FullName, kThemeFile));
-            Assert.That(theme.Exists, Is.True, $"{kThemeFile} is missing.");
+            FileInfo theme = new(Path.Combine(uiRoot.FullName, stylesheet));
+            Assert.That(theme.Exists, Is.True, $"{stylesheet} is missing.");
             return File.ReadAllText(theme.FullName);
         }
 

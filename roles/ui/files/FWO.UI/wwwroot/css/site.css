@@ -121,6 +121,14 @@ header {
     --bs-navbar-brand-hover-color: var(--fwo-nav-fg);
 }
 
+/* sidebar link lists (navbar-dark nested in a nav-coloured container) follow the readable navigation text colour */
+.bg-blue .navbar-dark,
+.sidebar-help .navbar-dark {
+    --bs-navbar-color: color-mix(in srgb, var(--fwo-nav-fg) 75%, transparent);
+    --bs-navbar-hover-color: var(--fwo-nav-fg);
+    --bs-navbar-active-color: var(--fwo-nav-fg);
+}
+
 /* separates the navigation bar from a page of nearly the same tone (dark theme) */
 #navbar {
     border-bottom: 1px solid var(--fwo-nav-border);

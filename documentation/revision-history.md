@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - Unreleased
+## 10.2.1 - Unreleased
+
+- integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+
+## 10.2.0 - 09.12.2026
 
 - workflow: new device specific setting `ignoreInWorkflows` (bool, default false; global, device type, management and gateway) that leaves a management or gateway out of all workflows while it is still imported and shown in reports and compliance (#5966)
   - not offered in the management and gateway selection of request tasks and implementation tasks (including the management and gateway editors of the planning views); one already stored in an open task stays selectable; gateways ignored in workflows are dropped from path analysis results (UI, auto plan and REST `resolvePathDevices`), and a comment on the request task names those dropped

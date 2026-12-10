@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+    <!-- IdentityModel 8.25.0 pulls in Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg); pin the patched version -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <ProjectReference Include="..\FWO.Basics\FWO.Basics.csproj" />
     <ProjectReference Include="..\FWO.Logging\FWO.Logging.csproj" />
   </ItemGroup>

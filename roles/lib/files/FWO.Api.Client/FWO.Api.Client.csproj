@@ -11,11 +11,13 @@
     <PackageReference Include="GraphQL.Client" Version="6.1.0" />
     <PackageReference Include="GraphQL.Client.Serializer.Newtonsoft" Version="6.1.0" />
     <PackageReference Include="GraphQL.Client.Serializer.SystemTextJson" Version="6.1.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Components" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Components" Version="10.0.16" />
     <PackageReference Include="Microsoft.Rest.ClientRuntime" Version="2.3.24" />
     <PackageReference Include="RestSharp" Version="114.1.0" />
     <PackageReference Include="RestSharp.Serializers.NewtonsoftJson" Version="114.1.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <!-- IdentityModel 8.25.0 pulls in Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg); pin the patched version -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

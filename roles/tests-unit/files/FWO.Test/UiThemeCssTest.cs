@@ -77,6 +77,20 @@ namespace FWO.Test
             Assert.That(UiThemeColor.ContrastRatio(text, fill), Is.GreaterThanOrEqualTo(UiThemeContrastCheck.kTextMinimum));
         }
 
+        [TestCase("fwo", null, "dark")]
+        [TestCase("nacht", null, "dark")]
+        [TestCase("fwo", "#e3e9f0", "light")]
+        public void NavigationSchemeFollowsTheNavigationText(string preset, string? nav, string expected)
+        {
+            UiThemeSelection selection = UiThemeSelection.FromPreset(preset);
+            if (nav is not null)
+            {
+                selection = selection.With(UiThemeColorSlot.Nav, nav);
+            }
+
+            Assert.That(ReadValue(UiThemeCss.Build(selection), "fwo-nav-scheme"), Is.EqualTo(expected));
+        }
+
         [Test]
         public void TextAndSurfaceTripletsFollowTheTheme()
         {

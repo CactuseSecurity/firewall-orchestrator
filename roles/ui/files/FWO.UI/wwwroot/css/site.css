@@ -321,7 +321,7 @@ h5 {
     top: 70px;
     height: 95%;
     z-index: 10;
-    color-scheme: dark;
+    color-scheme: var(--fwo-nav-scheme);
     background-color: var(--fwo-nav);
     color: var(--fwo-nav-fg);
     overflow: auto;

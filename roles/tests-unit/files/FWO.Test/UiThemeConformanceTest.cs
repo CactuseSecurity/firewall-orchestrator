@@ -186,6 +186,15 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The help sidebar's scrollbars follow the tone of the navigation colour instead of a fixed dark scheme.
+        /// </summary>
+        [Test]
+        public void HelpSidebarScrollbarsFollowTheNavigation()
+        {
+            Assert.That(ThemeSets(RequireUiRoot(), ".sidebar-help", "color-scheme", "var(--fwo-nav-scheme)", kSiteFile), Is.True);
+        }
+
+        /// <summary>
         /// Filled buttons take their text colour from the readable colour computed for their fill, never from the
         /// surface, which is dark in a dark theme.
         /// </summary>

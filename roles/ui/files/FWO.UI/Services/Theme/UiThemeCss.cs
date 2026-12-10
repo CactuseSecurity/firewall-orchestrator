@@ -16,6 +16,8 @@ namespace FWO.Ui.Services.Theme
         private const int kBrandOnNavSteps = 20;
         private const string kSoftColorsOn = "1";
         private const string kSoftColorsOff = "0";
+        private const string kDarkScheme = "dark";
+        private const string kLightScheme = "light";
 
         // Bootstrap's switch knob and select arrow are images with a baked-in colour; these are its dark-mode ones
         private const string kDarkSwitchKnob = "url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e\")";
@@ -75,6 +77,8 @@ namespace FWO.Ui.Services.Theme
             Append(css, "fwo-brand-fg", UiThemeColor.ReadableOn(values["fwo-brand"], preset.DarkTextCandidate));
             string navText = UiThemeColor.ReadableOn(values["fwo-nav"], preset.DarkTextCandidate);
             Append(css, "fwo-nav-fg", navText);
+            // native scrollbars on the navigation colour (help sidebars) match its tone, not the page's
+            Append(css, "fwo-nav-scheme", navText == UiThemeColor.kWhite ? kDarkScheme : kLightScheme);
             string brandOnNav = BrandOnNav(values["fwo-brand"], values["fwo-nav"], navText, preset.DarkTextCandidate);
             Append(css, "fwo-brand-on-nav", brandOnNav);
             Append(css, "fwo-brand-on-nav-fg", UiThemeColor.ReadableOn(brandOnNav, preset.DarkTextCandidate));

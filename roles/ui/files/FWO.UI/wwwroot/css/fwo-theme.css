@@ -26,6 +26,8 @@
 
     /* text on filled colours; the active theme (Shared/ThemeStyle.razor) computes the readable one */
     --fwo-nav-fg: #ffffff;
+    /* colour scheme of native controls (scrollbars) on the navigation colour: dark with white text, else light */
+    --fwo-nav-scheme: dark;
     --fwo-brand-fg: #ffffff;
     --fwo-success-fg: #ffffff;
     --fwo-danger-fg: #ffffff;

@@ -27,7 +27,7 @@ else
     [Parameter]
     public bool UseFormLayout { get; set; }
 
-    private string CheckboxLabelClass => UseLightText ? "form-check-label text-white" : "form-check-label";
+    private string CheckboxLabelClass => UseLightText ? "form-check-label text-on-nav" : "form-check-label";
     private string FirstFieldContainerClass => UseFormLayout ? "form-group row" : string.Empty;
     private string FieldContentClass => UseFormLayout ? "offset-sm-3 col-sm-8" : string.Empty;
 

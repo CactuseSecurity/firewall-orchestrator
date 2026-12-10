@@ -55,8 +55,8 @@
     private string GetTabLinkClasses(Tab tab)
     {
         var classes = new List<string> { "nav-link" };
-        if (DarkMode) classes.Add("text-white");
-        else          classes.Add("text-dark");
+        if (DarkMode) classes.Add("tab-link-on-brand");
+        else          classes.Add("text-body");
         if (ActiveTab == tab)
         {
             classes.Add("nav-link-active");

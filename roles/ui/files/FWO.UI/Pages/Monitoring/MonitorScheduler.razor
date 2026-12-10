@@ -83,7 +83,7 @@ else
                         @if (job.LastExecutionStatus == SchedulerJobExecutionStatus.Failed && !string.IsNullOrWhiteSpace(job.LastExecutionError))
                         {
                             <tr>
-                                <td colspan="6" style="background-color: #ffd400d6">
+                                <td colspan="6" class="highlight-cell">
                                     @((MarkupString)$"<p><span class=\"text-danger {Icons.Warning} px-1\"></span><b>{WebUtility.HtmlEncode(job.LastExecutionError)}</b></p>")
                                 </td>
                             </tr>

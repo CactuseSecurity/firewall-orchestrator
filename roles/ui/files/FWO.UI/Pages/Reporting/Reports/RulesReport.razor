@@ -53,8 +53,7 @@
 
                                                                        await SelectedRulesChanged.InvokeAsync(SelectedRules);
                                                                    })"
-                                   style="font-size:small"
-                                   TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header report-table"
+                                   TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header report-table font-small"
                                    TableItem="RuleTreeItem"
                                    Items="@GetRuleTreeItems(management, device)"
                                    ShowSearchBar="false"
@@ -65,7 +64,7 @@
                                 {
                                     <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="@(userConfig.GetText("number"))" DefaultSortColumn="true" Field="@(ruleTreeItem => ruleTreeItem.Data!.DisplayOrderNumber)" Sortable="true" Filterable="false" Hideable="true">
                                         <Template>
-                                            <span style="cursor:pointer; white-space:nowrap;" @onclick="() => OnNumberIconClickToggle(ruleTreeItem.Data!, management, device)">
+                                            <span class="cursor-pointer text-nowrap" @onclick="() => OnNumberIconClickToggle(ruleTreeItem.Data!, management, device)">
                                                 @((MarkupString)GetToggleArrow(ruleTreeItem.Data!, management, device))@((MarkupString)RuleDisplayHtml.DisplayHierarchicalNumber(ruleTreeItem.Data!))
                                             </span>
                                         </Template>
@@ -276,7 +275,7 @@
                                 <CustomRow TableItem="RuleTreeItem" IsActiveForItem="(ruleTreeItem => !ruleTreeItem.IsRulebaseReference && !String.IsNullOrEmpty(ruleTreeItem.Data!.SectionHeader))">
                                     <tr>
                                         <td>
-                                            <div style="cursor:pointer; white-space:nowrap;" @onclick="() => OnNumberIconClickToggle(context.Data!, management, device)">
+                                            <div class="cursor-pointer text-nowrap" @onclick="() => OnNumberIconClickToggle(context.Data!, management, device)">
                                                 @((MarkupString)GetToggleArrow(context.Data!, management, device))@((MarkupString)RuleDisplayHtml.DisplayHierarchicalNumber(context.Data!))
                                             </div>
                              

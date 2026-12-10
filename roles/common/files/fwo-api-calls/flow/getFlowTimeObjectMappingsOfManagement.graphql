@@ -1,0 +1,10 @@
+query getFlowTimeObjectMappingsOfManagement($mgmId: Int!, $flowObjectId: bigint!) {
+  management(where: { mgm_id: { _eq: $mgmId } }) {
+    id: mgm_id
+    timeObjects: time_objects(where: { removed: { _is_null: true }, flow_timeobj_id: { _eq: $flowObjectId } }, order_by: { time_obj_id: asc }) {
+      time_obj_id
+      flow_timeobj_id
+      flow_active
+    }
+  }
+}

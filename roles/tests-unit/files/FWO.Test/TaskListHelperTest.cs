@@ -65,10 +65,10 @@ internal sealed class TaskListHelperTest
         Assert.That(columns.Select(column => column.Key), Is.EqualTo(new List<string> { "shown" }));
     }
 
-    [TestCase("delete", "remove_member", "text-bg-danger")]
+    [TestCase("delete", "remove_member", "bg-danger")]
     [TestCase("unchanged", "unchanged", "text-bg-secondary")]
-    [TestCase("create", "add_member", "text-bg-success")]
-    [TestCase(null, "add_member", "text-bg-success")]
+    [TestCase("create", "add_member", "bg-success")]
+    [TestCase(null, "add_member", "bg-success")]
     public void MemberChangeBadge_UsesTextAndColorOfAction(string? action, string expectedText, string expectedClass)
     {
         TaskListBadge badge = TaskListHelper.MemberChangeBadge(action, new SimulatedUserConfig());

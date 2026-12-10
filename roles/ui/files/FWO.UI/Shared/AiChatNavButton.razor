@@ -9,12 +9,12 @@
     <span class="@Icons.AiCheck"></span> @(userConfig.GetText(AiChatDisplay.kChatTextKey))
     @if (chatSession.WaitsForApproval)
     {
-        <span class="badge rounded-pill bg-warning text-dark ms-1 ai-chat-badge ai-chat-badge-approval" data-toggle="tooltip"
+        <span class="badge rounded-pill bg-warning ms-1 ai-chat-badge ai-chat-badge-approval" data-toggle="tooltip"
               title="@(userConfig.PureLine(AiChatDisplay.kApprovalPendingTextKey))"><span class="@Icons.Warning"></span></span>
     }
     else if (chatSession.IsRunning)
     {
-        <span class="badge rounded-pill bg-info text-dark ms-1 ai-chat-badge ai-chat-badge-running" data-toggle="tooltip"
+        <span class="badge rounded-pill bg-info ms-1 ai-chat-badge ai-chat-badge-running" data-toggle="tooltip"
               title="@(userConfig.PureLine(AiChatDisplay.kAnsweringTextKey))"><span class="@Icons.Schedule"></span></span>
     }
     else if (chatSession.HasNewAnswer)

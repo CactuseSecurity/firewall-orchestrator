@@ -685,6 +685,8 @@ INSERT INTO txt VALUES ('whats_new_in_version',	'German', 	'Was ist neu in Firew
 INSERT INTO txt VALUES ('whats_new_in_version',	'English', 	'Release notes Firewall Orchestrator version');
 INSERT INTO txt VALUES ('whats_new_facts', 'German', '
 <ul>
+    <li>Oberfl&auml;che: Neues, einheitliches Erscheinungsbild mit zentralem Theme. Bedeutung der Button-Farben, Schriftgr&ouml;&szlig;e und angezeigte Daten bleiben unver&auml;ndert.</li>
+    <li>Oberfl&auml;che: Administratoren w&auml;hlen unter Einstellungen &gt; Standards eines von sechs Themes (darunter zwei dunkle) und passen Prim&auml;rfarbe, Navigation, &Uuml;berschriften, Seitenhintergrund sowie Tabellenk&ouml;pfe und Leisten an das eigene Corporate Design an, mit Live-Vorschau und Lesbarkeitspr&uuml;fung. Ein Schalter zeigt die Statusfarben von Buttons, Badges und markierten Tabellenzeilen augenfreundlich als get&ouml;nte Fl&auml;che statt voll gef&uuml;llt. Das Theme gilt f&uuml;r alle Nutzer und ersetzt das bisherige Farbschema der Kopfleiste; ein gr&uuml;nes, rotes oder violettes Farbschema wird beim Upgrade zum Standard-Theme.</li>
     <li>Der KI-MCP-Server stellt Firewall-Orchestrator-Werkzeuge und Prompts f&uuml;r KI-Clients bereit. Der KI-Agent verwendet dieselben Werkzeuge mit den Rollen und Berechtigungen des angemeldeten Benutzers. Bisher gibt es Werkzeuge, die Name und Rollen des angemeldeten Benutzers liefern und die Seiten der Online-Hilfe in der Sprache des Benutzers lesen; Werkzeuge, die Regeln, Objekte, Modellierung oder Antr&auml;ge lesen, gibt es noch nicht.</li>
     <li>Modellierung: Die fachliche Begr&uuml;ndung einer Verbindung, die Beschreibung einer Schnittstelle oder die Begr&uuml;ndung einer Schnittstellennutzung kann per Schaltfl&auml;che von einer KI bewertet werden (stichhaltig, unzureichend, nicht stichhaltig), mit R&uuml;ckfragen an den Antragsteller und einem Verbesserungsvorschlag. Die Funktion wird in den KI-Einstellungen eingeschaltet, kann dort auf bestimmte Rollen beschr&auml;nkt werden und ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.</li>
     <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. F&uuml;r OpenAI stehen die Chat-Completions-API und die Responses-API (ohne Speicherung der Antworten beim Anbieter) zur Wahl, und der Denkaufwand eines Reasoning-Modells ist einstellbar. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
@@ -697,6 +699,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
 ');
 INSERT INTO txt VALUES ('whats_new_facts', 'English', '
 <ul>
+    <li>User interface: new, consistent look based on a central theme. Button colour meanings, font size and displayed data are unchanged.</li>
+    <li>User interface: administrators choose one of six themes (two of them dark) under Settings &gt; Defaults and adapt the primary colour, navigation, headings, page background, and table headers and bars to their corporate design, with live preview and readability check. A switch shows the status colors of buttons, badges and marked table rows in an eye-friendly way as a tinted area instead of a full fill. The theme applies to all users and replaces the former colour scheme of the header bar; a green, red or purple scheme becomes the default theme on upgrade.</li>
     <li>The AI MCP server exposes Firewall Orchestrator tools and prompts to AI clients. The AI agent uses the same tools with the signed-in user''s roles and permissions. So far there are tools that return the name and roles of the signed-in user and that read the pages of the online help in the user''s language; tools that read rules, objects, modelling or requests are not available yet.</li>
     <li>Modelling: The functional reason of a connection, the description of an interface or the reason of an interface usage can be assessed by an AI at the push of a button (genuine, insufficient, not genuine), with questions to the requester and a proposal for improvement. The feature is switched on in the AI settings, can be restricted to certain roles there and needs the AI server with a configured AI provider.</li>
     <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. For OpenAI the Chat Completions API and the Responses API (without storing the answers at the provider) are offered, and the reasoning effort of a reasoning model can be set. The AI server applies saved changes at once and reports whether it can use them.</li>
@@ -4266,16 +4270,64 @@ INSERT INTO txt VALUES ('edit_notification',    'German', 	'Benachrichtigung bea
 INSERT INTO txt VALUES ('edit_notification',    'English', 	'Edit Notification');
 INSERT INTO txt VALUES ('delete_notification',  'German', 	'Benachrichtigung l&ouml;schen');
 INSERT INTO txt VALUES ('delete_notification',  'English', 	'Delete Notification');
-INSERT INTO txt VALUES ('color_scheme',         'German', 	'Farbschema');
-INSERT INTO txt VALUES ('color_scheme',         'English', 	'Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_blue',    'German', 	'Blaues Farbschema');
-INSERT INTO txt VALUES ('color_scheme_blue',    'English', 	'Blue Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_green',   'German', 	'Gr&uuml;nes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_green',   'English', 	'Green Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_red',     'German', 	'Rotes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_red',     'English', 	'Red Color Scheme');
-INSERT INTO txt VALUES ('color_scheme_purple',  'German', 	'Violettes Farbschema');
-INSERT INTO txt VALUES ('color_scheme_purple',  'English', 	'Purple Color Scheme');
+INSERT INTO txt VALUES ('ui_theme_section',      'German', 	'Erscheinungsbild');
+INSERT INTO txt VALUES ('ui_theme_section',      'English', 	'Appearance');
+INSERT INTO txt VALUES ('ui_theme',              'German', 	'Theme');
+INSERT INTO txt VALUES ('ui_theme',              'English', 	'Theme');
+INSERT INTO txt VALUES ('ui_theme_customized',   'German', 	'angepasst');
+INSERT INTO txt VALUES ('ui_theme_customized',   'English', 	'customized');
+INSERT INTO txt VALUES ('ui_theme_fwo',          'German', 	'FWO Standard');
+INSERT INTO txt VALUES ('ui_theme_fwo',          'English', 	'FWO default');
+INSERT INTO txt VALUES ('ui_theme_graphit',      'German', 	'Graphit');
+INSERT INTO txt VALUES ('ui_theme_graphit',      'English', 	'Graphite');
+INSERT INTO txt VALUES ('ui_theme_petrol',       'German', 	'Petrol');
+INSERT INTO txt VALUES ('ui_theme_petrol',       'English', 	'Petrol');
+INSERT INTO txt VALUES ('ui_theme_violett',      'German', 	'Violett');
+INSERT INTO txt VALUES ('ui_theme_violett',      'English', 	'Violet');
+INSERT INTO txt VALUES ('ui_theme_nacht',        'German', 	'Nacht (dunkel)');
+INSERT INTO txt VALUES ('ui_theme_nacht',        'English', 	'Night (dark)');
+INSERT INTO txt VALUES ('ui_theme_ominous',      'German', 	'The Ominous (dunkel)');
+INSERT INTO txt VALUES ('ui_theme_ominous',      'English', 	'The Ominous (Dark)');
+INSERT INTO txt VALUES ('ui_theme_brand',        'German', 	'Prim&auml;rfarbe');
+INSERT INTO txt VALUES ('ui_theme_brand',        'English', 	'Primary color');
+INSERT INTO txt VALUES ('ui_theme_nav',          'German', 	'Navigation');
+INSERT INTO txt VALUES ('ui_theme_nav',          'English', 	'Navigation');
+INSERT INTO txt VALUES ('ui_theme_heading',      'German', 	'&Uuml;berschriften');
+INSERT INTO txt VALUES ('ui_theme_heading',      'English', 	'Headings');
+INSERT INTO txt VALUES ('ui_theme_page_bg',      'German', 	'Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_page_bg',      'English', 	'Page background');
+INSERT INTO txt VALUES ('ui_theme_table_head',   'German', 	'Tabellenk&ouml;pfe und Leisten');
+INSERT INTO txt VALUES ('ui_theme_table_head',   'English', 	'Table headers and bars');
+INSERT INTO txt VALUES ('ui_theme_pair_buttons', 'German', 	'Schrift auf Prim&auml;r-Buttons');
+INSERT INTO txt VALUES ('ui_theme_pair_buttons', 'English', 	'text on primary buttons');
+INSERT INTO txt VALUES ('ui_theme_pair_links',   'German', 	'Links');
+INSERT INTO txt VALUES ('ui_theme_pair_links',   'English', 	'links');
+INSERT INTO txt VALUES ('ui_theme_pair_nav',     'German', 	'Schrift auf der Navigation');
+INSERT INTO txt VALUES ('ui_theme_pair_nav',     'English', 	'text on the navigation');
+INSERT INTO txt VALUES ('ui_theme_pair_heading', 'German', 	'&Uuml;berschriften auf dem Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_pair_heading', 'English', 	'headings on the page background');
+INSERT INTO txt VALUES ('ui_theme_pair_text',    'German', 	'Text auf dem Seitenhintergrund');
+INSERT INTO txt VALUES ('ui_theme_pair_text',    'English', 	'text on the page background');
+INSERT INTO txt VALUES ('ui_theme_pair_table_head', 'German', 	'Schrift in Tabellenk&ouml;pfen und Leisten');
+INSERT INTO txt VALUES ('ui_theme_pair_table_head', 'English', 	'text in table headers and bars');
+INSERT INTO txt VALUES ('ui_theme_contrast_severe', 'German', 	'Schwer lesbar: {0} (Kontrast {1}:1, mind. {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_severe', 'English', 	'Hard to read: {0} (contrast {1}:1, at least {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_warning', 'German', 	'Nur in gro&szlig;er Schrift gut lesbar: {0} (Kontrast {1}:1, empfohlen mind. {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_contrast_warning', 'English', 	'Readable in large text only: {0} (contrast {1}:1, recommended at least {2}:1).');
+INSERT INTO txt VALUES ('ui_theme_fix_darker',   'German', 	'Eine dunklere Farbe w&auml;hlen.');
+INSERT INTO txt VALUES ('ui_theme_fix_darker',   'English', 	'Choose a darker color.');
+INSERT INTO txt VALUES ('ui_theme_fix_lighter',  'German', 	'Eine hellere Farbe w&auml;hlen.');
+INSERT INTO txt VALUES ('ui_theme_fix_lighter',  'English', 	'Choose a lighter color.');
+INSERT INTO txt VALUES ('ui_theme_invalid_hex',  'German', 	'Farbe im Format #rrggbb angeben, z.B. #054b8c.');
+INSERT INTO txt VALUES ('ui_theme_invalid_hex',  'English', 	'Enter the color as #rrggbb, e.g. #054b8c.');
+INSERT INTO txt VALUES ('ui_theme_reset',        'German', 	'Auf Theme zur&uuml;cksetzen');
+INSERT INTO txt VALUES ('ui_theme_reset',        'English', 	'Reset to theme');
+INSERT INTO txt VALUES ('ui_theme_preview_hint', 'German', 	'&Auml;nderungen sind sofort sichtbar, aber nur f&uuml;r Sie, bis Sie speichern.');
+INSERT INTO txt VALUES ('ui_theme_preview_hint', 'English', 	'Changes show at once, but only for you until you save.');
+INSERT INTO txt VALUES ('ui_theme_preview_link', 'German', 	'Beispiel-Link');
+INSERT INTO txt VALUES ('ui_theme_preview_link', 'English', 	'Sample link');
+INSERT INTO txt VALUES ('ui_theme_soft_colors',  'German', 	'Augenfreundliche Statusfarben');
+INSERT INTO txt VALUES ('ui_theme_soft_colors',  'English', 	'Eye-friendly status colors');
 INSERT INTO txt VALUES ('last_sent',   		    'German', 	'Zuletzt gesendet');
 INSERT INTO txt VALUES ('last_sent',   		    'English', 	'Last sent');
 INSERT INTO txt VALUES ('reset_notification',   'German', 	'Zur&uuml;cksetzen');
@@ -8074,8 +8126,10 @@ INSERT INTO txt VALUES ('H5411', 'German',  'Standardsprache: Die Sprache, die n
 INSERT INTO txt VALUES ('H5411', 'English', 'Default Language: The language which every user gets at first login.
     After login each user can define its own preferred <a href="/help/settings/personal">language</a>.
 ');
-INSERT INTO txt VALUES ('H5411a', 'German',  'Farbschema: Legt das Standard-Farbschema der Benutzeroberfl&auml;che fest, das f&uuml;r alle Nutzer gilt.');
-INSERT INTO txt VALUES ('H5411a', 'English', 'Color Scheme: Defines the default color scheme of the user interface, which is valid for all users.');
+INSERT INTO txt VALUES ('H5411a', 'German',  'Theme: Legt Farben der Benutzeroberfl&auml;che f&uuml;r alle Nutzer fest. Nach der Wahl eines der sechs Themes lassen sich Prim&auml;rfarbe, Navigation, &Uuml;berschriften, Seitenhintergrund sowie Tabellenk&ouml;pfe und Leisten an das eigene Corporate Design anpassen. Jede &Auml;nderung ist sofort in einer Vorschau zu sehen, zun&auml;chst nur f&uuml;r Sie; mit Speichern gilt sie f&uuml;r alle, ohne dass offene Sitzungen neu laden m&uuml;ssen. Ist eine Farbe schwer lesbar, erscheint unter dem Feld ein Hinweis mit dem Kontrastverh&auml;ltnis; speichern l&auml;sst sie sich trotzdem.');
+INSERT INTO txt VALUES ('H5411a', 'English', 'Theme: Defines the colors of the user interface for all users. After choosing one of the six themes, the primary color, navigation, headings, page background, and table headers and bars can be adapted to your corporate design. Every change shows at once in a preview, at first only for you; saving applies it to all users without open sessions having to reload. If a color is hard to read, a hint with the contrast ratio appears below the field; it can still be saved.');
+INSERT INTO txt VALUES ('H5411b', 'German',  'Augenfreundliche Statusfarben: Zeigt die gr&uuml;nen, gelben, roten und blauen Buttons, Badges und markierten Tabellenzeilen als get&ouml;nte Fl&auml;che mit farbigem Rand und farbiger Schrift statt voll gef&uuml;llt. Die Bedeutung der Farben bleibt erhalten; der Speichern-Button, Hinweise und Fortschrittsbalken bleiben unver&auml;ndert. Gilt wie das Theme f&uuml;r alle Nutzer und ist in der Vorschau sofort zu sehen.');
+INSERT INTO txt VALUES ('H5411b', 'English', 'Eye-friendly status colors: Shows the green, yellow, red and blue buttons, badges and marked table rows as a tinted area with colored border and text instead of a full fill. The meaning of the colors stays; the save button, alerts and progress bars are unchanged. Like the theme, it applies to all users and shows in the preview at once.');
 INSERT INTO txt VALUES ('H5412', 'German',  'UI - Pro Abruf geholte Elemente: Definiert die (maximale) Anzahl der Objekte, die bei der Reporterzeugung, beim Aufbau der rechten Randleiste und beim Laden der Produktionsregeln f&uuml;r den Soll-Ist-Abgleich in einem Schritt geholt werden.
     Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig.
 ');

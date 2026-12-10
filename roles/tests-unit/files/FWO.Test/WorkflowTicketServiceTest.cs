@@ -27,6 +27,7 @@ namespace FWO.Test;
 internal class WorkflowTicketServiceTest
 {
     private const int kTrustedCallerId = 77;
+    private const int kOtherCallerId = 78;
     private static readonly List<string> kUnknownLoggingErrorPaths = ["rules[0].logging"];
     private static readonly List<string> kAllRuleErrorPaths =
         ["rules[0].sourceObjects[0]", "rules[0].action", "rules[0].logging", "rules[0].ownerId", "rules[0].timeObjectId"];
@@ -156,7 +157,10 @@ internal class WorkflowTicketServiceTest
     public async Task GetTicketStatus_ReturnsBadRequestForInvalidTicketId()
     {
         WorkflowTicketServiceApiConn apiConnection = new();
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketStatusResponse> result = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 0 });
 
@@ -180,7 +184,10 @@ internal class WorkflowTicketServiceTest
                 Comments = [NewComment("ready", new DateTime(2026, 6, 1, 9, 0, 0, DateTimeKind.Utc))]
             },
             States = [new WfState { Id = 7, Name = "implementation" }]
-        }, new GlobalConfig()));
+        }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketStatusResponse> result = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 42 });
 
@@ -194,6 +201,63 @@ internal class WorkflowTicketServiceTest
         });
     }
 
+    [TestCase(kTrustedCallerId, Roles.Requester)]
+    [TestCase(kOtherCallerId, Roles.Auditor)]
+    [TestCase(kOtherCallerId, Roles.Requester, Roles.Admin)]
+    public async Task GetTicketStatus_ReturnsStatusToReadersOfAllTicketsAndToTheRequester(int callerId, params string[] roles)
+    {
+        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        {
+            Ticket = new WfTicket { Id = 42, StateId = 7, Requester = new UiUser { DbId = kTrustedCallerId } },
+            States = [new WfState { Id = 7, Name = "implementation" }]
+        }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(callerId, roles)
+        };
+
+        ActionResult<GetTicketStatusResponse> result = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 42 });
+
+        Assert.That(((GetTicketStatusResponse)((OkObjectResult)result.Result!).Value!).Status, Is.EqualTo("implementation"));
+    }
+
+    [TestCase(kOtherCallerId)]
+    [TestCase(0)]
+    [TestCase(null)]
+    public async Task GetTicketStatus_AnswersAForeignTicketToARequesterLikeAnUnknownTicket(int? callerId)
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            Ticket = new WfTicket { Id = 42, StateId = 7, Requester = new UiUser { DbId = kTrustedCallerId } },
+            States = [new WfState { Id = 7, Name = "implementation" }]
+        };
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(callerId, Roles.Requester)
+        };
+
+        ActionResult<GetTicketStatusResponse> result = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 42 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.TypeOf<NotFoundResult>());
+            Assert.That(apiConnection.SentQueries, Is.EqualTo(new List<string> { RequestQueries.getTicketById }));
+        });
+    }
+
+    [Test]
+    public async Task GetTicketStatusAsync_RefusesATicketWithoutRequesterToARestrictedCaller()
+    {
+        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
+        {
+            Ticket = new WfTicket { Id = 42, StateId = 7 },
+            States = [new WfState { Id = 7, Name = "implementation" }]
+        }, new GlobalConfig());
+
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, kTrustedCallerId);
+
+        Assert.That(result, Is.Null);
+    }
+
     [Test]
     public async Task GetTicketStatus_ReturnsInternalServerErrorWhenExternalStatesCannotBeLoaded()
     {
@@ -202,7 +266,10 @@ internal class WorkflowTicketServiceTest
             Ticket = new WfTicket { Id = 42, StateId = 7 },
             States = [new WfState { Id = 7, Name = "implementation" }],
             ExtStateErrors = ["external state query failed"]
-        }, new GlobalConfig()));
+        }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketStatusResponse> result = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 42 });
 
@@ -1658,7 +1725,9 @@ internal class WorkflowTicketServiceTest
             Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestorId\":\"payload-requester\""));
             Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestContactName\":\"Bob Approver\""));
             Assert.That(apiConnection.CreatedTicket.AdditionalInfo, Does.Contain("\"requestContactId\":\"bob\""));
+            Assert.That(apiConnection.CreatedTicket.GetAdditionalInfoValue(AdditionalInfoKeys.ActualRequester), Is.EqualTo("uid=trusted,dc=fworch,dc=internal"));
             Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.RequestorName), Is.Empty);
+            Assert.That(apiConnection.LastTicketWriter.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.ActualRequester), Is.Empty);
             Assert.That(apiConnection.LastTicketWriter.Tasks[2].GetAddInfoValue(AdditionalInfoKeys.RequestContactName), Is.Empty);
             Assert.That(apiConnection.CreatedTicket.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners, Has.Count.EqualTo(1));
             Assert.That(apiConnection.CreatedTicket.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Owners[0].Owner.Id, Is.EqualTo(42));
@@ -2303,6 +2372,33 @@ internal class WorkflowTicketServiceTest
             Assert.That(response.Status, Is.EqualTo("draft"));
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
             Assert.That(apiConnection.SentQueries, Does.Contain(RequestQueries.getExtStates));
+        });
+    }
+
+    /// <summary>
+    /// The actual requester is the caller's Dn, else their login name, and is left out for internal callers
+    /// that name no caller.
+    /// </summary>
+    [TestCase("svc_api", "uid=svc_api,ou=tenant0,ou=operator,ou=user,dc=fworch,dc=internal", "uid=svc_api,ou=tenant0,ou=operator,ou=user,dc=fworch,dc=internal")]
+    [TestCase("svc_api", "", "svc_api")]
+    [TestCase("svc_api", null, "svc_api")]
+    [TestCase(null, null, "")]
+    public async Task CreateTicketAsync_StoresTheCallerAsActualRequester(string? callerName, string? callerDn, string expectedActualRequester)
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 17, Name = "requested" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
+        };
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+
+        await service.CreateTicketAsync(CreateBaseRequest("Actual requester"), kTrustedCallerId, callerName, callerDn: callerDn);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.CreatedTicket?.GetAdditionalInfoValue(AdditionalInfoKeys.ActualRequester), Is.EqualTo(expectedActualRequester));
+            Assert.That(apiConnection.CreatedTicket?.GetAdditionalInfoValue(AdditionalInfoKeys.RequestorName), Is.EqualTo("Alice Example"));
         });
     }
 

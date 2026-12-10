@@ -27,6 +27,8 @@ namespace FWO.Test;
 internal class GetTicketEndpointTest
 {
     private const long kTicketId = 42;
+    private const int kRequesterId = 5;
+    private const int kOtherUserId = 6;
     private const int kRequestStateId = 0;
     private const int kApprovalStateId = 49;
     private const int kDoneStateId = 99;
@@ -44,7 +46,7 @@ internal class GetTicketEndpointTest
     private static readonly List<string> kMultipleErrorPaths = ["ticketId", "options.filter.unknownFilterKey", "options.unknownOptionKey", "unknownRootKey"];
 
     [Test]
-    public void GetTicketUsesWorkflowRouteAndReadOnlyRoles()
+    public void GetTicketUsesWorkflowRouteAndReadRoles()
     {
         MethodInfo endpoint = typeof(WorkflowTicketController).GetMethod(nameof(WorkflowTicketController.GetTicket))!;
 
@@ -52,7 +54,7 @@ internal class GetTicketEndpointTest
         {
             Assert.That(typeof(WorkflowTicketController).GetCustomAttribute<RouteAttribute>()?.Template, Is.EqualTo("api/workflow"));
             Assert.That(endpoint.GetCustomAttribute<HttpPostAttribute>()?.Template, Is.EqualTo("getTicket"));
-            Assert.That(endpoint.GetCustomAttribute<AuthorizeAttribute>()?.Roles, Is.EqualTo($"{Roles.Admin}, {Roles.Auditor}"));
+            Assert.That(endpoint.GetCustomAttribute<AuthorizeAttribute>()?.Roles, Is.EqualTo($"{Roles.Admin}, {Roles.Auditor}, {Roles.Requester}"));
             Assert.That(typeof(WorkflowTicketController).GetCustomAttribute<AggregatedValidationErrorsAttribute>(), Is.Not.Null);
         });
     }
@@ -373,18 +375,61 @@ internal class GetTicketEndpointTest
     [Test]
     public async Task ControllerReturnsTheTicket()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn { Ticket = BuildTicket() }, new GlobalConfig()));
+        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn { Ticket = BuildTicket() }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = kTicketId });
 
         Assert.That(((OkObjectResult)result.Result!).Value, Is.TypeOf<GetTicketResponse>());
     }
 
+    [TestCase(kOtherUserId, Roles.Auditor)]
+    [TestCase(kOtherUserId, Roles.Admin, Roles.Requester)]
+    [TestCase(kRequesterId, Roles.Requester)]
+    public async Task ControllerReturnsTheTicketToReadersOfAllTicketsAndToItsRequester(int callerId, params string[] roles)
+    {
+        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn { Ticket = BuildTicket() }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(callerId, roles)
+        };
+
+        ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = kTicketId });
+
+        Assert.That(((OkObjectResult)result.Result!).Value, Is.TypeOf<GetTicketResponse>());
+    }
+
+    [TestCase(kOtherUserId)]
+    [TestCase(0)]
+    [TestCase(null)]
+    public async Task ControllerAnswersAForeignTicketToARequesterLikeAnUnknownTicket(int? callerId)
+    {
+        GetTicketApiConn apiConnection = new() { Ticket = BuildTicket() };
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(callerId, Roles.Requester)
+        };
+
+        ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = kTicketId });
+
+        RequestValidationErrorResponse errors = (RequestValidationErrorResponse)((NotFoundObjectResult)result.Result!).Value!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors.Errors[0].Path, Is.EqualTo("ticketId"));
+            Assert.That(errors.Errors[0].Message, Is.EqualTo("Workflow ticket with 'ticketId' 42 does not exist."));
+            Assert.That(apiConnection.SentQueries, Is.EqualTo(new List<string> { RequestQueries.getTicketById }));
+        });
+    }
+
     [Test]
     public async Task ControllerRejectsAnInvalidRequestBeforeTheApiIsQueried()
     {
         GetTicketApiConn apiConnection = new() { Ticket = BuildTicket() };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = -1 });
 
@@ -398,7 +443,10 @@ internal class GetTicketEndpointTest
     [Test]
     public async Task ControllerReportsAnUnknownTicketAsNotFound()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn(), new GlobalConfig()));
+        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn(), new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = kTicketId });
 
@@ -413,7 +461,10 @@ internal class GetTicketEndpointTest
     [Test]
     public async Task ControllerReportsApiFailuresAsInternalServerError()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn { ThrowOnTicketQuery = true }, new GlobalConfig()));
+        WorkflowTicketController controller = new(new WorkflowTicketService(new GetTicketApiConn { ThrowOnTicketQuery = true }, new GlobalConfig()))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
 
         ActionResult<GetTicketResponse> result = await controller.GetTicket(new GetTicketRequest { TicketId = kTicketId });
 
@@ -511,7 +562,7 @@ internal class GetTicketEndpointTest
             Id = kTicketId,
             Title = "Allow HTTPS",
             StateId = kApprovalStateId,
-            Requester = new UiUser { Name = "alice" },
+            Requester = new UiUser { DbId = kRequesterId, Name = "alice" },
             RequesterDn = "uid=alice",
             Reason = null,
             Locked = true,

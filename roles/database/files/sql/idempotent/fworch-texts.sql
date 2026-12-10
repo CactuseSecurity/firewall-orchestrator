@@ -9515,6 +9515,8 @@ INSERT INTO txt VALUES ('H6943', 'German',  'Der <b>WorkflowTicketController</b>
             <tr><td><code>getTicketStatus</code></td><td>Liefert den Status eines vorhandenen Workflow-Tickets.</td><td>Implementiert. Request: <code>{"ticketId": 42}</code><br />Response: <code>{"status": "...", "statusComment": "..."}</code></td></tr>
         </tbody>
     </table>
+    Rollen: <code>createTicket</code> steht Administratoren und Antragstellern (Rolle <code>requester</code>) zur Verf&uuml;gung. Antragsteller des neuen Tickets ist immer der aufrufende Benutzer aus dem JWT; er wird zus&auml;tzlich als <code>actualRequester</code> (DN, sonst Benutzername) in den Zusatzinformationen des Tickets gespeichert, neben den frei w&auml;hlbaren Angaben <code>requestorName</code> und <code>requestorId</code>.
+    <code>getTicketStatus</code> und <code>getTicket</code> stehen Administratoren, Auditoren und Antragstellern zur Verf&uuml;gung. Ein Antragsteller, der weder Administrator noch Auditor ist, erh&auml;lt nur Tickets, die er selbst beantragt hat; jedes andere Ticket wird wie eine unbekannte <code>ticketId</code> mit 404 beantwortet.
     Jeder Eintrag in <code>createTicket.addressObjects</code> enth&auml;lt genau eines von <code>ipHost</code>, <code>ipNetwork</code> oder <code>ipRange</code>. Hosts und die genau zwei Bereichsgrenzen sind maskenlos. Adresstexte folgen dem gemeinsamen FWO-IP-Parser; <code>ipNetwork</code> wird intern auf die vorhandenen inklusiven Start-/Endgrenzen des Workflows normalisiert.
 ');
 INSERT INTO txt VALUES ('H6943', 'English', 'The <b>WorkflowTicketController</b> provides workflow ticket functions below <code>/api/workflow</code>.
@@ -9525,10 +9527,12 @@ INSERT INTO txt VALUES ('H6943', 'English', 'The <b>WorkflowTicketController</b>
             <tr><td><code>getTicketStatus</code></td><td>Returns the status of an existing workflow ticket.</td><td>Implemented. Request: <code>{"ticketId": 42}</code><br />Response: <code>{"status": "...", "statusComment": "..."}</code></td></tr>
         </tbody>
     </table>
+    Roles: <code>createTicket</code> is available to administrators and requesters (role <code>requester</code>). The requester of the new ticket is always the calling user from the JWT; the caller is also stored as <code>actualRequester</code> (DN, else user name) in the additional info of the ticket, next to the freely chosen <code>requestorName</code> and <code>requestorId</code>.
+    <code>getTicketStatus</code> and <code>getTicket</code> are available to administrators, auditors and requesters. A requester who is neither administrator nor auditor only gets tickets they requested themselves; any other ticket is answered with 404 like an unknown <code>ticketId</code>.
     Every <code>createTicket.addressObjects</code> entry contains exactly one of <code>ipHost</code>, <code>ipNetwork</code>, or <code>ipRange</code>. Hosts and the exactly two range endpoints are maskless. Address text follows the shared FWO IP parser; <code>ipNetwork</code> is normalized internally to the workflow''s existing inclusive start/end bounds.
 ');
 INSERT INTO txt VALUES ('H6944', 'German',  'Die Workflow-REST-API stellt lesende Funktionen f&uuml;r Workflow-Tickets unter <code>/api/workflow</code> bereit.
-    Alle Endpunkte verwenden <code>POST</code> und stehen Administratoren und Auditoren zur Verf&uuml;gung.
+    Alle Endpunkte verwenden <code>POST</code> und stehen Administratoren und Auditoren zur Verf&uuml;gung. <code>getTicket</code> steht zus&auml;tzlich Antragstellern (Rolle <code>requester</code>) f&uuml;r die Tickets zur Verf&uuml;gung, die sie selbst beantragt haben; jedes andere Ticket wird ihnen wie eine unbekannte <code>ticketId</code> mit 404 beantwortet.
     <table class="table table-sm">
         <thead><tr><th>Endpunkt</th><th>Zweck</th><th>Request / Response</th></tr></thead>
         <tbody>
@@ -9550,7 +9554,7 @@ INSERT INTO txt VALUES ('H6944', 'German',  'Die Workflow-REST-API stellt lesend
     </ul>
 ');
 INSERT INTO txt VALUES ('H6944', 'English', 'The Workflow REST API provides read access to workflow tickets below <code>/api/workflow</code>.
-    All endpoints use <code>POST</code> and are available to administrators and auditors.
+    All endpoints use <code>POST</code> and are available to administrators and auditors. <code>getTicket</code> is also available to requesters (role <code>requester</code>) for the tickets they requested themselves; any other ticket is answered to them with 404 like an unknown <code>ticketId</code>.
     <table class="table table-sm">
         <thead><tr><th>Endpoint</th><th>Purpose</th><th>Request / Response</th></tr></thead>
         <tbody>

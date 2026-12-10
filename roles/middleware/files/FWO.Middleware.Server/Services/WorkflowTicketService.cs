@@ -62,8 +62,10 @@ public sealed class WorkflowTicketService : IDisposable
     /// <param name="requesterId">Database id of the authenticated caller.</param>
     /// <param name="callerName">Login name of the authenticated caller, recorded as changer in the change history.</param>
     /// <param name="aggregateValidationErrors">Whether semantic validation errors should be returned as an aggregate.</param>
+    /// <param name="callerDn">Distinguished name of the authenticated caller, stored with <paramref name="callerName"/>
+    /// as actual requester in the additional info of the ticket; empty or null if the JWT carries none.</param>
     public async Task<CreateTicketResponse> CreateTicketAsync(CreateTicketRequest request, int requesterId, string? callerName = null,
-        bool aggregateValidationErrors = false)
+        bool aggregateValidationErrors = false, string? callerDn = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateCreateTicket(request);
@@ -82,7 +84,8 @@ public sealed class WorkflowTicketService : IDisposable
         try
         {
             RuleTaskLookups lookups = new(ownersById, ruleActionIds, trackingIds);
-            ticket = ticketBuilder.Build(request, ticketStateId, requesterId, lookups, protocolIds, flowReferences);
+            string actualRequester = string.IsNullOrWhiteSpace(callerDn) ? callerName ?? "" : callerDn;
+            ticket = ticketBuilder.Build(request, ticketStateId, requesterId, lookups, protocolIds, flowReferences, actualRequester);
         }
         catch (CreateTicketValidationException exception) when (!aggregateValidationErrors)
         {
@@ -106,10 +109,14 @@ public sealed class WorkflowTicketService : IDisposable
     /// <summary>
     /// Returns the workflow ticket status and latest ticket comment.
     /// </summary>
-    public async Task<GetTicketStatusResponse?> GetTicketStatusAsync(long ticketId)
+    /// <param name="ticketId">Database id of the workflow ticket.</param>
+    /// <param name="ownTicketsOnlyRequesterId">Database id of a caller who may only read tickets they requested
+    /// themselves; null if the caller may read every ticket.</param>
+    /// <returns>The status, or null when no workflow ticket with that id exists or the caller may not read it.</returns>
+    public async Task<GetTicketStatusResponse?> GetTicketStatusAsync(long ticketId, int? ownTicketsOnlyRequesterId = null)
     {
         WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
-        if (ticket == null)
+        if (ticket == null || !MayReadTicket(ticket, ownTicketsOnlyRequesterId))
         {
             return null;
         }
@@ -127,15 +134,17 @@ public sealed class WorkflowTicketService : IDisposable
     /// </summary>
     /// <param name="ticketId">Database id of the workflow ticket.</param>
     /// <param name="filter">Optional request task filter; null returns every task.</param>
-    /// <returns>The ticket, or null when no workflow ticket with that id exists.</returns>
+    /// <param name="ownTicketsOnlyRequesterId">Database id of a caller who may only read tickets they requested
+    /// themselves; null if the caller may read every ticket.</param>
+    /// <returns>The ticket, or null when no workflow ticket with that id exists or the caller may not read it.</returns>
     /// <remarks>
     /// The filter restricts the returned tasks only: a ticket whose tasks the filter excludes is
     /// still returned, with an empty task list, so it cannot be mistaken for a missing ticket.
     /// </remarks>
-    public async Task<GetTicketResponse?> GetTicketAsync(long ticketId, TicketTaskFilter? filter)
+    public async Task<GetTicketResponse?> GetTicketAsync(long ticketId, TicketTaskFilter? filter, int? ownTicketsOnlyRequesterId = null)
     {
         WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
-        if (ticket == null)
+        if (ticket == null || !MayReadTicket(ticket, ownTicketsOnlyRequesterId))
         {
             return null;
         }
@@ -143,6 +152,21 @@ public sealed class WorkflowTicketService : IDisposable
         WfStateDict states = await GetStateDictAsync();
         string status = await BuildTicketStatusAsync(ticket.StateId, states, tolerateStatusErrors: false);
         return TicketResponseMapper.Map(ticket, states, status, filter);
+    }
+
+    /// <summary>
+    /// Checks whether a caller restricted to their own tickets requested the ticket. A caller without a valid
+    /// id never matches, so a missing user id claim cannot open foreign tickets.
+    /// </summary>
+    /// <param name="ticket">The loaded ticket.</param>
+    /// <param name="ownTicketsOnlyRequesterId">Database id of the restricted caller; null if the caller may read every ticket.</param>
+    private static bool MayReadTicket(WfTicket ticket, int? ownTicketsOnlyRequesterId)
+    {
+        if (ownTicketsOnlyRequesterId == null)
+        {
+            return true;
+        }
+        return ownTicketsOnlyRequesterId > 0 && ticket.Requester?.DbId == ownTicketsOnlyRequesterId;
     }
 
     /// <summary>

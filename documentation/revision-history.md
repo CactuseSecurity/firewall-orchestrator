@@ -2,6 +2,7 @@
 
 ## 10.2.1 - Unreleased
 
+- middleware REST API: users with the role `requester` may call `POST /api/workflow/createTicket` (so far admin only); the requester of the new ticket is the caller from the JWT, who is also stored as `actualRequester` (DN, else user name) in the additional info of the ticket next to the freely chosen `requestorName` / `requestorId`. `getTicketStatus` and `getTicket` are also open to requesters, but only for tickets they requested themselves; other tickets answer 404 like an unknown `ticketId`. Approver, planner, implementer and reviewer still get 403 (#5863)
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
 
 ## 10.2.0 - 09.12.2026

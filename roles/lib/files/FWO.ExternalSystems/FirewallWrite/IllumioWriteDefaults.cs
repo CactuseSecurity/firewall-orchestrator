@@ -9,8 +9,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <see cref="FWO.Data.Labelling.DynamicIpLabel"/>): an IP list that does not exist yet is created with the template of
     /// <see cref="FirewallWriteOperation.LabelWrite"/>, marked as FWO's by its external data set; the client changes the
     /// entries of an existing IP list (PUT of ip_ranges) and deletes it by its id, which it looks up, but only IP lists FWO
-    /// created. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists the task changed (the client
-    /// adds them as change_subset), so that the drafts of others stay unprovisioned.
+    /// created. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists the task changed or found with
+    /// a pending draft change (the client adds them as change_subset), so that drafts of IP lists FWO did not create stay
+    /// unprovisioned.
     /// </summary>
     public static class IllumioWriteDefaults
     {

@@ -946,7 +946,7 @@ namespace FWO.Test
                 throw new NotImplementedException();
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
             }
 

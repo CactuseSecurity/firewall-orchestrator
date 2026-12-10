@@ -26,6 +26,7 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Import module migrated from mixed python/pgsql to pure python | 9.0 |
 | Flow schema | 9.1.0 |
 | Optional workflow flow merging for Flow DB creation | 9.1.3 |
+| Flow sync: list and map the objects that keep rules out of the flow data | 10.2.1 |
 
 ## Importers & firewall support
 

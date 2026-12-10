@@ -12,16 +12,17 @@
 @inject UserConfig userConfig
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("network_objects"))</h3>
+    <h3>@(userConfig.GetText("flow_network_objects"))</h3>
     <HelpLink Page="settings/flows/networkobjects"/>
 </div>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+<FlowSyncSkipCauseList @ref="skipCauseList" Kind="FlowSyncSkipCauseKind.NetworkObject" WriteAllowed="WriteAllowed"
+                       OnAssign="OpenAssignSkipCause" OnCreate="CreateForSkipCause" OnUpdated="Refresh" />
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_network_objects"))</h4>
 </div>
-<div class="text-muted small mb-2">
-    @($"{DuplicateGroups.Count}")
-</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
 @if (DuplicateGroups.Count > 0)
 {
@@ -33,7 +34,7 @@
         <Column TableItem="FlowNwObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowNwObjectName)" Sortable="true" Filterable="true" Context="group">
             <Template>
                 <div>@($"{group.FlowNwObjectName} (#{group.FlowNwObjectId})")</div>
-                <div class="text-muted small">@BuildFlowNwObjectTechnicalDetails(group.FlowNwObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("ip")}: {BuildFlowNwObjectTechnicalDetails(group.FlowNwObjectId)}")</div>
             </Template>
         </Column>
         <Column TableItem="FlowNwObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
@@ -45,7 +46,7 @@
         <Column TableItem="FlowNwObjectDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -57,24 +58,21 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_duplicate_conflicts"))</div>
 }
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("custom_network_objects"))</h4>
-    <button type="button" class="btn btn-sm btn-primary" @onclick:stopPropagation="true" @onclick="OpenCreateCustomObject">
-        @(DisplayService.DisplayButton(userConfig, "create_custom_network_object", Icons.Add))
-    </button>
-</div>
+<FlowCustomObjectList DetailsTextKey="ip" Title="@(userConfig.GetText("custom_network_objects"))" CreateTextKey="create_custom_network_object"
+                      Rows="customObjectRows" WriteAllowed="WriteAllowed" OnCreate="OpenCreateCustomObject" OnEdit="EditCustomObject"
+                      OnMakeLeading="MakeLeading" OnRemoveMapping="RemoveMapping" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_network_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_network_objects"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowNwObjects, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowNwObjects(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowNwObjects, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowNwObjects(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -83,21 +81,27 @@ else
         </button>
     </div>
 </div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
 
 <FlowObjectTable TItem="FlowNwObject"
-                 FilteredItems="FilteredFlowNwObjects"
-                 FilteredCount="FilteredFlowNwObjects.Count"
+                 FilteredItems="GetFilteredFlowNwObjects()"
                  TotalCount="flowNwObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowNwObject" Title="@(userConfig.GetText("actions"))" Field="@(nwObject => nwObject.Id)" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditNwObject(nwObject)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditNwObject(nwObject)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(nwObject.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowNwObject" Title="@(userConfig.GetText("id"))" Field="@(nwObject => nwObject.Id)" Sortable="true" Filterable="true" />
@@ -115,6 +119,7 @@ else
                     : FlowAdminHelper.FormatFlowNwObjectTechnicalDetails(nwObject))
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowNwObject" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -155,9 +160,15 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="ip" ExplanationTextKey="U5035"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
+<FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="customObjectRows" WriteAllowed="WriteAllowed"
+                                OnAssign="AssignSkipCause" OnClose="CloseAssign" />
+
 <FlowDuplicateResolver TItem="NetworkObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_network_objects"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -168,15 +179,15 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowNwObjectName (#@SelectedDuplicateGroup.FlowNwObjectId)</div>
-            <div class="text-muted small">@BuildFlowNwObjectTechnicalDetails(SelectedDuplicateGroup.FlowNwObjectId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("ip")}: {BuildFlowNwObjectTechnicalDetails(SelectedDuplicateGroup.FlowNwObjectId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Sortable="false" Filterable="false" Context="nwObject">
+        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(nwObject) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(nwObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
                 </span>
             </Template>
@@ -209,6 +220,10 @@ else
                                 <div class="fw-bold">@selection.Management.Name</div>
                                 <div class="text-muted small">
                                     @($"{userConfig.GetText("current")}: {GetCustomObjectSelectionLabel(selection)}")
+                                    @if (selection.IsSuggested)
+                                    {
+                                        <span class="badge bg-warning text-dark ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
                                 </div>
                             </div>
                             <div class="input-group input-group-sm mb-2">
@@ -223,13 +238,13 @@ else
                             </div>
                             <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
                                    TableItem="NetworkObject"
-                                   Items="selection.FilteredCandidates"
+                                   Items="selection.GetFilteredCandidates()"
                                    PageSize="5"
                                    ColumnReorder="false"
                                    ShowSearchBar="false"
                                    TableRowClass="@(nwObject => GetCustomObjectRowClass(selection, nwObject))">
                                 <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-                                <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Sortable="false" Filterable="false" Context="nwObject">
+                                <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Sortable="false" Filterable="false" Context="nwObject">
                                     <Template>
                                         @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
                                     </Template>
@@ -283,8 +298,13 @@ else
     private List<Management> namingObjectManagements = [];
     private List<FlowNwObjectDuplicateGroup> duplicateGroups = [];
     private List<CustomObjectManagementSelection> customObjectSelections = [];
+    private FlowSyncSkipCauseList? skipCauseList;
+    private List<FlowCustomObjectRow> customObjectRows = [];
+    private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowSyncSkipCauseEntry? assignEntry;
     private FlowNwObjectDuplicateGroup? SelectedDuplicateGroup;
     private FlowNwObject NewCustomFlowNwObject = new();
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -319,6 +339,8 @@ else
             flowNwObjects = await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowNwObjectCatalog);
             await LoadObjectManagements(forceReload: true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwObjects, namingObjectManagements);
+            coverage = FlowManagementCoverage.Build(namingObjectManagements, management => (management.Objects ?? []).Select(member => member.FlowNetworkObjectId));
+            RebuildMappingRows();
             customObjectSelections = [];
 
             workInProgress = false;
@@ -335,7 +357,10 @@ else
     private List<FlowNwObjectDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowNwObject> FilteredFlowNwObjects =>
+    /// <summary>
+    /// Returns the network objects matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowNwObject> GetFilteredFlowNwObjects() =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowNwObjects
             : [.. flowNwObjects.Where(nwObject =>
@@ -398,9 +423,11 @@ else
                 UpdateCustomObjectInCatalog(updatedObject);
             }
             await BackfillMissingFlowNwObjectName(selectedObject.Name);
+            await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwObjects, namingObjectManagements);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)
@@ -444,6 +471,166 @@ else
     private void CloseCreateCustomObject()
     {
         CreateCustomObjectMode = false;
+    }
+
+    /// <summary>
+    /// Opens the custom object dialog for a network object that keeps rules out of the flow data: the object is
+    /// selected for its management and gives the name, and objects of other managements with the same name and type
+    /// are selected as suggestions.
+    /// </summary>
+    private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        await OpenCreateCustomObject();
+        NewCustomFlowNwObject.Name = entry.ObjectName;
+        string typeName = entry.NetworkObject?.Type.Name ?? "";
+        foreach (CustomObjectManagementSelection selection in customObjectSelections)
+        {
+            NetworkObject? ownObject = selection.Candidates.FirstOrDefault(nwObject => nwObject.Id == entry.ObjectId);
+            if (ownObject != null)
+            {
+                selection.SelectedObject = ownObject;
+                continue;
+            }
+            selection.SelectedObject = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
+                nwObject => nwObject.Name, nwObject => string.Equals(nwObject.Type?.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
+            selection.IsSuggested = selection.SelectedObject != null;
+        }
+    }
+
+    /// <summary>
+    /// Custom flow network objects without IP address, to which further objects can be mapped.
+    /// </summary>
+    private List<FlowNwObject> GetExistingCustomFlowNwObjects() =>
+        [.. flowNwObjects.Where(flowObject => flowObject.RemovedDate == null && string.IsNullOrEmpty(flowObject.IpStart))];
+
+    /// <summary>
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
+    /// </summary>
+    private void RebuildMappingRows()
+    {
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowNwObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+    }
+
+    /// <summary>
+    /// The row of the given flow object with its mapped objects, e.g. for the mappings of the catalog.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowObjectId)
+    {
+        return flowObjectId == null ? null : BuildObjectRows(flowNwObjects.Where(flowObject => flowObject.Id == flowObjectId)).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowObjectId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowObjectId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    /// <summary>
+    /// Rows of the given flow objects with the objects mapped to them.
+    /// </summary>
+    private List<FlowCustomObjectRow> BuildObjectRows(IEnumerable<FlowNwObject> flowObjects)
+    {
+        return FlowCustomObjectRows.Build(
+            flowObjects.Select(flowObject => new FlowCustomObjectRow
+            {
+                FlowObjectId = flowObject.Id,
+                Name = flowObject.Name ?? "",
+                Details = FlowAdminHelper.FormatFlowNwObjectTechnicalDetails(flowObject),
+                ShowInRequestModule = flowObject.ShowInRequestModule
+            }),
+            namingObjectManagements.SelectMany(management => (management.Objects ?? [])
+                .Where(nwObject => nwObject.FlowNetworkObjectId != null)
+                .Select(nwObject => FlowObjectMappingRow.Create(management, nwObject.FlowNetworkObjectId!.Value, nwObject.Id, nwObject.Name, nwObject.Uid, nwObject.FlowActive))));
+    }
+
+    private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        assignEntry = entry;
+    }
+
+    private void CloseAssign()
+    {
+        assignEntry = null;
+    }
+
+
+    /// <summary>
+    /// Maps the network object of the selected entry to an existing custom network object. If its management already
+    /// has a leading object for that custom object, it is mapped as additional object.
+    /// </summary>
+    private async Task AssignSkipCause(FlowCustomObjectRow row)
+    {
+        try
+        {
+            if (assignEntry == null)
+            {
+                return;
+            }
+            int ownerManagementId = namingObjectManagements
+                .FirstOrDefault(management => (management.Objects ?? []).Any(nwObject => nwObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.NetworkObject, assignEntry.ObjectId, ownerManagementId, row);
+            await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
+            assignEntry = null;
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("assign_to_existing"), "", true);
+        }
+    }
+
+    private void EditCustomObject(FlowCustomObjectRow row)
+    {
+        FlowNwObject? flowObject = flowNwObjects.FirstOrDefault(nwObject => nwObject.Id == row.FlowObjectId);
+        if (flowObject != null)
+        {
+            EditNwObject(flowObject);
+        }
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
+    }
+
+    private async Task RemoveMapping(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping);
+            await RequestFlowSync(managementIds);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("remove_mapping"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Requests a flow sync of the managements whose mappings changed, so that their rules reach the flow data soon.
+    /// </summary>
+    private async Task RequestFlowSync(IEnumerable<int> managementIds)
+    {
+        if (skipCauseList != null)
+        {
+            await skipCauseList.RequestUpdate(managementIds);
+        }
     }
 
     private async Task LoadObjectManagements(bool forceReload = false)
@@ -535,27 +722,22 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            FlowNwObjectInsertResult createdObjects = await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowMutations.insertFlowNwObject, new
+            FlowNwObject targetObject = await InsertCustomFlowNwObject();
+            List<CustomObjectManagementSelection> selectedManagements = [.. customObjectSelections.Where(selection => selection.SelectedObject != null)];
+            foreach (CustomObjectManagementSelection selection in selectedManagements)
             {
-                name = NewCustomFlowNwObject.Name.Trim(),
-                ipStart = (string?)null,
-                ipEnd = (string?)null,
-                nwobjHash = FlowHashGenerator.GenerateRandomHash(),
-                state = FlowState.Implemented,
-                showInRequestModule = NewCustomFlowNwObject.ShowInRequestModule
-            });
-            FlowNwObject createdObject = createdObjects.Returning.FirstOrDefault() ?? throw new InvalidOperationException("Created flow object not returned by API.");
-
-            foreach (CustomObjectManagementSelection selection in customObjectSelections.Where(selection => selection.SelectedObject != null))
-            {
+                // only one object per management is leading for a flow object; further ones are mapped in addition
+                bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject,
+                    selection.Management.Id, targetObject.Id, selection.SelectedObject!.Id);
                 NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwObjectMapping, new
                 {
-                    objId = selection.SelectedObject!.Id,
-                    flowNwobjId = createdObject.Id,
-                    activeOnMgm = true
+                    objId = selection.SelectedObject.Id,
+                    flowNwobjId = targetObject.Id,
+                    activeOnMgm = !hasOtherLeading
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }
+            await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;
             await Refresh();
@@ -568,6 +750,23 @@ else
         }
 
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Inserts a new custom flow network object without IP address. Its random hash marks it as mapped manually.
+    /// </summary>
+    private async Task<FlowNwObject> InsertCustomFlowNwObject()
+    {
+        FlowNwObjectInsertResult createdObjects = await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowMutations.insertFlowNwObject, new
+        {
+            name = (NewCustomFlowNwObject.Name ?? "").Trim(),
+            ipStart = (string?)null,
+            ipEnd = (string?)null,
+            nwobjHash = FlowHashGenerator.GenerateRandomHash(),
+            state = FlowState.Implemented,
+            showInRequestModule = NewCustomFlowNwObject.ShowInRequestModule
+        });
+        return createdObjects.Returning.FirstOrDefault() ?? throw new InvalidOperationException("Created flow object not returned by API.");
     }
 
     private async Task SaveNwObject()
@@ -686,6 +885,7 @@ else
     private void SelectCustomObject(CustomObjectManagementSelection selection, NetworkObject nwObject)
     {
         selection.SelectedObject = selection.SelectedObject?.Id == nwObject.Id ? null : nwObject;
+        selection.IsSuggested = false;
     }
 
     private static string BuildCustomObjectSearchText(NetworkObject nwObject)
@@ -705,8 +905,12 @@ else
         public Management Management { get; set; } = new();
         public List<NetworkObject> Candidates { get; set; } = [];
         public NetworkObject? SelectedObject { get; set; }
+        public bool IsSuggested { get; set; }
         public string SearchText { get; set; } = "";
-        public List<NetworkObject> FilteredCandidates =>
+        /// <summary>
+        /// Returns the candidates matching the search text, or all of them without a search text.
+        /// </summary>
+        public List<NetworkObject> GetFilteredCandidates() =>
             string.IsNullOrWhiteSpace(SearchText)
                 ? Candidates
                 : [.. Candidates.Where(nwObject => BuildCustomObjectSearchText(nwObject)

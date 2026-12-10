@@ -33,13 +33,11 @@ namespace FWO.Test
         private static readonly List<string> kDeviceTypeReaders = ["auditor", kMiddlewareServerRole, "reporter-viewall"];
 
         /// <summary>
-        /// Expected root-field roles per tracked function. get_rules_for_owner is only used as a computed field of
-        /// device and is governed by the device and rule select permissions.
+        /// Expected root-field roles per tracked function.
         /// </summary>
         private static readonly Dictionary<string, List<string>> kExpectedFunctionRoles = new()
         {
             ["devices_in_path"] = kPathAnalysisRoles,
-            ["get_rules_for_owner"] = [],
             ["get_visible_devices_per_tenant"] = kMiddlewareServerOnly,
             ["get_visible_managements_per_tenant"] = kMiddlewareServerOnly,
             ["recert_get_one_owner_one_mgm"] = kMiddlewareServerOnly,

@@ -26,6 +26,7 @@ namespace FWO.Test
         private static readonly List<string> kExpectedRelationships =
         [
             "firewall.rule_time.time_object",
+            "flow.sync_skip_cause.time_object",
             "flow.timeobject.time_objects",
             "public.import_control.time_objects",
             "public.import_control.timeObjectsByRemoved",

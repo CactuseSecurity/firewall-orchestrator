@@ -3,7 +3,8 @@
     display: inline-block;
     border-bottom: 1px dotted black;
     cursor: help;
-    pointer-events: auto !important;
+    /* pointer-events is inherited, so this turns hover back on below a parent that switched it off */
+    pointer-events: auto;
 }
 
 span {

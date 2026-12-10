@@ -34,6 +34,13 @@
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+- UI: themes with corporate design colours replace the colour scheme of the navigation bar
+  - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
+  - saved themes apply to all open sessions without reload; the help pages use the same theme
+  - new global config keys `uiTheme`, `uiThemeBrand`, `uiThemeNav`, `uiThemeHeading`, `uiThemePageBg`, `uiThemeTableHead`; the upgrade removes `colorScheme` (a green, red or purple scheme becomes the default theme)
+  - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
+  - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
+  - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
 - dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.19.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, PuppeteerSharp to 26.0.0, Quartz to 4.9.2, Scalar.AspNetCore to 3.4.4, SonarAnalyzer.CSharp to 10.38.0.16364)
 - dependencies: pin Microsoft.Bcl.Cryptography and Microsoft.Extensions.Validation to 10.0.16 (clears the NuGet advisories for CVE-2026-128145, CVE-2026-136568); the fix also needs the host's .NET runtime at 10.0.16 or later (OS package update)
 - flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)

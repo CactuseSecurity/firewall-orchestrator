@@ -20,7 +20,7 @@ namespace FWO.Services.Workflow
         /// <summary>Gateways the rules of each rule_modify and rule_delete task take effect on, by implementation task id.</summary>
         private Dictionary<long, List<int>> ruleEnforcingGatewayIds = [];
 
-        /// <summary>Finished implementation tasks whose done firewall write wrote a new rule shared with other tasks.</summary>
+        /// <summary>Finished implementation tasks that wrote a shared or placement-specific rule.</summary>
         private HashSet<long> sharedRuleWriterIds = [];
 
         /// <summary>States of a firewall write that wrote its rule.</summary>
@@ -175,7 +175,7 @@ namespace FWO.Services.Workflow
         private int ManagementOfRuleTask(WfImplTask implTask) => ImplTaskManagementId(null, implTask) ?? 0;
 
         /// <summary>
-        /// Loads which finished new-rule tasks wrote a rule shared with other tasks, see
+        /// Loads which finished new-rule tasks wrote a shared or placement-specific rule, see
         /// <see cref="IProvisioningModeSource.WroteSharedRule"/>; only needed if such a finished task exists. Without them
         /// a rule already written could be written a second time, so the work list is not built if they cannot be loaded.
         /// </summary>
@@ -193,7 +193,7 @@ namespace FWO.Services.Workflow
             try
             {
                 List<ExternalRequest> writes = await apiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getSharedRuleWritesOfTicket, new { ticketId = ticket.Id });
-                sharedRuleWriterIds = [.. writes.Where(request => kWrittenRequestStates.Contains(request.ExtRequestState) && CoversOtherTasks(request))
+                sharedRuleWriterIds = [.. writes.Where(request => kWrittenRequestStates.Contains(request.ExtRequestState) && IsGroupedRuleWriter(request))
                     .Select(request => request.ImplTaskId).OfType<long>()];
             }
             catch (Exception exception)
@@ -202,15 +202,16 @@ namespace FWO.Services.Workflow
             }
         }
 
-        /// <summary>Whether a firewall write covered other tasks with the rule it wrote, see <see cref="ExternalVarKeys.CoveredTasks"/>.</summary>
-        private static bool CoversOtherTasks(ExternalRequest request)
+        /// <summary>Whether a write covered other tasks or targeted the gateways of one placement.</summary>
+        private static bool IsGroupedRuleWriter(ExternalRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.ExtQueryVariables))
             {
                 return false;
             }
             Dictionary<string, List<int>>? variables = JsonSerializer.Deserialize<Dictionary<string, List<int>>>(request.ExtQueryVariables);
-            return variables != null && variables.TryGetValue(ExternalVarKeys.CoveredTasks, out List<int>? coveredTasks) && coveredTasks.Count > 0;
+            return variables?.GetValueOrDefault(ExternalVarKeys.CoveredTasks) is { Count: > 0 }
+                || variables?.GetValueOrDefault(ExternalVarKeys.ForceInstallOnGateways) is [1];
         }
 
         /// <summary>The gateways the given rules take effect on, each once.</summary>

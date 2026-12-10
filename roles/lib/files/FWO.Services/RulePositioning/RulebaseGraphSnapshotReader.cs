@@ -65,12 +65,13 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             new { managementId, importTypeId = ImportType.RULE },
             kImportOperation,
             cancellationToken);
-        if (!TryGetImportId(importResult, managementId, out long importId,
+        if (!TryGetImport(importResult, out ImportWire import,
                 out RulebaseGraphReadFailureCategory importFailure))
         {
             return Failure(importFailure);
         }
 
+        long importId = import.ControlId!.Value;
         QueryResult<List<GatewayWire>> gatewayResult = await QueryAsync<List<GatewayWire>>(
             RulePositioningQueries.getGatewayRulebaseLinksAtImport,
             new { gatewayId, importId, linkLimit = kMaximumRulebaseLinks + 1 },
@@ -82,7 +83,10 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             return Failure(gatewayFailure);
         }
 
-        if (!TryValidateLinks(gateway.Links, managementId, gatewayId, importId, out List<int> rulebaseIds))
+        int globalManagementId = gateway.Management?.ParentManagementId ?? managementId;
+        int[] managementIds = globalManagementId == managementId ? [managementId] : [managementId, globalManagementId];
+        if (globalManagementId <= 0 || !managementIds.Contains(import.ManagementId!.Value) ||
+            !TryValidateLinks(gateway.Links, managementIds, gatewayId, importId, out List<int> rulebaseIds))
         {
             return Failure(RulebaseGraphReadFailureCategory.InvalidGraphData);
         }
@@ -91,7 +95,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             RulePositioningQueries.getRulebasesAtImport,
             new
             {
-                managementId,
+                managementIds,
                 rulebaseIds,
                 importId,
                 rulebaseLimit = kMaximumRulebases + 1,
@@ -102,7 +106,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         if (!TryCreateReadValue(
                 rulebaseResult,
                 gateway,
-                new GraphMappingContext(rulebaseIds, managementId, gatewayId, importId),
+                new GraphMappingContext(rulebaseIds, managementId, globalManagementId, gatewayId, importId),
                 out RulebaseGraphReadValue? readValue,
                 out RulebaseGraphReadFailureCategory graphFailure))
         {
@@ -112,14 +116,13 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         return RulebaseGraphReadResult.Success(readValue!);
     }
 
-    /// <summary>Validates the import query result and returns its single import identifier.</summary>
-    private static bool TryGetImportId(
+    /// <summary>Validates the single completed policy import before checking its owner against the gateway hierarchy.</summary>
+    private static bool TryGetImport(
         QueryResult<List<ImportWire>> importResult,
-        int managementId,
-        out long importId,
+        out ImportWire import,
         out RulebaseGraphReadFailureCategory failure)
     {
-        importId = 0;
+        import = null!;
         failure = RulebaseGraphReadFailureCategory.InvalidGraphData;
         if (!importResult.Succeeded)
         {
@@ -137,12 +140,12 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             failure = RulebaseGraphReadFailureCategory.NoSuccessfulImport;
             return false;
         }
-        if (imports.Count != 1 || imports[0] == null || !IsValidImport(imports[0], managementId))
+        if (imports.Count != 1 || imports[0] == null || !IsValidImport(imports[0]))
         {
             return false;
         }
 
-        importId = imports[0].ControlId!.Value;
+        import = imports[0];
         return true;
     }
 
@@ -201,7 +204,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         try
         {
             readValue = new RulebaseGraphReadValue(
-                new RulebaseGraphSnapshot(context.ManagementId, context.GatewayId, rulebases, links),
+                new RulebaseGraphSnapshot(context.ManagementId, context.GatewayId, rulebases, links, context.GlobalManagementId),
                 context.ImportId);
             return true;
         }
@@ -244,9 +247,9 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     /// <summary>
     /// Validates the selected import row against every selection predicate.
     /// </summary>
-    private static bool IsValidImport(ImportWire import, int managementId) =>
+    private static bool IsValidImport(ImportWire import) =>
         import.ControlId is > 0 &&
-        import.ManagementId == managementId &&
+        import.ManagementId is > 0 &&
         import.ImportTypeId == ImportType.RULE &&
         import.Successful == true &&
         import.StopTime.HasValue;
@@ -256,7 +259,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     /// </summary>
     private static bool TryValidateLinks(
         List<LinkWire>? links,
-        int managementId,
+        int[] managementIds,
         int gatewayId,
         long importId,
         out List<int> rulebaseIds)
@@ -272,7 +275,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         foreach (LinkWire link in links!)
         {
             if (!TryCollectLinkEndpoints(
-                    link, linkIds, endpoints, managementId, gatewayId, importId))
+                    link, linkIds, endpoints, managementIds, gatewayId, importId))
             {
                 return false;
             }
@@ -291,7 +294,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         LinkWire link,
         HashSet<long> linkIds,
         HashSet<int> endpoints,
-        int managementId,
+        int[] managementIds,
         int gatewayId,
         long importId)
     {
@@ -304,7 +307,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         {
             return false;
         }
-        return TryValidateSourceRule(link, managementId, importId, endpoints);
+        return TryValidateSourceRule(link, managementIds, importId, endpoints);
     }
 
     /// <summary>Checks required link values, uniqueness, scope, and historical validity.</summary>
@@ -339,7 +342,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     /// </summary>
     private static bool TryValidateSourceRule(
         LinkWire link,
-        int managementId,
+        int[] managementIds,
         long importId,
         HashSet<int> endpoints)
     {
@@ -350,7 +353,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
 
         SourceRuleWire? rule = link.SourceRule;
         if (link.SourceRuleId <= 0 || rule?.Id != link.SourceRuleId ||
-            rule.ManagementId != managementId || rule.RulebaseId is not > 0 ||
+            rule.ManagementId is not int ownerId || !managementIds.Contains(ownerId) || rule.RulebaseId is not > 0 ||
             !IsHistoricallyValid(rule.Created, rule.Removed, importId) ||
             link.SourceRulebaseId.HasValue && link.SourceRulebaseId != rule.RulebaseId)
         {
@@ -379,17 +382,17 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         }
 
         HashSet<int> returnedIds = [];
-        HashSet<long> returnedRuleIds = [];
+        Dictionary<long, (int RulebaseId, int ManagementId)> returnedRuleOwners = [];
         foreach (RulebaseWire wireRulebase in wireRulebases!)
         {
-            if (!TryMapRulebase(wireRulebase, context, returnedIds, returnedRuleIds, out Rulebase? rulebase))
+            if (!TryMapRulebase(wireRulebase, context, returnedIds, returnedRuleOwners, out Rulebase? rulebase))
             {
                 return false;
             }
             rulebases.Add(rulebase!);
         }
 
-        if (!HasCompleteGraph(context.RequestedIds, returnedIds, returnedRuleIds, wireLinks))
+        if (!HasCompleteGraph(context.RequestedIds, returnedIds, returnedRuleOwners, wireLinks))
         {
             return false;
         }
@@ -413,16 +416,17 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         RulebaseWire wireRulebase,
         GraphMappingContext context,
         HashSet<int> returnedIds,
-        HashSet<long> returnedRuleIds,
+        Dictionary<long, (int RulebaseId, int ManagementId)> returnedRuleOwners,
         out Rulebase? rulebase)
     {
         rulebase = null;
         if (wireRulebase.Id is not > 0 || !returnedIds.Add(wireRulebase.Id.Value) ||
             !context.RequestedIds.Contains(wireRulebase.Id.Value) ||
-            wireRulebase.ManagementId != context.ManagementId ||
+            wireRulebase.ManagementId is not int ownerId ||
+            ownerId != context.ManagementId && ownerId != context.GlobalManagementId ||
             !IsHistoricallyValid(wireRulebase.Created, wireRulebase.Removed, context.ImportId) ||
             wireRulebase.Rules == null ||
-            !TryMapRules(wireRulebase, context.ManagementId, context.ImportId, returnedRuleIds, out List<Rule> rules))
+            !TryMapRules(wireRulebase, ownerId, context.ImportId, returnedRuleOwners, out List<Rule> rules))
         {
             return false;
         }
@@ -432,7 +436,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             Id = wireRulebase.Id.Value,
             Name = wireRulebase.Name ?? "",
             Uid = wireRulebase.Uid ?? "",
-            MgmtId = context.ManagementId,
+            MgmtId = ownerId,
             Rules = [.. rules]
         };
         return true;
@@ -442,10 +446,12 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     private static bool HasCompleteGraph(
         List<int> requestedIds,
         HashSet<int> returnedIds,
-        HashSet<long> returnedRuleIds,
+        Dictionary<long, (int RulebaseId, int ManagementId)> returnedRuleOwners,
         List<LinkWire> wireLinks) =>
         returnedIds.SetEquals(requestedIds) &&
-        wireLinks.All(link => !link.SourceRuleId.HasValue || returnedRuleIds.Contains(link.SourceRuleId.Value));
+        wireLinks.All(link => !link.SourceRuleId.HasValue ||
+            returnedRuleOwners.TryGetValue(link.SourceRuleId.Value, out var owner) &&
+            owner.RulebaseId == link.SourceRule!.RulebaseId && owner.ManagementId == link.SourceRule.ManagementId);
 
     /// <summary>Copies validated wire links into graph links.</summary>
     private static List<RulebaseLink> MapLinks(List<LinkWire> wireLinks, int gatewayId) =>
@@ -465,6 +471,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     private sealed record GraphMappingContext(
         List<int> RequestedIds,
         int ManagementId,
+        int GlobalManagementId,
         int GatewayId,
         long ImportId);
 
@@ -475,7 +482,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         RulebaseWire owner,
         int managementId,
         long importId,
-        HashSet<long> returnedRuleIds,
+        Dictionary<long, (int RulebaseId, int ManagementId)> returnedRuleOwners,
         out List<Rule> rules)
     {
         rules = [];
@@ -485,7 +492,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         }
         foreach (RuleWire wireRule in owner.Rules!)
         {
-            if (wireRule.Id is not > 0 || !returnedRuleIds.Add(wireRule.Id.Value) ||
+            if (wireRule.Id is not > 0 || !returnedRuleOwners.TryAdd(wireRule.Id.Value, (owner.Id!.Value, managementId)) ||
                 wireRule.ManagementId != managementId || wireRule.RulebaseId != owner.Id ||
                 !wireRule.NativeOrder.HasValue ||
                 !IsHistoricallyValid(wireRule.Created, wireRule.Removed, importId))
@@ -499,7 +506,8 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
                 Uid = wireRule.Uid,
                 MgmtId = managementId,
                 RulebaseId = wireRule.RulebaseId!.Value,
-                RuleNumNumeric = wireRule.NativeOrder.Value
+                RuleNumNumeric = wireRule.NativeOrder.Value,
+                Action = wireRule.Action ?? ""
             });
         }
         return true;
@@ -555,9 +563,19 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         /// <summary>Gets or sets the owning management identifier.</summary>
         public int? ManagementId { get; set; }
 
+        /// <summary>Gets the gateway management's direct parent, if configured.</summary>
+        [JsonProperty("management")]
+        public GatewayManagementWire? Management { get; set; }
+
         [JsonProperty("rulebase_links")]
         /// <summary>Gets or sets rulebase links visible at the selected import.</summary>
         public List<LinkWire>? Links { get; set; }
+    }
+
+    private sealed class GatewayManagementWire
+    {
+        [JsonProperty("multi_device_manager_id")]
+        public int? ParentManagementId { get; set; }
     }
 
     /// <summary>GraphQL shape for one normalized rulebase link.</summary>
@@ -690,6 +708,10 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         [JsonProperty("rule_num_numeric")]
         /// <summary>Gets or sets the native rule order.</summary>
         public double? NativeOrder { get; set; }
+
+        [JsonProperty("rule_action")]
+        /// <summary>Gets or sets the normalized rule action.</summary>
+        public string? Action { get; set; }
 
         [JsonProperty("rule_create")]
         /// <summary>Gets or sets the first import containing this rule.</summary>

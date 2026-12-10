@@ -50,6 +50,8 @@ namespace FWO.Data.Workflow
         /// again (Guardicore: the rule comment).
         /// </summary>
         public const string ConnMarker = "ConnMarker";
+        /// <summary>Whether a requested access rule belongs to a common service.</summary>
+        public const string IsCommonServiceRule = "IsCommonServiceRule";
         /// <summary>
         /// Name "key: value" of the label a group task of a management that writes labels writes (an app role, app zone or
         /// network area with its value in the configured format), e.g. "AppRole: FWO-Produktion (AR5003080-005)".
@@ -179,6 +181,19 @@ namespace FWO.Data.Workflow
                 return value;
             }
             return null;
+        }
+
+        /// <summary>Reads the request's common-service flag. Missing or malformed legacy metadata means an ordinary rule.</summary>
+        public bool IsCommonServiceRule()
+        {
+            try
+            {
+                return GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule) ?? false;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return false;
+            }
         }
 
         public string GetAddInfoValue(string key)

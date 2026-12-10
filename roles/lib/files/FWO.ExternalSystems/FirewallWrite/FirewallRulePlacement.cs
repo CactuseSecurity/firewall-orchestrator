@@ -88,7 +88,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 null => null,
                 CheckPointRulePosition checkPointPosition => new FirewallRulePlacement(ToAnchor(checkPointPosition.AnchorKind),
-                    checkPointPosition.AnchorRuleUid, checkPointPosition.LayerUid, checkPointPosition.SectionUid),
+                    string.IsNullOrWhiteSpace(checkPointPosition.AnchorRuleUid) ? null : checkPointPosition.AnchorRuleUid,
+                    checkPointPosition.LayerUid, checkPointPosition.SectionUid),
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"The rule position type '{implTask.RulePosition.PositionType}' of implementation task {implTask.Id} cannot be written to a firewall.")
             };

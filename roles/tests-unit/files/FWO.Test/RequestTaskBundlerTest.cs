@@ -8,6 +8,8 @@ namespace FWO.Test
 {
     internal class RequestTaskBundlerTest
     {
+        private static readonly long[] kCommonTaskIds = [1, 2, 3];
+
         [Test]
         public void BuildBundleAssignments_AssignsCommonIdForTwoOutOfThreeMatches()
         {
@@ -18,6 +20,65 @@ namespace FWO.Test
             Dictionary<long, string> assignments = new RequestTaskBundler().BuildBundleAssignments([first, second, third], BundleTaskType.TwoOutOfThree);
 
             Assert.That(assignments.Keys, Is.EquivalentTo(new long[] { 1, 2 }));
+            Assert.That(assignments[1], Is.EqualTo(assignments[2]));
+        }
+
+        [TestCase("true", "false", false)]
+        [TestCase("false", "true", false)]
+        [TestCase(null, "false", true)]
+        [TestCase("false", null, true)]
+        [TestCase("unparseable", "false", true)]
+        [TestCase("unparseable", "true", false)]
+        public void BuildBundleAssignments_UsesEffectiveCommonServiceMarker(string? firstMarker, string? secondMarker, bool shouldBundle)
+        {
+            WfReqTask first = CreateTask(1, "10.0.0.1", "10.0.1.1", 443);
+            WfReqTask second = CreateTask(2, "10.0.0.1", "10.0.1.2", 443);
+            if (firstMarker != null)
+            {
+                first.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, firstMarker);
+            }
+            if (secondMarker != null)
+            {
+                second.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, secondMarker);
+            }
+
+            Dictionary<long, string> assignments = new RequestTaskBundler().BuildBundleAssignments([first, second], BundleTaskType.TwoOutOfThree);
+
+            Assert.That(assignments.Count, Is.EqualTo(shouldBundle ? 2 : 0));
+            if (shouldBundle)
+            {
+                Assert.That(assignments[1], Is.EqualTo(assignments[2]));
+            }
+        }
+
+        [Test]
+        public void BuildBundleAssignments_PreservesTrueMarkerWhenGrowingBundle()
+        {
+            List<WfReqTask> tasks = [.. Enumerable.Range(1, 4)
+                .Select(id => CreateTask(id, "10.0.0.1", $"10.0.1.{id}", 443))];
+            foreach (WfReqTask task in tasks.Take(3))
+            {
+                task.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, bool.TrueString);
+            }
+
+            Dictionary<long, string> assignments = new RequestTaskBundler().BuildBundleAssignments(tasks, BundleTaskType.TwoOutOfThree);
+
+            Assert.That(assignments.Keys, Is.EquivalentTo(kCommonTaskIds));
+            Assert.That(assignments.Values.Distinct().Count(), Is.EqualTo(1));
+            WfReqTask merged = WfHandler.CreateMergedBundleRequestTask([.. tasks.Where(task => assignments.ContainsKey(task.Id))]);
+            Assert.That(merged.GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule), Is.True);
+        }
+
+        [Test]
+        public void BuildBundleAssignments_TreatsMalformedLegacyMetadataAsOrdinary()
+        {
+            WfReqTask first = CreateTask(1, "10.0.0.1", "10.0.1.1", 443);
+            first.AdditionalInfo = "{";
+            WfReqTask second = CreateTask(2, "10.0.0.1", "10.0.1.2", 443);
+            second.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, bool.FalseString);
+
+            Dictionary<long, string> assignments = new RequestTaskBundler().BuildBundleAssignments([first, second], BundleTaskType.TwoOutOfThree);
+
             Assert.That(assignments[1], Is.EqualTo(assignments[2]));
         }
 

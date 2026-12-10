@@ -44,8 +44,17 @@ internal sealed class CheckPointGraphStructure
     /// <summary>Builds the interpreted graph while enforcing structural invariants.</summary>
     private sealed class GraphInterpreter
     {
+        /// <summary>A selectable layer and the global policy flag of its incoming link.</summary>
+        private readonly record struct LayerTarget(long RulebaseId, bool IsGlobal)
+        {
+            /// <summary>Reads the target and its provenance from the same relationship.</summary>
+            internal static LayerTarget FromLink(RulebaseGraphLink link) => new(link.TargetRulebaseId, link.IsGlobal);
+        }
+
         private readonly RulebaseGraphSnapshot snapshot;
         private readonly Dictionary<long, RulebaseGraphNode> rulebasesById;
+        private readonly ILookup<long?, RulebaseGraphLink> linksBySource;
+        private readonly HashSet<long> policyIds;
         private readonly Dictionary<long, RulebaseGraphLink> inlineLinksByRuleId;
         private readonly bool hasValidInlineLinks;
         private readonly List<CheckPointLayerStructure> layers = [];
@@ -56,6 +65,9 @@ internal sealed class CheckPointGraphStructure
         {
             this.snapshot = snapshot;
             rulebasesById = snapshot.Rulebases.ToDictionary(rulebase => rulebase.Id);
+            linksBySource = snapshot.Links.ToLookup(link => link.SourceRulebaseId);
+            policyIds = snapshot.Links.Where(link => link.LinkType == RulebaseLinkTypes.Policy)
+                .Select(link => link.TargetRulebaseId).ToHashSet();
             (inlineLinksByRuleId, hasValidInlineLinks) = BuildInlineLinkLookup(snapshot.Links);
         }
 
@@ -72,21 +84,17 @@ internal sealed class CheckPointGraphStructure
             {
                 return false;
             }
-            if (!TryResolveInitialLayerId(out long initialLayerId))
+            if (!TryResolveInitialLayer(out LayerTarget initialTarget))
             {
                 return false;
             }
-            if (!TryAddLayer(initialLayerId, out initialLayer))
-            {
-                return false;
-            }
-            return TryAddOrderedLayers(initialLayerId);
+            return TryAddLayers(initialTarget, out initialLayer);
         }
 
         /// <summary>Resolves the first selectable layer from the unique initial relationship.</summary>
-        private bool TryResolveInitialLayerId(out long initialLayerId)
+        private bool TryResolveInitialLayer(out LayerTarget initialTarget)
         {
-            initialLayerId = 0;
+            initialTarget = default;
             List<RulebaseGraphLink> initialLinks = snapshot.Links.Where(link => link.IsInitial).ToList();
             if (initialLinks.Count != 1 || initialLinks[0].IsSection ||
                 initialLinks[0].LinkType == RulebaseLinkTypes.Inline)
@@ -94,110 +102,120 @@ internal sealed class CheckPointGraphStructure
                 return false;
             }
 
-            initialLayerId = initialLinks[0].TargetRulebaseId;
-            if (initialLinks[0].LinkType != RulebaseLinkTypes.Policy)
+            return TryResolveLayer(initialLinks[0], out initialTarget);
+        }
+
+        /// <summary>A policy is a wrapper. Its single successor supplies the selectable layer and its provenance.</summary>
+        private bool TryResolveLayer(RulebaseGraphLink link, out LayerTarget target)
+        {
+            target = LayerTarget.FromLink(link);
+            if (policyIds.Contains(target.RulebaseId))
             {
-                return true;
+                RulebaseGraphLink? successor = GetUniqueOrderedSuccessor(target.RulebaseId);
+                if (successor == null || policyIds.Contains(successor.TargetRulebaseId))
+                {
+                    return false;
+                }
+                target = LayerTarget.FromLink(successor);
             }
-            RulebaseGraphLink? policySuccessor = GetUniqueOrderedSuccessor(initialLayerId);
-            if (policySuccessor == null)
-            {
-                return false;
-            }
-            initialLayerId = policySuccessor.TargetRulebaseId;
             return true;
         }
 
-        /// <summary>Adds the ordered layer chain after the initial layer.</summary>
-        private bool TryAddOrderedLayers(long initialLayerId)
-        {
-            long currentLayerId = initialLayerId;
-            HashSet<long> orderedLayerIds = [currentLayerId];
-            while (true)
-            {
-                RulebaseGraphLink? successor = GetUniqueOrderedSuccessor(currentLayerId);
-                if (successor == null)
-                {
-                    return true;
-                }
-                currentLayerId = successor.TargetRulebaseId;
-                if (!orderedLayerIds.Add(currentLayerId) || !TryAddLayer(currentLayerId, out _))
-                {
-                    return false;
-                }
-            }
-        }
-
         /// <summary>
-        /// Adds one layer and all attached inline layers without using the call stack.
-        /// Traversal is bounded by the number of rulebases in the validated snapshot.
+        /// Traverses each selectable layer once, including inline targets and local layers entered from global content.
+        /// Repeated nodes and cycles are rejected when creating the layer or its contents.
         /// </summary>
-        private bool TryAddLayer(long rulebaseId, out CheckPointLayerStructure? layer)
+        private bool TryAddLayers(LayerTarget initial, out CheckPointLayerStructure? initialLayer)
         {
-            layer = null;
-            Stack<(long RulebaseId, int Depth)> pendingLayers = new();
-            pendingLayers.Push((rulebaseId, 1));
-            while (pendingLayers.TryPop(out (long RulebaseId, int Depth) pending))
+            initialLayer = null;
+            Stack<LayerTarget> pending = new();
+            pending.Push(initial);
+            while (pending.TryPop(out LayerTarget target))
             {
-                if (pending.Depth > rulebasesById.Count ||
-                    !TryCreateLayer(pending.RulebaseId, out CheckPointLayerStructure? currentLayer))
+                List<RulebaseGraphLink> successors = [];
+                if (!TryCreateLayer(target, successors, out CheckPointLayerStructure? layer))
                 {
                     return false;
                 }
-
-                layer ??= currentLayer;
-                List<long> inlineLayerIds = currentLayer!.OrderedRules
-                    .Where(rule => inlineLinksByRuleId.ContainsKey(rule.Id))
-                    .Select(rule => inlineLinksByRuleId[rule.Id].TargetRulebaseId)
-                    .ToList();
-                for (int index = inlineLayerIds.Count - 1; index >= 0; index--)
+                initialLayer ??= layer;
+                RulebaseGraphLink? successor = GetUniqueOrderedSuccessor(target.RulebaseId);
+                if (successor != null)
                 {
-                    pendingLayers.Push((inlineLayerIds[index], pending.Depth + 1));
+                    successors.Add(successor);
+                }
+                for (int index = successors.Count - 1; index >= 0; index--)
+                {
+                    if (!TryResolveLayer(successors[index], out LayerTarget next))
+                    {
+                        return false;
+                    }
+                    pending.Push(next);
+                }
+                foreach (RulebaseGraphRule rule in layer!.OrderedRules.Reverse())
+                {
+                    if (inlineLinksByRuleId.TryGetValue(rule.Id, out RulebaseGraphLink? inline))
+                    {
+                        pending.Push(LayerTarget.FromLink(inline));
+                    }
                 }
             }
             return true;
         }
 
         /// <summary>Validates and adds one layer without traversing its inline successors.</summary>
-        private bool TryCreateLayer(long rulebaseId, out CheckPointLayerStructure? layer)
+        private bool TryCreateLayer(LayerTarget target, List<RulebaseGraphLink> domainLinks, out CheckPointLayerStructure? layer)
         {
             layer = null;
-            if (!interpretedRulebaseIds.Add(rulebaseId) ||
-                !rulebasesById.TryGetValue(rulebaseId, out RulebaseGraphNode? node) ||
-                !TryBuildSections(rulebaseId, out List<CheckPointSectionStructure> sections))
+            if (!interpretedRulebaseIds.Add(target.RulebaseId) ||
+                !rulebasesById.TryGetValue(target.RulebaseId, out RulebaseGraphNode? node) ||
+                !TryBuildSections(target, domainLinks, out List<CheckPointSectionStructure> sections))
             {
                 return false;
             }
 
-            layer = new CheckPointLayerStructure(node, sections);
+            layer = new CheckPointLayerStructure(node, sections, target.IsGlobal);
             layers.Add(layer);
             return true;
         }
 
         /// <summary>
-        /// Follows the unique ordered section chain owned by one layer.
+        /// Follows the layer's content chain. A standalone global placeholder carries its domain transition without
+        /// becoming a selectable section, and the next section can follow that placeholder.
         /// </summary>
         private bool TryBuildSections(
-            long layerRulebaseId,
+            LayerTarget layer,
+            List<RulebaseGraphLink> domainLinks,
             out List<CheckPointSectionStructure> sections)
         {
             sections = [];
-            long currentRulebaseId = layerRulebaseId;
-            HashSet<long> sectionIds = [];
+            long currentRulebaseId = layer.RulebaseId;
             while (true)
             {
-                RulebaseGraphLink? successor = GetUniqueSectionSuccessor(currentRulebaseId);
+                RulebaseGraphLink? successor = linksBySource[currentRulebaseId].SingleOrDefault(IsContentLink);
                 if (successor == null)
                 {
                     return true;
                 }
                 currentRulebaseId = successor.TargetRulebaseId;
-                if (!sectionIds.Add(currentRulebaseId) || !interpretedRulebaseIds.Add(currentRulebaseId) ||
+                if (!interpretedRulebaseIds.Add(currentRulebaseId) || successor.IsGlobal && !layer.IsGlobal ||
                     !rulebasesById.TryGetValue(currentRulebaseId, out RulebaseGraphNode? sectionNode))
                 {
                     return false;
                 }
-                sections.Add(new CheckPointSectionStructure(sectionNode));
+                if (successor.IsSection)
+                {
+                    sections.Add(new CheckPointSectionStructure(sectionNode));
+                }
+                RulebaseGraphLink? domain = linksBySource[currentRulebaseId]
+                    .SingleOrDefault(link => !link.IsSection && link.LinkType == RulebaseLinkTypes.Domain);
+                if (domain != null)
+                {
+                    if (!layer.IsGlobal || domain.IsGlobal || domain.IsInitial || domain.SourceRuleId.HasValue)
+                    {
+                        return false;
+                    }
+                    domainLinks.Add(domain);
+                }
             }
         }
 
@@ -206,20 +224,14 @@ internal sealed class CheckPointGraphStructure
         /// </summary>
         private RulebaseGraphLink? GetUniqueOrderedSuccessor(long sourceRulebaseId)
         {
-            return snapshot.Links.SingleOrDefault(link =>
-                link.SourceRulebaseId == sourceRulebaseId &&
+            return linksBySource[sourceRulebaseId].SingleOrDefault(link =>
                 !link.IsSection &&
                 (link.LinkType == RulebaseLinkTypes.Ordered || link.LinkType == RulebaseLinkTypes.Domain));
         }
 
-        /// <summary>
-        /// Returns the already-validated single section successor.
-        /// </summary>
-        private RulebaseGraphLink? GetUniqueSectionSuccessor(long sourceRulebaseId)
-        {
-            return snapshot.Links.SingleOrDefault(link =>
-                link.SourceRulebaseId == sourceRulebaseId && link.IsSection);
-        }
+        /// <summary>Sections and standalone global placeholders share the importer's concatenated content chain.</summary>
+        private static bool IsContentLink(RulebaseGraphLink link) =>
+            link.IsSection || link.LinkType == RulebaseLinkTypes.Concatenated && link.IsGlobal && !link.IsInitial;
 
         /// <summary>
         /// Creates a rule-to-inline-layer lookup and marks ambiguity with an impossible sentinel entry.
@@ -254,7 +266,7 @@ internal sealed class CheckPointGraphStructure
         /// <summary>Checks structural links for a missing non-initial source rulebase.</summary>
         private static bool HasInvalidStructuralSource(List<RulebaseGraphLink> links) =>
             links.Any(link =>
-                (link.IsSection || link.LinkType == RulebaseLinkTypes.Ordered ||
+                (IsContentLink(link) || link.LinkType == RulebaseLinkTypes.Ordered ||
                     link.LinkType == RulebaseLinkTypes.Domain) &&
                 !link.IsInitial && !link.SourceRulebaseId.HasValue);
 
@@ -268,7 +280,7 @@ internal sealed class CheckPointGraphStructure
 
         /// <summary>Checks for multiple section successors of one rulebase.</summary>
         private static bool HasAmbiguousSectionSuccessor(List<RulebaseGraphLink> links) =>
-            links.Where(link => link.IsSection && link.SourceRulebaseId.HasValue)
+            links.Where(link => IsContentLink(link) && link.SourceRulebaseId.HasValue)
                 .GroupBy(link => link.SourceRulebaseId)
                 .Any(group => group.Count() > 1);
 
@@ -291,6 +303,8 @@ internal sealed class CheckPointLayerStructure
 {
     /// <summary>Gets the normalized rulebase node represented by this layer.</summary>
     internal RulebaseGraphNode Node { get; }
+    /// <summary>Gets whether the layer belongs to the Check Point global policy.</summary>
+    internal bool IsGlobal { get; }
     /// <summary>Gets direct rules and sections in effective order.</summary>
     internal IReadOnlyList<CheckPointLayerItemStructure> Items { get; }
     /// <summary>Gets sections in their structural chain order.</summary>
@@ -301,9 +315,11 @@ internal sealed class CheckPointLayerStructure
     /// <summary>Creates an immutable interpreted layer.</summary>
     internal CheckPointLayerStructure(
         RulebaseGraphNode node,
-        IEnumerable<CheckPointSectionStructure> sections)
+        IEnumerable<CheckPointSectionStructure> sections,
+        bool isGlobal)
     {
         Node = node;
+        IsGlobal = isGlobal;
         List<CheckPointSectionStructure> copiedSections = sections.ToList();
         Sections = new ReadOnlyCollection<CheckPointSectionStructure>(copiedSections);
         List<CheckPointLayerItemStructure> items = BuildOrderedItems(node.Rules, copiedSections);

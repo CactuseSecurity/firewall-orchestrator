@@ -94,6 +94,7 @@ public sealed class CreateTicketRequestExample : ApiExampleProvider<CreateTicket
                 ServiceGroups = [-5],
                 TimeObjectId = -4,
                 OwnerId = 42,
+                IsCommonServiceRule = false,
                 Description = "Permit application HTTPS traffic.",
                 Reason = "Required for the application deployment.",
                 ViolationJustification = "Business-approved application traffic."

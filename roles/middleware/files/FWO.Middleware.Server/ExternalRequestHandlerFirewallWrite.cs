@@ -164,24 +164,24 @@ namespace FWO.Middleware.Server
         /// A task added after the write is not covered and writes its own rule, as the written rule is not installed on its
         /// gateway.
         /// </summary>
-        /// <returns>How the request of the task is to be finished, and the number of the writing task.</returns>
-        public async Task<(CoveringResult Result, int WriterTaskNumber)> GetCoveringResult(ExternalRequest request, WfImplTask implTask)
+        /// <returns>The covering result, the number of the writing task, and whether an uncovered write inherits explicit targeting.</returns>
+        public async Task<(CoveringResult Result, int WriterTaskNumber, bool ForceInstallOnGateways)> GetCoveringResult(ExternalRequest request, WfImplTask implTask)
         {
             List<int>? coveredBy = ExtQueryVariable(request, ExternalVarKeys.CoveredBy);
             if (coveredBy is not [int writerTaskNumber])
             {
-                return (CoveringResult.NotCovered, 0);
+                return (CoveringResult.NotCovered, 0, false);
             }
             WfTicket? ticket = await InitAndResolve(request.TicketId);
             WfReqTask? reqTask = ticket?.Tasks.FirstOrDefault(task => task.ImplementationTasks.Any(candidate => candidate.Id == implTask.Id));
             WfImplTask? writer = reqTask?.ImplementationTasks.FirstOrDefault(task => task.TaskNumber == writerTaskNumber);
             if (writer == null)
             {
-                return (CoveringResult.NotCovered, writerTaskNumber);
+                return (CoveringResult.NotCovered, writerTaskNumber, false);
             }
             if (!IsImplTaskFinished(writer))
             {
-                return (CoveringResult.WriterPending, writerTaskNumber);
+                return (CoveringResult.WriterPending, writerTaskNumber, false);
             }
             List<ExternalRequest> writerRequests = await ApiConnection.SendQueryAsync<List<ExternalRequest>>(ExtRequestQueries.getRequestsOfImplTask,
                 new { implTaskId = writer.Id, limit = kMaxWriterRequests });
@@ -189,9 +189,11 @@ namespace FWO.Middleware.Server
                 && (ExtQueryVariable(writerRequest, ExternalVarKeys.CoveredTasks)?.Contains(implTask.TaskNumber) ?? false));
             if (coveringRequest == null)
             {
-                return (CoveringResult.NotCovered, writerTaskNumber);
+                bool forceInstallOnGateways = writerRequests.Exists(writerRequest => DoneStates.Contains(writerRequest.ExtRequestState)
+                    && ExtQueryVariable(writerRequest, ExternalVarKeys.ForceInstallOnGateways) is [1]);
+                return (CoveringResult.NotCovered, writerTaskNumber, forceInstallOnGateways);
             }
-            return (RejectedStates.Contains(coveringRequest.ExtRequestState) ? CoveringResult.Rejected : CoveringResult.Done, writerTaskNumber);
+            return (RejectedStates.Contains(coveringRequest.ExtRequestState) ? CoveringResult.Rejected : CoveringResult.Done, writerTaskNumber, false);
         }
 
         /// <summary>

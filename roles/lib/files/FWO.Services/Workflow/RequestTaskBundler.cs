@@ -123,6 +123,7 @@ namespace FWO.Services.Workflow
             public string TaskType { get; private set; } = "";
             public string TaskAction { get; private set; } = "";
             public int? RuleActionId { get; private set; }
+            private bool IsCommonServiceRule { get; init; }
             public int? ManagementId { get; private set; }
             public DateTime? TargetBeginDate { get; private set; }
             public DateTime? TargetEndDate { get; private set; }
@@ -143,6 +144,7 @@ namespace FWO.Services.Workflow
                     TaskType = task.TaskType,
                     TaskAction = task.RequestAction,
                     RuleActionId = task.RuleAction,
+                    IsCommonServiceRule = task.IsCommonServiceRule(),
                     ManagementId = task.ManagementId,
                     TargetBeginDate = task.TargetBeginDate,
                     TargetEndDate = task.TargetEndDate,
@@ -165,6 +167,7 @@ namespace FWO.Services.Workflow
                     TaskType = first.TaskType,
                     TaskAction = first.TaskAction,
                     RuleActionId = first.RuleActionId,
+                    IsCommonServiceRule = first.IsCommonServiceRule,
                     ManagementId = first.ManagementId,
                     TargetBeginDate = first.TargetBeginDate,
                     TargetEndDate = first.TargetEndDate,
@@ -185,6 +188,7 @@ namespace FWO.Services.Workflow
                     && TaskType == other.TaskType
                     && TaskAction == other.TaskAction
                     && RuleActionId == other.RuleActionId
+                    && IsCommonServiceRule == other.IsCommonServiceRule
                     && ManagementId == other.ManagementId;
             }
 

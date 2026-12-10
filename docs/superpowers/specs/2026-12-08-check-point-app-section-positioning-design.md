@@ -18,6 +18,10 @@ The common-service distinction is supplied by the request that creates the rule.
   - `ComSvc <App-Id>` when the rule is marked as a common-service rule;
   - `<App-Id>` otherwise.
 - A missing common-service marker means `false` for backward compatibility.
+- The App ID is the external App ID (`FwoOwner.ExtAppId`) of the request task's single owner. The internal numeric owner ID
+  is only the owner lookup and persistence key; it never becomes part of a section name.
+- Exactly one request-task owner with a nonblank external App ID is required. Zero owners, multiple owners, or a blank
+  external App ID produce `InvalidInput` and no position.
 - Section names are compared after trimming outer whitespace and normalizing case. Internal whitespace and all other
   characters remain significant.
 - Every imported non-global layer of the target gateway is searched. Global Domain layers and their sections are ignored.
@@ -44,6 +48,7 @@ The common-service distinction is supplied by the request that creates the rule.
 - Do not create a missing section.
 - Do not choose among duplicate section names.
 - Do not infer whether a rule is a common-service rule from its objects, owner, or title.
+- Do not use the post-import `rule_owner` mapping to identify the owner of a requested rule.
 - Do not change positioning for rule modifications or deletions.
 - Do not change the behavior of `DefaultEndOfRulebase` or `CheckPointLayerGuardEndOfZonePairSection`.
 - Do not add a workflow database column or a new GraphQL field for the marker.
@@ -52,14 +57,18 @@ The common-service distinction is supplied by the request that creates the rule.
   existing invalid-graph failure remains safe and unchanged for that topology.
 - Do not position into Check Point Global Domain layers or count their sections as duplicate candidates.
 
-## Unresolved Prerequisite: App ID Source
+## App ID Source
 
-The positioning recipe requires one non-empty App ID, but the authoritative production source has not yet been confirmed.
-For this design, the positioning input is assumed to expose that App ID. Before implementation planning is finalized, the
-source must be named and its absence behavior wired into the caller. The recipe itself must reject a missing or blank App ID
-and return no position; it must not derive or guess one.
+Both supported creation paths already attach the application owner to the access request task:
 
-Candidates such as the workflow owner or modelling connection are intentionally not selected by this design.
+- REST resolves `rules[].ownerId` to a `FwoOwner` and stores that owner in `WfReqTask.Owners`;
+- modelling assigns the connection/application owner to the generated request task.
+
+Positioning requires exactly one `WfReqTask.Owners` entry and uses its trimmed `Owner.ExtAppId` as the App ID. The workflow
+task detail query already loads `app_id_external`; no additional owner query or App-ID metadata key is needed.
+
+The `rule_owner` mapping is deliberately not consulted. It maps imported firewall rules after they exist, while positioning
+runs before the new rule is written and therefore has no imported rule to map.
 
 ## Approaches Considered
 
@@ -100,12 +109,16 @@ Add one stable `AdditionalInfoKeys` entry for the marker and store its Boolean t
 new access tasks. Store both `true` and `false` explicitly on newly created tasks. When reading older tasks, a missing or
 unparseable marker is treated as `false`.
 
-The REST `WorkflowTicketBuilder` writes the DTO value into the access task metadata. The modelling request builder writes the
-existing `ModellingConnection.IsCommonService` value through `RuleTaskAdditionalInfo`. The shared modelling helper may add
-the metadata to related rule tasks as well, but positioning consumes it only for new access tasks.
+The REST `WorkflowTicketBuilder` writes the DTO value into access task metadata. Workflow Notifications and variance
+analysis both use `ModellingRequestExtraConfigs.AdditionalInfo` to save `ModellingConnection.IsCommonService`.
+Request bundling compares the effective Boolean and carries it through subsequent merges. Older tasks without the marker
+can bundle with explicitly ordinary rules. Each new access task therefore retains the marker used when positioning it.
+
+The existing REST `ownerId` contract and workflow owner relationship remain unchanged. The numeric ID resolves the task
+owner; positioning then uses that owner's external App ID for the section name.
 
 The existing `additional_info` database column, GraphQL variables, fragments, and `WfReqTaskBase` parsing helpers already
-persist and read this metadata. No schema, Hasura metadata, GraphQL operation, or installer upgrade is required.
+persist and read this metadata. The marker uses the existing storage and workflow operations.
 
 ## Positioning Design
 
@@ -126,6 +139,12 @@ from both the match count and the returned scope. A name found only in a Global 
 
 ### Global-layer provenance
 
+For an MDS gateway, the latest successful completed rule import may belong to its own management or its direct parent.
+Read that import once. Validate its owner against the gateway hierarchy and read only historically valid endpoints
+referenced by that gateway's links. Global link targets can be owned by the parent. Local targets belong to the child,
+and rules must belong to their actual rulebase owner. The source-less, non-initial local Policy record identifies the
+gateway's local policy for NAT resolution. The global initial policy remains the sole entry point.
+
 The normalized graph links already carry `IsGlobal`, but `CheckPointLayerStructure` currently discards that provenance.
 Extend the interpreted layer structure with an immutable global flag and propagate it from the incoming policy, ordered,
 domain, or inline relationship while building the graph. Keep global layers in the interpreted structure for existing
@@ -134,9 +153,15 @@ algorithms; only the new cross-layer section block filters them out.
 Do not infer global status from layer names, ordering, or vendor identifiers. Add interpreter tests for a global-to-local
 domain chain and for global and local inline layers so the provenance remains correct across graph shapes.
 
+A global section containing a placeholder can lead to a local layer through a Domain edge. A standalone placeholder is
+a non-section member of the global concatenated content chain and can carry that edge as well. Follow both the local
+transition and any subsequent global content or ordered layer. A referenced local policy wrapper resolves to its single
+selectable access layer. Reject competing successors and repeat visits to a graph node.
+
 ### Target section name
 
-Recipe selection receives the selected algorithm, the validated App ID, and the Boolean marker:
+The graph strategy first requires exactly one owner on `ParentRequestTask` and resolves its trimmed, nonblank `ExtAppId`.
+Recipe selection receives the selected algorithm, that validated external App ID, and the Boolean marker:
 
 - `CheckPointEndOfAppSection` ignores the marker and uses the App ID as the target name.
 - `CheckPointEndOfAppSectionDistinguishCommonServices` prefixes the App ID with `ComSvc ` only when the marker is `true`.
@@ -156,7 +181,8 @@ EndOfBlockAvoidingTrailingDropRules
 ```
 
 `DefaultEndOfRulebase` retains its existing initial-layer recipe unchanged. The graph strategy reads the common-service
-marker from `ParentRequestTask.AdditionalInfo`, obtains the caller-supplied App ID, and passes both to recipe selection.
+marker from `ParentRequestTask.AdditionalInfo`, obtains the external App ID from the task's single owner, and passes both to
+recipe selection.
 
 ### Failures
 
@@ -165,25 +191,40 @@ Recipe execution retains the existing public failure mapping:
 - `ScopeNotFound` and `ScopeAmbiguous` become `RulePositioningFailureCategory.CalculationFailed` with the existing fixed safe
   diagnostics and no position;
 - invalid recipe construction remains `ConfigurationInvalid`;
-- a missing required App ID is `InvalidInput` and produces no position.
+- zero or multiple task owners, or a blank external App ID, are `InvalidInput` and produce no position.
 
 Diagnostics must not contain the App ID, section name, or other caller-controlled values.
 
+### Provisioning shared policies
+
+Implementation tasks of one request can share a write on one management when their effective firewall placements agree
+on the layer UID, anchor kind, section UID and anchor rule UID.
+Two algorithms that calculate the same insertion point can share. A display-name change also preserves that identity.
+
+When one request and management has multiple effective placements in the same Check Point layer, provisioning creates one
+write for each distinct placement. Each placement group explicitly targets only the gateways represented by its
+implementation tasks, overriding `ProvisioningInstallOn.Any`/`Undefined` for those writes. Policy targets without an
+implementation task are intentionally excluded because no placement was calculated for them. If every task in the layer
+has the same placement, existing behavior remains unchanged: one shared write uses the configured install-on semantics,
+including Check Point `Policy Targets` for `Any`. This conflict handling is algorithm-independent and therefore also
+applies if LayerGuard or a future positioning algorithm produces distinct placements in one shared layer.
+
 ## Dependency on PR #5921
 
-PR #5921 (`feature/avoid-trailing-drop-rules`) is open and is not present on this branch. It supplies:
+The incorporated dependency from PR #5921 (`feature/avoid-trailing-drop-rules`) supplies:
 
 - normalized rule actions in the immutable graph snapshot;
 - the `EndOfBlockAvoidingTrailingDropRules` boundary;
 - tests for empty, ordinary, mixed, trailing-blocking, and all-blocking scopes.
 
-Implementation must build on that work after it is merged or otherwise deliberately incorporated. Do not copy its block or
-parallel its snapshot changes in this feature, because that would create two implementations of the same boundary behavior.
+Both app-section recipes compose its existing boundary directly.
 
 ## Compatibility and Safety
 
 - Existing REST callers omit the marker and retain non-common-service behavior.
 - Existing stored access tasks lack the marker and are read as `false`.
+- Existing and new app-section tasks require exactly one owner carrying a nonblank external App ID; the numeric owner ID is
+  never used as a section name.
 - Existing numeric enum values and serialized enum names do not change.
 - Duplicate section names fail deterministically instead of depending on traversal order.
 - Global Domain sections are ignored as targets and as duplicate candidates.
@@ -208,11 +249,18 @@ Add focused unit coverage for:
 - missing, duplicate-in-one-layer, and duplicate-across-layers failures;
 - cancellation, invalid context, and invalid child-value shape for the new block;
 - catalog support and recipe shape for both algorithms and both marker values;
-- algorithm #4 ignoring a `true` marker;
+- `CheckPointEndOfAppSection` ignoring a `true` marker;
+- parent-owned imports and global link targets, the local Policy record, and rejection of unrelated management or gateway rows;
+- local domain transitions from global sections and standalone placeholders, including matching global and local section names;
+- effective marker compatibility throughout bundling and semantic insertion-anchor compatibility across gateways;
+- same-placement shared writes retaining normal `Policy Targets`, while distinct placements in one shared layer force
+  their own placement group's explicit gateway targets, including singleton groups;
 - end-to-end graph strategy placement in ordinary, empty, trailing-blocking, and all-blocking sections;
 - public failure mapping returning no position for missing and ambiguous sections;
 - regression coverage for `DefaultEndOfRulebase` and unsupported algorithms;
-- missing or blank App ID once its production input source is confirmed.
+- zero owners, multiple owners, and a blank external App ID;
+- the external App ID, rather than the numeric owner ID, forming the section name;
+- REST and modelling request tasks carrying the owner data required by positioning.
 
 Run the required C# validation after implementation:
 
@@ -234,7 +282,7 @@ New-code line and branch coverage must remain above 80%.
 
 ## Routing Summary
 
-Impacted Layers: Middleware REST, shared workflow data, modelling services, shared rule-positioning services, UI localization/documentation, unit tests
+Impacted Layers: Middleware REST, shared workflow data, modelling services, shared rule-positioning services, firewall-write integration, UI localization/documentation, unit tests
 
 Recommended Skills:
 - `fwo-rest-api`
@@ -247,20 +295,22 @@ Minimal Change Set:
 - modelling rule-task additional-info construction
 - Check Point interpreted layer provenance and structural scope blocks
 - Check Point graph recipe catalog and strategy
+- provisioning work-list grouping, external-request handoff and firewall-write install-on rendering
 - focused unit tests and positioning documentation/localization
 
 Ripple Checklist:
-- [ ] Confirm and wire the authoritative App ID source.
 - [ ] Incorporate PR #5921 before wiring the recipes.
 - [ ] Preserve REST omission as `false`.
 - [ ] Verify missing and duplicate sections never return a position.
 - [ ] Keep enum persistence values unchanged.
+- [ ] Override `InstallOn.Any` only when one shared layer splits into distinct effective placement groups.
 - [ ] Update localized help and release documentation.
 - [ ] Run formatting, build, unit tests, and coverage checks.
 
 Risk Notes:
-- The App ID source is the only unresolved functional prerequisite.
+- App-section positioning fails closed when task ownership is absent, ambiguous, or lacks an external App ID.
 - Global Domain layers remain in the graph for existing behavior but are explicitly excluded from the new section lookup.
 - Cross-layer matching intentionally turns duplicate names into a recoverable calculation failure.
 - Reusing `AdditionalInfo` avoids database and upgrade risk while preserving old tasks.
+- Placement-specific gateway targeting intentionally excludes policy targets for which no placement was calculated.
 - The feature depends on PR #5921 and must not fork its trailing-drop logic.

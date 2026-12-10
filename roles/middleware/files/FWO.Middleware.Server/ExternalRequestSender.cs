@@ -32,7 +32,7 @@ namespace FWO.Middleware.Server
 
         private readonly UserConfig userConfig;
         private readonly SCClient? InjScClient;
-        private readonly Func<WfImplTask, IReadOnlyList<int>?, Task<ModifyFirewallResult>> modifyFirewall;
+        private readonly Func<WfImplTask, IReadOnlyList<int>?, bool, Task<ModifyFirewallResult>> modifyFirewall;
         ExternalTicketSystem? ExtTicketSystem;
         private bool disposed = false;
 
@@ -57,16 +57,16 @@ namespace FWO.Middleware.Server
         /// <param name="injScClient">SecureChange client replacing the real one (unit testing only)</param>
         /// <param name="injFirewallWrite">Firewall write replacing the write library (unit testing only)</param>
         public ExternalRequestSender(ApiConnection apiConnection, GlobalConfig globalConfig, SCClient? injScClient = null,
-            Func<WfImplTask, IReadOnlyList<int>?, Task<ModifyFirewallResult>>? injFirewallWrite = null)
+            Func<WfImplTask, IReadOnlyList<int>?, bool, Task<ModifyFirewallResult>>? injFirewallWrite = null)
         {
             this.apiConnection = apiConnection;
             this.globalConfig = globalConfig;
             userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
             InjScClient = injScClient;
-            modifyFirewall = injFirewallWrite ?? ((implTask, installOnGatewayIds) => new FirewallWriter(new ApiFirewallWriteDataSource(apiConnection,
+            modifyFirewall = injFirewallWrite ?? ((implTask, installOnGatewayIds, forceInstallOnGateways) => new FirewallWriter(new ApiFirewallWriteDataSource(apiConnection,
                 new ModelledObjectNaming(globalConfig.ModModelledMarker, globalConfig.GroupLabelValueFormat, globalConfig.AppLabelKey,
                     globalConfig.AppLabelValueFormat, globalConfig.LabelModellingMode)),
-                placementProvider: new RulePositionPlacementProvider()).ModifyFirewall(implTask, installOnGatewayIds));
+                placementProvider: new RulePositionPlacementProvider()).ModifyFirewall(implTask, installOnGatewayIds, forceInstallOnGateways));
         }
 
         /// <summary>

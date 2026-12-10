@@ -449,7 +449,7 @@ internal sealed class WorkflowTicketBuilder
             });
         }
 
-        return new WfReqTask
+        WfReqTask task = new()
         {
             Title = string.IsNullOrWhiteSpace(rule.Name) ? request.Title : rule.Name,
             TaskNumber = taskContext.TaskNumber,
@@ -462,12 +462,15 @@ internal sealed class WorkflowTicketBuilder
             FreeText = rule.Description,
             TargetBeginDate = timeEntity?.TimeStart,
             TargetEndDate = timeEntity?.TimeEnd,
-            AdditionalInfo = null,
             Elements = elements,
             Approvals = [BuildApproval(taskContext.TicketStateId)],
             Owners = taskOwner == null ? [] : [new() { Owner = taskOwner }],
             Locked = true
         };
+        task.SetAddInfo(
+            AdditionalInfoKeys.IsCommonServiceRule,
+            rule.IsCommonServiceRule.ToString());
+        return task;
     }
 
     private static string BuildTaskReason(CreateTicketRequest.CreateTicketRuleRequest rule)

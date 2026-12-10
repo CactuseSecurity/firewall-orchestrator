@@ -2,10 +2,12 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 using FWO.Services.Workflow;
 using NUnit.Framework;
+using System.Text.Json.Nodes;
 
 namespace FWO.Test
 {
@@ -44,12 +46,22 @@ namespace FWO.Test
             public List<ExternalRequest> UnfinishedRequests { get; } = [];
 
             public List<object> CreatedRequests { get; } = [];
+            public List<Device> Gateways { get; } = [];
+            public List<ExternalRequest> SharedRuleWrites { get; } = [];
 
             /// <summary>Descriptions of the alerts raised.</summary>
             public List<string> AlertDescriptions { get; } = [];
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
+                if (query == DeviceQueries.getDeviceDetails && Gateways.Count > 0)
+                {
+                    return (QueryResponseType)(object)Gateways;
+                }
+                if (query == ExtRequestQueries.getSharedRuleWritesOfTicket)
+                {
+                    return (QueryResponseType)(object)SharedRuleWrites;
+                }
                 if (query == ExtRequestQueries.getUnfinishedRequestsOfTicket)
                 {
                     return (QueryResponseType)(object)UnfinishedRequests;
@@ -196,6 +208,53 @@ namespace FWO.Test
         private static object? Variable(object variables, string name)
         {
             return variables.GetType().GetProperty(name)?.GetValue(variables);
+        }
+
+        [TestCase(null, false, """{"ManagementId":[1],"InstallOnGateways":[1,2],"CoveredTasks":[2]}""")]
+        [TestCase(2, false, """{"ManagementId":[1],"InstallOnGateways":[1],"CoveredTasks":[],"ForceInstallOnGateways":[1]}""")]
+        [TestCase(3, false, """{"ManagementId":[1],"InstallOnGateways":[1,2],"CoveredTasks":[2],"ForceInstallOnGateways":[1]}""")]
+        [TestCase(3, true, """{"ManagementId":[1],"CoveredBy":[1],"ForceInstallOnGateways":[1]}""")]
+        public async Task StartProvisioning_PersistsPlacementVariablesForWritersAndCoveredTasks(int? gatewayAtTop, bool writerFinished, string expected)
+        {
+            WfTicket ticket = Ticket();
+            WfReqTask request = ticket.Tasks.Single();
+            request.TaskType = nameof(WfTaskType.access);
+            request.AdditionalInfo = "{}";
+            request.Elements.Clear();
+            request.ImplementationTasks.Clear();
+            ProvisioningApiConn api = new(ticket);
+            Management management = new() { Id = kManagementId, DeviceType = new() { Id = 9, Name = "Check Point", Version = "R8x" } };
+            for (int gatewayId = 1; gatewayId <= (gatewayAtTop ?? 2); gatewayId++)
+            {
+                api.Gateways.Add(new Device { Id = gatewayId, Management = management });
+                request.ImplementationTasks.Add(new WfImplTask
+                {
+                    Id = kImplTaskId + gatewayId - 1,
+                    ReqTaskId = request.Id,
+                    TaskNumber = gatewayId,
+                    TaskType = request.TaskType,
+                    DeviceId = gatewayId,
+                    ManagementId = kManagementId,
+                    StateId = writerFinished && gatewayId == 1 ? kDoneStateId : kOpenStateId,
+                    RulePosition = new CheckPointRulePosition("layer", gatewayId == gatewayAtTop ? CheckPointPositionAnchorKind.Top : CheckPointPositionAnchorKind.Bottom,
+                        null, ProvisioningPositioningAlgorithm.DefaultEndOfRulebase)
+                });
+            }
+            if (writerFinished)
+            {
+                api.SharedRuleWrites.Add(new ExternalRequest
+                {
+                    ImplTaskId = kImplTaskId,
+                    ExtRequestState = nameof(ExtStates.ExtReqDone),
+                    ExtQueryVariables = """{"ManagementId":[1],"InstallOnGateways":[1,2],"CoveredTasks":[2],"ForceInstallOnGateways":[1]}"""
+                });
+            }
+            using ExternalRequestHandler handler = CreateHandler(api, new GlobalDeviceSpecificSettings());
+
+            Assert.That(await handler.StartProvisioning(kTicketId), Is.True);
+
+            string variables = (string)Variable(api.CreatedRequests.Single(), "extQueryVariables")!;
+            Assert.That(JsonNode.DeepEquals(JsonNode.Parse(variables), JsonNode.Parse(expected)), Is.True, variables);
         }
 
         [Test]

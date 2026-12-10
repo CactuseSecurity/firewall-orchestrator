@@ -525,6 +525,96 @@ public sealed class CheckPointSectionScopeBlock : IPositioningBlock<CheckPointPo
 }
 
 /// <summary>
+/// Resolves a uniquely named section across all local layers.
+/// </summary>
+public sealed class CheckPointCrossLayerSectionScopeBlock : IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue>
+{
+    /// <summary>Stable serialized kind for cross-layer section selection.</summary>
+    public const string kKind = "check-point.cross-layer-section-scope";
+    private static readonly ReadOnlyCollection<IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue>> kNoChildren =
+        new List<IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue>>().AsReadOnly();
+    private static readonly ReadOnlyCollection<PositioningBlockRole> kNoChildRoles =
+        new List<PositioningBlockRole>().AsReadOnly();
+
+    /// <inheritdoc />
+    public string Kind => kKind;
+    /// <inheritdoc />
+    public PositioningBlockRole OutputRole => CheckPointBlockRoles.Scope;
+    /// <inheritdoc />
+    public IReadOnlyList<IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue>> Children => kNoChildren;
+    /// <inheritdoc />
+    public IReadOnlyList<PositioningBlockRole> RequiredChildRoles => kNoChildRoles;
+    /// <summary>Gets the configured normalized-name selector.</summary>
+    public CheckPointSectionSelector Selector { get; }
+
+    /// <summary>Creates a block for one normalized section name.</summary>
+    public CheckPointCrossLayerSectionScopeBlock(CheckPointSectionSelector selector)
+    {
+        Selector = selector ?? throw new ArgumentNullException(nameof(selector));
+        if (selector.Mode != CheckPointSectionSelectionMode.NormalizedName)
+        {
+            throw new ArgumentException(
+                "Cross-layer section selection requires a normalized-name selector.",
+                nameof(selector));
+        }
+    }
+
+    /// <summary>Resolves exactly one local section with the configured normalized name.</summary>
+    public Task<PositioningBlockResult<CheckPointBlockValue>> EvaluateAsync(
+        CheckPointPositioningContext context,
+        IReadOnlyList<CheckPointBlockValue> childValues,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PositioningBlockFailure<CheckPointBlockValue>? contextFailure =
+            CheckPointBlockValidation.ValidateContext(context, Kind, out CheckPointGraphStructure? structure);
+        if (contextFailure != null)
+        {
+            return Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(contextFailure);
+        }
+        if (childValues.Count != 0)
+        {
+            return Failure(PositioningBlockFailureCategory.InvalidRecipe);
+        }
+
+        CheckPointScopeValue? match = null;
+        foreach (CheckPointLayerStructure layer in structure!.Layers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (layer.IsGlobal)
+            {
+                continue;
+            }
+
+            foreach (CheckPointSectionStructure section in layer.Sections)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!string.Equals(section.Node.Name.Trim().ToUpperInvariant(), Selector.Value, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                if (match != null)
+                {
+                    return Failure(PositioningBlockFailureCategory.ScopeAmbiguous);
+                }
+                match = new CheckPointScopeValue(layer, section);
+            }
+        }
+
+        return match == null
+            ? Failure(PositioningBlockFailureCategory.ScopeNotFound)
+            : Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(
+                new PositioningBlockSuccess<CheckPointBlockValue>(match));
+    }
+
+    /// <summary>Returns a failure originating at this block.</summary>
+    private static Task<PositioningBlockResult<CheckPointBlockValue>> Failure(
+        PositioningBlockFailureCategory category) =>
+        Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(
+            CheckPointBlockValidation.Failure(category, kKind));
+}
+
+/// <summary>
 /// Resolves the beginning boundary of a selected layer or section.
 /// </summary>
 public sealed class BeginningOfBlock : CheckPointBoundaryBlock

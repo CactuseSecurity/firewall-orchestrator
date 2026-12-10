@@ -48,6 +48,26 @@ namespace FWO.Test
             Assert.That(addInfo?[AdditionalInfoKeys.ConnId], Is.EqualTo("10"));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BuildRequestTasks_SavesCommonServiceMarkerAndExternalOwnerId(bool commonService)
+        {
+            ModellingConnection connection = CreateConnection(10);
+            connection.IsCommonService = commonService;
+            FwoOwner owner = new() { Id = 7, ExtAppId = "App-42" };
+
+            List<WfReqTask> tasks = new ModellingNotificationRequestBuilder(new SimulatedUserConfig())
+                .BuildRequestTasks([connection], owner, stateId: 23);
+
+            WfReqTask access = tasks.Single(task => task.TaskType == nameof(WfTaskType.access));
+            Assert.Multiple(() =>
+            {
+                Assert.That(access.GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule), Is.EqualTo(commonService));
+                Assert.That(access.Owners.Single().Owner.ExtAppId, Is.EqualTo("App-42"));
+                Assert.That(access.GetAddInfoIntValue(AdditionalInfoKeys.ConnId), Is.EqualTo(10));
+            });
+        }
+
         [Test]
         public void BuildRequestTasks_FiltersConnectionsAndGroupsByIncludedMarkerState()
         {

@@ -2,6 +2,7 @@ using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
+using FWO.Data.Workflow;
 using FWO.Services.RulePositioning;
 using FWO.Services.RulePositioning.Blocks;
 using FWO.Services.RulePositioning.CheckPoint;
@@ -15,7 +16,7 @@ using CheckPointGraphRecipeSelectionResult = FWO.Data.RulePositioning.Positionin
 
 namespace FWO.Compliance.RulePositioning.CheckPoint;
 
-/// <summary>Calculates the generic graph-only Check Point rule position.</summary>
+/// <summary>Calculates graph-only Check Point rule positions.</summary>
 public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStrategy
 {
     private readonly IRulebaseGraphSnapshotReader graphReader;
@@ -61,6 +62,12 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
                 return Failure(RulePositioningFailureCategory.PositioningMethodNotImplemented);
             }
 
+            CheckPointGraphRecipeSelectionResult selectionResult = SelectRecipe(context.ParentRequestTask, algorithm);
+            if (!selectionResult.TryGetValue(out PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>? recipe))
+            {
+                return MapSelectionFailure(selectionResult);
+            }
+
             RulebaseGraphReadResult graphResult = await graphReader.ReadAsync(
                 context.TargetManagement.Id,
                 context.TargetGateway.Id,
@@ -68,12 +75,6 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
             if (!graphResult.TryGetValue(out RulebaseGraphReadValue? graphValue))
             {
                 return MapGraphFailure(graphResult);
-            }
-
-            CheckPointGraphRecipeSelectionResult selectionResult = recipeCatalog.SelectRecipe(algorithm);
-            if (!selectionResult.TryGetValue(out PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>? recipe))
-            {
-                return MapSelectionFailure(selectionResult);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -112,6 +113,24 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
         }
     }
 
+    /// <summary>Resolves the request inputs required by the selected recipe before reading the graph.</summary>
+    private CheckPointGraphRecipeSelectionResult SelectRecipe(
+        WfReqTask requestTask,
+        ProvisioningPositioningAlgorithm algorithm)
+    {
+        if (algorithm is not (ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection
+            or ProvisioningPositioningAlgorithm.CheckPointEndOfAppSectionDistinguishCommonServices))
+        {
+            return recipeCatalog.SelectRecipe(algorithm, new(null, false));
+        }
+        if (requestTask.Owners is not [{ Owner.ExtAppId: string appId }] || string.IsNullOrWhiteSpace(appId))
+        {
+            return CheckPointGraphRecipeSelectionResult.Failure(CheckPointGraphRecipeSelectionFailureCategory.InvalidInput);
+        }
+
+        return recipeCatalog.SelectRecipe(algorithm, new(appId, requestTask.IsCommonServiceRule()));
+    }
+
     /// <summary>Maps graph-reader failures to the public positioning contract.</summary>
     private static RulePositioningFailure MapGraphFailure(RulebaseGraphReadResult result)
     {
@@ -131,15 +150,19 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
     private static RulePositioningFailure MapSelectionFailure(CheckPointGraphRecipeSelectionResult result)
     {
         CheckPointGraphRecipeSelectionFailureCategory failureCategory = result.FailureCategory!.Value;
-        RulePositioningFailureCategory category = failureCategory ==
-            CheckPointGraphRecipeSelectionFailureCategory.NoMatchingRecipe
-            ? RulePositioningFailureCategory.PositioningMethodNotImplemented
-            : RulePositioningFailureCategory.ConfigurationInvalid;
+        (RulePositioningFailureCategory category, string diagnostic) = failureCategory switch
+        {
+            CheckPointGraphRecipeSelectionFailureCategory.InvalidInput =>
+                (RulePositioningFailureCategory.InvalidInput, "The graph-only Check Point positioning recipe input is invalid."),
+            CheckPointGraphRecipeSelectionFailureCategory.NoMatchingRecipe =>
+                (RulePositioningFailureCategory.PositioningMethodNotImplemented, "No graph-only Check Point positioning recipe matches the selected algorithm."),
+            _ => (RulePositioningFailureCategory.ConfigurationInvalid, "The graph-only Check Point positioning recipe is invalid.")
+        };
         return CheckPointRulePositioningFailureMapper.KnownFailure(
             "graph recipe selection",
             category,
             failureCategory,
-            SelectionDiagnostic(failureCategory));
+            diagnostic);
     }
 
     /// <summary>Creates a safe typed failure.</summary>
@@ -147,11 +170,4 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
     {
         return new RulePositioningFailure(category);
     }
-
-    /// <summary>Maps graph recipe-selection failures to fixed safe diagnostics.</summary>
-    private static string SelectionDiagnostic(CheckPointGraphRecipeSelectionFailureCategory category) =>
-        category == CheckPointGraphRecipeSelectionFailureCategory.NoMatchingRecipe
-            ? "No graph-only Check Point positioning recipe matches the selected algorithm."
-            : "The graph-only Check Point positioning recipe is invalid.";
-
 }

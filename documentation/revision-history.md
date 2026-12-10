@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.0 - Unreleased
+## 10.2.1 - Unreleased
+
+- integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+
+## 10.2.0 - 09.12.2026
 
 - UI: themes with corporate design colours replace the colour scheme of the navigation bar
   - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour

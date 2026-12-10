@@ -258,6 +258,45 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void Build_ImplementationRowsShowGroupsAndIpsLikeTheirRequestRow()
+    {
+        WfReqTask groupTask = new()
+        {
+            Id = 5,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-a", IpString = "10.0.1.1", GroupName = "grp" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-b", IpString = "10.0.1.2", GroupName = "grp" }
+            ]
+        };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "grp");
+        WfReqTask accessTask = new()
+        {
+            Id = 6,
+            StateId = 2,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "grp", GroupName = "grp", ObjectTaskId = 5 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "client", IpString = "10.0.2.1" }
+            ]
+        };
+        WfImplTask implementationTask = new(accessTask, false) { Id = 61 };
+        accessTask.ImplementationTasks = [implementationTask];
+
+        List<PlanningTaskListRow> rows = CreateBuilder([groupTask, accessTask], false)
+            .Build(Singles(accessTask), TaskListTable.Access, PlanningTaskListMode.AllTasks);
+
+        List<string> expected = ["member-a (10.0.1.1)", "member-b (10.0.1.2)", "client (10.0.2.1)"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows[0].Cell(ApprovalTaskListRowBuilder.kSource).Values, Is.EqualTo(expected));
+            Assert.That(rows[1].Cell(ApprovalTaskListRowBuilder.kSource).Values, Is.EqualTo(expected));
+        });
+    }
+
+    [Test]
     public void VisibleColumns_OwnerColumnFollowsTheOwnerVisibilityInBothModes()
     {
         AccessTaskFieldVisibilityConfig hidden = new() { ShowOwner = false };

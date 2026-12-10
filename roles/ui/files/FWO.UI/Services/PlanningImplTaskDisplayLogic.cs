@@ -18,7 +18,7 @@ namespace FWO.Ui.Services
     /// </summary>
     public sealed class PlanningImplTaskDisplayLogic
     {
-        /// <summary>Maximum number of members displayed for a referenced group, the remaining ones are only counted.</summary>
+        /// <summary>Maximum number of elements displayed per field in the card view, the remaining ones are only counted.</summary>
         public const int kMaxDisplayedElements = 5;
 
         private readonly WfHandler wfHandler;
@@ -27,6 +27,7 @@ namespace FWO.Ui.Services
         private readonly List<Tracking> trackings;
         private readonly List<IpProtocol> ipProtocols;
         private string? timeObjectPrecision;
+        private ApprovalTaskDisplayLogic? requestDisplayLogic;
 
         /// <summary>Initializes the display logic.</summary>
         /// <param name="wfHandler">The workflow handler holding the ticket, managements and devices.</param>
@@ -244,58 +245,66 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Returns the network elements of a field in the display mode; in the resolved and technical mode, referenced groups
-        /// of the ticket show their (truncated) members.
+        /// Returns the network elements of a field in the display mode, exactly as the request tasks show them: in the
+        /// resolved and technical mode, referenced groups of the ticket are expanded to one row per member.
         /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="field">The element field (source or destination).</param>
         public List<PlanningImplElementRow> NetworkDisplayRows(WfImplTask implementationTask, ElemFieldType field)
         {
-            List<PlanningImplElementRow> rows = [];
-            foreach (WfImplElement element in ElementsForDisplay(implementationTask, field))
-            {
-                List<WfReqElement> members = FindGroupMembers(element, field);
-                rows.Add(members.Count > 0
-                    ? ApplyDisplayMode(element.GroupName ?? element.Name ?? "", TruncatedGroupContent(members.Select(NetworkMemberContent)))
-                    : ApplyDisplayMode(element.Name ?? element.GroupName ?? "", NetworkContent(element)));
-            }
-            return rows;
+            IEnumerable<WfReqElement> elements = ElementsForDisplay(implementationTask, field).Select(ToRequestElement);
+            return [.. RequestDisplayLogic.NetworkRowsOfElements(elements, field)
+                .Select(row => new PlanningImplElementRow(row.Name, row.Ip))];
         }
 
         /// <summary>
-        /// Returns the service elements in the display mode; in the resolved and technical mode, referenced groups of the
-        /// ticket show their (truncated) members.
+        /// Returns the service elements in the display mode, exactly as the request tasks show them: in the resolved and
+        /// technical mode, referenced groups of the ticket are expanded to one row per member.
         /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         public List<PlanningImplElementRow> ServiceDisplayRows(WfImplTask implementationTask)
         {
-            List<PlanningImplElementRow> rows = [];
-            foreach (WfImplElement element in ElementsForDisplay(implementationTask, ElemFieldType.service))
-            {
-                List<WfReqElement> members = FindGroupMembers(element, ElemFieldType.service);
-                rows.Add(members.Count > 0
-                    ? ApplyDisplayMode(element.GroupName ?? element.Name ?? "",
-                        TruncatedGroupContent(members.Select(member => DisplayBase.DisplayService(ToServiceElement(member), ipProtocols))))
-                    : ApplyDisplayMode(element.Name ?? element.GroupName ?? "", DisplayBase.DisplayService(ToServiceElement(element), ipProtocols)));
-            }
-            return rows;
+            IEnumerable<WfReqElement> elements = ElementsForDisplay(implementationTask, ElemFieldType.service).Select(ToRequestElement);
+            return [.. RequestDisplayLogic.ServiceRowsOfElements(elements, ElemFieldType.service)
+                .Select(row => new PlanningImplElementRow(row.Name, row.Content))];
         }
 
         /// <summary>
-        /// Reduces a displayed element to the display mode, as in the request task view: resolved shows name and content,
-        /// technical only the content, unresolved groups only the name (the content if there is no name).
+        /// The display logic of the request tasks, which also displays the sources, destinations and services of the
+        /// implementation tasks, so that both show objects and groups in the same way. Zones are not displayed for
+        /// implementation tasks, so none are looked up.
         /// </summary>
-        /// <param name="name">The name of the object or group.</param>
-        /// <param name="content">The ip address, service definition or (truncated) group content.</param>
-        private PlanningImplElementRow ApplyDisplayMode(string name, string content)
+        private ApprovalTaskDisplayLogic RequestDisplayLogic => requestDisplayLogic ??= new(wfHandler, userConfig,
+            ruleActions, trackings, ipProtocols, new ApprovalTaskZoneLookup(), DisplayMode);
+
+        /// <summary>Converts an implementation element to a request element for the display logic of the request tasks.</summary>
+        /// <param name="element">The implementation element.</param>
+        public static WfReqElement ToRequestElement(WfImplElement element) => new()
         {
-            return DisplayMode switch
-            {
-                ApprovalTaskElementDisplayMode.Technical => new("", content),
-                ApprovalTaskElementDisplayMode.UnresolvedGroups => string.IsNullOrWhiteSpace(name) ? new("", content) : new(name, ""),
-                _ => new(name, content)
-            };
-        }
+            RequestAction = element.ImplAction,
+            IpString = element.IpString ?? element.Cidr?.CidrString,
+            IpEnd = element.IpEnd ?? element.CidrEnd?.CidrString,
+            Port = element.Port,
+            PortEnd = element.PortEnd,
+            ProtoId = element.ProtoId,
+            NetworkId = element.NetworkId,
+            ServiceId = element.ServiceId,
+            FlowNetworkObjectId = element.FlowNetworkObjectId,
+            FlowNetworkGroupId = element.FlowNetworkGroupId,
+            FlowServiceObjectId = element.FlowServiceObjectId,
+            FlowServiceGroupId = element.FlowServiceGroupId,
+            Field = element.Field,
+            UserId = element.UserId,
+            OriginalNatId = element.OriginalNatId,
+            RuleUid = element.RuleUid,
+            GroupName = element.GroupName,
+            Name = element.Name,
+            StartTime = element.StartTime,
+            EndTime = element.EndTime,
+            TimeObjId = element.TimeObjId,
+            FlowTimeObjectId = element.FlowTimeObjectId,
+            ObjectTaskId = element.ObjectTaskId
+        };
 
         /// <summary>
         /// Returns the time restriction as "name (begin - end)", or an empty string if there is none. The name is the first
@@ -477,25 +486,6 @@ namespace FWO.Ui.Services
             return NwObjDisplay.DisplayIp(element.IpString ?? element.Cidr?.CidrString, element.IpEnd ?? element.CidrEnd?.CidrString);
         }
 
-        /// <summary>Returns the ip address of a group member, or its name if it has none.</summary>
-        /// <param name="member">The group member.</param>
-        private static string NetworkMemberContent(WfReqElement member)
-        {
-            string ip = NwObjDisplay.DisplayIp(member.IpString, member.IpEnd);
-            return string.IsNullOrWhiteSpace(ip) ? member.Name ?? member.GroupName ?? "" : ip;
-        }
-
-        /// <summary>Joins the non-empty member values, showing at most the maximum number of elements followed by the count of the others.</summary>
-        /// <param name="values">The displayed values of the group members.</param>
-        private static string TruncatedGroupContent(IEnumerable<string> values)
-        {
-            List<string> content = [.. values.Where(value => !string.IsNullOrWhiteSpace(value))];
-            string result = string.Join(", ", content.Take(kMaxDisplayedElements));
-            return content.Count > kMaxDisplayedElements
-                ? $"{result}, … (+{content.Count - kMaxDisplayedElements})"
-                : result;
-        }
-
         /// <summary>Returns the validity as "begin - end", or only the given one of both.</summary>
         /// <param name="begin">The formatted begin, or empty.</param>
         /// <param name="end">The formatted end, or empty.</param>
@@ -507,32 +497,5 @@ namespace FWO.Ui.Services
             }
             return string.IsNullOrWhiteSpace(end) ? begin : $"{begin} - {end}";
         }
-
-        /// <summary>Finds the members of a group referenced by an element: of the referenced group task or the group task with the same name.</summary>
-        /// <param name="element">The element referencing the group.</param>
-        /// <param name="field">The element field (source, destination or service).</param>
-        private List<WfReqElement> FindGroupMembers(WfImplElement element, ElemFieldType field)
-        {
-            string memberField = field == ElemFieldType.service
-                ? ElemFieldType.service.ToString()
-                : ElemFieldType.source.ToString();
-            WfReqTask? groupTask = element.ObjectTaskId is > 0
-                ? wfHandler.ActTicket.Tasks.FirstOrDefault(task => task.Id == element.ObjectTaskId)
-                : null;
-            string groupName = element.GroupName ?? element.Name ?? "";
-            groupTask ??= wfHandler.ActTicket.Tasks.FirstOrDefault(task =>
-                IsGroupRequestTask(task)
-                && (string.Equals(task.GetAddInfoValue(AdditionalInfoKeys.GrpName), groupName, StringComparison.OrdinalIgnoreCase)
-                    || task.Elements.Any(member => string.Equals(member.GroupName ?? member.Name, groupName, StringComparison.OrdinalIgnoreCase))));
-            return groupTask?.Elements
-                .Where(member => member.Field == memberField)
-                .Where(member => member.RequestAction != RequestAction.delete.ToString())
-                .ToList() ?? [];
-        }
-
-        /// <summary>Returns whether a request task creates or modifies a group.</summary>
-        /// <param name="task">The request task.</param>
-        private static bool IsGroupRequestTask(WfReqTask task) => task.TaskType is nameof(WfTaskType.group_create)
-            or nameof(WfTaskType.group_modify);
     }
 }

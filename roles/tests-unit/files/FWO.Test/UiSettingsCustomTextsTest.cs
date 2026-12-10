@@ -1,3 +1,5 @@
+using AngleSharp.Dom;
+using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -7,6 +9,10 @@ using FWO.Config.File;
 using FWO.Data;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Linq;
 using System.Reflection;
@@ -225,6 +231,107 @@ namespace FWO.Test
                 Assert.That(GetMember<Dictionary<string, string>>(component, "actDict"), Is.Empty);
                 Assert.That(apiConnection.Queries.Count(query => query == ConfigQueries.getTextsPerLanguage), Is.EqualTo(1));
             });
+        }
+
+        [Test]
+        public async Task Page_SelectSearchAndSave_ChangesAndDeletesCustomTexts()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            RecordingCustomTextsApiConnection apiConnection = CreateApiConnection();
+            await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, kUiLanguages, out UserConfig userConfig);
+            IRenderedComponent<SettingsCustomTexts> page = RenderPage(context, messages);
+
+            await page.InvokeAsync(() => page.Find("input[id^='dropdown-input-']").Focus());
+            Assert.That(page.Markup, Does.Contain(userConfig.GetText("German")));
+            Assert.That(page.FindAll("#cbx_case_sensitive"), Is.Empty);
+
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("select")).Click());
+            FindSearchInput(page).Change("Alpha");
+            page.Find("#cbx_case_sensitive").Change(false);
+            page.Find("#cbx_ignore_helptexts").Change(true);
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("search")).Click());
+
+            IElement editedRow = FindRow(page, "A1000");
+            IElement customRow = FindRow(page, "C1000");
+            Assert.Multiple(() =>
+            {
+                Assert.That(editedRow.QuerySelectorAll("input[type='checkbox']"), Is.Empty);
+                Assert.That(customRow.QuerySelectorAll("input[type='checkbox']"), Has.Length.EqualTo(1));
+                Assert.That(page.FindAll("tbody tr").Any(row => row.TextContent.Contains("B1000")), Is.False);
+            });
+
+            editedRow.QuerySelector("input[type='string']")!.Change("Alpha changed");
+            FindRow(page, "C1000").QuerySelector("input[type='checkbox']")!.Change(true);
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Single().Message, Is.EqualTo(userConfig.GetText("U5301")));
+                Assert.That(apiConnection.CustomTextsByLanguage["English"]["A1000"], Is.EqualTo("Alpha changed"));
+                Assert.That(apiConnection.CustomTextsByLanguage["English"].ContainsKey("C1000"), Is.False);
+            });
+
+            // a custom text matching where its standard text does not shows the standard text next to it
+            FindSearchInput(page).Change("custom");
+            await page.InvokeAsync(() => FindButton(page, userConfig.GetText("search")).Click());
+
+            Assert.That(FindRow(page, "B1000").TextContent, Does.Contain("Beta value"));
+        }
+
+        [Test]
+        public async Task Page_AuditorWithoutLanguages_SeesADisabledSaveButton()
+        {
+            await using BunitContext context = CreatePageContext(CreateApiConnection(), Roles.Auditor, [], out UserConfig userConfig);
+
+            IRenderedComponent<SettingsCustomTexts> page = RenderPage(context, []);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindButton(page, userConfig.GetText("save")).HasAttribute("disabled"), Is.True);
+                Assert.That(GetMember<Language>(page.Instance, "selectedLanguage").Name, Is.Empty);
+            });
+        }
+
+        private static BunitContext CreatePageContext(RecordingCustomTextsApiConnection apiConnection, string role, Language[] languages, out UserConfig userConfig)
+        {
+            BunitContext context = new();
+            GlobalConfig globalConfig = new SimulatedGlobalConfig { UiLanguages = languages };
+            userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection, "English");
+            userConfig.User.Roles = [role];
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton(globalConfig);
+            context.Services.AddSingleton(userConfig);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
+        }
+
+        private static IRenderedComponent<SettingsCustomTexts> RenderPage(BunitContext context, List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsCustomTexts>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static IElement FindButton(IRenderedComponent<SettingsCustomTexts> page, string text)
+        {
+            return page.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        }
+
+        private static IElement FindSearchInput(IRenderedComponent<SettingsCustomTexts> page)
+        {
+            return page.FindAll("input[type='text']").Single(input => !(input.Id ?? "").StartsWith("dropdown-input-"));
+        }
+
+        private static IElement FindRow(IRenderedComponent<SettingsCustomTexts> page, string key)
+        {
+            return page.FindAll("tbody tr").Single(row => row.QuerySelectorAll("td").Any(cell => cell.TextContent.Trim() == key));
         }
 
         private static SettingsCustomTexts CreateComponent(RecordingCustomTextsApiConnection apiConnection, out GlobalConfig globalConfig, out UserConfig userConfig, List<(Exception? Exception, string Title, string Message, bool IsError)>? messages = null)

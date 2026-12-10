@@ -62,19 +62,6 @@ updates:
       - Laennart
 
   - package-ecosystem: "pip"
-    directory: "/scripts/customizing/app_data_import"
-    target-branch: "develop"
-    schedule:
-      interval: "weekly"
-    groups:
-      pip-app-data-import-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-    assignees:
-      - Laennart
-
-  - package-ecosystem: "pip"
     directory: "/"
     target-branch: "develop"
     schedule:

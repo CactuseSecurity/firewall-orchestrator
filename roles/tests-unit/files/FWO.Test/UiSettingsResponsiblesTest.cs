@@ -18,8 +18,17 @@ using System.Linq;
 namespace FWO.Test
 {
     [TestFixture]
+    [NonParallelizable]
     internal class UiSettingsResponsiblesTest
     {
+        private readonly List<(Exception? Exception, string Title, string Message, bool Error)> messages = [];
+
+        [SetUp]
+        public void SetUp()
+        {
+            messages.Clear();
+        }
+
         private static MethodInfo GetPrivateMethod(string name)
         {
             return typeof(SettingsResponsibles).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)
@@ -105,6 +114,393 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.True);
                 Assert.That(FindButtons(page, userConfig.GetText("save")).Single().HasAttribute("disabled"), Is.EqualTo(!writeAllowed));
             });
+        }
+
+        [Test]
+        public async Task Render_ShowsLoadingUntilTypesAreFetched()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { PendingFetch = new TaskCompletionSource<bool>() };
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out _);
+
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+            await page.InvokeAsync(() => apiConn.PendingFetch.SetResult(true));
+            page.WaitForAssertion(() => Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Is.Empty));
+        }
+
+        [Test]
+        public async Task Render_FetchErrorIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { ThrowOnQuery = OwnerQueries.getOwnerResponsibleTypes };
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+
+            RenderPage(context);
+
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("fetch_data")));
+        }
+
+        [Test]
+        public async Task Render_WithoutManualOwnerAdminHidesActions()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            userConfig.AllowManualOwnerAdmin = false;
+
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain("Main")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindButtons(page, userConfig.GetText("add_responsible_type")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("edit")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("delete")), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AddButton_SavesNewTypeWithNextSortOrder()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { NewId = 30 };
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 20, Name = "Supporting", Active = true, SortOrder = 25 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_responsible_type")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<bool>(page.Instance, "AddMode"), Is.True));
+            Assert.That(GetPrivateField<OwnerResponsibleType>(page.Instance, "actType").SortOrder, Is.EqualTo(35));
+            await page.InvokeAsync(() => page.Find("input[type=text]").Change("Escalation"));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.False));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.ResponsibleTypes.Any(type => type.Id == 30 && type.Name == "Escalation" && type.SortOrder == 35), Is.True);
+                Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes"), Has.Count.EqualTo(3));
+                Assert.That(GetPrivateField<bool>(page.Instance, "AddMode"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task AddResponsibleType_StartsSortOrderAtTenForEmptyList()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_responsible_type")).Single().Click());
+
+            OwnerResponsibleType actType = GetPrivateField<OwnerResponsibleType>(page.Instance, "actType");
+            Assert.Multiple(() =>
+            {
+                Assert.That(actType.SortOrder, Is.EqualTo(10));
+                Assert.That(actType.Active, Is.True);
+                Assert.That(page.Markup, Does.Contain(userConfig.GetText("add_responsible_type")));
+            });
+        }
+
+        [Test]
+        public async Task SaveResponsibleType_EmptyNameIsRejected()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_responsible_type")).Single().Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.True);
+                Assert.That(apiConn.NewCalls, Is.EqualTo(0));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Message == userConfig.GetText("E5102") && message.Error));
+            });
+        }
+
+        [Test]
+        public async Task SaveResponsibleType_AddWithoutReturnedIdIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { ReturnNoIds = true };
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_responsible_type")).Single().Click());
+            await page.InvokeAsync(() => page.Find("input[type=text]").Change("Escalation"));
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.True);
+                Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes"), Is.Empty);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("add_responsible_type") && message.Message == userConfig.GetText("E5291")));
+            });
+        }
+
+        [Test]
+        public async Task EditButton_SavesChangedType()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain(userConfig.GetText("edit_responsible_type"))));
+            await page.InvokeAsync(() => page.Find("input[type=text]").Change("Primary"));
+            await page.InvokeAsync(() => page.Find("input[type=number]").Change("15"));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.False));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.ResponsibleTypes.Single().Name, Is.EqualTo("Primary"));
+                Assert.That(apiConn.ResponsibleTypes.Single().SortOrder, Is.EqualTo(15));
+                Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes").Single().Name, Is.EqualTo("Primary"));
+            });
+        }
+
+        [Test]
+        public async Task SaveResponsibleType_UpdateOfOtherIdIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { UpdatedIdOverride = 999 };
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.True);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("edit_responsible_type") && message.Message == userConfig.GetText("E5291")));
+            });
+        }
+
+        [Test]
+        public async Task SaveResponsibleType_UpdateOfUnlistedTypeReloadsList()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out _);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            SetPrivateField(page.Instance, "responsibleTypes", new List<OwnerResponsibleType>());
+            SetPrivateField(page.Instance, "actType", new OwnerResponsibleType { Id = 10, Name = "Renamed", Active = true, SortOrder = 10 });
+            SetPrivateField(page.Instance, "EditMode", true);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("SaveResponsibleType").Invoke(page.Instance, null)!);
+
+            Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes").Single().Name, Is.EqualTo("Renamed"));
+        }
+
+        [Test]
+        public async Task SaveResponsibleType_ApiErrorIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { ThrowOnQuery = OwnerQueries.updateOwnerResponsibleType };
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("edit_responsible_type")));
+        }
+
+        [Test]
+        public async Task CancelAndCloseButtons_LeaveEditMode()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("cancel")).Single().Click());
+            Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.False);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_responsible_type")).Single().Click());
+            await page.InvokeAsync(() => page.Find("button.popup-close").Click());
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "EditMode"), Is.False);
+                Assert.That(GetPrivateField<bool>(page.Instance, "AddMode"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task DeleteButton_ConfirmDeletesUnusedType()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain($"{userConfig.GetText("delete")} Main?")));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<bool>(page.Instance, "DeleteTypeMode"), Is.False));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeleteCalls, Is.EqualTo(1));
+                Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes"), Is.Empty);
+            });
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task DeleteResponsibleType_MissingDeleteResultIsReported(bool nullResult)
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { EmptyDeleteResult = true, NullDeleteResult = nullResult };
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            SetPrivateField(page.Instance, "actType", new OwnerResponsibleType { Id = 10, Name = "Main", Active = true });
+            SetPrivateField(page.Instance, "DeleteTypeMode", true);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("DeleteResponsibleType").Invoke(page.Instance, null)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "DeleteTypeMode"), Is.True);
+                Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes"), Has.Count.EqualTo(1));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("delete") && message.Message == userConfig.GetText("E5291")));
+            });
+        }
+
+        [Test]
+        public async Task DeleteResponsibleType_FailedDeactivationIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { UpdatedIdOverride = 999 };
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = true, SortOrder = 10 });
+            apiConn.InUseTypeIds.Add(10);
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            SetPrivateField(page.Instance, "actType", new OwnerResponsibleType { Id = 10, Name = "Main", Active = true });
+            SetPrivateField(page.Instance, "DeleteTypeMode", true);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("DeleteResponsibleType").Invoke(page.Instance, null)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.UpdateCalls, Is.EqualTo(1));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Title == userConfig.GetText("edit_responsible_type") && message.Message == userConfig.GetText("E5291")));
+            });
+        }
+
+        [Test]
+        public async Task DeleteResponsibleType_InactiveTypeInUseIsLeftUnchanged()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 10, Name = "Main", Active = false, SortOrder = 10 });
+            apiConn.InUseTypeIds.Add(10);
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out _);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+            SetPrivateField(page.Instance, "actType", new OwnerResponsibleType { Id = 10, Name = "Main", Active = false });
+            SetPrivateField(page.Instance, "DeleteTypeMode", true);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("DeleteResponsibleType").Invoke(page.Instance, null)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.UpdateCalls, Is.EqualTo(0));
+                Assert.That(apiConn.DeleteCalls, Is.EqualTo(0));
+                Assert.That(GetPrivateField<bool>(page.Instance, "DeleteTypeMode"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RequestDeleteResponsibleType_UsesDeleteMessage_WhenTypeIsInUseButInactive()
+        {
+            SettingsResponsibles component = new();
+            SettingsResponsiblesTestApiConn apiConn = new();
+            OwnerResponsibleType type = new() { Id = 10, Name = "Main", Active = false, SortOrder = 10 };
+            apiConn.InUseTypeIds.Add(10);
+            SetInjectedApiConnection(component, apiConn);
+            SetInjectedUserConfig(component, new EditOwnerTestUserConfig());
+
+            await (Task)GetPrivateMethod("RequestDeleteResponsibleType").Invoke(component, [type])!;
+
+            Assert.That(GetPrivateField<string>(component, "deleteTypeMessage").ToLowerInvariant(), Does.StartWith("delete"));
+        }
+
+        [Test]
+        public async Task ReactivateButton_ReactivatesInactiveType()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new();
+            apiConn.ResponsibleTypes.Add(new OwnerResponsibleType { Id = 20, Name = "Old", Active = false, SortOrder = 20 });
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("reactivate")).Single().Click());
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(1)));
+            Assert.That(GetPrivateField<List<OwnerResponsibleType>>(page.Instance, "responsibleTypes").Single().Active, Is.True);
+        }
+
+        [Test]
+        public async Task ReactivateResponsibleType_UpdateOfOtherIdIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { UpdatedIdOverride = 999 };
+            OwnerResponsibleType type = new() { Id = 20, Name = "Old", Active = false, SortOrder = 20 };
+            apiConn.ResponsibleTypes.Add(type);
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("ReactivateResponsibleType").Invoke(page.Instance, [type])!);
+
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Title == userConfig.GetText("edit_responsible_type") && message.Message == userConfig.GetText("E5291")));
+        }
+
+        [Test]
+        public async Task ReactivateResponsibleType_ApiErrorIsReported()
+        {
+            SettingsResponsiblesTestApiConn apiConn = new() { ThrowOnQuery = OwnerQueries.updateOwnerResponsibleType };
+            OwnerResponsibleType type = new() { Id = 20, Name = "Old", Active = false, SortOrder = 20 };
+            apiConn.ResponsibleTypes.Add(type);
+            await using BunitContext context = CreatePageContext(apiConn, Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsResponsibles> page = RenderPage(context);
+
+            await page.InvokeAsync(async () => await (Task)GetPrivateMethod("ReactivateResponsibleType").Invoke(page.Instance, [type])!);
+
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("edit_responsible_type")));
+        }
+
+        private IRenderedComponent<SettingsResponsibles> RenderPage(BunitContext context)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, error) => messages.Add((exception, title, message, error));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsResponsibles>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static BunitContext CreatePageContext(SettingsResponsiblesTestApiConn apiConn, string role, out EditOwnerTestUserConfig userConfig)
+        {
+            BunitContext context = new();
+            userConfig = new() { ModIconify = false, AllowManualOwnerAdmin = true };
+            userConfig.User.Roles = [role];
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(apiConn);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
         }
 
         private static List<IElement> FindButtons(IRenderedComponent<SettingsResponsibles> page, string text)
@@ -214,9 +610,49 @@ namespace FWO.Test
         public HashSet<int> InUseTypeIds { get; } = [];
         public int UpdateCalls { get; private set; }
         public int DeleteCalls { get; private set; }
+        public int NewCalls { get; private set; }
+        public int NewId { get; set; } = 100;
+        public bool ReturnNoIds { get; set; }
+        public bool EmptyDeleteResult { get; set; }
+        public bool NullDeleteResult { get; set; }
+        public int? UpdatedIdOverride { get; set; }
+        public string? ThrowOnQuery { get; set; }
+        public TaskCompletionSource<bool>? PendingFetch { get; set; }
 
-        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+        public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == ThrowOnQuery)
+            {
+                throw new InvalidOperationException($"Simulated failure of {query}");
+            }
+            if (query == OwnerQueries.getOwnerResponsibleTypes && PendingFetch != null)
+            {
+                await PendingFetch.Task;
+            }
+            return await Answer<QueryResponseType>(query, variables);
+        }
+
+        private Task<QueryResponseType> Answer<QueryResponseType>(string query, object? variables)
+        {
+            if (query == OwnerQueries.newOwnerResponsibleType)
+            {
+                ++NewCalls;
+                if (ReturnNoIds)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = null });
+                }
+                ResponsibleTypes.Add(new OwnerResponsibleType
+                {
+                    Id = NewId,
+                    Name = GetAnonymousString(variables, "name"),
+                    Active = GetAnonymousBool(variables, "active"),
+                    SortOrder = GetAnonymousInt(variables, "sort_order"),
+                    AllowModelling = GetAnonymousBool(variables, "allow_modelling"),
+                    AllowRecertification = GetAnonymousBool(variables, "allow_recertification")
+                });
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = NewId }] });
+            }
+
             if (query == OwnerQueries.getOwnersForResponsibleType)
             {
                 int typeId = GetAnonymousInt(variables, "responsibleTypeId");
@@ -230,7 +666,7 @@ namespace FWO.Test
                 int typeId = GetAnonymousInt(variables, "id");
                 bool active = GetAnonymousBool(variables, "active");
                 OwnerResponsibleType? type = ResponsibleTypes.FirstOrDefault(t => t.Id == typeId);
-                if (type != null)
+                if (type != null && UpdatedIdOverride == null)
                 {
                     type.Active = active;
                     type.Name = GetAnonymousString(variables, "name");
@@ -238,13 +674,17 @@ namespace FWO.Test
                     type.AllowModelling = GetAnonymousBool(variables, "allow_modelling");
                     type.AllowRecertification = GetAnonymousBool(variables, "allow_recertification");
                 }
-                return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedId = typeId });
+                return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedId = UpdatedIdOverride ?? typeId });
             }
 
             if (query == OwnerQueries.deleteOwnerResponsibleType)
             {
                 ++DeleteCalls;
                 int typeId = GetAnonymousInt(variables, "id");
+                if (EmptyDeleteResult)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = NullDeleteResult ? null : [] });
+                }
                 ResponsibleTypes.RemoveAll(type => type.Id == typeId);
                 ReturnIdWrapper wrapper = new()
                 {

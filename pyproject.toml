@@ -1,10 +1,11 @@
 [tool.pyright]
 include = [
-    "callback_plugins",
+    "installer/callback_plugins",
+    "installer/filter_plugins",
     "roles/importer/files/importer",
     "scripts"
 ]
-extraPaths = ["roles/importer/files/importer"]
+extraPaths = ["installer", "roles/importer/files/importer"]
 venvPath = "."
 venv = ".venv"
 pythonPlatform = "Linux"
@@ -32,7 +33,7 @@ reportMissingImports = false
 reportMissingTypeStubs = true
 
 [tool.ruff]
-required-version = "0.16.7"
+required-version = "0.17.4"
 line-length = 120
 indent-width = 4
 target-version = "py310"
@@ -146,6 +147,7 @@ line-ending = "auto"
 [tool.pytest.ini_options]
 pythonpath = [
     ".",
+    "installer",
     "roles/importer/files/importer",
     "roles/importer/files/importer/test",
 ]
@@ -154,7 +156,8 @@ pythonpath = [
 branch = true
 relative_files = true
 source = [
-    "callback_plugins",
+    "installer/callback_plugins",
+    "installer/filter_plugins",
     "roles/importer/files/importer",
     "scripts",
 ]

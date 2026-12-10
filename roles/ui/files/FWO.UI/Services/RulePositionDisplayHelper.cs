@@ -20,6 +20,10 @@ public static class RulePositionDisplayHelper
         string layer = string.IsNullOrWhiteSpace(checkPointPosition.LayerUid)
             ? userConfig.GetText("unknown")
             : checkPointPosition.LayerUid;
+        if (checkPointPosition.SectionUid != null)
+        {
+            return FormatSectionPosition(checkPointPosition, layer, userConfig);
+        }
         return checkPointPosition.AnchorKind switch
         {
             CheckPointPositionAnchorKind.Above => string.Format(
@@ -33,6 +37,29 @@ public static class RulePositionDisplayHelper
                 layer),
             CheckPointPositionAnchorKind.Bottom => string.Format(
                 userConfig.GetText("rule_position_at_end_of_layer"),
+                layer),
+            _ => System.Text.Json.JsonSerializer.Serialize(checkPointPosition)
+        };
+    }
+
+    /// <summary>
+    /// Describes a section-relative position by section name, falling back to the section UID
+    /// when the name is blank.
+    /// </summary>
+    private static string FormatSectionPosition(CheckPointRulePosition checkPointPosition, string layer, UserConfig userConfig)
+    {
+        string section = string.IsNullOrWhiteSpace(checkPointPosition.SectionName)
+            ? checkPointPosition.SectionUid ?? userConfig.GetText("unknown")
+            : checkPointPosition.SectionName;
+        return checkPointPosition.AnchorKind switch
+        {
+            CheckPointPositionAnchorKind.Top => string.Format(
+                userConfig.GetText("rule_position_at_start_of_section"),
+                section,
+                layer),
+            CheckPointPositionAnchorKind.Bottom => string.Format(
+                userConfig.GetText("rule_position_at_end_of_section"),
+                section,
                 layer),
             _ => System.Text.Json.JsonSerializer.Serialize(checkPointPosition)
         };

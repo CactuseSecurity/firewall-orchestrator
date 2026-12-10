@@ -259,6 +259,7 @@ namespace FWO.Services.Workflow
             await UpdateActReqTaskState();
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
             await UpdateActTicketStateFromReqTasks();
+            await RecordPlanner(ActReqTask);
             SetReqTaskMode(action);
         }
 
@@ -270,6 +271,32 @@ namespace FWO.Services.Workflow
                 ActReqTask.CurrentHandler = userConfig.User;
                 await UpdateActReqTaskState();
             }
+            await RecordPlanner(ActReqTask);
+        }
+
+        /// <summary>
+        /// Returns whether working on a request task makes the user its handler: not in the request phase, where the requester
+        /// prepares the ticket before anyone handles it, not for the engine acting on its own behalf and not for read-only users.
+        /// </summary>
+        private bool WorkMakesUserHandler => Phase != WorkflowPhases.request && !SystemContext && !ReadOnlyMode;
+
+        /// <summary>
+        /// Makes the user the handler of a stored request task they work on without having started or continued it, e.g. in the
+        /// card and list views, and saves the handler without triggering state actions, as the state does not change.
+        /// </summary>
+        /// <param name="reqTask">The request task worked on.</param>
+        private async Task TakeOverReqTask(WfReqTask reqTask)
+        {
+            if (!WorkMakesUserHandler || reqTask.Id <= 0 || IsAssignedToCurrentUser(reqTask.CurrentHandler))
+            {
+                return;
+            }
+            reqTask.CurrentHandler = userConfig.User;
+            if (dbAcc != null)
+            {
+                await dbAcc.UpdateReqTaskStateInDb(reqTask, false);
+            }
+            SyncActTicketFromReqTask(reqTask);
         }
 
         /// <summary>
@@ -366,6 +393,7 @@ namespace FWO.Services.Workflow
                 await dbAcc.UpdateReqTaskInDb(ActReqTask, allowLockedApprovalUpdate);
             }
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
+            await TakeOverReqTask(ActReqTask);
             await UpdateStoredComplianceResults(complianceFingerprint);
         }
 
@@ -381,6 +409,7 @@ namespace FWO.Services.Workflow
                 await dbAcc.UpdateOwnersInDb(ActReqTask);
             }
             ActTicket.Tasks[ActTicket.Tasks.FindIndex(x => x.TaskNumber == ActReqTask.TaskNumber)] = ActReqTask;
+            await TakeOverReqTask(ActReqTask);
         }
 
         /// <summary>

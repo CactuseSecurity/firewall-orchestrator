@@ -129,3 +129,11 @@ if you want to have an extra read-only audit-user called e.g. auditor1, use the 
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "audit_user=auditor1 auditor_initial_pwd=<pwd>"
 ```
+
+## Parameter "db_upgrade_run_missed_scripts"
+
+With testkeys=yes an upgrade also runs the database upgrade scripts that are older than the installed version but were
+never applied, e.g. scripts `develop` added below the version of a feature branch that was installed earlier. The same
+holds for such scripts whose file changed since they were applied (found by their sha256), e.g. a script `develop` fixed
+after the installation. Without testkeys they are only listed in a warning. Override the default with -e "db_upgrade_run_missed_scripts=true" (or false),
+see documentation/installer/server-upgrade.md.

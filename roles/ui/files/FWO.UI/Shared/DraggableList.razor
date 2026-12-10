@@ -60,50 +60,83 @@
         // if no multiselect treat as if no multiselect key is pressed
         if (!Multiselect || (!shiftPressed && !ctrlPressed))
         {
-            // if only one is selected deselect on click
-            if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1)
-            {
-                Deselect(index);
-            }
-            else
-            {
-                Select(index);
-            }
+            ToggleSingleSelect(index);
         }
-
-        if (shiftPressed)
+        else if (shiftPressed)
         {
-            if (!SelectedElements.Any())
-            {
-                Select(index);
-            }
-            else
-            {
-                if (SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1)
-                {
-                    Deselect(index);
-                }
-                else
-                {
-                    SelectRange(index);
-                }
-            }
+            ToggleRangeSelect(index);
         }
-
-        if (ctrlPressed)
+        else
         {
-            // if only one is selected deselect on click
-            if (SelectedElements.Contains(AllElements[index]))
-            {
-                Deselect(index);
-            }
-            else
-            {
-                Select(index, true);
-            }
+            ToggleAdditionalSelect(index);
         }
 
         SelectedElementsChanged.InvokeAsync(SelectedElements);
+    }
+
+    /// <summary>
+    /// True if the element at the index is the only selected element.
+    /// </summary>
+    private bool IsOnlySelected(int index)
+    {
+        return SelectedElements.Contains(AllElements[index]) && SelectedElements.Count == 1;
+    }
+
+    /// <summary>
+    /// Handles a click without modifier key: selects only the clicked element, or deselects it if it is the only
+    /// selected element.
+    /// </summary>
+    private void ToggleSingleSelect(int index)
+    {
+        // if only one is selected deselect on click
+        if (IsOnlySelected(index))
+        {
+            Deselect(index);
+        }
+        else
+        {
+            Select(index);
+        }
+    }
+
+    /// <summary>
+    /// Handles a shift-click: selects the range from the last selected element to the clicked one, or deselects the
+    /// clicked element if it is the only selected one. Without an anchor (nothing selected, or the anchor was
+    /// deselected or dragged) the click selects only the clicked element.
+    /// </summary>
+    private void ToggleRangeSelect(int index)
+    {
+        if (!SelectedElements.Any())
+        {
+            Select(index);
+        }
+        else if (IsOnlySelected(index))
+        {
+            Deselect(index);
+        }
+        else if (lastSelected == null)
+        {
+            Select(index);
+        }
+        else
+        {
+            SelectRange(index);
+        }
+    }
+
+    /// <summary>
+    /// Handles a ctrl-click: adds the clicked element to the selection or removes it from there.
+    /// </summary>
+    private void ToggleAdditionalSelect(int index)
+    {
+        if (SelectedElements.Contains(AllElements[index]))
+        {
+            Deselect(index);
+        }
+        else
+        {
+            Select(index, true);
+        }
     }
 
     private void Select(int index, bool multiSelect = false)
@@ -118,6 +151,10 @@
         lastSelectedRange.Clear();
     }
 
+    /// <summary>
+    /// Selects all elements between the last selected element and the given index. Only the elements this range adds
+    /// are remembered, so the next range replaces them while the anchor and separately selected elements stay selected.
+    /// </summary>
     private void SelectRange(int index)
     {
         foreach (ElementType element in AllElements.Where((item, index) => lastSelectedRange.Contains(index)).ToList())
@@ -134,8 +171,7 @@
         {
             for (int idx = (int)lastSelected; idx <= index; ++idx)
             {
-                SelectedElements.Add(AllElements[idx]);
-                lastSelectedRange.Add(idx);
+                AddToRange(idx);
             }
         }
 
@@ -143,9 +179,20 @@
         {
             for (int idx = (int)lastSelected; idx >= index; --idx)
             {
-                SelectedElements.Add(AllElements[idx]);
-                lastSelectedRange.Add(idx);
+                AddToRange(idx);
             }
+        }
+    }
+
+    /// <summary>
+    /// Selects the element at the index as part of the current range, unless it is already selected.
+    /// </summary>
+    private void AddToRange(int index)
+    {
+        if (!SelectedElements.Contains(AllElements[index]))
+        {
+            SelectedElements.Add(AllElements[index]);
+            lastSelectedRange.Add(index);
         }
     }
 

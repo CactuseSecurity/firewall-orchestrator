@@ -5,6 +5,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Ai;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator;
 using FWO.Services.EventMediator.Events;
@@ -12,6 +13,7 @@ using FWO.Services.EventMediator.Interfaces;
 using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
+using FWO.Ui.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -88,6 +90,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Layout_ShowsTheOpenAiChatPanelAndShiftsTheFooterBesideIt()
+        {
+            await using MainLayoutFixture fixture = new();
+            fixture.UserConfig.AiChatEnabled = true;
+            fixture.UserConfig.AiProvider = AiProvider.OpenAi;
+            Assert.That(fixture.Layout.FindAll(".ai-chat-sidebar"), Is.Empty);
+
+            fixture.ChatSession.Session.Open();
+
+            fixture.Layout.WaitForAssertion(() =>
+            {
+                Assert.That(fixture.Layout.FindAll(".ai-chat-sidebar"), Has.Count.EqualTo(1));
+                Assert.That(fixture.Layout.Find("div.footer").GetAttribute("style"), Does.StartWith("right: "));
+            });
+        }
+
+        [Test]
         public async Task DisplayMessageInUi_Success_ShowsSuccessMessageAndWritesUiLog()
         {
             await using MainLayoutFixture fixture = new();
@@ -150,6 +169,44 @@ namespace FWO.Test
             Assert.That(log.Severity, Is.EqualTo(2));
             Assert.That(log.Cause, Is.EqualTo("Load"));
             Assert.That(log.Description, Is.EqualTo("Could not load: exploded . E0002"));
+        }
+
+        [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessage_AddsSeparatorOnlyOnce()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", true);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error: exploded . E0002"));
+        }
+
+        [Test]
+        public async Task DisplayMessageInUi_ErrorWithoutMessageAndWithoutDetails_LeavesNoDanglingSeparator()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+
+            await InvokeDisplayMessage(layout, new InvalidOperationException("exploded"), "Load", "", false);
+
+            fixture.ApiConnection.WaitForLogCount(1);
+
+            UiLogEntry log = fixture.ApiConnection.UiLogs[0];
+            Assert.That(log.Description, Is.EqualTo("Unclassified error . E0002"));
+        }
+
+        [Test]
+        public void MainLayout_DoesNotReadTheAccessTokenForTheErrorLogRole()
+        {
+            bool injectsTokenService = typeof(MainLayout)
+                .GetProperties(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                .Any(property => property.PropertyType == typeof(TokenService));
+
+            Assert.That(injectsTokenService, Is.False);
         }
 
         [Test]
@@ -441,6 +498,68 @@ namespace FWO.Test
             Assert.That(fixture.ApiConnection.UiLogs[0], Is.EqualTo(new UiLogEntry(0, "Save", "Done")));
         }
 
+        [Test]
+        public async Task ReloginDialogHandlesEnterErrorsAndAbortOptions()
+        {
+            await using MainLayoutFixture fixture = new();
+            MainLayout layout = fixture.Layout.Instance;
+            GetPrivateMethod("ShowReloginDialog").Invoke(layout, ["Sign in", "Enter password", true]);
+            fixture.Layout.WaitForAssertion(() => Assert.That(fixture.Layout.Markup, Does.Contain("Enter password")));
+            Assert.That(fixture.Layout.FindAll("a[href='/logout']"), Is.Empty);
+
+            await fixture.Layout.InvokeAsync(() => (Task)GetPrivateMethod("KeyHandler").Invoke(layout,
+                [new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Code = "Enter" }])!);
+            RenderedComponentRenderExtensions.Render(fixture.Layout, parameters => parameters
+                .Add(p => p.Body, builder => builder.AddContent(0, "body")));
+            fixture.Layout.WaitForAssertion(() => Assert.That(fixture.Layout.FindAll("label.text-danger"), Is.Not.Empty));
+
+            GetPrivateMethod("ShowReloginDialog").Invoke(layout, ["Sign in", "Enter password", false]);
+            fixture.Layout.WaitForAssertion(() => Assert.That(fixture.Layout.FindAll("a[href='/logout']"), Has.Count.EqualTo(1)));
+        }
+
+        [Test]
+        public async Task MessageQueueMovesWaitingMessagesAfterOneIsClosed()
+        {
+            await using MainLayoutFixture fixture = new(maxMessages: 1);
+            MainLayout layout = fixture.Layout.Instance;
+            MethodInfo show = GetPrivateMethod("ShowMessage");
+            show.Invoke(layout, ["first", "one", MessageType.Info, 100000]);
+            show.Invoke(layout, ["second", "two", MessageType.Warning, 100000]);
+            GetPrivateFieldValue<System.Timers.Timer>(layout, "UIMessageQueTimer").Stop();
+            Assert.That(GetPrivateFieldValue<Queue<UIMessage>>(layout, "UIMessageQue"), Has.Count.EqualTo(1));
+
+            fixture.Layout.WaitForElement(".footer .cursor-pointer").Click();
+            GetPrivateMethod("OnUIMessageTimerTick").Invoke(layout, [null, null]);
+            fixture.Layout.WaitForAssertion(() => Assert.That(fixture.Layout.Markup, Does.Contain("second - two")));
+            Assert.That(GetPrivateFieldValue<Queue<UIMessage>>(layout, "UIMessageQue"), Is.Empty);
+
+            GetPrivateMethod("OnUIMessageTimerTick").Invoke(layout, [null, null]);
+            GetPrivateMethod("HideUIMessage").Invoke(layout, ["missing-id"]);
+            GetPrivateFieldValue<System.Timers.Timer>(layout, "UIMessageQueTimer").Dispose();
+            SetPrivateFieldValue<System.Timers.Timer?>(layout, "UIMessageQueTimer", null);
+            GetPrivateMethod("OnUIMessageTimerTick").Invoke(layout, [null, null]);
+        }
+
+        [Test]
+        public async Task MissingUiLogResultAndCurrentRoleFailureAreHandled()
+        {
+            await using MainLayoutFixture fixture = new();
+            fixture.ApiConnection.ReturnNullUiLogIds = true;
+            fixture.ApiConnection.ThrowOnGetActRole = true;
+
+            Assert.That(GetPrivateMethod("GetCurrentRole").Invoke(fixture.Layout.Instance, null), Is.EqualTo(""));
+            Assert.DoesNotThrowAsync(async () => await fixture.Layout.Instance.AddUiLogEntry(1, "cause", "description"));
+        }
+
+        [Test]
+        public async Task UnknownRouteAndExecutionModeUpdateKeepLayoutUsable()
+        {
+            await using MainLayoutFixture fixture = new();
+            Assert.That(GetAmbientRolesForRoute(fixture.Layout.Instance, "http://localhost/unknown"), Is.Empty);
+            GetPrivateMethod("OnExecutionModeChanged").Invoke(fixture.Layout.Instance, [null, Roles.Reporter]);
+            Assert.That(fixture.ApiConnection.ResolveAmbientRoles(), Is.Not.Null);
+        }
+
         private sealed class MainLayoutFixture : IAsyncDisposable
         {
             private readonly BunitContext context = new();
@@ -452,6 +571,7 @@ namespace FWO.Test
             public MainLayoutTokenRefreshCoordinatorStub TokenRefreshCoordinator { get; } = new();
             public NavigationManager NavigationManager { get; }
             public IRenderedComponent<MainLayout> Layout { get; }
+            public AiChatTestSession ChatSession { get; } = new(ScriptedChatClient.Returning(ScriptedChatClient.Text("answer")));
 
             public MainLayoutFixture(int maxMessages = 3, IEnumerable<string>? roles = null, string initialUri = "http://localhost/",
                 AuthenticationStateProvider? authenticationStateProvider = null)
@@ -482,6 +602,8 @@ namespace FWO.Test
                 context.Services.AddSingleton(new KeyboardInputService());
                 context.Services.AddSingleton((ProtectedSessionStorage)RuntimeHelpers.GetUninitializedObject(typeof(ProtectedSessionStorage)));
                 context.Services.AddSingleton<AuthenticationStateProvider>(authenticationStateProvider ?? new MainLayoutAuthStateProvider(UserConfig.User.Name, UserConfig.User.Dn, userRoles));
+                context.Services.AddSingleton(new DomEventService());
+                context.Services.AddSingleton(ChatSession.Session);
 
                 var authProvider = context.Services.GetRequiredService<AuthenticationStateProvider>();
                 authProvider.GetAuthenticationStateAsync();
@@ -496,6 +618,7 @@ namespace FWO.Test
             public async ValueTask DisposeAsync()
             {
                 await context.DisposeAsync();
+                ChatSession.Dispose();
             }
         }
 
@@ -588,6 +711,15 @@ namespace FWO.Test
         public ClaimsPrincipal? LastAmbientUser { get; private set; }
         private Func<List<string>>? ambientRoleProvider;
         public bool ThrowOnUiLog { get; set; }
+        public bool ReturnNullUiLogIds { get; set; }
+        public bool ThrowOnGetActRole { get; set; }
+
+        public override string GetActRole()
+        {
+            if (ThrowOnGetActRole)
+                throw new InvalidOperationException("role unavailable");
+            return base.GetActRole();
+        }
 
         public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)
         {
@@ -607,7 +739,10 @@ namespace FWO.Test
                     Convert.ToInt32(GetVariableValue(variables, "severity")),
                     Convert.ToString(GetVariableValue(variables, "suspectedCause")) ?? "",
                     Convert.ToString(GetVariableValue(variables, "description")) ?? ""));
-                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = 1 }] });
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
+                {
+                    ReturnIds = ReturnNullUiLogIds ? null : [new ReturnId { NewIdLong = 1 }]
+                });
             }
 
             if (typeof(QueryResponseType) == typeof(List<Alert>) && query == MonitorQueries.getOpenAlerts)

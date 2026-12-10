@@ -502,7 +502,7 @@ def source_boms(
             output_dir,
             "fwo-ansible.cdx.json",
             "Firewall Orchestrator Ansible",
-            components_from_ansible_requirements(repo_root / "collections/requirements.yml", repo_root),
+            components_from_ansible_requirements(repo_root / "installer/collections/requirements.yml", repo_root),
             properties,
             product_version,
         ),

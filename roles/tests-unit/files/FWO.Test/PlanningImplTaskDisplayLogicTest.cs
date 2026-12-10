@@ -9,6 +9,21 @@ namespace FWO.Test;
 [TestFixture]
 internal sealed class PlanningImplTaskDisplayLogicTest
 {
+    [TestCase(WfTaskType.group_create, true, true)]
+    [TestCase(WfTaskType.group_modify, true, true)]
+    [TestCase(WfTaskType.group_delete, true, false)]
+    [TestCase(WfTaskType.object_create, false, true)]
+    public void ShowsGroupName_ForAllGroupTasksButKeepsTheNameOfADeletedGroup(WfTaskType taskType, bool showsGroupName, bool editableName)
+    {
+        WfImplTask implementationTask = new() { TaskType = taskType.ToString() };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PlanningImplTaskDisplayLogic.ShowsGroupName(implementationTask), Is.EqualTo(showsGroupName));
+            Assert.That(PlanningImplTaskDisplayLogic.HasEditableName(implementationTask), Is.EqualTo(editableName));
+        });
+    }
+
     private static readonly List<string> kMemberIps = ["1.1.1.1", "1.1.1.2", "1.1.1.3", "1.1.1.4", "1.1.1.5", "1.1.1.6"];
 
     private static PlanningImplTaskDisplayLogic CreateLogic(WfHandler? handler = null, List<RuleAction>? ruleActions = null,
@@ -415,7 +430,7 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         };
         WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [timeObjectTask, referencingTask, namedTask] } };
         PlanningImplTaskDisplayLogic logic = CreateLogic(handler);
-        ApprovalTaskDisplayLogic requestLogic = new(handler, new SimulatedUserConfig(), [], [], [], [], false);
+        ApprovalTaskDisplayLogic requestLogic = new(handler, new SimulatedUserConfig(), [], [], [], new ApprovalTaskZoneLookup(), false);
         AccessTaskFieldVisibilityConfig visible = new();
         WfImplTask unnamedImplTask = new()
         {

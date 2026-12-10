@@ -6,6 +6,7 @@ using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using FWO.Services.RulePositioning;
+using NetTools;
 using RestSharp;
 using System.Text.Json;
 
@@ -317,6 +318,9 @@ namespace FWO.Services.Workflow
                 case nameof(StateActionTypes.CreateExtRequests):
                     await CreateExtRequests(action, statefulObject, scope);
                     break;
+                case nameof(StateActionTypes.RefreshRequestSnapshots):
+                    await RefreshRequestSnapshots(action, statefulObject, scope);
+                    break;
                 case nameof(StateActionTypes.UpdateConnectionOwner):
                     await UpdateConnectionOwner(owner, ticketId);
                     break;
@@ -623,8 +627,9 @@ namespace FWO.Services.Workflow
                 return;
             }
 
-            string timeObjectPrecision = FlowIntegrationConfig.Parse(wfHandler.userConfig.ReqFlowIntegration).TimeObjectPrecision;
-            FlowDbCreator flowDbCreator = new(apiConnection, timeObjectPrecision, wfHandler.userConfig.ReqTimeObjectOriginSuffixes);
+            FlowIntegrationConfig flowIntegration = FlowIntegrationConfig.Parse(wfHandler.userConfig.ReqFlowIntegration);
+            FlowDbCreator flowDbCreator = new(apiConnection, flowIntegration.TimeObjectPrecision,
+                wfHandler.userConfig.ReqTimeObjectOriginSuffixes, flowIntegration.IsEndOnly);
             bool? success = await flowDbCreator.CreateFlowInFlowDb(action, statefulObject, scope, owner, ticketId);
             if (success != null)
             {
@@ -662,6 +667,25 @@ namespace FWO.Services.Workflow
             Log.WriteDebug("Create Implementation Tasks", $"Action '{action.Name}' created {createdCount} implementation tasks for ticket {ticket.Id}.");
             CreateImplTasksActionParams actionParams = CreateImplTasksActionParams.FromExternalParams(action.ExternalParams);
             await wfHandler.PromoteRequestTasksOfExternalTicketSystem(wfHandler.ActTicket, scopeTask, actionParams.ExternalTicketSystemTargetStateId);
+            await wfHandler.CompletePlanningOfAutomaticRequestTasks(wfHandler.ActTicket, scopeTask);
+        }
+
+        /// <summary>
+        /// Refreshes every stale ticket-local request snapshot of a ticket.
+        /// </summary>
+        /// <param name="action">The executed action.</param>
+        /// <param name="statefulObject">Ticket the action is attached to.</param>
+        /// <param name="scope">Scope of the stateful object.</param>
+        public async Task RefreshRequestSnapshots(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope)
+        {
+            if (scope != WfObjectScopes.Ticket || statefulObject is not WfTicket ticket)
+            {
+                Log.WriteWarning("Refresh Request Snapshots", $"Action '{action.Name}' requires ticket scope.");
+                return;
+            }
+
+            await wfHandler.RefreshRequestSnapshots(ticket);
+            Log.WriteDebug("Refresh Request Snapshots", $"Action '{action.Name}' refreshed request snapshots for ticket {ticket.Id}.");
         }
 
         public async Task BundleTasks(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner, long? ticketId)
@@ -674,11 +698,18 @@ namespace FWO.Services.Workflow
             }
 
             BundleTasksActionParams bundleParams = BundleTasksActionParams.FromExternalParams(action.ExternalParams);
-            List<NetworkZone> networkZones = await LoadBundleNetworkZones(bundleParams);
+            List<NetworkZone> networkZones = await LoadBundleNetworkZones(action, bundleParams);
+            Dictionary<string, List<IPAddressRange>> catalogGroupRanges = networkZones.Count > 0
+                ? await ResolveBundleCatalogGroups(action.Name, ticket.Tasks)
+                : [];
             RequestTaskBundler bundler = new();
-            LogUnresolvedCleanZoneTasks(action, ticket.Tasks, bundleParams, networkZones, bundler);
+            List<long> unresolvedTaskIds = bundler.FindTasksWithUnresolvedCleanZones(ticket.Tasks, bundleParams.CleanZones, networkZones, catalogGroupRanges);
+            if (unresolvedTaskIds.Count > 0)
+            {
+                Log.WriteWarning("Bundle Tasks", BuildUnresolvedCleanZoneTasksWarning(action.Name, unresolvedTaskIds));
+            }
             Dictionary<long, string> bundleAssignments = bundler.BuildBundleAssignments(ticket.Tasks, bundleParams.BundleType,
-                bundleParams.CleanZones, networkZones);
+                bundleParams.CleanZones, networkZones, catalogGroupRanges);
             foreach (WfReqTask reqTask in ticket.Tasks.Where(task => task.Id > 0))
             {
                 string currentBundleId = reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
@@ -717,45 +748,12 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Logs clean-zone bundling candidates whose source or destination IPs do not resolve to configured zones.
-        /// </summary>
-        private static void LogUnresolvedCleanZoneTasks(WfStateAction action, IEnumerable<WfReqTask> requestTasks,
-            BundleTasksActionParams bundleParams, List<NetworkZone> networkZones, RequestTaskBundler bundler)
-        {
-            List<long> unresolvedTaskIds = bundler.FindTasksWithUnresolvedCleanZones(requestTasks, bundleParams.CleanZones, networkZones);
-            if (unresolvedTaskIds.Count > 0)
-            {
-                Log.WriteWarning("Bundle Tasks", BuildUnresolvedCleanZoneTasksWarning(action.Name, unresolvedTaskIds));
-            }
-        }
-
-        /// <summary>
         /// Builds the warning for clean-zone bundling candidates without resolved source or destination zones.
         /// </summary>
         private static string BuildUnresolvedCleanZoneTasksWarning(string actionName, IEnumerable<long> unresolvedTaskIds)
         {
             return $"Task bundling action '{actionName}' skipped clean-zone bundling for request tasks "
                 + $"{string.Join(", ", unresolvedTaskIds)} because source or destination IPs could not be resolved to configured matrix zones.";
-        }
-
-        private async Task<List<NetworkZone>> LoadBundleNetworkZones(BundleTasksActionParams bundleParams)
-        {
-            if (!bundleParams.CleanZones || bundleParams.PolicyId == null || bundleParams.PolicyId <= 0)
-            {
-                return [];
-            }
-
-            CompliancePolicy? policy = await apiConnection.SendQueryAsync<CompliancePolicy>(ComplianceQueries.getPolicyById, new { id = bundleParams.PolicyId.Value });
-            int? matrixId = policy?.Criteria
-                .FirstOrDefault(criterion => criterion.Content.CriterionType == CriterionType.Matrix.ToString())
-                ?.Content.Id;
-            if (matrixId == null || matrixId <= 0)
-            {
-                Log.WriteWarning("Bundle Tasks", $"Clean-zone bundling policy {bundleParams.PolicyId.Value} has no matrix criterion.");
-                return [];
-            }
-
-            return await apiConnection.SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId.Value }) ?? [];
         }
 
         /// <summary>Whether a person triggered the action by a button instead of a state change.</summary>

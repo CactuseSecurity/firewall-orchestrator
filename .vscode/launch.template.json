@@ -50,6 +50,10 @@
                 "pattern": "\\bNow listening on:\\s+(https?://\\S+)",
                 "uriFormat": "%s/swagger"
             },
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "FWO_BASE_DIR": "${workspaceFolder}/roles/common/files"
+            },
             "logging": {
                 "moduleLoad": false
             }
@@ -96,7 +100,8 @@
                 "pattern": "\\bNow listening on:\\s+(https?://\\S+)"
             },
             "env": {
-                "ASPNETCORE_ENVIRONMENT": "Development"
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "FWO_BASE_DIR": "${workspaceFolder}/roles/common/files"
             },
             "sourceFileMap": {
                 "/Views": "${workspaceFolder}/Views"

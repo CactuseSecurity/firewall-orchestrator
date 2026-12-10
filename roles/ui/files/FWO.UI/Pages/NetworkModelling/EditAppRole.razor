@@ -10,7 +10,7 @@
 
 @if(AppRoleHandler != null && Display)
 {
-    <PopUp Title="@(AppRoleHandler.ReadOnly ? "" : (AppRoleHandler.AddMode ? userConfig.GetText("add_app_role") : userConfig.GetText("edit_app_role")))"
+    <PopUp Title="@PopUpTitle()"
            Size="PopupSize.Auto" Show="@Display" OnClose="Close" FooterCssClass="@(AppRoleHandler.AddMode ? "d-flex justify-content-end" : "d-flex justify-content-between")">
         <Body>
             @if(AppRoleHandler.NamingConvention.NetworkAreaRequired)
@@ -156,6 +156,22 @@
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
+    /// <summary>
+    /// Title of the popup, depending on the read-only and add mode of the handler.
+    /// </summary>
+    private string PopUpTitle()
+    {
+        if (AppRoleHandler == null)
+        {
+            return "";
+        }
+        if (AppRoleHandler.ReadOnly)
+        {
+            return "";
+        }
+        return userConfig.GetText(AppRoleHandler.AddMode ? "add_app_role" : "edit_app_role");
+    }
+
     [Parameter]
     public bool Display { get; set; } = false;
 
@@ -210,32 +226,37 @@
         if(AppRoleHandler != null && Display && firstTry)
         {
             firstTry = false;
-            if(AppRoleHandler.NamingConvention.NetworkAreaRequired)
-            {
-                if(areas.Count == 0)
-                {
-                    DisplayMessageInUi(null, userConfig.GetText("E9002"), "", true);
-                }
-                else
-                {
-                    foreach(var area in areas)
-                    {
-                        AppRoleHandler.CountMembers(area);
-                    }
-                    CustomSortAreas();
-                    ModellingNetworkArea? existArea = areas.FirstOrDefault(a => a.IdString == AppRoleHandler.ActAppRole.Area?.IdString);
-                    if(existArea != null)
-                    {
-                        AppRoleHandler.ActAppRole.Area = existArea;
-                    }
-                    await OnSelectedAreaChanged(AppRoleHandler.AddMode ? areas.First() : AppRoleHandler.ActAppRole.Area);
-                }
-            }
-            else
+            if(!AppRoleHandler.NamingConvention.NetworkAreaRequired)
             {
                 AppRoleHandler.AppServersInArea = AppRoleHandler.AvailableAppServers.Where(x => !x.IsDeleted).ToList();
             }
+            else if(areas.Count == 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("E9002"), "", true);
+            }
+            else
+            {
+                await InitAreaSelection(AppRoleHandler);
+            }
         }
+    }
+
+    /// <summary>
+    /// Counts the members of the areas, sorts them and selects the area of the app role (the first area in add mode).
+    /// </summary>
+    private async Task InitAreaSelection(ModellingAppRoleHandler appRoleHandler)
+    {
+        foreach(var area in areas)
+        {
+            appRoleHandler.CountMembers(area);
+        }
+        CustomSortAreas();
+        ModellingNetworkArea? existArea = areas.FirstOrDefault(a => a.IdString == appRoleHandler.ActAppRole.Area?.IdString);
+        if(existArea != null)
+        {
+            appRoleHandler.ActAppRole.Area = existArea;
+        }
+        await OnSelectedAreaChanged(appRoleHandler.AddMode ? areas.First() : appRoleHandler.ActAppRole.Area);
     }
 
     private string DisplayAreaWithObjectCount(ModellingNetworkArea area)

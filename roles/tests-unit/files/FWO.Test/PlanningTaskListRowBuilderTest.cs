@@ -12,7 +12,6 @@ internal sealed class PlanningTaskListRowBuilderTest
     private static readonly List<RuleAction> kRuleActions = [new RuleAction { Id = 1, Name = "accept" }];
     private static readonly List<Tracking> kTrackings = [new Tracking { Id = 2, Name = "log" }];
     private static readonly List<IpProtocol> kProtocols = [new IpProtocol { Id = 6, Name = "tcp" }];
-    private static readonly List<NetworkZone> kNoZones = [];
     private static readonly Func<WfImplTask, WfReqTask, bool> kEditable = (_, _) => true;
     private static readonly Func<WfImplTask, WfReqTask, bool> kNotEditable = (_, _) => false;
     private static readonly Func<WfImplTask, WfReqTask, string> kNoTimeRestriction = (_, _) => "";
@@ -66,7 +65,7 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(access[1], Is.EqualTo(PlanningTaskListRowBuilder.kRequestTask));
             Assert.That(access, Does.Not.Contain(PlanningTaskListRowBuilder.kLevel));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kSourceZone));
-            Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+            Assert.That(access, Does.Contain(ApprovalTaskListRowBuilder.kOwner));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kReason));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kTitle));
             Assert.That(access, Does.Not.Contain(ApprovalTaskListRowBuilder.kHandler));
@@ -259,6 +258,40 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void VisibleColumns_OwnerColumnFollowsTheOwnerVisibilityInBothModes()
+    {
+        AccessTaskFieldVisibilityConfig hidden = new() { ShowOwner = false };
+
+        List<string> allTasks = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks, hidden));
+        List<string> implementationTasks = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.ImplementationTasks, hidden));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(allTasks, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+            Assert.That(implementationTasks, Does.Not.Contain(ApprovalTaskListRowBuilder.kOwner));
+        });
+    }
+
+    [Test]
+    public void Build_ImplementationRowsShowTheOwnerOfTheirRequestTaskReadOnly()
+    {
+        WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7)]);
+        requestTask.Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 3, Name = "Owner A", ExtAppId = "APP-1" } }];
+        WfReqTask withoutOwner = AccessRequestTask(8, [AccessImplTask(81, 8)]);
+
+        List<PlanningTaskListRow> rows = CreateBuilder([requestTask, withoutOwner], true)
+            .Build(Singles(requestTask, withoutOwner), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks);
+
+        TaskListCell owner = rows.Single(row => row.Id == 71).Cell(ApprovalTaskListRowBuilder.kOwner);
+        Assert.Multiple(() =>
+        {
+            Assert.That(owner.Text, Is.EqualTo("Owner A (APP-1)"));
+            Assert.That(owner.CanEdit, Is.False);
+            Assert.That(rows.Single(row => row.Id == 81).Cell(ApprovalTaskListRowBuilder.kOwner).Text, Is.Empty);
+        });
+    }
+
+    [Test]
     public void Build_ImplementationTasksOnlyShowImplementationRowsWithRequestTask()
     {
         WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7)]);
@@ -281,6 +314,57 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kService).Text, Does.Contain("443"));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kSourceZone).Values, Is.Empty);
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kManagement).CanEdit, Is.False);
+        });
+    }
+
+    [Test]
+    public void VisibleColumns_ShowImplementedRulesAfterTheDeviceOnlyIfRequested()
+    {
+        AccessTaskFieldVisibilityConfig visibility = new();
+        // rule delete tasks are listed with the access tasks
+        PlanningImplColumns deleteOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Access,
+            Singles(RequestTaskWithImplTask(6, WfTaskType.rule_delete)), kNotEditable, kNoTimeRestriction);
+        PlanningImplColumns genericOnly = PlanningTaskListRowBuilder.ImplementationColumnsFor(TaskListTable.Other,
+            Singles(RequestTaskWithImplTask(9, WfTaskType.generic)), kNotEditable, kNoTimeRestriction);
+
+        List<string> access = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks,
+            visibility, showImplementedRules: true));
+        List<string> accessPlanning = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.AllTasks, visibility));
+        List<string> ruleDelete = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Access, PlanningTaskListMode.ImplementationTasks,
+            visibility, null, deleteOnly, showImplementedRules: true));
+        List<string> generic = Keys(PlanningTaskListRowBuilder.VisibleColumns(TaskListTable.Other, PlanningTaskListMode.ImplementationTasks,
+            visibility, null, genericOnly, showImplementedRules: true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(access.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
+                Is.EqualTo(access.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+            Assert.That(accessPlanning, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
+            Assert.That(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
+                Is.EqualTo(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+            Assert.That(generic, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
+        });
+    }
+
+    [Test]
+    public void Build_RuleImplementationTasksShowTheirImplementedRuleUids()
+    {
+        WfImplTask implTask = AccessImplTask(71, 7);
+        implTask.ImplementedRuleUids = ["uid-1", " ", "uid-2"];
+        WfReqTask requestTask = AccessRequestTask(7, [implTask]);
+        WfReqTask genericTask = RequestTaskWithImplTask(9, WfTaskType.generic);
+        genericTask.ImplementationTasks[0].ImplementedRuleUids = ["uid-generic"];
+
+        PlanningTaskListRow row = CreateBuilder([requestTask], false)
+            .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks).Single();
+        PlanningTaskListRow genericRow = CreateBuilder([genericTask], false)
+            .Build(Singles(genericTask), TaskListTable.Other, PlanningTaskListMode.ImplementationTasks).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).Values, Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
+            Assert.That(row.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).CanEdit, Is.False);
+            Assert.That(genericRow.Cell(PlanningTaskListRowBuilder.kImplementedRuleUids).Values, Is.Empty);
         });
     }
 
@@ -347,6 +431,30 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0)!.CssClass, Is.EqualTo("text-bg-success"));
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1)!.CssClass, Is.EqualTo("text-bg-danger"));
             Assert.That(editCalls, Is.EqualTo(new List<string> { "name:41" }));
+        });
+    }
+
+    [Test]
+    public void Build_GroupDeleteImplementationTaskShowsItsGroupNameReadOnly()
+    {
+        WfImplTask groupImpl = new()
+        {
+            Id = 42,
+            TaskType = WfTaskType.group_delete.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "host-a", GroupName = "old-grp", IpString = "10.0.0.1" }]
+        };
+        WfReqTask groupRequest = new() { Id = 4, TaskType = WfTaskType.group_delete.ToString(), ImplementationTasks = [groupImpl] };
+        PlanningTaskListRowBuilder builder = CreateBuilder([groupRequest], true);
+
+        PlanningTaskListRow groupRow = builder.Build(Singles(groupRequest), TaskListTable.Address, PlanningTaskListMode.ImplementationTasks)
+            .Single(row => row.Id == 42);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("old-grp"));
+            // the name identifies the group to delete
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).CanEdit, Is.False);
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Values, Has.Count.EqualTo(1));
         });
     }
 
@@ -476,7 +584,7 @@ internal sealed class PlanningTaskListRowBuilderTest
             Managements = [management],
             Devices = [new Device { Id = 8, Name = "Firewall A", Management = management }]
         };
-        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols, kNoZones,
+        ApprovalTaskDisplayLogic displayLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols, new ApprovalTaskZoneLookup(),
             ApprovalTaskElementDisplayMode.Resolved);
         ApprovalTaskViewContext context = new(displayLogic, visibility ?? new AccessTaskFieldVisibilityConfig(), kProtocols, new ApprovalTaskViewActions());
         PlanningImplTaskListActions implActions = new()

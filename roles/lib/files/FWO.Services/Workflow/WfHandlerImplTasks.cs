@@ -104,6 +104,13 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, action);
                 return;
             }
+            if (IsBlockedByFourEyes(implTask))
+            {
+                // the planner of the ticket may only look at the task
+                DisplayFourEyesRefusal();
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             SetImplTaskEnv(implTask);
             ActImplTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActImplTask.StateId);
@@ -123,6 +130,13 @@ namespace FWO.Services.Workflow
 
         public async Task ContinueImplPhase(WfImplTask implTask)
         {
+            if (IsBlockedByFourEyes(implTask))
+            {
+                // the planner of the ticket may only look at the task, not take it over
+                DisplayFourEyesRefusal();
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             ViewImplTaskInPhase(implTask);
             if (!ReadOnlyMode && ActImplTask.CurrentHandler != userConfig.User)
             {
@@ -139,48 +153,6 @@ namespace FWO.Services.Workflow
         public void ViewImplTaskInPhase(WfImplTask implTask)
         {
             SelectImplTask(implTask, contOption);
-        }
-
-        public bool SelectOwnerImplTasks(FwoOwner selectedOwnerOpt)
-        {
-            try
-            {
-                AllVisibleImplTasks = [];
-                if (selectedOwnerOpt.Id != -3)
-                {
-                    foreach (var ticket in TicketList)
-                    {
-                        SelectFromTicketByOwner(ticket, selectedOwnerOpt);
-                    }
-                }
-                return selectedOwnerOpt.Id == -3;
-            }
-            catch (Exception exception)
-            {
-                DisplayMessageInUi(exception, userConfig.GetText("select_owner"), "", true);
-            }
-            return true;
-        }
-
-        public bool SelectDeviceImplTasks(Device selectedDeviceOpt)
-        {
-            try
-            {
-                AllVisibleImplTasks = [];
-                if (selectedDeviceOpt.Id != -1)
-                {
-                    foreach (var ticket in TicketList)
-                    {
-                        SelectFromTicketByDevice(ticket, selectedDeviceOpt);
-                    }
-                }
-                return selectedDeviceOpt.Id == -1;
-            }
-            catch (Exception exception)
-            {
-                DisplayMessageInUi(exception, userConfig.GetText("select_device"), "", true);
-            }
-            return true;
         }
 
         public async Task AssignImplTaskGroup(WfStatefulObject statefulObject)
@@ -217,6 +189,7 @@ namespace FWO.Services.Workflow
                 ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask, ActReqTask);
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
+            await RecordWorkOnReqTask(ActReqTask);
         }
 
         public async Task ChangeImplTask()
@@ -232,6 +205,7 @@ namespace FWO.Services.Workflow
                 await dbAcc.UpdateImplTaskInDb(ActImplTask, ActReqTask);
             }
             ActReqTask.ImplementationTasks[ActReqTask.ImplementationTasks.FindIndex(x => x.TaskNumber == ActImplTask.TaskNumber)] = ActImplTask;
+            await RecordWorkOnReqTask(ActReqTask);
         }
 
         public async Task ConfAddCommentToImplTask(string commentText)
@@ -268,6 +242,7 @@ namespace FWO.Services.Workflow
                 await dbAcc.DeleteImplTaskFromDb(ActImplTask);
             }
             ActReqTask.ImplementationTasks.RemoveAt(ActReqTask.ImplementationTasks.FindIndex(x => x.Id == ActImplTask.Id));
+            await RecordWorkOnReqTask(ActReqTask);
             DisplayDeleteImplTaskMode = false;
         }
 
@@ -283,7 +258,19 @@ namespace FWO.Services.Workflow
                 }
             }
             ActReqTask.ImplementationTasks.Clear();
+            await RecordWorkOnReqTask(ActReqTask);
             DisplayCleanupMode = false;
+        }
+
+        /// <summary>
+        /// Records the work of the user on the implementation tasks of a request task: the user becomes the handler of the
+        /// request task and, in the planning phase, its planner.
+        /// </summary>
+        /// <param name="reqTask">The request task worked on.</param>
+        private async Task RecordWorkOnReqTask(WfReqTask reqTask)
+        {
+            await TakeOverReqTask(reqTask);
+            await RecordPlanner(reqTask);
         }
 
         public async Task CreateAccessImplTasksFromPathAnalysis(WfReqTask reqTask)
@@ -299,6 +286,7 @@ namespace FWO.Services.Workflow
                         await CreateAccessImplTask(reqTask, device.Id, true, storedTicket);
                     }
                 }
+                await RecordWorkOnReqTask(reqTask);
             }
         }
 
@@ -668,8 +656,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            WfImplTask newImplTask;
-            newImplTask = new WfImplTask(reqTask)
+            WfImplTask newImplTask = new(reqTask)
             { TaskNumber = reqTask.HighestImplTaskNumber() + 1, DeviceId = deviceId, StateId = reqTask.StateId };
             if (adaptTitle && deviceId != null)
             {
@@ -685,40 +672,6 @@ namespace FWO.Services.Workflow
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
             }
             reqTask.ImplementationTasks.Add(newImplTask);
-        }
-
-        private void SelectFromTicketByDevice(WfTicket ticket, Device selectedDeviceOpt)
-        {
-            foreach (var reqTask in ticket.Tasks)
-            {
-                foreach (var implTask in reqTask.ImplementationTasks)
-                {
-                    if (selectedDeviceOpt.Id == 0 || implTask.DeviceId == selectedDeviceOpt.Id)
-                    {
-                        implTask.TicketId = ticket.Id;
-                        implTask.ReqTaskId = reqTask.Id;
-                        AllVisibleImplTasks.Add(implTask);
-                    }
-                }
-            }
-        }
-
-        private void SelectFromTicketByOwner(WfTicket ticket, FwoOwner selectedOwnerOpt)
-        {
-            foreach (var reqTask in ticket.Tasks)
-            {
-                foreach (var implTask in reqTask.ImplementationTasks)
-                {
-                    bool assignedToMe = implTask.CurrentHandler?.DbId == userConfig.User.DbId || DistName.DnEquals(implTask.AssignedGroup, userConfig.User.Dn);  // todo: resolve group membership?
-                    if (selectedOwnerOpt.Id == -1 || (selectedOwnerOpt.Id == -2 && assignedToMe)
-                        || (selectedOwnerOpt.Id > 0 && reqTask.Owners.FirstOrDefault(o => o.Owner.Id == selectedOwnerOpt.Id) != null))
-                    {
-                        implTask.TicketId = ticket.Id;
-                        implTask.ReqTaskId = reqTask.Id;
-                        AllVisibleImplTasks.Add(implTask);
-                    }
-                }
-            }
         }
 
         private void ResetImplTaskList()

@@ -111,7 +111,7 @@ namespace FWO.Test
             }
 
             public override void DisposeSubscriptions<T>() { }
-            protected override void Dispose(bool disposing) { }
+            protected override void DisposeResources(bool disposing) { }
 
             public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
             {
@@ -185,7 +185,7 @@ namespace FWO.Test
             Type? configFileDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic);
             object configData = Activator.CreateInstance(configFileDataType ?? throw new MissingMemberException(configFileType.FullName, "ConfigFileData"))
                 ?? throw new InvalidOperationException("Could not create config file data.");
-            configFileDataType.GetProperty("ApiServerUri", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            configFileDataType.GetProperty("ApiServerUriSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
                 .SetValue(configData, apiServerUri);
             configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!
                 .SetValue(null, configData);
@@ -1063,7 +1063,7 @@ namespace FWO.Test
                 throw new NotImplementedException();
             }
             public override void DisposeSubscriptions<T>() { }
-            protected override void Dispose(bool disposing) { }
+            protected override void DisposeResources(bool disposing) { }
             public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
             {
                 throw new NotImplementedException();

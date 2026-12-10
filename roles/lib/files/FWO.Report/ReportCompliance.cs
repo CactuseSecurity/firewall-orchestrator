@@ -20,6 +20,7 @@ namespace FWO.Report
 {
     public class ReportCompliance : ReportBase
     {
+        private static readonly JsonSerializerOptions kIndentedJsonSerializerOptions = new() { WriteIndented = true };
 
         #region Properties
 
@@ -154,7 +155,7 @@ namespace FWO.Report
 
         public override string ExportToJson()
         {
-            return JsonSerializer.Serialize(ReportData.RuleViewData, new JsonSerializerOptions { WriteIndented = true });
+            return JsonSerializer.Serialize(ReportData.RuleViewData, kIndentedJsonSerializerOptions);
         }
 
         public override string ExportToCsv()
@@ -218,7 +219,7 @@ namespace FWO.Report
 
         #region Methods - Public
 
-        public async Task<List<T>[]?> GetDataParallelized<T>(int rulesCount, int elementsPerFetch, ApiConnection apiConnection, CancellationToken ct, string query)
+        public async Task<List<T>[]?> GetDataParallelized<T>(int rulesCount, int elementsPerFetch, ApiConnection apiConnection, string query, CancellationToken ct)
         {
             return await GetDataParallelized<T>(
                 rulesCount,
@@ -380,8 +381,8 @@ namespace FWO.Report
                 rulesCount,
                 elementsPerFetch,
                 apiConnection,
-                ct,
-                RuleQueries.getRulesWithCurrentViolationsByChunk);
+                RuleQueries.getRulesWithCurrentViolationsByChunk,
+                ct);
         }
 
         /// <summary>

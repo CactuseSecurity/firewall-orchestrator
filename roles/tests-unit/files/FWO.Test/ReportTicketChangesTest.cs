@@ -58,7 +58,7 @@ namespace FWO.Test
             }
 
             public override void DisposeSubscriptions<T>() { }
-            protected override void Dispose(bool disposing) { }
+            protected override void DisposeResources(bool disposing) { }
 
             public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
             {
@@ -885,6 +885,41 @@ namespace FWO.Test
             Assert.That(csv, Does.Contain("\"Id\",\"Name\",\"Tasks\",\"Requester\",\"State\",\"Ticket Created\",\"Ticket Closed\",\"policy_check\""));
             Assert.That(csv, Does.Contain("\"1007\",\"Csv ticket report\",\"1\",\"reporter\",\"done\""));
             Assert.That(csv, Does.Contain("\"true\""));
+        }
+
+        [Test]
+        [Parallelizable]
+        public async Task TicketReport_ExportsCountABundleAsOneTask()
+        {
+            ReportTemplate template = new();
+            template.ReportParams.ReportType = (int)ReportType.TicketReport;
+            template.ReportParams.WorkflowFilter.DetailedView = false;
+            SimulatedUserConfig userConfig = new() { ReqConsiderBundling = true, ReqDisplayBundledTasksAsOne = true };
+            ReportBase report = ReportBase.ConstructReport(template, userConfig);
+            WfReqTask first = new() { Id = 811, TaskNumber = 1, StateId = 9, TaskType = WfTaskType.access.ToString() };
+            WfReqTask second = new() { Id = 812, TaskNumber = 2, StateId = 9, TaskType = WfTaskType.access.ToString() };
+            WfReqTask unbundled = new() { Id = 813, TaskNumber = 3, StateId = 9, TaskType = WfTaskType.access.ToString() };
+            first.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-811-812");
+            second.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-811-812");
+            List<WfTicket> tickets =
+            [
+                new()
+                {
+                    Id = 1008,
+                    Title = "Bundled ticket",
+                    StateId = 9,
+                    Tasks = [first, second, unbundled],
+                    Requester = new UiUser { Name = "reporter" }
+                }
+            ];
+
+            await report.Generate(0, new ReportTicketChangesApiConnection(tickets), _ => Task.CompletedTask, CancellationToken.None);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(report.ExportToCsv(), Does.Contain("\"1008\",\"Bundled ticket\",\"2\","));
+                Assert.That(report.ExportToHtml(), Does.Contain($"<td>Bundled ticket</td>{Environment.NewLine}<td>2</td>"));
+            });
         }
 
         [Test]

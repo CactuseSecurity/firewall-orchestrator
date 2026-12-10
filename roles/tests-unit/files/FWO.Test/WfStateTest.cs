@@ -25,6 +25,66 @@ namespace FWO.Test
             Assert.That(list, Is.EqualTo("A, B"));
         }
 
+        private static WfStateActionDataHelper StateAction(int sortOrder, int id, StateActionTypes type,
+            WfObjectScopes scope = WfObjectScopes.Ticket, StateActionEvents stateActionEvent = StateActionEvents.OnSet)
+        {
+            return new WfStateActionDataHelper
+            {
+                SortOrder = sortOrder,
+                Action = new WfStateAction { Id = id, Name = type.ToString(), ActionType = type.ToString(), Scope = scope.ToString(), Event = stateActionEvent.ToString() }
+            };
+        }
+
+        [Test]
+        public void CreatesExtRequestsBeforeImplTasks_ExternalRequestsSortedFirst_IsReported()
+        {
+            WfState state = new() { Actions = [StateAction(1, 2, StateActionTypes.CreateExtRequests), StateAction(2, 1, StateActionTypes.CreateImplTasks)] };
+
+            Assert.That(state.CreatesExtRequestsBeforeImplTasks(), Is.True);
+        }
+
+        [Test]
+        public void CreatesExtRequestsBeforeImplTasks_ImplementationTasksFirst_IsNotReported()
+        {
+            WfState state = new() { Actions = [StateAction(2, 2, StateActionTypes.CreateExtRequests), StateAction(1, 1, StateActionTypes.CreateImplTasks)] };
+
+            Assert.That(state.CreatesExtRequestsBeforeImplTasks(), Is.False);
+        }
+
+        [Test]
+        public void CreatesExtRequestsBeforeImplTasks_EqualSortOrder_FollowsTheActionId()
+        {
+            WfState extRequestsFirst = new() { Actions = [StateAction(0, 1, StateActionTypes.CreateExtRequests), StateAction(0, 2, StateActionTypes.CreateImplTasks)] };
+            WfState implTasksFirst = new() { Actions = [StateAction(0, 2, StateActionTypes.CreateExtRequests), StateAction(0, 1, StateActionTypes.CreateImplTasks)] };
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(extRequestsFirst.CreatesExtRequestsBeforeImplTasks(), Is.True);
+                Assert.That(implTasksFirst.CreatesExtRequestsBeforeImplTasks(), Is.False);
+            }
+        }
+
+        [Test]
+        public void CreatesExtRequestsBeforeImplTasks_ButtonOrOtherScope_IsNotReported()
+        {
+            WfState button = new()
+            {
+                Actions = [StateAction(1, 3, StateActionTypes.CreateExtRequests, stateActionEvent: StateActionEvents.OfferButton), StateAction(2, 1, StateActionTypes.CreateImplTasks)]
+            };
+            WfState otherScope = new()
+            {
+                Actions = [StateAction(1, 2, StateActionTypes.CreateExtRequests, WfObjectScopes.RequestTask), StateAction(2, 1, StateActionTypes.CreateImplTasks)]
+            };
+            WfState onlyOne = new() { Actions = [StateAction(1, 2, StateActionTypes.CreateExtRequests)] };
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(button.CreatesExtRequestsBeforeImplTasks(), Is.False);
+                Assert.That(otherScope.CreatesExtRequestsBeforeImplTasks(), Is.False);
+                Assert.That(onlyOne.CreatesExtRequestsBeforeImplTasks(), Is.False);
+            }
+        }
+
         [Test]
         public void CopyConstructor_CopiesFields()
         {

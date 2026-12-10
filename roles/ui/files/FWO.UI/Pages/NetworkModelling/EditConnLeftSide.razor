@@ -317,123 +317,190 @@
 
     private void NetworkElemsToConn(bool toSource)
     {
-        List<ModellingNwGroup> nwGroups = [];
-        List<ModellingAppRole> appRoles = [];
-        List<ModellingNetworkArea> areas = [];
-        List<ModellingAppServer> appServers = [];
-        foreach(var elem in selectedNwElems)
+        SelectedNwElements selected = ResolveSelectedNwElems();
+        // app roles and areas can be refused, then the following elements are not added either
+        if(AppRolesToConn(selected.AppRoles, toSource) && AreasToConn(selected.Areas, toSource))
         {
-            if(elem.Key == (int)ModellingTypes.ModObjectType.AppRole)
-            {
-                ModellingAppRole? AppRole = ResolveAppRole(elem.Value);
-                if(AppRole != null)
-                {
-                    appRoles.Add(AppRole);
-                }
-            }
-            else if(elem.Key == (int)ModellingTypes.ModObjectType.NetworkArea)
-            {
-                ModellingNetworkArea? Area = ResolveArea(elem.Value);
-                if(Area != null)
-                {
-                    areas.Add(Area);
-                }
-            }
-            else if(ModellingTypes.IsNwGroup((ModellingTypes.ModObjectType)elem.Key))
-            {
-                ModellingNwGroup? nwGroup = ResolveNwGroupObject(elem.Value);
-                if(nwGroup != null)
-                {
-                    nwGroups.Add(nwGroup);
-                }
-            }
-            else if(elem.Key == (int)ModellingTypes.ModObjectType.AppServer)
-            {
-                ModellingAppServer? appServer = ResolveAppServer(elem.Value);
-                if(appServer != null)
-                {
-                    appServers.Add(appServer);
-                }
-            }
-        }
-
-        Direction direction = toSource ? Direction.Source : Direction.Destination;
-
-        if(appRoles.Count > 0)
-        {
-            if(ConnHandler is not null && ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, appRoles))
-            {
-                DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                selectedNwElems = new();
-                return;
-            }
-
-            if(toSource)
-            {
-                ConnHandler?.AppRolesToSource(appRoles);
-            }
-            else
-            {
-                ConnHandler?.AppRolesToDestination(appRoles);
-            }
-        }
-
-        if(areas.Count > 0)
-        {
-            if(ConnHandler is not null && ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, areas))
-            {
-                DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                selectedNwElems = new();
-                return;
-            }
-
-            if (ConnHandler is not null && !ConnHandler.IsNotInterfaceForeignToApp())
-            {
-                DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
-                selectedNwElems = new();
-                return;
-            }
-
-            if (ConnHandler is not null && !ConnHandler.NetworkAreaUseAllowed(areas, direction, out (string Title, string Text) reason))
-            {
-                DisplayMessageInUi(default, reason.Title, reason.Text, true);
-                selectedNwElems = new();
-                return;
-            }
-
-            if(toSource)
-            {
-                ConnHandler?.AreasToSource(areas);
-            }
-            else
-            {
-                ConnHandler?.AreasToDestination(areas);
-            }
-        }
-
-        if(nwGroups.Count > 0)
-        {
-            if(toSource)
-            {
-                ConnHandler?.NwGroupToSource(nwGroups);
-            }
-            else
-            {
-                ConnHandler?.NwGroupToDestination(nwGroups);
-            }
-        }
-        if(appServers.Count > 0)
-        {
-            if(toSource)
-            {
-                ConnHandler?.AppServerToSource(appServers);
-            }
-            else
-            {
-                ConnHandler?.AppServerToDestination(appServers);
-            }
+            NwGroupsToConn(selected.NwGroups, toSource);
+            AppServersToConn(selected.AppServers, toSource);
         }
         selectedNwElems = new();
+    }
+
+    /// <summary>
+    /// The network elements of the current selection, resolved and sorted by type.
+    /// </summary>
+    private sealed record SelectedNwElements(List<ModellingAppRole> AppRoles, List<ModellingNetworkArea> Areas,
+        List<ModellingNwGroup> NwGroups, List<ModellingAppServer> AppServers);
+
+    /// <summary>
+    /// Resolves the selected network elements (type and id) to the app roles, areas, network groups and app servers
+    /// they stand for. Elements that cannot be resolved are left out.
+    /// </summary>
+    private SelectedNwElements ResolveSelectedNwElems()
+    {
+        SelectedNwElements selected = new([], [], [], []);
+        foreach(var elem in selectedNwElems)
+        {
+            AddResolvedNwElem(selected, elem);
+        }
+        return selected;
+    }
+
+    /// <summary>
+    /// Resolves one selected network element by its type and adds it to the matching list, if it can be resolved.
+    /// </summary>
+    private void AddResolvedNwElem(SelectedNwElements selected, KeyValuePair<int, long> elem)
+    {
+        if(elem.Key == (int)ModellingTypes.ModObjectType.AppRole)
+        {
+            AddIfResolved(selected.AppRoles, ResolveAppRole(elem.Value));
+        }
+        else if(elem.Key == (int)ModellingTypes.ModObjectType.NetworkArea)
+        {
+            AddIfResolved(selected.Areas, ResolveArea(elem.Value));
+        }
+        else if(ModellingTypes.IsNwGroup((ModellingTypes.ModObjectType)elem.Key))
+        {
+            AddIfResolved(selected.NwGroups, ResolveNwGroupObject(elem.Value));
+        }
+        else if(elem.Key == (int)ModellingTypes.ModObjectType.AppServer)
+        {
+            AddIfResolved(selected.AppServers, ResolveAppServer(elem.Value));
+        }
+    }
+
+    /// <summary>
+    /// Adds the element to the list unless it could not be resolved (null).
+    /// </summary>
+    private static void AddIfResolved<T>(List<T> elements, T? element) where T : class
+    {
+        if(element != null)
+        {
+            elements.Add(element);
+        }
+    }
+
+    /// <summary>
+    /// Adds the app roles to the connection.
+    /// </summary>
+    /// <returns>False if a common service refuses them; a message is shown then.</returns>
+    private bool AppRolesToConn(List<ModellingAppRole> appRoles, bool toSource)
+    {
+        if(appRoles.Count == 0)
+        {
+            return true;
+        }
+        Direction direction = toSource ? Direction.Source : Direction.Destination;
+        if(ConnHandler is not null && ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, appRoles))
+        {
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
+            return false;
+        }
+
+        if(toSource)
+        {
+            ConnHandler?.AppRolesToSource(appRoles);
+        }
+        else
+        {
+            ConnHandler?.AppRolesToDestination(appRoles);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Adds the network areas to the connection.
+    /// </summary>
+    /// <returns>False if the areas are not allowed here; a message is shown then.</returns>
+    private bool AreasToConn(List<ModellingNetworkArea> areas, bool toSource)
+    {
+        if(areas.Count == 0)
+        {
+            return true;
+        }
+        Direction direction = toSource ? Direction.Source : Direction.Destination;
+        if(!AreasAllowed(areas, direction))
+        {
+            return false;
+        }
+
+        if(toSource)
+        {
+            ConnHandler?.AreasToSource(areas);
+        }
+        else
+        {
+            ConnHandler?.AreasToDestination(areas);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Checks that the network areas may be added to the given direction: a common service may only contain network
+    /// areas there, the connection must not be an interface of another app, and the network area settings must allow
+    /// them. Shows a message if not.
+    /// </summary>
+    private bool AreasAllowed(List<ModellingNetworkArea> areas, Direction direction)
+    {
+        if(ConnHandler is null)
+        {
+            return true;
+        }
+        if(ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, areas))
+        {
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
+            return false;
+        }
+        if(!ConnHandler.IsNotInterfaceForeignToApp())
+        {
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
+            return false;
+        }
+        if(!ConnHandler.NetworkAreaUseAllowed(areas, direction, out (string Title, string Text) reason))
+        {
+            DisplayMessageInUi(default, reason.Title, reason.Text, true);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Adds the network groups to the source or the destination of the connection.
+    /// </summary>
+    private void NwGroupsToConn(List<ModellingNwGroup> nwGroups, bool toSource)
+    {
+        if(nwGroups.Count == 0)
+        {
+            return;
+        }
+        if(toSource)
+        {
+            ConnHandler?.NwGroupToSource(nwGroups);
+        }
+        else
+        {
+            ConnHandler?.NwGroupToDestination(nwGroups);
+        }
+    }
+
+    /// <summary>
+    /// Adds the app servers to the source or the destination of the connection.
+    /// </summary>
+    private void AppServersToConn(List<ModellingAppServer> appServers, bool toSource)
+    {
+        if(appServers.Count == 0)
+        {
+            return;
+        }
+        if(toSource)
+        {
+            ConnHandler?.AppServerToSource(appServers);
+        }
+        else
+        {
+            ConnHandler?.AppServerToDestination(appServers);
+        }
     }
 
     private void ServiceElemsToConn()
@@ -471,47 +538,17 @@
     }
 
     private bool HandleNwDragStart(DragEventArgs e, KeyValuePair<int, long> selectedNwElem)
-    {        
+    {
         if(!selectedNwElems.Contains(selectedNwElem))
         {
             selectedNwElems.Add(selectedNwElem);
         }
         Container.Clear();
-        foreach(var elem in selectedNwElems)
-        {
-            if(elem.Key == (int)ModellingTypes.ModObjectType.AppRole)
-            {
-                ModellingAppRole? AppRole = ResolveAppRole(elem.Value);
-                if(AppRole != null)
-                {
-                    Container.AppRoleElements.Add(AppRole);
-                }
-            }
-            else if(elem.Key == (int)ModellingTypes.ModObjectType.NetworkArea)
-            {
-                ModellingNetworkArea? Area = ResolveArea(elem.Value);
-                if(Area != null)
-                {
-                    Container.AreaElements.Add(Area);
-                }
-            }
-            else if(ModellingTypes.IsNwGroup((ModellingTypes.ModObjectType)elem.Key))
-            {
-                ModellingNwGroup? nwGroup = ResolveNwGroupObject(elem.Value);
-                if(nwGroup != null)
-                {
-                    Container.NwGroupElements.Add(nwGroup);
-                }
-            }
-            else if(elem.Key == (int)ModellingTypes.ModObjectType.AppServer)
-            {
-                ModellingAppServer? appServer = ResolveAppServer(elem.Value);
-                if(appServer != null)
-                {
-                    Container.AppServerElements.Add(appServer);
-                }
-            }
-        }
+        SelectedNwElements selected = ResolveSelectedNwElems();
+        Container.AppRoleElements.AddRange(selected.AppRoles);
+        Container.AreaElements.AddRange(selected.Areas);
+        Container.NwGroupElements.AddRange(selected.NwGroups);
+        Container.AppServerElements.AddRange(selected.AppServers);
         selectedNwElems = new();
         return true;
     }

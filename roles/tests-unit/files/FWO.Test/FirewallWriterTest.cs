@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Basics.Exceptions;
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
@@ -19,6 +20,11 @@ namespace FWO.Test
     {
         private const string kCheckPointLogin = "{\"sid\":\"sid-1\"}";
         private const string kFortiManagerOk = "{\"result\":[{\"status\":{\"code\":0}}],\"session\":\"fmg-session\"}";
+        private const int kCoveredGatewayId = 300;
+        private const string kCheckPointRuleTemplatePrefix = """
+            {"layer":"@@LAYER_NAME@@","position":@@RULE_POSITION@@,"name":"@@RULE_NAME@@",
+             "source":@@RULE_SOURCES@@,"destination":@@RULE_DESTINATIONS@@,"service":@@RULE_SERVICES@@,"action":"@@RULE_ACTION@@"
+            """;
         private static readonly List<string> kCheckPointHostCalls = ["login", "add-host", "publish", "logout"];
         private static readonly List<string> kCheckPointInstallCalls = ["login", "delete-group", "publish", "install-policy", "logout"];
         private static readonly List<string> kCheckPointFailedCalls = ["login", "add-host", "discard", "logout"];
@@ -154,6 +160,82 @@ namespace FWO.Test
                 Assert.That(simulation.Requests, Is.Empty);
                 Assert.That(factory.CreatedClients, Is.Zero);
             }
+        }
+
+        [TestCase("")]
+        [TestCase(""","install-on":["Policy Targets"]""")]
+        [TestCase(""","install-on":["uid-b"]""")]
+        [TestCase(""","install-on":["Policy Targets"],"install-on":["uid-b","gw-c"]""")]
+        public async Task CheckPoint_ForcedRuleTemplateWithWrongTargetsSendsNothing(string installOnField)
+        {
+            FirewallWriteContext context = CheckPointSharedRuleContext(new Device { Id = kCoveredGatewayId, Name = "gw-c" });
+            context.Settings.FwWriteTemplates[FirewallWriteOperation.RuleCreate] = kCheckPointRuleTemplatePrefix + installOnField + "}";
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(context);
+            simulation.Handler = request => Ok(request.Resource == "login" ? kCheckPointLogin : "{}");
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(CheckPointSharedRuleTask(), [kGatewayId, kCoveredGatewayId], forceInstallOnGateways: true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Configuration));
+                Assert.That(result.Message, Does.Contain("install-on"));
+                Assert.That(simulation.Requests, Is.Empty);
+            }
+        }
+
+        [TestCase("", false)]
+        [TestCase(""","install-on":["gw-c","uid-b"]""", true)]
+        public async Task CheckPoint_RuleTemplateCanOmitOrdinaryTargetsOrListExactForcedTargets(string installOnField, bool forceInstallOnGateways)
+        {
+            FirewallWriteContext context = CheckPointSharedRuleContext(new Device { Id = kCoveredGatewayId, Name = "gw-c" });
+            context.Settings.FwWriteTemplates[FirewallWriteOperation.RuleCreate] = kCheckPointRuleTemplatePrefix + installOnField + "}";
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(context);
+            simulation.Handler = request => Ok(request.Resource == "login" ? kCheckPointLogin : "{}");
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(CheckPointSharedRuleTask(), [kGatewayId, kCoveredGatewayId], forceInstallOnGateways);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            RecordedFirewallRequest rule = simulation.Requests.Single(request => request.Resource == "add-access-rule");
+            string? expectedTargets = forceInstallOnGateways ? """["gw-c","uid-b"]""" : null;
+            Assert.That(JsonNode.Parse(rule.Body!)!["install-on"]?.ToJsonString(), Is.EqualTo(expectedTargets));
+        }
+
+        [Test]
+        public async Task CheckPoint_ForcedRuleWithUnaddressableCoveredGatewaySendsNothing()
+        {
+            FirewallWriteContext context = CheckPointSharedRuleContext(new Device { Id = kCoveredGatewayId, Name = " " });
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(context);
+            simulation.Handler = request => Ok(request.Resource == "login" ? kCheckPointLogin : "{}");
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(CheckPointSharedRuleTask(), [kGatewayId, kCoveredGatewayId], forceInstallOnGateways: true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(result.Message, Does.Contain("Gateway 300"));
+                Assert.That(result.Steps, Is.Empty);
+                Assert.That(simulation.Requests, Is.Empty);
+            }
+        }
+
+        /// <summary>Provides a Check Point writer gateway and the gateway covered by the same rule.</summary>
+        private static FirewallWriteContext CheckPointSharedRuleContext(Device coveredGateway)
+        {
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x,
+                new GatewayDeviceSpecificSettings { InstallOn = ProvisioningInstallOn.Any });
+            context.Gateway!.Uid = "uid-b";
+            context.Management.Devices = [.. context.Management.Devices, coveredGateway];
+            return context;
+        }
+
+        /// <summary>Provides a valid new Check Point access rule.</summary>
+        private static WfImplTask CheckPointSharedRuleTask()
+        {
+            WfImplTask task = Task(WfTaskType.access, Network("src", null), Network("dst", null, field: ElemFieldType.destination), Service("https", 6, 443));
+            task.RuleAction = 1;
+            return task;
         }
 
         [Test]

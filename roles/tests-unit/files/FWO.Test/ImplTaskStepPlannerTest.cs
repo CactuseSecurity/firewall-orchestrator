@@ -3,6 +3,7 @@ using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
+using System.Text.Json.Nodes;
 using static FWO.Test.FirewallWriteTestSupport;
 
 namespace FWO.Test
@@ -650,6 +651,28 @@ namespace FWO.Test
         private static readonly List<int> kSharedRuleGatewayIds = [kGatewayId, kSecondGatewayId];
         private static readonly List<int> kForeignGatewayIds = [999];
         private static readonly List<int> kNoGatewayIds = [];
+
+        [TestCase(ProvisioningInstallOn.Any, true, """["uid-b","uid-c"]""")]
+        [TestCase(ProvisioningInstallOn.Undefined, true, """["uid-b","uid-c"]""")]
+        [TestCase(ProvisioningInstallOn.Any, false, """["Policy Targets"]""")]
+        [TestCase(ProvisioningInstallOn.Undefined, false, """["Policy Targets"]""")]
+        [TestCase(ProvisioningInstallOn.GatewaysInPath, false, """["uid-b","uid-c"]""")]
+        public async Task InstallOn_WriterRendersTargetsForThePlacement(ProvisioningInstallOn setting, bool forceInstallOnGateways, string expected)
+        {
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x, InstallOnSetting(setting));
+            context.Gateway!.Uid = "uid-b";
+            context.Management.Devices = [.. context.Management.Devices, new Device { Id = kSecondGatewayId, Uid = "uid-c" }];
+            FirewallSimulation simulation = new() { Handler = request => Ok(request.Resource == "login" ? """{"sid":"sid-1"}""" : "{}") };
+            FirewallWriter writer = new(new FixedFirewallWriteDataSource(context), new SimulatedFirewallWriteClientFactory(simulation));
+            WfImplTask task = Task(WfTaskType.access, Network("src", null), Network("dst", null, field: ElemFieldType.destination), Service("https", 6, 443));
+            task.RuleAction = 1;
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(task, kSharedRuleGatewayIds, forceInstallOnGateways);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            RecordedFirewallRequest rule = simulation.Requests.Single(request => request.Resource == "add-access-rule");
+            Assert.That(JsonNode.Parse(rule.Body!)!["install-on"]?.ToJsonString(), Is.EqualTo(expected));
+        }
 
         [Test]
         public void InstallOn_SharedRuleIsInstalledOnTheGatewaysOfAllItsTasks()

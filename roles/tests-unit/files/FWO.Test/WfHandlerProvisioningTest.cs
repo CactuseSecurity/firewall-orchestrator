@@ -346,6 +346,61 @@ namespace FWO.Test
             Assert.That(workList.Items.Select(item => item.Rule), Is.All.Null, "the open task writes its rule alone");
         }
 
+        [TestCase(nameof(ExtStates.ExtReqDone), true)]
+        [TestCase(nameof(ExtStates.ExtReqAcknowledged), true)]
+        [TestCase(nameof(ExtStates.ExtReqDiscarded), false)]
+        [TestCase(nameof(ExtStates.ExtReqAckRejected), false)]
+        public async Task BuildProvisioningWorkList_WrittenForcedSingletonKeepsOtherPlacementGatewaySpecific(string state, bool expectForced)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SharedRuleWrites.Add(SharedRuleWrite(state, """{"InstallOnGateways":[2],"CoveredTasks":[],"ForceInstallOnGateways":[1]}"""));
+            (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
+            ticket.Tasks.Single().ImplementationTasks[1].RulePosition = new CheckPointRulePosition("layer-uid", CheckPointPositionAnchorKind.Top, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            ProvisioningWorkItem next = workList.Next!;
+            Assert.That(next.ImplTask?.DeviceId, Is.EqualTo(kSecondAutomaticGatewayId));
+            Assert.That(next.Rule?.ForceInstallOnGateways ?? false, Is.EqualTo(expectForced));
+        }
+
+        [TestCase(nameof(ExtStates.ExtReqDone))]
+        [TestCase(nameof(ExtStates.ExtReqAcknowledged))]
+        public async Task BuildProvisioningWorkList_WrittenManualSingletonKeepsOtherPlacementGatewaySpecific(string state)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateRuleHandler(api);
+            WfReqTask reqTask = AccessTask(kManualGatewayId, kAutomaticGatewayId);
+            WfImplTask manual = reqTask.ImplementationTasks[0];
+            reqTask.ImplementationTasks[1].RulePosition = new CheckPointRulePosition("layer-uid", CheckPointPositionAnchorKind.Top, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+            WfTicket ticket = Ticket(reqTask);
+
+            ProvisioningWorkItem? released = await handler.BuildProvisioningOfImplTask(ticket, manual.Id, byButton: true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(released?.ReleasedByButton, Is.True);
+                Assert.That(released?.Rule?.ForceInstallOnGateways, Is.True);
+                Assert.That(released?.Rule?.InstallOnGatewayIds, Is.EqualTo(new[] { kManualGatewayId }));
+            }
+            manual.StateId = kEndStateId;
+            ExternalRequest write = SharedRuleWrite(state, """{"InstallOnGateways":[1],"CoveredTasks":[],"ForceInstallOnGateways":[1]}""");
+            write.ImplTaskId = manual.Id;
+            api.SharedRuleWrites.Add(write);
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items.Single(item => item.ImplTask?.Id == manual.Id).Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
+                Assert.That(workList.Next?.ImplTask?.DeviceId, Is.EqualTo(kAutomaticGatewayId));
+                Assert.That(workList.Next?.Rule?.ForceInstallOnGateways, Is.True);
+                Assert.That(workList.Next?.Rule?.InstallOnGatewayIds, Is.EqualTo(new[] { kAutomaticGatewayId }));
+            }
+        }
+
         [Test]
         public void BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
         {

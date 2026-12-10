@@ -293,6 +293,45 @@ namespace FWO.Test
             ClassicAssert.AreEqual("unchanged", TaskList[9].Elements[2].RequestAction);
         }
 
+        /// <summary>Checks that access tasks carry the common-service marker and the application ID used for positioning.</summary>
+        [Test]
+        public async Task TestAnalyseModelledConnectionsForRequest_CarriesCommonServiceMarkerAndAppId()
+        {
+            FwoOwner app = new() { Id = 1, Name = "App1", ExtAppId = "APP-0042" };
+            ModellingConnection ordinaryConnection = new()
+            {
+                Id = 74,
+                Name = "Ordinary connection",
+                App = app,
+                IsCommonService = false,
+                SourceAppServers = [new() { Content = AS1 }],
+                DestinationAppServers = [new() { Content = AS2 }],
+                Services = [new() { Content = Svc1 }]
+            };
+            ModellingConnection commonServiceConnection = new(ordinaryConnection)
+            {
+                Id = 75,
+                Name = "Common service connection",
+                IsCommonService = true
+            };
+            ModellingVarianceAnalysis analysis = new(new ModellingVarianceAnalysisTestApiConn(), extStateHandler, userConfig, app, DefaultInit.DoNothing);
+
+            List<WfReqTask> tasks = await analysis.AnalyseModelledConnectionsForRequest([ordinaryConnection, commonServiceConnection]);
+
+            WfReqTask ordinaryTask = tasks.Single(task => task.TaskType == nameof(WfTaskType.access)
+                && task.GetAddInfoValue(AdditionalInfoKeys.ConnId) == "74");
+            WfReqTask commonServiceTask = tasks.Single(task => task.TaskType == nameof(WfTaskType.access)
+                && task.GetAddInfoValue(AdditionalInfoKeys.ConnId) == "75");
+            List<string> expectedOwnerAppIds = ["APP-0042"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(ordinaryTask.GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule), Is.False);
+                Assert.That(commonServiceTask.GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule), Is.True);
+                Assert.That(ordinaryTask.Owners.Select(owner => owner.Owner.ExtAppId), Is.EqualTo(expectedOwnerAppIds));
+                Assert.That(commonServiceTask.Owners.Select(owner => owner.Owner.ExtAppId), Is.EqualTo(expectedOwnerAppIds));
+            });
+        }
+
         [Test]
         public async Task TestAnalyseModelledConnectionsForRequestWithServiceGroups()
         {

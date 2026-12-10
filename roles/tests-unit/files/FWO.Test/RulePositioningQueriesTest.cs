@@ -17,6 +17,7 @@ public class RulePositioningQueriesTest
             Assert.That(query, Does.Contain("$managementId: Int!"));
             Assert.That(query, Does.Contain("$importTypeId: Int!"));
             Assert.That(query, Does.Contain("mgm_id: { _eq: $managementId }"));
+            Assert.That(query, Does.Contain("managementByMultiDeviceManagerId: { mgm_id: { _eq: $managementId } }"));
             Assert.That(query, Does.Contain("import_type_id: { _eq: $importTypeId }"));
             Assert.That(query, Does.Contain("successful_import: { _eq: true }"));
             Assert.That(query, Does.Contain("stop_time: { _is_null: false }"));
@@ -40,6 +41,7 @@ public class RulePositioningQueriesTest
             Assert.That(query, Does.Contain("removed: { _gt: $importId }"));
             Assert.That(query, Does.Contain("order_by: { id: asc }"));
             Assert.That(query, Does.Contain("from_rulebase_id"));
+            Assert.That(query, Does.Contain("management { multi_device_manager_id }"));
             Assert.That(query, Does.Contain("rule_id mgm_id rulebase_id rule_create removed"));
         });
     }
@@ -51,12 +53,14 @@ public class RulePositioningQueriesTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(Occurrences(query, "mgm_id: { _eq: $managementId }"), Is.EqualTo(2));
+            Assert.That(query, Does.Contain("id: { _in: $rulebaseIds }"));
+            Assert.That(Occurrences(query, "mgm_id: { _in: $managementIds }"), Is.EqualTo(2));
             Assert.That(query, Does.Contain("created: { _lte: $importId }"));
             Assert.That(query, Does.Contain("rule_create: { _lte: $importId }"));
             Assert.That(Occurrences(query, "removed: { _gt: $importId }"), Is.EqualTo(2));
             Assert.That(query, Does.Contain("order_by: { id: asc }"));
             Assert.That(query, Does.Contain("order_by: [{ rule_num_numeric: asc }, { rule_id: asc }]"));
+            Assert.That(query, Does.Contain("rule_action"));
         });
     }
 
@@ -68,7 +72,7 @@ public class RulePositioningQueriesTest
             RulePositioningQueries.getRulebasesAtImport);
         string[] forbiddenFields =
         [
-            "rule_src", "rule_dst", "rule_services", "rule_action", "rule_from_zones",
+            "rule_src", "rule_dst", "rule_services", "rule_from_zones",
             "rule_to_zones", "nat_rule", "rule_comment", "credentials", "rule_installon"
         ];
 

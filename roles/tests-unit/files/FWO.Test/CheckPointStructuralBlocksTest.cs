@@ -16,6 +16,7 @@ public class CheckPointStructuralBlocksTest
     private const int kGatewayId = 20;
     private const ProvisioningPositioningAlgorithm kAlgorithm =
         ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection;
+    private static readonly string[] kExpectedScopeRole = ["check-point.scope"];
 
     [TestCase(CheckPointLayerSelectionMode.InitialLayer, null, "layer-initial")]
     [TestCase(CheckPointLayerSelectionMode.ExactName, "Inline", "layer-inline")]
@@ -95,6 +96,171 @@ public class CheckPointStructuralBlocksTest
         Assert.That(SuccessScope(result).Section!.Uid, Is.EqualTo(expectedUid));
     }
 
+    [TestCase("Applications", "layer-initial", "section-app")]
+    [TestCase("Inline section", "layer-inline", "inline-section")]
+    public async Task CrossLayerSectionScope_SelectsInitialOrInlineSection(
+        string name,
+        string layerUid,
+        string sectionUid)
+    {
+        CheckPointRulePosition position = await ExecutePosition(
+            new BeginningOfBlock(CrossLayerSection(name)),
+            StandardContext());
+
+        AssertPosition(position, layerUid, CheckPointPositionAnchorKind.Top, null, sectionUid, name);
+    }
+
+    [TestCase(RulebaseLinkTypes.Ordered)]
+    [TestCase(RulebaseLinkTypes.Domain)]
+    public async Task CrossLayerSectionScope_SelectsSectionInFollowingLayer(int linkType)
+    {
+        CheckPointRulePosition position = await ExecutePosition(
+            new BeginningOfBlock(CrossLayerSection("Applications")),
+            TwoLayerSectionContext(linkType, "Unrelated", "Applications"));
+
+        AssertPosition(position, "layer-second", CheckPointPositionAnchorKind.Top, null, "section-second", "Applications");
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_IgnoresOuterWhitespaceAndCase()
+    {
+        CheckPointRulePosition position = await ExecutePosition(
+            new BeginningOfBlock(CrossLayerSection("  aPpLiCaTiOnS  ")),
+            TwoLayerSectionContext(RulebaseLinkTypes.Ordered, "Unrelated", "\tApplications "));
+
+        AssertPosition(position, "layer-second", CheckPointPositionAnchorKind.Top, null, "section-second", "\tApplications ");
+    }
+
+    [TestCase("Inline  section")]
+    [TestCase("Missing")]
+    public async Task CrossLayerSectionScope_ReturnsNotFoundForUnmatchedName(string name)
+    {
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(CrossLayerSection(name), StandardContext());
+
+        AssertFailure(result, PositioningBlockFailureCategory.ScopeNotFound, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_RejectsMultipleMatchesInOneLocalLayer()
+    {
+        CheckPointPositioningContext context = Context(Snapshot(
+            [
+                StructuralRulebase(1, "layer", "Access"),
+                StructuralRulebase(2, "section-first", "Applications"),
+                StructuralRulebase(3, "section-second", " applications ")
+            ],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true),
+                SectionLink(1, 2),
+                SectionLink(2, 3)
+            ]));
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(CrossLayerSection("Applications"), context);
+
+        AssertFailure(result, PositioningBlockFailureCategory.ScopeAmbiguous, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_RejectsMatchesAcrossLocalLayers()
+    {
+        CheckPointPositioningContext context =
+            TwoLayerSectionContext(RulebaseLinkTypes.Domain, "Applications", "Applications");
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(CrossLayerSection("Applications"), context);
+
+        AssertFailure(result, PositioningBlockFailureCategory.ScopeAmbiguous, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [TestCase(true, false, "layer-second", "section-second")]
+    [TestCase(false, true, "layer-first", "section-first")]
+    public async Task CrossLayerSectionScope_IgnoresGlobalMatchesWhenOneLocalSectionMatches(
+        bool firstGlobal,
+        bool secondGlobal,
+        string expectedLayerUid,
+        string expectedSectionUid)
+    {
+        CheckPointPositioningContext context = TwoLayerSectionContext(
+            RulebaseLinkTypes.Ordered, "Applications", "Applications", firstGlobal, secondGlobal);
+
+        CheckPointRulePosition position = await ExecutePosition(
+            new BeginningOfBlock(CrossLayerSection("Applications")),
+            context);
+
+        AssertPosition(position, expectedLayerUid, CheckPointPositionAnchorKind.Top, null, expectedSectionUid, "Applications");
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_ReturnsNotFoundWhenOnlyGlobalSectionsMatch()
+    {
+        CheckPointPositioningContext context = TwoLayerSectionContext(
+            RulebaseLinkTypes.Ordered, "Applications", "Unrelated", firstGlobal: true);
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(CrossLayerSection("Applications"), context);
+
+        AssertFailure(result, PositioningBlockFailureCategory.ScopeNotFound, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_RejectsUnexpectedChildValues()
+    {
+        CheckPointPositioningContext context = StandardContext();
+        CheckPointScopeValue layer = SuccessScope(await Execute(InitialLayer(), context));
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await CrossLayerSection("Applications").EvaluateAsync(context, [layer], CancellationToken.None);
+
+        AssertFailure(result, PositioningBlockFailureCategory.InvalidRecipe, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [Test]
+    public async Task CrossLayerSectionScope_RejectsSnapshotForAnotherGateway()
+    {
+        CheckPointPositioningContext context = Context(StandardSnapshot(), gatewayId: kGatewayId + 1);
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(CrossLayerSection("Applications"), context);
+
+        AssertFailure(result, PositioningBlockFailureCategory.InvalidSnapshot, CheckPointCrossLayerSectionScopeBlock.kKind);
+    }
+
+    [Test]
+    public void CrossLayerSectionScope_PropagatesCancellationBeforeEvaluation()
+    {
+        CheckPointCrossLayerSectionScopeBlock block = CrossLayerSection("Applications");
+        CheckPointPositioningContext context = StandardContext();
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await block.EvaluateAsync(context, [], new CancellationToken(canceled: true)));
+    }
+
+    [Test]
+    public void CrossLayerSectionScope_ObservesCancellationAfterChildValidation()
+    {
+        CheckPointCrossLayerSectionScopeBlock block = CrossLayerSection("Applications");
+        CheckPointPositioningContext context = StandardContext();
+        using CancellationTokenSource cancellation = new();
+        IReadOnlyList<CheckPointBlockValue> childValues = new CancelOnChildCount(cancellation);
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await block.EvaluateAsync(context, childValues, cancellation.Token));
+    }
+
+    [Test]
+    public void CrossLayerSectionScope_RejectsMissingSelector()
+    {
+        Assert.Throws<ArgumentNullException>(() => new CheckPointCrossLayerSectionScopeBlock(null!));
+    }
+
+    [TestCase(CheckPointSectionSelectionMode.ExactName)]
+    [TestCase(CheckPointSectionSelectionMode.Uid)]
+    public void CrossLayerSectionScope_RejectsNonNormalizedSelector(CheckPointSectionSelectionMode mode)
+    {
+        CheckPointSectionSelector selector = mode == CheckPointSectionSelectionMode.ExactName
+            ? CheckPointSectionSelector.ByExactName("Applications")
+            : CheckPointSectionSelector.ByUid("section-app");
+
+        Assert.Throws<ArgumentException>(() => new CheckPointCrossLayerSectionScopeBlock(selector));
+    }
+
     [Test]
     public async Task SectionScope_DoesNotFallBackToAnotherLayer()
     {
@@ -162,6 +328,114 @@ public class CheckPointStructuralBlocksTest
         CheckPointRulePosition position = await ExecutePosition(root, StandardContext());
 
         AssertPosition(position, "layer-initial", expectedKind, expectedRuleUid);
+    }
+
+    [TestCase("", CheckPointPositionAnchorKind.Bottom, null)]
+    [TestCase("accept", CheckPointPositionAnchorKind.Below, "rule-1")]
+    [TestCase("accept,drop,accept", CheckPointPositionAnchorKind.Below, "rule-3")]
+    [TestCase("accept,drop", CheckPointPositionAnchorKind.Above, "rule-2")]
+    [TestCase("accept,drop,deny,reject", CheckPointPositionAnchorKind.Above, "rule-2")]
+    [TestCase("drop,deny,reject", CheckPointPositionAnchorKind.Above, "rule-1")]
+    public async Task EndAvoidingTrailingDrops_UsesFirstRuleOfBlockingSuffix(
+        string actions,
+        CheckPointPositionAnchorKind expectedKind,
+        string? expectedRuleUid)
+    {
+        Rulebase layer = StructuralRulebase(1, "layer", "Layer", RulesWithActions(actions));
+        CheckPointPositioningContext context = Context(Snapshot(
+            [layer],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true)]));
+
+        CheckPointRulePosition position = await ExecutePosition(
+            new EndOfBlockAvoidingTrailingDropRules(InitialLayer()),
+            context);
+
+        AssertPosition(position, "layer", expectedKind, expectedRuleUid);
+    }
+
+    [TestCase("", CheckPointPositionAnchorKind.Bottom, null, true)]
+    [TestCase("accept,drop,accept", CheckPointPositionAnchorKind.Bottom, null, true)]
+    [TestCase("accept,drop,deny", CheckPointPositionAnchorKind.Above, "rule-2", false)]
+    public async Task EndAvoidingTrailingDrops_HandlesSectionBoundaries(
+        string actions,
+        CheckPointPositionAnchorKind expectedKind,
+        string? expectedRuleUid,
+        bool expectsSectionIdentity)
+    {
+        Rulebase layer = StructuralRulebase(1, "layer", "Layer");
+        Rulebase sectionRulebase = StructuralRulebase(
+            2,
+            "section",
+            "Section",
+            RulesWithActions(actions));
+        CheckPointPositioningContext context = Context(Snapshot(
+            [layer, sectionRulebase],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true),
+                SectionLink(1, 2)
+            ]));
+        CheckPointSectionScopeBlock section = new(
+            InitialLayer(),
+            CheckPointSectionSelector.ByUid("section"));
+
+        CheckPointRulePosition position = await ExecutePosition(
+            new EndOfBlockAvoidingTrailingDropRules(section),
+            context);
+
+        AssertPosition(
+            position,
+            "layer",
+            expectedKind,
+            expectedRuleUid,
+            expectsSectionIdentity ? "section" : null,
+            expectsSectionIdentity ? "Section" : null);
+    }
+
+    [Test]
+    public void EndAvoidingTrailingDrops_ExposesBoundaryBlockContract()
+    {
+        CheckPointLayerScopeBlock scope = InitialLayer();
+        EndOfBlockAvoidingTrailingDropRules block = new(scope);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(block.Kind, Is.EqualTo(EndOfBlockAvoidingTrailingDropRules.kKind));
+            Assert.That(block.OutputRole.Name, Is.EqualTo("check-point.position"));
+            Assert.That(block.Children, Is.EqualTo(new[] { scope }));
+            Assert.That(block.RequiredChildRoles.Select(role => role.Name),
+                Is.EqualTo(kExpectedScopeRole));
+        });
+    }
+
+    [Test]
+    public async Task EndAvoidingTrailingDrops_RejectsForeignScope()
+    {
+        Rulebase foreignLayer = StructuralRulebase(100, "foreign", "Foreign");
+        RulebaseGraphSnapshot foreignSnapshot = Snapshot(
+            [foreignLayer],
+            [Link(null, null, 100, RulebaseLinkTypes.Ordered, isInitial: true)]);
+        StaticScopeBlock malformedScope = new(new CheckPointScopeValue(foreignSnapshot.Rulebases[0]));
+
+        PositioningBlockResult<CheckPointBlockValue> result = await Execute(
+            new EndOfBlockAvoidingTrailingDropRules(malformedScope),
+            StandardContext());
+
+        AssertFailure(
+            result,
+            PositioningBlockFailureCategory.NoInsertionPoint,
+            EndOfBlockAvoidingTrailingDropRules.kKind);
+    }
+
+    [Test]
+    public void EndAvoidingTrailingDrops_PropagatesCancellation()
+    {
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        Assert.ThrowsAsync<OperationCanceledException>(() => Execute(
+            new EndOfBlockAvoidingTrailingDropRules(InitialLayer()),
+            StandardContext(),
+            cancellation.Token));
     }
 
     [TestCase(true, CheckPointPositionAnchorKind.Top)]
@@ -327,6 +601,101 @@ public class CheckPointStructuralBlocksTest
         });
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Interpreter_DirectInitialLayerUsesInitialLinkProvenance(bool isGlobal)
+    {
+        RulebaseGraphSnapshot snapshot = Snapshot(
+            [StructuralRulebase(1, "access", "Access")],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true, isGlobal: isGlobal)]);
+
+        AssertLayerProvenance(snapshot, "access", isGlobal);
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Interpreter_PolicyInitialLayerUsesOrderedLinkProvenance(bool policyGlobal, bool layerGlobal)
+    {
+        RulebaseGraphSnapshot snapshot = Snapshot(
+            [StructuralRulebase(1, "policy", "Policy"), StructuralRulebase(2, "access", "Access")],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Policy, isInitial: true, isGlobal: policyGlobal),
+                Link(1, null, 2, RulebaseLinkTypes.Ordered, isGlobal: layerGlobal)
+            ]);
+
+        AssertLayerProvenance(snapshot, "access", layerGlobal);
+    }
+
+    [TestCase(RulebaseLinkTypes.Ordered, false, true)]
+    [TestCase(RulebaseLinkTypes.Ordered, true, false)]
+    [TestCase(RulebaseLinkTypes.Domain, false, true)]
+    [TestCase(RulebaseLinkTypes.Domain, true, false)]
+    [TestCase(RulebaseLinkTypes.Inline, false, true)]
+    [TestCase(RulebaseLinkTypes.Inline, true, false)]
+    public void Interpreter_FollowingLayerUsesIncomingLinkProvenance(int linkType, bool parentGlobal, bool layerGlobal)
+    {
+        Rulebase first = StructuralRulebase(1, "first", "Access", StructuralRule(10, "entry", 1));
+        Rulebase second = StructuralRulebase(2, "second", "Access");
+        int? fromRuleId = linkType == RulebaseLinkTypes.Inline ? 10 : null;
+        RulebaseGraphSnapshot snapshot = Snapshot([first, second],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true, isGlobal: parentGlobal),
+                Link(1, fromRuleId, 2, linkType, isGlobal: layerGlobal)
+            ]);
+
+        AssertLayerProvenance(snapshot, "second", layerGlobal);
+    }
+
+    private static void AssertLayerProvenance(RulebaseGraphSnapshot snapshot, string layerUid, bool expectedGlobal)
+    {
+        Assert.That(CheckPointGraphStructure.TryCreate(snapshot, out CheckPointGraphStructure? structure), Is.True);
+        CheckPointLayerStructure layer = structure!.Layers.Single(candidate => candidate.Node.Uid == layerUid);
+        Assert.That(layer.IsGlobal, Is.EqualTo(expectedGlobal));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Interpreter_FollowsDomainFromGlobalSectionOrStandalonePlaceholder(bool placeholderIsSection)
+    {
+        RulebaseGraphSnapshot snapshot = Snapshot(
+            [StructuralRulebase(1, "global", "Global"), StructuralRulebase(2, "placeholder", "Placeholder"),
+                StructuralRulebase(3, "local", "Local"), StructuralRulebase(4, "tail", "Global tail"),
+                StructuralRulebase(5, "next-global", "Next global")],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true, isGlobal: true),
+                Link(1, null, 2, RulebaseLinkTypes.Concatenated, isSection: placeholderIsSection, isGlobal: true),
+                Link(2, null, 4, RulebaseLinkTypes.Concatenated, isSection: true, isGlobal: true),
+                Link(2, null, 3, RulebaseLinkTypes.Domain), Link(1, null, 5, RulebaseLinkTypes.Ordered, isGlobal: true)]);
+
+        Assert.That(CheckPointGraphStructure.TryCreate(snapshot, out CheckPointGraphStructure? graph), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(graph!.Layers.Single(layer => !layer.IsGlobal).Node.Uid, Is.EqualTo("local"));
+            Assert.That(graph.Layers.Single(layer => layer.Node.Uid == "next-global").IsGlobal, Is.True);
+            Assert.That(graph.InitialLayer.Sections.Any(section => section.Node.Uid == "placeholder"), Is.EqualTo(placeholderIsSection));
+            Assert.That(graph.InitialLayer.Sections.Last().Node.Uid, Is.EqualTo("tail"));
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Interpreter_RejectsAmbiguousPlaceholderTransitions(bool competingContent)
+    {
+        List<RulebaseLink> links =
+        [
+            Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true, isGlobal: true),
+            Link(1, null, 2, RulebaseLinkTypes.Concatenated, isGlobal: true),
+            Link(2, null, 3, RulebaseLinkTypes.Domain)
+        ];
+        links.Add(competingContent
+            ? Link(1, null, 4, RulebaseLinkTypes.Concatenated, isSection: true, isGlobal: true)
+            : Link(2, null, 4, RulebaseLinkTypes.Domain));
+        RulebaseGraphSnapshot snapshot = Snapshot(
+            [StructuralRulebase(1, "global", "Global"), StructuralRulebase(2, "placeholder", "Placeholder"),
+                StructuralRulebase(3, "local", "Local"), StructuralRulebase(4, "other", "Other")], links);
+
+        Assert.That(CheckPointGraphStructure.TryCreate(snapshot, out _), Is.False);
+    }
+
     [Test]
     public async Task PolicyInitialLink_UsesItsUniqueOrderedSuccessorAsInitialLayer()
     {
@@ -433,12 +802,14 @@ public class CheckPointStructuralBlocksTest
     /// </summary>
     private static Task<PositioningBlockResult<CheckPointBlockValue>> Execute(
         IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue> root,
-        CheckPointPositioningContext context)
+        CheckPointPositioningContext context,
+        CancellationToken cancellationToken = default)
     {
         return new PositioningRecipeExecutor<CheckPointPositioningContext, CheckPointBlockValue>()
             .ExecuteAsync(
                 new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(root),
-                context);
+                context,
+                cancellationToken);
     }
 
     /// <summary>
@@ -498,7 +869,30 @@ public class CheckPointStructuralBlocksTest
     private static CheckPointLayerScopeBlock InitialLayer() =>
         new(CheckPointLayerSelector.InitialLayer());
 
+    private static CheckPointCrossLayerSectionScopeBlock CrossLayerSection(string name) =>
+        new(CheckPointSectionSelector.ByNormalizedName(name));
+
     private static CheckPointPositioningContext StandardContext() => Context(StandardSnapshot());
+
+    private static CheckPointPositioningContext TwoLayerSectionContext(
+        int followingLinkType,
+        string firstSectionName,
+        string secondSectionName,
+        bool firstGlobal = false,
+        bool secondGlobal = false) =>
+        Context(Snapshot(
+            [
+                StructuralRulebase(1, "layer-first", "First"),
+                StructuralRulebase(2, "layer-second", "Second"),
+                StructuralRulebase(3, "section-first", firstSectionName),
+                StructuralRulebase(4, "section-second", secondSectionName)
+            ],
+            [
+                Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true, isGlobal: firstGlobal),
+                Link(1, null, 2, followingLinkType, isGlobal: secondGlobal),
+                SectionLink(1, 3),
+                SectionLink(2, 4)
+            ]));
 
     private static CheckPointPositioningContext Context(
         RulebaseGraphSnapshot snapshot,
@@ -633,8 +1027,15 @@ public class CheckPointStructuralBlocksTest
         };
     }
 
-    private static Rule StructuralRule(int id, string uid, double order) =>
-        new() { Id = id, Uid = uid, RuleNumNumeric = order };
+    private static Rule StructuralRule(int id, string uid, double order, string action = "") =>
+        new() { Id = id, Uid = uid, RuleNumNumeric = order, Action = action };
+
+    private static Rule[] RulesWithActions(string actions)
+    {
+        return actions.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select((action, index) => StructuralRule(index + 1, $"rule-{index + 1}", index + 1, action))
+            .ToArray();
+    }
 
     private static RulebaseLink SectionLink(int sourceRulebaseId, int targetRulebaseId) =>
         Link(sourceRulebaseId, null, targetRulebaseId, RulebaseLinkTypes.Concatenated, isSection: true);
@@ -645,7 +1046,8 @@ public class CheckPointStructuralBlocksTest
         int targetRulebaseId,
         int linkType,
         bool isInitial = false,
-        bool isSection = false) =>
+        bool isSection = false,
+        bool isGlobal = false) =>
         new()
         {
             GatewayId = kGatewayId,
@@ -654,7 +1056,8 @@ public class CheckPointStructuralBlocksTest
             NextRulebaseId = targetRulebaseId,
             LinkType = linkType,
             IsInitial = isInitial,
-            IsSection = isSection
+            IsSection = isSection,
+            IsGlobal = isGlobal
         };
 
     public enum EmptySectionLocation
@@ -672,6 +1075,25 @@ public class CheckPointStructuralBlocksTest
         AmbiguousSectionSuccessor,
         MultipleInlineLinks,
         PolicyWithoutAccessLayer
+    }
+
+    private sealed class CancelOnChildCount(CancellationTokenSource cancellation) : IReadOnlyList<CheckPointBlockValue>
+    {
+        public int Count
+        {
+            get
+            {
+                cancellation.Cancel();
+                return 0;
+            }
+        }
+
+        public CheckPointBlockValue this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+
+        public IEnumerator<CheckPointBlockValue> GetEnumerator() =>
+            Enumerable.Empty<CheckPointBlockValue>().GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class StaticScopeBlock : IPositioningBlock<CheckPointPositioningContext, CheckPointBlockValue>

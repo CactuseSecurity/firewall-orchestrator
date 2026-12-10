@@ -38,6 +38,7 @@
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026
+- Check Point can position new rules at the end of a local app section named by the rule owner's trimmed external app ID, above any trailing sequence of drop, deny or reject rules. The common-services option targets `ComSvc <AppId>` when the REST create-ticket rule field `isCommonServiceRule` is true (default false). Positioning fails if the rule has zero or multiple owners, the app ID is blank, or the search finds zero or multiple matching local sections.
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks
   - when both are ticket actions on the same automatic event, give refresh the lower sort order in the same state; before request-task-scoped creation refresh the ticket in an earlier state, and when offered as buttons trigger refresh first
   - installation and upgrade provide the action but do not attach it to a state or alter existing workflow assignments

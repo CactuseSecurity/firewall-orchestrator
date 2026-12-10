@@ -24,12 +24,19 @@ public class RulebaseGraphSnapshotReaderTest
     private const int kExpectedRulebaseLimit = 5001;
     private const int kExpectedRuleLimit = 100001;
     private const int kManagementId = 10;
+    private const int kParentManagementId = 9;
     private const int kGatewayId = 20;
     private const long kImportId = 100;
     private const string kSentinel = "SECRET exception rule-name uid-content";
     private static readonly string[] kExpectedOperations =
         ["getLatestSuccessfulRuleImport", "getGatewayRulebaseLinksAtImport", "getRulebasesAtImport"];
     private static readonly int[] kDefaultRulebaseIds = [1, 2, 3, 4];
+    private static readonly string[] kExpectedRuleActions = ["accept", "drop"];
+    private static readonly string[] kMdsNodeNames =
+        ["Global Policy", "Global Layer", "App-42", "Local Policy", "Local Layer", "App-42", "Global Inline"];
+    private static readonly int[] kMdsOwners = [9, 10];
+    private static readonly int[] kStandaloneOwners = [kManagementId];
+    private static readonly int[] kMdsRulebaseIds = [1, 2, 3, 4, 5, 6, 7];
 
     private const string kImportJson = """
         [{
@@ -71,9 +78,9 @@ public class RulebaseGraphSnapshotReaderTest
           { "id": 2, "name": "Domain", "uid": "rb-2", "mgm_id": 10,
             "created": 80, "removed": null, "rules": [
               { "rule_id": 202, "rule_uid": "rule-202", "mgm_id": 10, "rulebase_id": 2,
-                "rule_num_numeric": 2.0, "rule_create": 99, "removed": null },
+                "rule_num_numeric": 2.0, "rule_action": "drop", "rule_create": 99, "removed": null },
               { "rule_id": 201, "rule_uid": "rule-201", "mgm_id": 10, "rulebase_id": 2,
-                "rule_num_numeric": 1.0, "rule_create": 95, "removed": 105 }
+                "rule_num_numeric": 1.0, "rule_action": "accept", "rule_create": 95, "removed": 105 }
             ] },
           { "id": 3, "name": "Section", "uid": "rb-3", "mgm_id": 10,
             "created": 100, "removed": null, "rules": [] },
@@ -99,6 +106,8 @@ public class RulebaseGraphSnapshotReaderTest
             Assert.That(result.Snapshot.Rulebases.Select(rulebase => rulebase.Id), Is.EqualTo(new long[] { 1, 2, 3, 4 }));
             Assert.That(result.Snapshot.Rulebases.Single(rulebase => rulebase.Id == 2).Rules.Select(rule => rule.Id),
                 Is.EqualTo(new long[] { 201, 202 }));
+            Assert.That(result.Snapshot.Rulebases.Single(rulebase => rulebase.Id == 2).Rules.Select(rule => rule.Action),
+                Is.EqualTo(kExpectedRuleActions));
             Assert.That(result.Snapshot.Links, Has.Count.EqualTo(4));
             Assert.That(result.Snapshot.Links.Any(link => link.IsInitial), Is.True);
             Assert.That(result.Snapshot.Links.Any(link => link.IsGlobal), Is.True);
@@ -129,6 +138,130 @@ public class RulebaseGraphSnapshotReaderTest
         });
     }
 
+    [TestCase(kParentManagementId)]
+    [TestCase(kManagementId)]
+    public async Task ReadAsync_LoadsGatewayLinkedMdsPolicyAtParentOrChildImport(int importOwner)
+    {
+        (JArray gateways, JArray rulebases) = MdsTopology();
+        SimulatedApiConnection api = new(Replace(kImportJson, "mgm_id", importOwner),
+            gateways.ToString(), rulebases.ToString());
+
+        RulebaseGraphReadValue read = AssertSuccess(await new RulebaseGraphSnapshotReader(api)
+            .ReadAsync(kManagementId, kGatewayId, CancellationToken.None));
+
+        JObject variables = JObject.FromObject(api.Calls[2].Variables!);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read.ImportId, Is.EqualTo(kImportId));
+            Assert.That(read.Snapshot.ManagementId, Is.EqualTo(kManagementId));
+            Assert.That(read.Snapshot.GatewayId, Is.EqualTo(kGatewayId));
+            Assert.That(read.Snapshot.Rulebases.Select(node => node.Name), Is.EqualTo(kMdsNodeNames));
+            Assert.That(read.Snapshot.Rulebases.Single(node => node.Id == 3).Rules.Single().Uid, Is.EqualTo("global-rule"));
+            Assert.That(read.Snapshot.Links.Single(link => link.TargetRulebaseId == 4).IsInitial, Is.False);
+            Assert.That(variables["managementIds"]!.Values<int>(), Is.EquivalentTo(kMdsOwners));
+            Assert.That(variables["rulebaseIds"]!.Values<int>(), Is.EquivalentTo(kMdsRulebaseIds));
+        });
+    }
+
+    [TestCase("unrelated import")]
+    [TestCase("sibling rulebase")]
+    [TestCase("unlinked parent rulebase")]
+    [TestCase("parent-owned local layer")]
+    [TestCase("sibling source rule")]
+    [TestCase("child ownership on global source rule")]
+    [TestCase("conflicting link ownership")]
+    [TestCase("other gateway")]
+    public async Task ReadAsync_RejectsRowsOutsideMdsGatewayScope(string mismatch)
+    {
+        (JArray gateways, JArray rulebases) = MdsTopology();
+        JToken links = gateways[0]!["rulebase_links"]!;
+        int importOwner = kParentManagementId;
+        switch (mismatch)
+        {
+            case "unrelated import": importOwner = 99; break;
+            case "sibling rulebase": rulebases[1]!["mgm_id"] = 99; break;
+            case "unlinked parent rulebase": rulebases.Add(new JObject((JObject)rulebases[0]!) { ["id"] = 99 }); break;
+            case "parent-owned local layer": rulebases[4]!["mgm_id"] = kParentManagementId; break;
+            case "sibling source rule": links[6]!["rule"]!["mgm_id"] = 99; break;
+            case "child ownership on global source rule": links[6]!["rule"]!["mgm_id"] = kManagementId; break;
+            case "conflicting link ownership": ((JArray)links).Add(new JObject((JObject)links[1]!) { ["id"] = 8, ["is_global"] = false }); break;
+            case "other gateway": links[0]!["gw_id"] = 21; break;
+        }
+        SimulatedApiConnection api = new(Replace(kImportJson, "mgm_id", importOwner),
+            gateways.ToString(), rulebases.ToString());
+
+        AssertFailure(await new RulebaseGraphSnapshotReader(api).ReadAsync(kManagementId, kGatewayId, CancellationToken.None),
+            RulebaseGraphReadFailureCategory.InvalidGraphData);
+    }
+
+    private static (JArray Gateways, JArray Rulebases) MdsTopology(bool standalonePlaceholder = false, bool throughLocalPolicy = false)
+    {
+        static JObject Link(int id, int? source, int target, int type, bool global, bool initial = false, bool section = false) =>
+            JObject.FromObject(new
+            {
+                id,
+                gw_id = kGatewayId,
+                from_rulebase_id = source,
+                to_rulebase_id = target,
+                link_type = type,
+                is_initial = initial,
+                is_global = global,
+                is_section = section,
+                created = 90
+            });
+        static JObject Node(int id, string name, int owner) =>
+            JObject.FromObject(new { id, name, uid = $"rb-{id}", mgm_id = owner, created = 90, rules = new JArray() });
+        JArray links =
+        [
+            Link(1, null, 1, RulebaseLinkTypes.Policy, true, initial: true),
+            Link(2, 1, 2, RulebaseLinkTypes.Ordered, true),
+            Link(3, 2, 3, RulebaseLinkTypes.Concatenated, true, section: true),
+            Link(4, null, 4, RulebaseLinkTypes.Policy, false),
+            Link(5, 3, 5, RulebaseLinkTypes.Domain, false),
+            Link(6, 5, 6, RulebaseLinkTypes.Concatenated, false, section: true),
+            Link(7, 3, 7, RulebaseLinkTypes.Inline, true)
+        ];
+        JArray nodes =
+        [
+            Node(1, "Global Policy", kParentManagementId), Node(2, "Global Layer", kParentManagementId),
+            Node(3, "App-42", kParentManagementId), Node(4, "Local Policy", kManagementId),
+            Node(5, "Local Layer", kManagementId), Node(6, "App-42", kManagementId),
+            Node(7, "Global Inline", kParentManagementId)
+        ];
+        JObject rule = JObject.FromObject(new
+        {
+            rule_id = 301,
+            mgm_id = kParentManagementId,
+            rulebase_id = 3,
+            rule_create = 90,
+            rule_uid = "global-rule",
+            rule_action = "accept",
+            rule_num_numeric = 1
+        });
+        ((JArray)nodes[2]!["rules"]!).Add(rule);
+        links[6]!["rule"] = rule.DeepClone();
+        links[6]!["from_rule_id"] = 301;
+        if (standalonePlaceholder)
+        {
+            nodes.Add(Node(8, "Placeholder", kParentManagementId));
+            links.Add(Link(8, 3, 8, RulebaseLinkTypes.Concatenated, true));
+            links[4]!["from_rulebase_id"] = 8;
+        }
+        if (throughLocalPolicy)
+        {
+            links[4]!["to_rulebase_id"] = 4;
+            links.Add(Link(9, 4, 5, RulebaseLinkTypes.Ordered, false));
+        }
+        JObject gateway = JObject.FromObject(new
+        {
+            dev_id = kGatewayId,
+            mgm_id = kManagementId,
+            management = new { multi_device_manager_id = kParentManagementId },
+            rulebase_links = links
+        });
+        return (new JArray(gateway), nodes);
+    }
+
     [Test]
     public async Task ReadAsync_ReusesGraphWithinOneWorkflowOperation()
     {
@@ -154,6 +287,47 @@ public class RulebaseGraphSnapshotReaderTest
     public async Task ImportedEmptyInitialLayer_ProducesGenericBottomPosition()
     {
         SimulatedApiConnection api = EmptyInitialLayerApi();
+        RulePositioningContext context = PositioningContext(ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+        CheckPointGraphRulePositioningStrategy strategy = new(
+            new RulebaseGraphSnapshotReader(api),
+            new CheckPointGraphPositioningRecipeCatalog());
+
+        RulePositioningResult result = await strategy.CalculateAsync(context, CancellationToken.None);
+
+        CheckPointRulePosition position = (CheckPointRulePosition)((RulePositioningSuccess)result).Position;
+        Assert.Multiple(() =>
+        {
+            Assert.That(position.LayerUid, Is.EqualTo("rb-1"));
+            Assert.That(position.AnchorKind, Is.EqualTo(CheckPointPositionAnchorKind.Bottom));
+            Assert.That(position.AnchorRuleUid, Is.Null);
+        });
+        AssertExactCalls(api, [1]);
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public async Task ImportedMdsGraph_PositionsInUniqueLocalSection(bool standalonePlaceholder, bool throughLocalPolicy)
+    {
+        (JArray gateways, JArray nodes) = MdsTopology(standalonePlaceholder, throughLocalPolicy);
+        SimulatedApiConnection api = new(Replace(kImportJson, "mgm_id", kParentManagementId), gateways.ToString(), nodes.ToString());
+        RulePositioningContext context = PositioningContext(ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection);
+        context.ParentRequestTask.Owners = [new() { Owner = new() { Id = 42, ExtAppId = "App-42" } }];
+        CheckPointGraphRulePositioningStrategy strategy = new(new RulebaseGraphSnapshotReader(api), new CheckPointGraphPositioningRecipeCatalog());
+
+        RulePositioningResult result = await strategy.CalculateAsync(context, CancellationToken.None);
+
+        Assert.That(result, Is.TypeOf<RulePositioningSuccess>());
+        CheckPointRulePosition position = (CheckPointRulePosition)((RulePositioningSuccess)result).Position;
+        Assert.Multiple(() =>
+        {
+            Assert.That(position.LayerUid, Is.EqualTo("rb-5"));
+            Assert.That(position.SectionUid, Is.EqualTo("rb-6"));
+            Assert.That(position.AnchorKind, Is.EqualTo(CheckPointPositionAnchorKind.Bottom));
+        });
+    }
+
+    private static RulePositioningContext PositioningContext(ProvisioningPositioningAlgorithm algorithm)
+    {
         Management management = new()
         {
             Id = kManagementId,
@@ -174,7 +348,7 @@ public class RulebaseGraphSnapshotReaderTest
             OnManagement = management
         };
         requestTask.SetDeviceList([kGatewayId]);
-        RulePositioningContext context = new(
+        return new(
             new WfImplTask
             {
                 Id = 40,
@@ -188,22 +362,8 @@ public class RulebaseGraphSnapshotReaderTest
             management,
             new GatewayDeviceSpecificSettings
             {
-                PositioningAlgorithm = ProvisioningPositioningAlgorithm.DefaultEndOfRulebase
+                PositioningAlgorithm = algorithm
             });
-        CheckPointGraphRulePositioningStrategy strategy = new(
-            new RulebaseGraphSnapshotReader(api),
-            new CheckPointGraphPositioningRecipeCatalog());
-
-        RulePositioningResult result = await strategy.CalculateAsync(context, CancellationToken.None);
-
-        CheckPointRulePosition position = (CheckPointRulePosition)((RulePositioningSuccess)result).Position;
-        Assert.Multiple(() =>
-        {
-            Assert.That(position.LayerUid, Is.EqualTo("rb-1"));
-            Assert.That(position.AnchorKind, Is.EqualTo(CheckPointPositionAnchorKind.Bottom));
-            Assert.That(position.AnchorRuleUid, Is.Null);
-        });
-        AssertExactCalls(api, [1]);
     }
 
     /// <summary>Creates imported data for one existing, structurally valid empty initial layer.</summary>
@@ -390,7 +550,7 @@ public class RulebaseGraphSnapshotReaderTest
         yield return "[null]";
         yield return $"[{kImportJson.Trim('[', ']')},{kImportJson.Trim('[', ']')}]";
         yield return Replace(kImportJson, "control_id", 0);
-        yield return Replace(kImportJson, "mgm_id", 99);
+        yield return Replace(kImportJson, "mgm_id", 0);
         yield return Replace(kImportJson, "import_type_id", 2);
         yield return Replace(kImportJson, "successful_import", false);
         yield return Replace(kImportJson, "stop_time", null);
@@ -468,7 +628,7 @@ public class RulebaseGraphSnapshotReaderTest
             Assert.That((int?)linkVariables["gatewayId"], Is.EqualTo(kGatewayId));
             Assert.That((int?)linkVariables["linkLimit"], Is.EqualTo(kExpectedLinkLimit));
             Assert.That((long?)rulebaseVariables["importId"], Is.EqualTo(kImportId));
-            Assert.That((int?)rulebaseVariables["managementId"], Is.EqualTo(kManagementId));
+            Assert.That(rulebaseVariables["managementIds"]!.Values<int>(), Is.EqualTo(kStandaloneOwners));
             Assert.That((int?)rulebaseVariables["rulebaseLimit"], Is.EqualTo(kExpectedRulebaseLimit));
             Assert.That((int?)rulebaseVariables["ruleLimit"], Is.EqualTo(kExpectedRuleLimit));
             Assert.That(rulebaseVariables["rulebaseIds"]!.Values<int>(),

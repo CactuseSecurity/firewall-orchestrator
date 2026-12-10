@@ -71,7 +71,7 @@ namespace FWO.Middleware.Server
         /// </summary>
         private async Task<bool> WriteImplTask(ExternalRequest request, WfImplTask implTask, ExternalRequestHandler extReqHandler)
         {
-            (CoveringResult covering, int writerTaskNumber) = await extReqHandler.GetCoveringResult(request, implTask);
+            (CoveringResult covering, int writerTaskNumber, bool forceFallbackInstallOnGateways) = await extReqHandler.GetCoveringResult(request, implTask);
             if (covering != CoveringResult.NotCovered)
             {
                 return await TakeOverCoveringResult(request, covering, writerTaskNumber, extReqHandler);
@@ -87,7 +87,9 @@ namespace FWO.Middleware.Server
             request.Attempts++;
             string gatewaysNote = await EnforcingGatewaysNote(implTask, await extReqHandler.ResolveImplTaskManagementId(implTask));
             List<int>? installOnGatewayIds = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.InstallOnGateways);
-            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds);
+            bool forceInstallOnGateways = forceFallbackInstallOnGateways
+                || ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.ForceInstallOnGateways) is [1];
+            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds, forceInstallOnGateways);
             request.LastMessage = DescribeResult(result) + gatewaysNote + (substitution.Note == null ? "" : $" {substitution.Note}");
             if (result.Success)
             {

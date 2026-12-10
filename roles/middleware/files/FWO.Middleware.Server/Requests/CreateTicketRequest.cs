@@ -233,6 +233,10 @@ public sealed class CreateTicketRequest
         [JsonPropertyName("ownerId")]
         public int OwnerId { get; set; }
 
+        /// <summary>Gets whether the rule belongs to a common service. Defaults to false.</summary>
+        [JsonPropertyName("isCommonServiceRule")]
+        public bool IsCommonServiceRule { get; set; }
+
         /// <summary>
         /// Gets the ViolationJustification value.
         /// </summary>

@@ -24,8 +24,19 @@ public sealed class RulebaseGraphSnapshot
         int gatewayId,
         IEnumerable<Rulebase> rulebases,
         IEnumerable<RulebaseLink> links)
+        : this(managementId, gatewayId, rulebases, links, managementId)
+    { }
+
+    /// <summary>Creates a gateway graph whose global link targets may belong to its parent management.</summary>
+    public RulebaseGraphSnapshot(
+        int managementId,
+        int gatewayId,
+        IEnumerable<Rulebase> rulebases,
+        IEnumerable<RulebaseLink> links,
+        int globalManagementId)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(managementId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(globalManagementId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(gatewayId);
         ArgumentNullException.ThrowIfNull(rulebases);
         ArgumentNullException.ThrowIfNull(links);
@@ -38,8 +49,13 @@ public sealed class RulebaseGraphSnapshot
         RejectNullEntries(suppliedRulebases, nameof(rulebases));
         RejectNullEntries(suppliedLinks, nameof(links));
 
+        HashSet<long> globalTargets = suppliedLinks.Where(link => link.IsGlobal).Select(link => (long)link.NextRulebaseId).ToHashSet();
+        if (managementId != globalManagementId && suppliedLinks.Any(link => !link.IsGlobal && globalTargets.Contains(link.NextRulebaseId)))
+        {
+            throw new ArgumentException("A rulebase has conflicting management ownership.", nameof(links));
+        }
         List<RulebaseGraphNode> copiedRulebases = suppliedRulebases
-            .Select(rulebase => CopyRulebase(rulebase, managementId))
+            .Select(rulebase => CopyRulebase(rulebase, globalTargets.Contains(rulebase.Id) ? globalManagementId : managementId))
             .ToList();
         ValidateUniqueIdentities(copiedRulebases);
 
@@ -118,7 +134,7 @@ public sealed class RulebaseGraphSnapshot
             throw new ArgumentOutOfRangeException(nameof(rule), "A rule native order must be finite and non-negative.");
         }
         string uid = RequireIdentity(rule.Uid, "rule UID", nameof(rule));
-        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric);
+        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric, rule.Action ?? "");
     }
 
     /// <summary>
@@ -163,7 +179,9 @@ public sealed class RulebaseGraphSnapshot
         {
             throw new ArgumentOutOfRangeException(nameof(link), "A target rulebase ID must be positive.");
         }
-        if (!link.IsInitial && !link.FromRulebaseId.HasValue && !link.FromRuleId.HasValue)
+        // MDS also records the gateway's local policy for NAT resolution when the global policy is initial.
+        bool localPolicy = link.LinkType == RulebaseLinkTypes.Policy && !link.IsGlobal && !link.IsSection;
+        if (!link.IsInitial && !localPolicy && !link.FromRulebaseId.HasValue && !link.FromRuleId.HasValue)
         {
             throw new ArgumentException("A non-initial link requires a source identity.", nameof(link));
         }
@@ -267,13 +285,16 @@ public sealed class RulebaseGraphRule
     public string Uid { get; }
     /// <summary>Gets the imported native rule order.</summary>
     public double NativeOrder { get; }
+    /// <summary>Gets the normalized rule action.</summary>
+    public string Action { get; }
 
     /// <summary>Creates an immutable structural rule identity.</summary>
-    internal RulebaseGraphRule(long id, string uid, double nativeOrder)
+    internal RulebaseGraphRule(long id, string uid, double nativeOrder, string action)
     {
         Id = id;
         Uid = uid;
         NativeOrder = nativeOrder;
+        Action = action;
     }
 }
 

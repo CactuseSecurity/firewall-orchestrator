@@ -49,6 +49,20 @@ internal class CreateTicketEndpointTest
         Assert.That(request.Rules[0].Logging, Is.EqualTo(CreateTicketRequest.CreateTicketRuleRequest.kDefaultLogging));
     }
 
+    /// <summary>Checks how the rule DTO handles an omitted or explicitly set common-service marker.</summary>
+    [TestCase("""{"action":"accept","sourceObjects":[-1]}""", false)]
+    [TestCase("""{"action":"accept","sourceObjects":[-1],"isCommonServiceRule":true}""", true)]
+    [TestCase("""{"action":"accept","sourceObjects":[-1],"isCommonServiceRule":false}""", false)]
+    public void RuleCommonServiceMarkerRoundTripsWithFalseDefault(string rule, bool expected)
+    {
+        CreateTicketRequest request = JsonSerializer.Deserialize<CreateTicketRequest>("""{"rules":[""" + rule + "]}")!;
+
+        JsonElement serializedRule = JsonSerializer.SerializeToElement(request.Rules[0]);
+
+        Assert.That(serializedRule.TryGetProperty("isCommonServiceRule", out JsonElement marker), Is.True);
+        Assert.That(marker.GetBoolean(), Is.EqualTo(expected));
+    }
+
     [Test]
     public void ValidationRejectsEmptyAndOversizedRuleLogging()
     {

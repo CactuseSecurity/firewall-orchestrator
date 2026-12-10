@@ -20,6 +20,7 @@ using NUnit.Framework;
 using System.Reflection;
 
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace FWO.Test;
 
@@ -2565,6 +2566,26 @@ internal class WorkflowTicketServiceTest
             Assert.That(apiConnection.SentQueries, Does.Contain(StmQueries.getTracking));
             Assert.That(accessTask.Tracking, Is.EqualTo(1));
         });
+    }
+
+    /// <summary>Checks that the access task sent for persistence contains the common-service marker.</summary>
+    [TestCase("""{"action":"accept","sourceObjects":[-1],"destinationObjects":[-1],"serviceObjects":[-2]}""", false)]
+    [TestCase("""{"action":"accept","sourceObjects":[-1],"destinationObjects":[-1],"serviceObjects":[-2],"isCommonServiceRule":true}""", true)]
+    public async Task CreateTicket_StoresCommonServiceMarkerInAccessTask(string rule, bool expected)
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        CreateTicketRequest request = CreateBaseRequest("Common service marker");
+        request.Rules = [JsonSerializer.Deserialize<CreateTicketRequest.CreateTicketRuleRequest>(rule)!];
+
+        await service.CreateTicketAsync(request, kTrustedCallerId);
+
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.That(accessTask.GetAddInfoBoolValue(AdditionalInfoKeys.IsCommonServiceRule), Is.EqualTo(expected));
     }
 
     [Test]

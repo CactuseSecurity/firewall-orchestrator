@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using System.Globalization;
@@ -89,33 +90,43 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetText(FirewallWritePlaceholders.TaskId, implTask.Id.ToString(CultureInfo.InvariantCulture))
                 .SetText(FirewallWritePlaceholders.TaskNumber, implTask.TaskNumber.ToString(CultureInfo.InvariantCulture))
                 .SetJson(FirewallWritePlaceholders.RulePosition, effectivePlacement.ToJson());
-            SetInstallOn(values, context, profile);
+            SetInstallOn(values, context, profile, implTask.TaskType == nameof(WfTaskType.access));
             return values.Values;
         }
 
         /// <summary>
-        /// Sets the install-on list of a new rule along the install-on setting: with gateways in path the uids (else names)
-        /// of the gateways to install on, otherwise the vendor's value for all targets of the policy (Check Point: "Policy
-        /// Targets"). A vendor without such a value gets the gateways as well.
+        /// Sets explicit gateway UIDs or names when the placement or install-on setting requires them.
+        /// Other writes use the vendor's all-targets value when available.
         /// </summary>
-        private static void SetInstallOn(FirewallWriteStep values, FirewallWriteContext context, FirewallVendorProfile profile)
+        private static void SetInstallOn(FirewallWriteStep values, FirewallWriteContext context, FirewallVendorProfile profile, bool createsRule)
         {
-            if (context.Settings.InstallOn != ProvisioningInstallOn.GatewaysInPath && profile.AllTargetsInstallOn != null)
+            if (!context.ForceInstallOnGateways && context.Settings.InstallOn != ProvisioningInstallOn.GatewaysInPath && profile.AllTargetsInstallOn != null)
             {
                 List<string> allTargets = [profile.AllTargetsInstallOn];
                 values.SetStringList(FirewallWritePlaceholders.InstallOn, allTargets);
                 return;
             }
-            List<string> gateways = [.. context.EffectiveInstallOnGateways
-                .Select(gateway => FirstNonBlank(gateway.Uid, gateway.Name))
-                .OfType<string>()
-                .Distinct()];
+            bool requireEveryGateway = createsRule && context.ForceInstallOnGateways && context.Vendor == FirewallVendor.CheckPoint;
+            List<string> gateways = [];
+            foreach (Device gateway in context.EffectiveInstallOnGateways)
+            {
+                string? target = FirstNonBlank(gateway.Uid, gateway.Name);
+                if (target != null)
+                {
+                    gateways.Add(target);
+                }
+                else if (requireEveryGateway)
+                {
+                    throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                        $"Gateway {gateway.Id} has no usable UID or name for this Check Point rule's install-on targets.");
+                }
+            }
             if (gateways.Count == 0)
             {
                 values.SetMissing(FirewallWritePlaceholders.InstallOn, kNoGateway);
                 return;
             }
-            values.SetStringList(FirewallWritePlaceholders.InstallOn, gateways);
+            values.SetStringList(FirewallWritePlaceholders.InstallOn, gateways.Distinct());
         }
 
         private static List<FirewallWriteStep> PlanObjectTask(WfImplTask implTask, FirewallVendorProfile profile)

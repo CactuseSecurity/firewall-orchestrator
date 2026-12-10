@@ -11,7 +11,7 @@ namespace FWO.Data.Modelling
     public static class ModellingRequestExtraConfigs
     {
         /// <summary>
-        /// The additional info of a request task for a modelled connection: its id and its extra configurations, those of
+        /// The additional info of a request task for a modelled connection: its id, common-service flag and extra configurations, those of
         /// the interface it uses included. An empty list is saved as well, so a request task without saved extra
         /// configurations can be told from one whose connection had none.
         /// </summary>
@@ -22,6 +22,7 @@ namespace FWO.Data.Modelling
             return new()
             {
                 { AdditionalInfoKeys.ConnId, connection.Id.ToString() },
+                { AdditionalInfoKeys.IsCommonServiceRule, connection.IsCommonService.ToString() },
                 { AdditionalInfoKeys.ExtraConfigs, Serialize(connection.ExtraConfigs) },
                 { AdditionalInfoKeys.InterfaceExtraConfigs, Serialize(connection.ExtraConfigsFromInterface) }
             };

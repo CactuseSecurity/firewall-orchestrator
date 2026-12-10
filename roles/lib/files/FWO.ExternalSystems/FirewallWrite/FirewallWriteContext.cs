@@ -17,10 +17,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         public Device? Gateway { get; init; }
 
         /// <summary>
-        /// Gateways a new rule is installed on when the install-on setting is gateways in path; empty means the gateway of
-        /// the task.
+        /// Gateways a new rule is installed on when its placement or install-on setting requires explicit targets.
+        /// An empty list selects the gateway of the task.
         /// </summary>
         public List<Device> InstallOnGateways { get; init; } = [];
+
+        /// <summary>Whether distinct placements in this layer require the rule to target its own gateways.</summary>
+        public bool ForceInstallOnGateways { get; init; }
 
         /// <summary>The gateways a new rule is installed on: <see cref="InstallOnGateways"/>, else the gateway of the task.</summary>
         public List<Device> EffectiveInstallOnGateways => InstallOnGateways.Count > 0 || Gateway == null ? InstallOnGateways : [Gateway];
@@ -96,14 +99,15 @@ namespace FWO.ExternalSystems.FirewallWrite
         public IReadOnlyDictionary<string, string> RuleLayerUids { get; init; } = new Dictionary<string, string>();
 
         /// <summary>
-        /// Returns the context with the gateways of the management a new rule is installed on; no gateway ids keep it.
+        /// Returns the context with the placement override and the given install-on gateways of its management.
+        /// An omitted or empty list keeps the existing gateways.
         /// </summary>
         /// <exception cref="FirewallWriteException">Thrown for a gateway that does not belong to the management.</exception>
-        public FirewallWriteContext WithInstallOnGateways(IReadOnlyList<int>? gatewayIds)
+        public FirewallWriteContext WithInstallOnGateways(IReadOnlyList<int>? gatewayIds, bool forceInstallOnGateways = false)
         {
             if (gatewayIds == null || gatewayIds.Count == 0)
             {
-                return this;
+                return ForceInstallOnGateways == forceInstallOnGateways ? this : this with { ForceInstallOnGateways = forceInstallOnGateways };
             }
             List<Device> gateways = [];
             foreach (int gatewayId in gatewayIds.Distinct())
@@ -112,7 +116,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                         $"Gateway {gatewayId} to install the rule on does not belong to management {Management.Id}."));
             }
-            return this with { InstallOnGateways = gateways };
+            return this with { InstallOnGateways = gateways, ForceInstallOnGateways = forceInstallOnGateways };
         }
 
         public int DeviceTypeId => Management.DeviceType.Id;

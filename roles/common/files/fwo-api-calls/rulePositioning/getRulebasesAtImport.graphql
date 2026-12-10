@@ -1,5 +1,5 @@
 query getRulebasesAtImport(
-  $managementId: Int!
+  $managementIds: [Int!]!
   $rulebaseIds: [Int!]!
   $importId: bigint!
   $rulebaseLimit: Int!
@@ -9,7 +9,7 @@ query getRulebasesAtImport(
     limit: $rulebaseLimit
     where: {
       id: { _in: $rulebaseIds }
-      mgm_id: { _eq: $managementId }
+      mgm_id: { _in: $managementIds }
       created: { _lte: $importId }
       _or: [
         { removed: { _is_null: true } }
@@ -27,7 +27,7 @@ query getRulebasesAtImport(
     rules(
       limit: $ruleLimit
       where: {
-        mgm_id: { _eq: $managementId }
+        mgm_id: { _in: $managementIds }
         rule_create: { _lte: $importId }
         _or: [
           { removed: { _is_null: true } }
@@ -41,6 +41,7 @@ query getRulebasesAtImport(
       mgm_id
       rulebase_id
       rule_num_numeric
+      rule_action
       rule_create
       removed
     }

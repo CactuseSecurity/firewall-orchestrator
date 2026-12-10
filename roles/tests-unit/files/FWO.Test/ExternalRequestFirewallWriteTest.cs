@@ -5,12 +5,14 @@ using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
+using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Middleware.Server;
 using FWO.Services.Workflow;
 using NUnit.Framework;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace FWO.Test
 {
@@ -72,8 +74,10 @@ namespace FWO.Test
             /// <summary>Objects imported from the management, returned for the query of imported objects of given types.</summary>
             public List<NetworkObject> ImportedObjects { get; } = [];
 
-            /// <summary>Requests of the implementation task writing a shared rule, returned newest first.</summary>
+            /// <summary>Requests of tasks writing shared rules, returned newest first.</summary>
             public List<ExternalRequest> WriterRequests { get; } = [];
+
+            public List<Device> Gateways { get; } = [];
 
             /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
             public int DoneStateId { get; init; } = kDoneStateId;
@@ -87,7 +91,16 @@ namespace FWO.Test
                 }
                 if (query == ExtRequestQueries.getRequestsOfImplTask)
                 {
+                    long implTaskId = Convert.ToInt64(variables == null ? null : Variable(variables, "implTaskId"));
+                    return (QueryResponseType)(object)WriterRequests.FindAll(request => request.ImplTaskId == implTaskId);
+                }
+                if (query == ExtRequestQueries.getSharedRuleWritesOfTicket)
+                {
                     return (QueryResponseType)(object)WriterRequests;
+                }
+                if (query == DeviceQueries.getDeviceDetails && Gateways.Count > 0)
+                {
+                    return (QueryResponseType)(object)Gateways;
                 }
                 if (query == RuleQueries.getRuleEnforcingGateways)
                 {
@@ -272,14 +285,16 @@ namespace FWO.Test
             public List<long> WrittenImplTaskIds { get; } = [];
 
             public List<IReadOnlyList<int>?> InstallOnGatewayIds { get; } = [];
+            public List<bool> ForceInstallOnGateways { get; } = [];
 
             public List<WfImplTask> WrittenImplTasks { get; } = [];
 
-            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds)
+            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds, bool forceInstallOnGateways)
             {
                 WrittenImplTaskIds.Add(implTask.Id);
                 WrittenImplTasks.Add(implTask);
                 InstallOnGatewayIds.Add(installOnGatewayIds);
+                ForceInstallOnGateways.Add(forceInstallOnGateways);
                 return Task.FromResult(result);
             }
         }
@@ -477,6 +492,83 @@ namespace FWO.Test
             }
         }
 
+        [TestCase(ProvisioningInstallOn.Any, nameof(ExtStates.ExtReqAcknowledged))]
+        [TestCase(ProvisioningInstallOn.Undefined, nameof(ExtStates.ExtReqAcknowledged))]
+        [TestCase(ProvisioningInstallOn.Any, nameof(ExtStates.ExtReqAckRejected))]
+        [TestCase(ProvisioningInstallOn.Undefined, nameof(ExtStates.ExtReqDiscarded))]
+        public async Task Run_TaskAddedAfterASplitPlacementWasWritten_TargetsOnlyItsOwnGateway(ProvisioningInstallOn installOn, string otherPlacementState)
+        {
+            WfTicket ticket = Ticket(kDoneStateId);
+            WfReqTask reqTask = ticket.Tasks[0];
+            ticket.Tasks = [reqTask];
+            reqTask.TaskType = nameof(WfTaskType.access);
+            reqTask.AdditionalInfo = "{}";
+            reqTask.ImplementationTasks[1].StateId = kDoneStateId;
+            const long kLateImplTaskId = 12;
+            AddImplTask(reqTask, kLateImplTaskId, 3, kOpenStateId);
+
+            Management management = FirewallWriteTestSupport.Management(FirewallVendors.kCheckPointR8x);
+            management.Id = kManagementId;
+            FirewallWriteApiConn api = new(ticket);
+            foreach (WfImplTask task in reqTask.ImplementationTasks)
+            {
+                int gatewayId = task.TaskNumber;
+                api.Gateways.Add(new Device { Id = gatewayId, Uid = $"uid-{gatewayId}", Name = $"gw-{gatewayId}", Management = management });
+                task.TaskType = reqTask.TaskType;
+                task.DeviceId = gatewayId;
+                task.RulePosition = new CheckPointRulePosition("layer", gatewayId == 2 ? CheckPointPositionAnchorKind.Top : CheckPointPositionAnchorKind.Bottom,
+                    null, ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+                task.RuleAction = 1;
+
+                if (task.StateId == kDoneStateId)
+                {
+                    api.WriterRequests.Add(new ExternalRequest
+                    {
+                        Id = gatewayId,
+                        TicketId = ticket.Id,
+                        ImplTaskId = task.Id,
+                        ExtRequestState = gatewayId == 2 ? otherPlacementState : nameof(ExtStates.ExtReqAcknowledged),
+                        ExtQueryVariables = $$"""{"ManagementId":[1],"InstallOnGateways":[{{gatewayId}}],"CoveredTasks":[],"ForceInstallOnGateways":[1]}"""
+                    });
+                }
+            }
+            reqTask.ImplementationTasks[2].ImplElements =
+            [
+                FirewallWriteTestSupport.Network("src", null),
+                FirewallWriteTestSupport.Network("dst", null, field: ElemFieldType.destination),
+                FirewallWriteTestSupport.Service("https", 6, 443)
+            ];
+            management.Devices = [.. api.Gateways];
+            using (ExternalRequestHandler handler = CreateHandler(api))
+            {
+                Assert.That(await handler.StartProvisioning(kTicketId), Is.True);
+            }
+
+            object creation = api.VariablesOf(ExtRequestQueries.addExtRequest).Single();
+            Assert.That(Variable(creation, "implTaskId"), Is.EqualTo(kLateImplTaskId));
+            ExternalRequest request = Request(kLateImplTaskId, extQueryVariables: (string)Variable(creation, "extQueryVariables")!);
+            request.ExtRequestType = (string)Variable(creation, "extTaskType")!;
+            api.OpenRequests.Add(request);
+            FirewallWriteContext context = new()
+            {
+                Management = management,
+                Gateway = api.Gateways[2],
+                Settings = new GatewayDeviceSpecificSettings { InstallOn = installOn }
+            };
+            FirewallSimulation simulation = new() { Handler = call => FirewallWriteTestSupport.Ok(call.Resource == "login" ? """{"sid":"sid-1"}""" : "{}") };
+            FirewallWriter writer = new(new FixedFirewallWriteDataSource(context), new SimulatedFirewallWriteClientFactory(simulation), new RulePositionPlacementProvider());
+            using ExternalRequestSender sender = new(api, new SimulatedGlobalConfig(), null, writer.ModifyFirewall)
+            {
+                HandlerFactory = () => CreateHandler(api)
+            };
+
+            Assert.That(await sender.Run(), Is.Empty);
+
+            List<RecordedFirewallRequest> ruleCreates = simulation.Requests.FindAll(call => call.Resource == "add-access-rule");
+            Assert.That(ruleCreates, Has.Count.EqualTo(1), request.LastMessage);
+            Assert.That(JsonNode.Parse(ruleCreates[0].Body!)!["install-on"]?.ToJsonString(), Is.EqualTo("""["uid-3"]"""));
+        }
+
         [Test]
         public async Task Run_TaskCoveredByAnUnwrittenSharedRule_IsDiscarded()
         {
@@ -495,16 +587,24 @@ namespace FWO.Test
             }
         }
 
-        [Test]
-        public async Task Run_WriterOfASharedRule_InstallsItOnTheGatewaysOfAllItsTasks()
+        [TestCase(null, false)]
+        [TestCase(0, false)]
+        [TestCase(2, false)]
+        [TestCase(1, true)]
+        public async Task Run_WriterOfASharedRule_PassesItsGatewaysAndPlacementOverride(int? flag, bool expectForced)
         {
             WfTicket ticket = Ticket();
             FirewallWriteApiConn apiConnection = new(ticket);
-            const string writerVariables = "{\"ManagementId\":[1],\"InstallOnGateways\":[200,300],\"CoveredTasks\":[2]}";
+            Dictionary<string, List<int>> variables = new() { ["ManagementId"] = [1], ["InstallOnGateways"] = [200, 300], ["CoveredTasks"] = [2] };
+            if (flag.HasValue)
+            {
+                variables["ForceInstallOnGateways"] = [flag.Value];
+            }
 
-            RecordingWriter writer = await RunSender(apiConnection, Request(extQueryVariables: writerVariables), Success());
+            RecordingWriter writer = await RunSender(apiConnection, Request(extQueryVariables: JsonSerializer.Serialize(variables)), Success());
 
             Assert.That(writer.InstallOnGatewayIds.Single(), Is.EqualTo(kSharedRuleGateways));
+            Assert.That(writer.ForceInstallOnGateways.Single(), Is.EqualTo(expectForced));
         }
 
         [Test]

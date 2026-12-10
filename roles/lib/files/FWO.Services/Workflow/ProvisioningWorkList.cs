@@ -1,5 +1,6 @@
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using FWO.Logging;
 using System.Collections.Frozen;
 
@@ -39,20 +40,21 @@ namespace FWO.Services.Workflow
     /// <param name="ReleasedByButton">Whether a firewall write on a Manual target is only written because a person released
     /// it by a button: the button of this implementation task, or one of its ticket or request task that writes manual
     /// targets.</param>
-    /// <param name="Rule">For a new rule shared by several implementation tasks: whether this task writes it for all of
-    /// them or is covered by the task writing it; null if the task writes its rule alone.</param>
+    /// <param name="Rule">Writer, covered tasks and gateway targets for a new rule shared by several tasks or requiring
+    /// explicit gateway targets; null for an ordinary standalone write.</param>
     public sealed record ProvisioningWorkItem(ProvisioningWay Way, WfReqTask ReqTask, WfImplTask? ImplTask, ExternalTicketSystemKind? ExternalTicketSystem, bool IsFinished,
         bool WaitsForPlanning = false, bool ReleasedByButton = false, SharedRule? Rule = null);
 
     /// <summary>
-    /// A new rule several implementation tasks of one request task would write to the same rulebase (Check Point: the
-    /// same layer), e.g. for gateways sharing a policy: only the task with the lowest number writes it, installed on the
-    /// gateways of all of them; the others are covered and take over its result.
+    /// A new rule for one placement in a rulebase. The implementation task with the lowest number writes it for the
+    /// gateways of all tasks at that placement. The other tasks are covered and take over its result.
     /// </summary>
     /// <param name="WriterTaskNumber">Number of the implementation task writing the rule.</param>
     /// <param name="InstallOnGatewayIds">Gateways of all tasks sharing the rule.</param>
     /// <param name="CoveredTaskNumbers">Numbers of the implementation tasks covered by the rule.</param>
-    public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers);
+    /// <param name="ForceInstallOnGateways">Whether multiple placements in the same rulebase require explicit gateway targets.</param>
+    public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers,
+        bool ForceInstallOnGateways = false);
 
     /// <summary>
     /// Release of a scope by a person pressing a button of the action "Create external requests" whose setting writes
@@ -117,8 +119,8 @@ namespace FWO.Services.Workflow
         int GetImplementationEndState(string taskType);
 
         /// <summary>
-        /// Whether a finished implementation task wrote a new rule shared with other tasks, see <see cref="SharedRule"/>:
-        /// a done firewall write of it covered other tasks. False for a task finished by hand.
+        /// Whether a finished implementation task wrote a shared or placement-specific new rule, see <see cref="SharedRule"/>.
+        /// False for a task finished by hand.
         /// </summary>
         bool WroteSharedRule(WfImplTask implTask);
 
@@ -177,46 +179,46 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Lets the new rules of the implementation tasks of a request task that are written to the same rulebase of the
-        /// same management be written once, see <see cref="SharedRule"/>. Only tasks the work list writes take part; a
-        /// task left to a person keeps its own rule. A finished task only takes part if it wrote the shared rule, so the
-        /// others take over its result; one finished by hand drops out, and the open tasks share a rule of their own
-        /// instead of each writing one.
+        /// Lets implementation tasks of one request share a write when the target management, rulebase and firewall placement
+        /// agree, see <see cref="SharedRule"/>. When a rulebase has multiple placements, each write targets its own gateways.
+        /// Open firewall writes and finished writers take part. A finished writer stays in its group even when its current
+        /// mode is to wait for a person, so its placement still counts and covered tasks can take over its result.
         /// </summary>
         private void ShareNewRulesOfTheSameRulebase(IProvisioningModeSource modes)
         {
-            List<IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int>> groups = [.. Enumerable.Range(0, Items.Count)
+            RulePositionPlacementProvider placementProvider = new();
+            var rulebaseGroups = Enumerable.Range(0, Items.Count)
                 .Where(index => SharesNewRule(Items[index], modes))
-                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])!))
-                .Where(group => group.Count() > 1)];
-            foreach (IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int> group in groups)
+                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), Items[index].ImplTask!.RulePosition!.GetRulebaseKey()));
+            foreach (var rulebaseGroup in rulebaseGroups)
             {
-                List<int> indexes = [.. group.OrderBy(index => Items[index].ImplTask!.TaskNumber)];
-                int writerTaskNumber = Items[indexes[0]].ImplTask!.TaskNumber;
-                List<int> gatewayIds = [.. indexes.Select(index => Items[index].ImplTask!.DeviceId).OfType<int>().Distinct()];
-                List<int> coveredTaskNumbers = [.. indexes.Skip(1).Select(index => Items[index].ImplTask!.TaskNumber)];
-                SharedRule sharedRule = new(writerTaskNumber, gatewayIds, coveredTaskNumbers);
-                foreach (int index in indexes)
+                List<IGrouping<FirewallRulePlacement?, int>> placementGroups =
+                    [.. rulebaseGroup.GroupBy(index => placementProvider.GetPlacement(Items[index].ImplTask!))];
+                bool forceInstallOnGateways = placementGroups.Count > 1;
+                foreach (var placementGroup in placementGroups.Where(group => forceInstallOnGateways || group.Count() > 1))
                 {
-                    Items[index] = Items[index] with { Rule = sharedRule };
+                    List<int> indexes = [.. placementGroup.OrderBy(index => Items[index].ImplTask!.TaskNumber)];
+                    int writerTaskNumber = Items[indexes[0]].ImplTask!.TaskNumber;
+                    List<int> gatewayIds = [.. indexes.Select(index => Items[index].ImplTask!.DeviceId).OfType<int>().Distinct()];
+                    List<int> coveredTaskNumbers = [.. indexes.Skip(1).Select(index => Items[index].ImplTask!.TaskNumber)];
+                    SharedRule sharedRule = new(writerTaskNumber, gatewayIds, coveredTaskNumbers, forceInstallOnGateways);
+                    foreach (int index in indexes)
+                    {
+                        Items[index] = Items[index] with { Rule = sharedRule };
+                    }
                 }
             }
         }
 
         /// <summary>Whether an entry takes part in sharing a new rule: an open firewall write of a new rule, or a finished one that wrote the shared rule.</summary>
-        private static bool SharesNewRule(ProvisioningWorkItem item, IProvisioningModeSource modes) =>
-            RulebaseKeyOf(item) != null && (!item.IsFinished || modes.WroteSharedRule(item.ImplTask!));
-
-        /// <summary>The rulebase a new rule of a firewall write goes to; null for other entries or without position.</summary>
-        private static string? RulebaseKeyOf(ProvisioningWorkItem item)
+        private static bool SharesNewRule(ProvisioningWorkItem item, IProvisioningModeSource modes)
         {
-            if (item.Way != ProvisioningWay.FirewallWrite || item.ImplTask is not WfImplTask implTask
-                || implTask.TaskType != nameof(WfTaskType.access) || implTask.DeviceId is not > 0)
+            if (item.ImplTask is not WfImplTask implTask || implTask.TaskType != nameof(WfTaskType.access) || implTask.DeviceId is not > 0)
             {
-                return null;
+                return false;
             }
-            string? rulebaseKey = implTask.RulePosition?.GetRulebaseKey();
-            return string.IsNullOrWhiteSpace(rulebaseKey) ? null : rulebaseKey;
+            return !string.IsNullOrWhiteSpace(implTask.RulePosition?.GetRulebaseKey())
+                && (item.IsFinished ? modes.WroteSharedRule(implTask) : item.Way == ProvisioningWay.FirewallWrite);
         }
 
         /// <summary>The target management of an entry: of its implementation task along the shared resolver, of its request task for an entry without implementation task; 0 if unknown.</summary>

@@ -191,7 +191,7 @@ namespace FWO.Test
         {
             apiConnection.OpenRequests.Add(request);
             List<long> writtenImplTaskIds = [];
-            Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds)
+            Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds, bool forceInstallOnGateways)
             {
                 writtenImplTaskIds.Add(implTask.Id);
                 return Task.FromResult(ModifyFirewallResult.Succeeded("written", []));

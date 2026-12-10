@@ -1,6 +1,8 @@
+using FWO.Basics.Exceptions;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using System.Text.Json;
 
 namespace FWO.ExternalSystems.FirewallWrite
 {
@@ -52,7 +54,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <param name="implTask">Implementation task to write.</param>
         /// <param name="installOnGatewayIds">Gateways of the management a new rule is installed on, if it is shared by the
         /// tasks of several gateways; null for the gateway of the task.</param>
-        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null)
+        /// <param name="forceInstallOnGateways">Whether the rule must target the gateways of its placement.</param>
+        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null, bool forceInstallOnGateways = false)
         {
             ArgumentNullException.ThrowIfNull(implTask);
             RenderedTask rendered;
@@ -60,7 +63,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallWriteClient client;
             try
             {
-                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds);
+                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds, forceInstallOnGateways);
                 if (context.Vendor == FirewallVendor.Unsupported)
                 {
                     string message = $"Device type {context.DeviceTypeId} of management '{context.Management.Name}' is not supported for firewall writes.";
@@ -151,7 +154,39 @@ namespace FWO.ExternalSystems.FirewallWrite
                 throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"{step.Operation} is not supported for device type {context.DeviceTypeId}: no endpoint configured.");
             }
-            return FirewallTemplateRenderer.Render(step, endpoint, context.GetTemplate(step.Operation));
+            RenderedFirewallRequest request = FirewallTemplateRenderer.Render(step, endpoint, context.GetTemplate(step.Operation));
+            if (context.ForceInstallOnGateways && context.Vendor == FirewallVendor.CheckPoint && step.Operation == FirewallWriteOperation.RuleCreate)
+            {
+                ValidateForcedInstallOn(request, step.Values[FirewallWritePlaceholders.InstallOn]);
+            }
+            return request;
+        }
+
+        /// <summary>Checks that the rendered rule has one install-on field with exactly the planned gateway targets.</summary>
+        private static void ValidateForcedInstallOn(RenderedFirewallRequest request, FirewallPlaceholderValue installOn)
+        {
+            if (installOn.MissingReason is string reason)
+            {
+                throw new FirewallWriteException(installOn.MissingKind, $"Cannot target the gateways for this Check Point rule placement because {reason}.");
+            }
+
+            FirewallTemplateRenderer.EnsureResolved(request);
+            using JsonDocument body = JsonDocument.Parse(request.Body ?? "{}");
+            List<JsonElement> targetFields = body.RootElement.ValueKind == JsonValueKind.Object
+                ? [.. body.RootElement.EnumerateObject().Where(field => field.NameEquals("install-on")).Select(field => field.Value)]
+                : [];
+            if (targetFields is [{ ValueKind: JsonValueKind.Array } targets])
+            {
+                HashSet<string?> intendedGateways = JsonSerializer.Deserialize<HashSet<string?>>(installOn.Value)!;
+                IEnumerable<string?> renderedGateways = targets.EnumerateArray()
+                    .Select(target => target.ValueKind == JsonValueKind.String ? target.GetString() : null);
+                if (intendedGateways.SetEquals(renderedGateways))
+                {
+                    return;
+                }
+            }
+            throw new ConfigException("The Check Point rule creation template must render 'install-on' with exactly the gateways for this rule placement. "
+                + $"Use {FirewallWritePlaceholders.InstallOn} to insert them.");
         }
 
         private static async Task<ModifyFirewallResult> Execute(FirewallWriteClient client, RenderedTask rendered, FirewallWriteContext context)

@@ -1,7 +1,12 @@
+using FWO.Compliance.RulePositioning.CheckPoint;
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
+using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;
+using NSubstitute;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -782,6 +787,132 @@ namespace FWO.Test
                 Assert.That(sharedRule?.CoveredTaskNumbers, Is.EqualTo(kSecondTaskCovered));
                 Assert.That(workList.Items[1].Rule, Is.SameAs(sharedRule));
                 Assert.That(workList.Items[2].Rule, Is.Null);
+            }
+        }
+
+        [TestCase(true, "common-section", false)]
+        [TestCase(false, "plain-section", true)]
+        public async Task Build_SharesOnlyWhenGatewayRecipesCalculateTheSameSection(bool commonService, string secondSection, bool share)
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            reqTask.Owners = [new() { Owner = new() { Id = 42, ExtAppId = "App-42" } }];
+            reqTask.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, commonService.ToString());
+            WfImplTask first = AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            WfImplTask second = AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+            first.RulePosition = await CalculateAppPosition(reqTask, first, ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection);
+            second.RulePosition = await CalculateAppPosition(reqTask, second, ProvisioningPositioningAlgorithm.CheckPointEndOfAppSectionDistinguishCommonServices);
+
+            ProvisioningWorkList work = Build(reqTask);
+            SharedRule? firstRule = work.Items[0].Rule;
+            SharedRule? secondRule = work.Items[1].Rule;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(work.Items.Select(item => item.Way), Is.All.EqualTo(ProvisioningWay.FirewallWrite));
+                Assert.That(((CheckPointRulePosition)work.Items[0].ImplTask!.RulePosition!).SectionUid, Is.EqualTo("plain-section"));
+                Assert.That(((CheckPointRulePosition)work.Items[1].ImplTask!.RulePosition!).SectionUid, Is.EqualTo(secondSection));
+                if (share)
+                {
+                    Assert.That(firstRule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleGateways));
+                    Assert.That(firstRule?.CoveredTaskNumbers, Is.EqualTo(kSecondTaskCovered));
+                    Assert.That(firstRule?.WriterTaskNumber, Is.EqualTo(1));
+                    Assert.That(firstRule?.ForceInstallOnGateways, Is.False);
+                    Assert.That(secondRule, Is.SameAs(firstRule));
+                }
+                else
+                {
+                    Assert.That(firstRule?.WriterTaskNumber, Is.EqualTo(1));
+                    Assert.That(firstRule?.InstallOnGatewayIds, Is.EqualTo(new[] { kAutomaticManagementId }));
+                    Assert.That(firstRule?.CoveredTaskNumbers.Count, Is.Zero);
+                    Assert.That(firstRule?.ForceInstallOnGateways, Is.True);
+                    Assert.That(secondRule?.WriterTaskNumber, Is.EqualTo(2));
+                    Assert.That(secondRule?.InstallOnGatewayIds, Is.EqualTo(new[] { kSecondAutomaticGatewayId }));
+                    Assert.That(secondRule?.CoveredTaskNumbers.Count, Is.Zero);
+                    Assert.That(secondRule?.ForceInstallOnGateways, Is.True);
+                    first.StateId = kDoneStateId;
+                    Assert.That(Build(reqTask).Next?.ImplTask?.Id, Is.EqualTo(second.Id));
+                }
+            });
+        }
+
+        [Test]
+        public async Task Build_GroupsSharedLayerGatewaysByPlacement()
+        {
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            reqTask.Owners = [new() { Owner = new() { Id = 42, ExtAppId = "App-42" } }];
+            reqTask.SetAddInfo(AdditionalInfoKeys.IsCommonServiceRule, bool.TrueString);
+            WfImplTask first = AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            WfImplTask second = AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+            WfImplTask third = AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+            first.RulePosition = await CalculateAppPosition(reqTask, first, ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection);
+            second.RulePosition = await CalculateAppPosition(reqTask, second, ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection);
+            third.RulePosition = await CalculateAppPosition(reqTask, third, ProvisioningPositioningAlgorithm.CheckPointEndOfAppSectionDistinguishCommonServices);
+
+            ProvisioningWorkList work = Build(reqTask);
+            SharedRule? sharedRule = work.Items[0].Rule;
+            SharedRule? singletonRule = work.Items[2].Rule;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(sharedRule?.WriterTaskNumber, Is.EqualTo(1));
+                Assert.That(sharedRule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleGateways));
+                Assert.That(sharedRule?.CoveredTaskNumbers, Is.EqualTo(kSecondTaskCovered));
+                Assert.That(sharedRule?.ForceInstallOnGateways, Is.True);
+                Assert.That(work.Items[1].Rule, Is.SameAs(sharedRule));
+                Assert.That(singletonRule?.WriterTaskNumber, Is.EqualTo(3));
+                Assert.That(singletonRule?.InstallOnGatewayIds, Is.EqualTo(new[] { kThirdAutomaticGatewayId }));
+                Assert.That(singletonRule?.CoveredTaskNumbers.Count, Is.Zero);
+                Assert.That(singletonRule?.ForceInstallOnGateways, Is.True);
+            }
+        }
+
+        private static async Task<CheckPointRulePosition> CalculateAppPosition(WfReqTask request, WfImplTask task, ProvisioningPositioningAlgorithm algorithm)
+        {
+            int gatewayId = task.DeviceId!.Value;
+            RulebaseGraphSnapshot snapshot = new(kAutomaticManagementId, gatewayId,
+                [new() { Id = 1, MgmtId = kAutomaticManagementId, Uid = "layer", Name = "Access" },
+                    new() { Id = 2, MgmtId = kAutomaticManagementId, Uid = "plain-section", Name = "App-42" },
+                    new() { Id = 3, MgmtId = kAutomaticManagementId, Uid = "common-section", Name = "ComSvc App-42" }],
+                [new() { GatewayId = gatewayId, NextRulebaseId = 1, LinkType = RulebaseLinkTypes.Ordered, IsInitial = true },
+                    new() { GatewayId = gatewayId, FromRulebaseId = 1, NextRulebaseId = 2, LinkType = RulebaseLinkTypes.Concatenated, IsSection = true },
+                    new() { GatewayId = gatewayId, FromRulebaseId = 2, NextRulebaseId = 3, LinkType = RulebaseLinkTypes.Concatenated, IsSection = true }]);
+            IRulebaseGraphSnapshotReader reader = Substitute.For<IRulebaseGraphSnapshotReader>();
+            reader.ReadAsync(kAutomaticManagementId, gatewayId, CancellationToken.None).Returns(
+                PositioningResult<RulebaseGraphReadValue, RulebaseGraphReadFailureCategory>.Success(new(snapshot, 1)));
+            Device gateway = new() { Id = gatewayId, DeviceType = new() { Id = 9, Name = "Check Point", Version = "R8x" } };
+            RulePositioningContext context = new(task, request, gateway, new Management { Id = kAutomaticManagementId },
+                new GatewayDeviceSpecificSettings { PositioningAlgorithm = algorithm });
+            CheckPointGraphRulePositioningStrategy strategy = new(reader, new CheckPointGraphPositioningRecipeCatalog());
+
+            RulePositioningResult result = await strategy.CalculateAsync(context, CancellationToken.None);
+            Assert.That(result, Is.TypeOf<RulePositioningSuccess>());
+            return (CheckPointRulePosition)((RulePositioningSuccess)result).Position;
+        }
+
+        [TestCase(CheckPointPositionAnchorKind.Above, "rule-1", CheckPointPositionAnchorKind.Below, "rule-1", false)]
+        [TestCase(CheckPointPositionAnchorKind.Above, "rule-1", CheckPointPositionAnchorKind.Above, "rule-2", false)]
+        [TestCase(CheckPointPositionAnchorKind.Above, "rule-1", CheckPointPositionAnchorKind.Above, "rule-1", true)]
+        [TestCase(CheckPointPositionAnchorKind.Top, null, CheckPointPositionAnchorKind.Bottom, null, false)]
+        [TestCase(CheckPointPositionAnchorKind.Bottom, null, CheckPointPositionAnchorKind.Bottom, " ", true)]
+        public void Build_SharesOnlyEquivalentFirewallAnchors(CheckPointPositionAnchorKind firstKind, string? firstRule,
+            CheckPointPositionAnchorKind secondKind, string? secondRule, bool share)
+        {
+            WfReqTask request = NewRuleTask(1, 1);
+            WfImplTask first = AddRuleImplTask(request, 11, kAutomaticManagementId);
+            WfImplTask second = AddRuleImplTask(request, 12, kSecondAutomaticGatewayId);
+            bool sectionAnchor = firstRule == null;
+            first.RulePosition = new CheckPointRulePosition("layer", firstKind, firstRule,
+                ProvisioningPositioningAlgorithm.CheckPointEndOfAppSection, sectionAnchor ? "section" : null, sectionAnchor ? "Original name" : null);
+            second.RulePosition = new CheckPointRulePosition("layer", secondKind, secondRule,
+                ProvisioningPositioningAlgorithm.CheckPointEndOfAppSectionDistinguishCommonServices, sectionAnchor ? "section" : null, sectionAnchor ? "Updated name" : null);
+
+            ProvisioningWorkList work = Build(request);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(work.Items.Select(item => item.Rule), Is.All.Not.Null);
+                Assert.That(ReferenceEquals(work.Items[0].Rule, work.Items[1].Rule), Is.EqualTo(share));
+                Assert.That(work.Items.Select(item => item.Rule?.ForceInstallOnGateways), Is.All.EqualTo(!share));
             }
         }
 

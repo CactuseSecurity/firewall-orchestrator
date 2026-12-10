@@ -15,26 +15,29 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("service_objects"))</h3>
+    <h3>@(userConfig.GetText("flow_service_objects"))</h3>
     <HelpLink Page="settings/flows/serviceobjects" />
 </div>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
-</div>
-<div class="text-muted small mb-2">@DuplicateGroups.Count</div>
+<FlowSyncSkipCauseList @ref="skipCauseList" Kind="FlowSyncSkipCauseKind.Service" WriteAllowed="WriteAllowed"
+                       OnAssign="OpenAssignSkipCause" OnCreate="CreateForSkipCause" OnUpdated="Refresh" />
 
-@if (DuplicateGroups.Count > 0)
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_service_objects"))</h4>
+</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
+
+@if (duplicateGroups.Count > 0)
 {
     <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
            TableItem="FlowSvcObjectDuplicateGroup"
-           Items="DuplicateGroups"
+           Items="duplicateGroups"
            PageSize="10"
            ColumnReorder="true">
         <Column TableItem="FlowSvcObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowSvcObjectName)" Sortable="true" Filterable="true" Context="group">
             <Template>
                 <div>@($"{group.FlowSvcObjectName} (#{group.FlowSvcObjectId})")</div>
-                <div class="text-muted small">@BuildFlowSvcObjectTechnicalDetails(group.FlowSvcObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("port_protocol")}: {BuildFlowSvcObjectTechnicalDetails(group.FlowSvcObjectId)}")</div>
             </Template>
         </Column>
         <Column TableItem="FlowSvcObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
@@ -46,7 +49,7 @@
         <Column TableItem="FlowSvcObjectDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -58,15 +61,12 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_duplicate_conflicts"))</div>
 }
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("custom_service_objects"))</h4>
-    <button type="button" class="btn btn-sm btn-primary" @onclick:stopPropagation="true" @onclick="OpenCreateCustomObject">
-        @(DisplayService.DisplayButton(userConfig, "create_custom_service_object", Icons.Add))
-    </button>
-</div>
+<FlowCustomObjectList DetailsTextKey="port_protocol" Title="@(userConfig.GetText("custom_service_objects"))" CreateTextKey="create_custom_service_object"
+                      Rows="customObjectRows" WriteAllowed="WriteAllowed" OnCreate="OpenCreateCustomObject" OnEdit="EditCustomObject"
+                      OnMakeLeading="MakeLeading" OnRemoveMapping="RemoveMapping" />
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_service_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_service_objects"))</h4>
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowSvcObjects(), true)">
             @if (workInProgress)
@@ -84,21 +84,27 @@ else
         </button>
     </div>
 </div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
 
 <FlowObjectTable TItem="FlowSvcObject"
                  FilteredItems="GetFilteredFlowSvcObjects()"
-                 FilteredCount="GetFilteredFlowSvcObjects().Count"
                  TotalCount="flowSvcObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("actions"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcObject(svcObject)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcObject(svcObject)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(svcObject.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("id"))" Field="@(svcObject => svcObject.Id)" Sortable="true" Filterable="true" />
@@ -109,11 +115,12 @@ else
                 @svcObject.ShowInRequestModule.ShowAsHtml()
             </Template>
         </Column>
-        <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("details"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
+        <Column TableItem="FlowSvcObject" Title="@(userConfig.GetText("port_protocol"))" Field="@(svcObject => svcObject.Id)" Sortable="false" Filterable="false" Context="svcObject">
             <Template>
                 @FlowAdminHelper.FormatFlowSvcObjectTechnicalDetails(svcObject, ipProtos)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowSvcObject" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -178,6 +185,10 @@ else
                                 <div class="fw-bold">@selection.Management.Name</div>
                                 <div class="text-muted small">
                                     @($"{userConfig.GetText("current")}: {GetCustomServiceSelectionLabel(selection)}")
+                                    @if (selection.IsSuggested)
+                                    {
+                                        <span class="badge bg-warning text-dark ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
                                 </div>
                             </div>
                             <div class="input-group input-group-sm mb-2">
@@ -198,7 +209,7 @@ else
                                    ShowSearchBar="false"
                                    TableRowClass="@(service => GetCustomServiceRowClass(selection, service))">
                                 <Column TableItem="NetworkService" Title="@(userConfig.GetText("uid"))" Field="@(service => service.Uid)" Sortable="true" Filterable="true" />
-                                <Column TableItem="NetworkService" Title="@(userConfig.GetText("details"))" Field="@(service => service.Id)" Sortable="false" Filterable="false" Context="service">
+                                <Column TableItem="NetworkService" Title="@(userConfig.GetText("name_port_protocol"))" Field="@(service => service.Id)" Sortable="false" Filterable="false" Context="service">
                                     <Template>
                                         @FlowAdminHelper.FormatNetworkServiceTechnicalDetails(service, false)
                                     </Template>
@@ -234,9 +245,15 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="port_protocol" ExplanationTextKey="U5035"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
+<FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="@GetAssignCandidates()" WriteAllowed="WriteAllowed"
+                                OnAssign="AssignSkipCause" OnClose="CloseAssign" />
+
 <FlowDuplicateResolver TItem="NetworkService"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_service_objects"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -247,15 +264,15 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowSvcObjectName (#@SelectedDuplicateGroup.FlowSvcObjectId)</div>
-                <div class="text-muted small">@BuildFlowSvcObjectTechnicalDetails(SelectedDuplicateGroup.FlowSvcObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("port_protocol")}: {BuildFlowSvcObjectTechnicalDetails(SelectedDuplicateGroup.FlowSvcObjectId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkService" Title="@(userConfig.GetText("uid"))" Field="@(service => service.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkService" Title="@(userConfig.GetText("name"))" Field="@(service => service.Name)" Sortable="false" Filterable="false" Context="service">
+        <Column TableItem="NetworkService" Title="@(userConfig.GetText("name_port_protocol"))" Field="@(service => service.Name)" Sortable="false" Filterable="false" Context="service">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(service) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(service) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkServiceTechnicalDetails(service, false)
                 </span>
             </Template>
@@ -276,8 +293,13 @@ else
     private List<Management> namingServiceManagements = [];
     private List<FlowSvcObjectDuplicateGroup> duplicateGroups = [];
     private List<CustomObjectManagementSelection> customServiceObjectSelections = [];
+    private FlowSyncSkipCauseList? skipCauseList;
+    private List<FlowCustomObjectRow> customObjectRows = [];
+    private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowSyncSkipCauseEntry? assignEntry;
     private FlowSvcObjectDuplicateGroup? SelectedDuplicateGroup;
     private FlowSvcObject NewCustomFlowSvcObject = new();
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -306,8 +328,10 @@ else
             ipProtos = DisplayBase.CustomSortProtocols(await apiConnection.SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols) ?? []);
             selectableManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements) ?? [];
 
-            await LoadServiceManagements();
+            await LoadServiceManagements(true);
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
+            coverage = FlowManagementCoverage.Build(namingServiceManagements, management => (management.Services ?? []).Select(member => member.FlowServiceObjectId));
+            RebuildMappingRows();
             customServiceObjectSelections = [];
 
             workInProgress = false;
@@ -355,8 +379,163 @@ else
         CreateCustomObjectMode = false;
     }
 
-    private List<FlowSvcObjectDuplicateGroup> DuplicateGroups =>
-        duplicateGroups;
+    /// <summary>
+    /// Opens the custom object dialog for a service that keeps rules out of the flow data: the service is selected for
+    /// its management and gives the name, and services of other managements with the same name and protocol are
+    /// selected as suggestions.
+    /// </summary>
+    private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        await OpenCreateCustomObject();
+        NewCustomFlowSvcObject.Name = entry.ObjectName;
+        NetworkService? mappedService = customServiceObjectSelections
+            .SelectMany(selection => selection.Candidates)
+            .FirstOrDefault(service => service.Id == entry.ObjectId);
+        foreach (CustomObjectManagementSelection selection in customServiceObjectSelections)
+        {
+            NetworkService? ownService = selection.Candidates.FirstOrDefault(service => service.Id == entry.ObjectId);
+            if (ownService != null)
+            {
+                selection.SelectedService = ownService;
+                continue;
+            }
+            int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
+            selection.SelectedService = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
+                service => service.Name, service => service.ProtoId == protoId);
+            selection.IsSuggested = selection.SelectedService != null;
+        }
+    }
+
+    /// <summary>
+    /// Custom flow service objects without ports, to which further services can be mapped.
+    /// </summary>
+    private List<FlowSvcObject> GetExistingCustomFlowSvcObjects() =>
+        [.. flowSvcObjects.Where(flowObject => flowObject.RemovedDate == null && flowObject.PortStart == null && flowObject.TryCalculateHash() == null)];
+
+    /// <summary>
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
+    /// </summary>
+    private void RebuildMappingRows()
+    {
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowSvcObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+    }
+
+    /// <summary>
+    /// The row of the given flow object with its mapped objects, e.g. for the mappings of the catalog.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowObjectId)
+    {
+        return flowObjectId == null ? null : BuildObjectRows(flowSvcObjects.Where(flowObject => flowObject.Id == flowObjectId)).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowObjectId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowObjectId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    /// <summary>
+    /// Rows of the given flow objects with the objects mapped to them.
+    /// </summary>
+    private List<FlowCustomObjectRow> BuildObjectRows(IEnumerable<FlowSvcObject> flowObjects)
+    {
+        return FlowCustomObjectRows.Build(
+            flowObjects.Select(flowObject => new FlowCustomObjectRow
+            {
+                FlowObjectId = flowObject.Id,
+                Name = flowObject.Name ?? "",
+                Details = FlowAdminHelper.FormatFlowSvcObjectTechnicalDetails(flowObject, ipProtos),
+                ShowInRequestModule = flowObject.ShowInRequestModule
+            }),
+            namingServiceManagements.SelectMany(management => (management.Services ?? [])
+                .Where(service => service.FlowServiceObjectId != null)
+                .Select(service => FlowObjectMappingRow.Create(management, service.FlowServiceObjectId!.Value, service.Id, service.Name, service.Uid, service.FlowActive))));
+    }
+
+    /// <summary>
+    /// Custom service objects with the protocol of the service to assign.
+    /// </summary>
+    private List<FlowCustomObjectRow> GetAssignCandidates() =>
+        [.. customObjectRows.Where(row => flowSvcObjects.Any(flowObject => flowObject.Id == row.FlowObjectId && flowObject.ProtoId == assignEntry?.Service?.ProtoId))];
+
+    private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        assignEntry = entry;
+    }
+
+    private void CloseAssign()
+    {
+        assignEntry = null;
+    }
+
+
+    /// <summary>
+    /// Maps the service of the selected entry to an existing custom service object. If its management already has a
+    /// leading service for that object, it is mapped as additional service.
+    /// </summary>
+    private async Task AssignSkipCause(FlowCustomObjectRow row)
+    {
+        try
+        {
+            if (assignEntry == null)
+            {
+                return;
+            }
+            int ownerManagementId = namingServiceManagements
+                .FirstOrDefault(management => (management.Services ?? []).Any(service => service.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.Service, assignEntry.ObjectId, ownerManagementId, row);
+            await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
+            assignEntry = null;
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("assign_to_existing"), "", true);
+        }
+    }
+
+    private void EditCustomObject(FlowCustomObjectRow row)
+    {
+        FlowSvcObject? flowObject = flowSvcObjects.FirstOrDefault(svcObject => svcObject.Id == row.FlowObjectId);
+        if (flowObject != null)
+        {
+            EditSvcObject(flowObject);
+        }
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.Service, row, mapping);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
+    }
+
+    private async Task RemoveMapping(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.Service, row, mapping);
+            await RequestFlowSync(managementIds);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("remove_mapping"), "", true);
+        }
+    }
 
     /// <summary>
     /// Returns the service objects matching the search text, or all of them without a search text.
@@ -424,9 +603,11 @@ else
                 UpdateCustomServiceInCatalog(updatedService);
             }
             await BackfillMissingFlowSvcObjectName(selectedService.Name);
+            await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcObjects, namingServiceManagements);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)
@@ -505,14 +686,18 @@ else
 
             foreach (CustomObjectManagementSelection selection in selectedManagements)
             {
+                // only one service per management is leading for a flow object; further ones are mapped in addition
+                bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.Service,
+                    selection.Management.Id, targetObject.Id, selection.SelectedService!.Id);
                 NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping, new
                 {
-                    svcId = selection.SelectedService!.Id,
+                    svcId = selection.SelectedService.Id,
                     flowSvcobjId = targetObject.Id,
-                    activeOnMgm = true
+                    activeOnMgm = !hasOtherLeading
                 });
                 UpdateCustomServiceInCatalog(updatedService);
             }
+            await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;
             await Refresh();
@@ -525,6 +710,17 @@ else
         }
 
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Requests a flow sync of the managements whose mappings changed, so that their rules reach the flow data soon.
+    /// </summary>
+    private async Task RequestFlowSync(IEnumerable<int> managementIds)
+    {
+        if (skipCauseList != null)
+        {
+            await skipCauseList.RequestUpdate(managementIds);
+        }
     }
 
     private async Task<FlowSvcObject> GetOrCreateCustomFlowSvcObject(CustomServiceSignature signature)
@@ -594,9 +790,9 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task LoadServiceManagements()
+    private async Task LoadServiceManagements(bool forceReload = false)
     {
-        if (customServiceManagements.Count > 0 && namingServiceManagements.Count > 0)
+        if (!forceReload && customServiceManagements.Count > 0 && namingServiceManagements.Count > 0)
         {
             return;
         }
@@ -726,6 +922,7 @@ else
     private void SelectCustomService(CustomObjectManagementSelection selection, NetworkService service)
     {
         selection.SelectedService = selection.SelectedService?.Id == service.Id ? null : service;
+        selection.IsSuggested = false;
     }
 
     private static string BuildCustomServiceSearchText(NetworkService service)
@@ -770,6 +967,7 @@ else
         public Management Management { get; set; } = new();
         public List<NetworkService> Candidates { get; set; } = [];
         public NetworkService? SelectedService { get; set; }
+        public bool IsSuggested { get; set; }
         public string SearchText { get; set; } = "";
         /// <summary>
         /// Returns the candidates matching the search text, or all of them without a search text.

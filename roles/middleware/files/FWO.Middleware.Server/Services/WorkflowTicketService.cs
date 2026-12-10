@@ -170,9 +170,9 @@ public sealed class WorkflowTicketService : IDisposable
         {
             throw new ArgumentException("'title' must not be empty.");
         }
-        if (request.Rules.Count == 0)
+        if (request.Rules.Count == 0 && !request.ModifiesExistingGroups())
         {
-            throw new ArgumentException("At least one rule is required.");
+            throw new ArgumentException(CreateTicketRequestValidator.kRulesRequiredMessage);
         }
     }
 

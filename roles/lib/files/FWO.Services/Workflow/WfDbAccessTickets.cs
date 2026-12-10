@@ -166,8 +166,11 @@ namespace FWO.Services.Workflow
             foreach (WfReqTask sourceObjectTask in sourceTicket.Tasks.Where(task =>
                 WfObjectTaskHelper.IsManagementObjectTask(task.TaskType)))
             {
+                // the elements of a group task are its members, whose entity ids belong to their own object tasks
                 long? entityId = sourceObjectTask.WorkflowEntityId
-                    ?? sourceObjectTask.Elements.Select(element => element.ObjectTaskEntityId).FirstOrDefault(id => id is < 0);
+                    ?? (WfObjectTaskHelper.IsObjectTask(sourceObjectTask.TaskType)
+                        ? sourceObjectTask.Elements.Select(element => element.ObjectTaskEntityId).FirstOrDefault(id => id is < 0)
+                        : null);
                 WfReqTask? persistedObjectTask = FindTaskByTaskNumber(ticket, sourceObjectTask.TaskNumber);
                 if (entityId is < 0 && persistedObjectTask?.Id > 0)
                 {

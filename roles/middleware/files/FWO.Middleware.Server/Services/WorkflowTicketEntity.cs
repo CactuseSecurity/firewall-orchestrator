@@ -161,4 +161,38 @@ internal sealed record WorkflowTicketEntity(
             _ => throw new ArgumentException($"Unknown predicate '{predicate}'.")
         };
     }
+
+    /// <summary>
+    /// Resolves the predicate of an address or service group entry: <c>create</c> (default) or <c>modify</c>.
+    /// </summary>
+    /// <param name="predicate">The predicate supplied by the caller.</param>
+    /// <returns>The workflow request action of the group task.</returns>
+    /// <exception cref="ArgumentException">The predicate is <c>delete</c>, which is not implemented yet, or unknown.</exception>
+    internal static RequestAction ResolveGroupRequestAction(string? predicate)
+    {
+        if (TryResolveGroupRequestAction(predicate, out RequestAction requestAction))
+        {
+            return requestAction;
+        }
+
+        if (string.Equals(predicate?.Trim(), CreateTicketPredicates.kDelete, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("not implemented yet");
+        }
+
+        throw new ArgumentException($"Unknown predicate '{predicate}'.");
+    }
+
+    /// <summary>
+    /// Resolves the predicate of a group entry without reporting an invalid one, which the entity index already did.
+    /// </summary>
+    /// <param name="predicate">The predicate supplied by the caller.</param>
+    /// <param name="requestAction">The resolved request action, or <c>create</c> when the predicate is invalid.</param>
+    /// <returns><c>true</c> when the predicate is <c>create</c>, <c>modify</c>, empty or null.</returns>
+    internal static bool TryResolveGroupRequestAction(string? predicate, out RequestAction requestAction)
+    {
+        string normalizedPredicate = predicate?.Trim().ToLowerInvariant() ?? string.Empty;
+        requestAction = normalizedPredicate == CreateTicketPredicates.kModify ? RequestAction.modify : RequestAction.create;
+        return normalizedPredicate is "" or CreateTicketPredicates.kCreate or CreateTicketPredicates.kModify;
+    }
 }

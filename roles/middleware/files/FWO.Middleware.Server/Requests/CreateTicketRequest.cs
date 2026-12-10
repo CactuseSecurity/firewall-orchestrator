@@ -79,7 +79,8 @@ public sealed class CreateTicketRequest
     }
 
     /// <summary>
-    /// Gets the Rules value.
+    /// Gets the Rules value. At least one rule is required, unless the request modifies at least one existing
+    /// address or service group (predicate <c>modify</c>).
     /// </summary>
     [JsonPropertyName("rules")]
     public List<CreateTicketRuleRequest> Rules { get; set; } = [];
@@ -113,6 +114,17 @@ public sealed class CreateTicketRequest
     /// </summary>
     [JsonPropertyName("timeObjects")]
     public List<CreateTimeObjectRequest> TimeObjects { get; set; } = [];
+
+    /// <summary>
+    /// Checks whether the request modifies at least one existing address or service group.
+    /// </summary>
+    /// <returns><c>true</c> when a group entry has the predicate <c>modify</c>.</returns>
+    public bool ModifiesExistingGroups()
+    {
+        bool modifiesAddressGroup = AddressGroups?.Any(group => CreateTicketPredicates.IsModify(group?.Predicate)) == true;
+        bool modifiesServiceGroup = ServiceGroups?.Any(group => CreateTicketPredicates.IsModify(group?.Predicate)) == true;
+        return modifiesAddressGroup || modifiesServiceGroup;
+    }
 
     /// <summary>
     /// Represents optional behavior settings for creating a workflow ticket.
@@ -292,19 +304,30 @@ public sealed class CreateTicketRequest
     public sealed class CreateAddressGroupRequest
     {
         /// <summary>
-        /// Gets the Id value.
+        /// Gets the requested group predicate. Defaults to <c>create</c>. <c>create</c> declares a new address group;
+        /// <c>modify</c> changes the members of an existing Flow address group. <c>delete</c> is not implemented yet.
+        /// </summary>
+        [JsonPropertyName("predicate")]
+        public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
+
+        /// <summary>
+        /// Gets the Id value. With <c>create</c> a negative id that rules and other entries of this request use to
+        /// reference the new group; with <c>modify</c> the positive id of the existing Flow address group.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Gets the Name value. With <c>modify</c> the name is optional; when supplied it must match the name of the
+        /// existing group (case-insensitive), because renaming a group is not supported.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the MemberIds value.
+        /// Gets the MemberIds value. Negative ids reference address objects declared in this request; positive ids
+        /// reference existing Flow address objects. With <c>modify</c> the list is the complete target member list:
+        /// members missing from it are removed, new ones are added. It must then contain at least one member.
         /// </summary>
         [JsonPropertyName("memberIds")]
         public List<long> MemberIds { get; set; } = [];
@@ -360,19 +383,30 @@ public sealed class CreateTicketRequest
     public sealed class CreateServiceGroupRequest
     {
         /// <summary>
-        /// Gets the Id value.
+        /// Gets the requested group predicate. Defaults to <c>create</c>. <c>create</c> declares a new service group;
+        /// <c>modify</c> changes the members of an existing Flow service group. <c>delete</c> is not implemented yet.
+        /// </summary>
+        [JsonPropertyName("predicate")]
+        public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
+
+        /// <summary>
+        /// Gets the Id value. With <c>create</c> a negative id that rules and other entries of this request use to
+        /// reference the new group; with <c>modify</c> the positive id of the existing Flow service group.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Gets the Name value. With <c>modify</c> the name is optional; when supplied it must match the name of the
+        /// existing group (case-insensitive), because renaming a group is not supported.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the MemberIds value.
+        /// Gets the MemberIds value. Negative ids reference service objects declared in this request; positive ids
+        /// reference existing Flow service objects. With <c>modify</c> the list is the complete target member list:
+        /// members missing from it are removed, new ones are added. It must then contain at least one member.
         /// </summary>
         [JsonPropertyName("memberIds")]
         public List<long> MemberIds { get; set; } = [];

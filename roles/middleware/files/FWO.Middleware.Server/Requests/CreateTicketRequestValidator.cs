@@ -7,6 +7,10 @@ namespace FWO.Middleware.Server.Requests;
 /// </summary>
 public static class CreateTicketRequestValidator
 {
+    /// <summary>Message returned when a request contains neither a rule nor a group modification.</summary>
+    public const string kRulesRequiredMessage =
+        "'rules' must contain at least one rule, unless the request modifies an existing address or service group.";
+
     /// <summary>
     /// Validates the request without stopping at the first error.
     /// </summary>
@@ -22,7 +26,7 @@ public static class CreateTicketRequestValidator
         }
 
         ValidateRootFields(request, result);
-        ValidateRules(request.Rules, result);
+        ValidateRules(request.Rules, request.ModifiesExistingGroups(), result);
         ValidateNestedCollections(request, result);
 
         return result;
@@ -52,15 +56,22 @@ public static class CreateTicketRequestValidator
         ValidateText(request.Notes, "notes", result);
     }
 
-    /// <summary>Validates the required rules collection and each contained rule.</summary>
+    /// <summary>Validates the rules collection and each contained rule.</summary>
     /// <param name="rules">The rules supplied by the caller.</param>
+    /// <param name="modifiesExistingGroups">Whether the request modifies an existing group, which makes rules optional.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateRules(List<CreateTicketRequest.CreateTicketRuleRequest>? rules,
+    private static void ValidateRules(List<CreateTicketRequest.CreateTicketRuleRequest>? rules, bool modifiesExistingGroups,
         RequestValidationErrorResponse result)
     {
-        if (rules is not { Count: > 0 })
+        if (rules == null)
         {
-            result.Errors.Add(BuildError("rules", "'rules' must contain at least one rule."));
+            result.Errors.Add(BuildError("rules", $"'rules' must be an array with at most {CreateTicketRequest.kMaxCollectionCount} items."));
+            return;
+        }
+
+        if (rules.Count == 0 && !modifiesExistingGroups)
+        {
+            result.Errors.Add(BuildError("rules", kRulesRequiredMessage));
             return;
         }
 
@@ -199,6 +210,7 @@ public static class CreateTicketRequestValidator
     private static void ValidateAddressGroup(CreateTicketRequest.CreateAddressGroupRequest value, string path,
         RequestValidationErrorResponse result)
     {
+        ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
         ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
     }
@@ -222,6 +234,7 @@ public static class CreateTicketRequestValidator
     private static void ValidateServiceGroup(CreateTicketRequest.CreateServiceGroupRequest value, string path,
         RequestValidationErrorResponse result)
     {
+        ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
         ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
     }

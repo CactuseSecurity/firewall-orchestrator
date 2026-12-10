@@ -1,0 +1,8 @@
+mutation setFlowSyncFinished($mgmId: Int!, $finishedAt: timestamptz!, $succeeded: Boolean!) {
+  insert_flow_sync_status_one(
+    object: { mgm_id: $mgmId, last_finished_at: $finishedAt, last_succeeded: $succeeded }
+    on_conflict: { constraint: sync_status_pkey, update_columns: [last_finished_at, last_succeeded] }
+  ) {
+    mgm_id
+  }
+}

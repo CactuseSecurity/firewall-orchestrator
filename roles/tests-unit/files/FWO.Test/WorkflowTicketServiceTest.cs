@@ -28,6 +28,9 @@ internal class WorkflowTicketServiceTest
 {
     private const int kTrustedCallerId = 77;
     private const int kOtherCallerId = 78;
+    private const int kRestrictedVisibilityGroupId = 5;
+    private const int kRestrictedStateId = 21;
+    private const string kAccessRequestsAvailable = "[0,1,2,3]";
     private static readonly List<string> kUnknownLoggingErrorPaths = ["rules[0].logging"];
     private static readonly List<string> kAllRuleErrorPaths =
         ["rules[0].sourceObjects[0]", "rules[0].action", "rules[0].logging", "rules[0].ownerId", "rules[0].timeObjectId"];
@@ -60,7 +63,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
         List<string> expectedQueries = [RequestQueries.getTicketById, RequestQueries.getStates, RequestQueries.getExtStates];
 
-        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
         Assert.Multiple(() =>
         {
@@ -82,9 +85,9 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        GetTicketStatusResponse? first = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? first = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
         apiConnection.States = [new WfState { Id = 7, Name = "changed" }];
-        GetTicketStatusResponse? second = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? second = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
         Assert.Multiple(() =>
         {
@@ -99,7 +102,7 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketService service = new(new WorkflowTicketServiceApiConn(), new GlobalConfig());
 
-        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
         Assert.That(result, Is.Null);
     }
@@ -112,7 +115,7 @@ internal class WorkflowTicketServiceTest
             Ticket = new WfTicket { Id = 42, StateId = 99 }
         }, new GlobalConfig());
 
-        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
         Assert.That(result?.Status, Is.EqualTo("99"));
     }
@@ -127,7 +130,7 @@ internal class WorkflowTicketServiceTest
             ExtStateErrors = ["external state query failed"]
         }, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketStatusAsync(42));
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
     }
 
     [Test]
@@ -148,7 +151,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 7, Name = "implementation" }]
         }, new GlobalConfig());
 
-        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42);
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
         Assert.That(result?.StatusComment, Is.EqualTo("latest"));
     }
@@ -253,9 +256,215 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 7, Name = "implementation" }]
         }, new GlobalConfig());
 
-        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, kTrustedCallerId);
+        GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
 
         Assert.That(result, Is.Null);
+    }
+
+    /// <summary>
+    /// With visibility based workflows a requester reads of their own ticket only what the request UI shows them:
+    /// a request task in a state tagged with a visibility group they lack is left out.
+    /// </summary>
+    [Test]
+    public async Task GetTicketAsync_LeavesOutTheTasksAVisibilityGroupHidesFromTheRequester()
+    {
+        using WorkflowTicketService service = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+            new GlobalConfig { ReqVisibilityBased = true });
+
+        GetTicketResponse? result = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+
+        Assert.That(result?.Tasks.Select(task => task.Id).ToList(), Is.EqualTo(new List<long> { 1 }));
+    }
+
+    [Test]
+    public async Task GetTicketAsync_ShowsAHiddenTaskToARequesterInItsVisibilityGroup()
+    {
+        using WorkflowTicketService service = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+            new GlobalConfig { ReqVisibilityBased = true });
+
+        GetTicketResponse? result = await service.GetTicketAsync(42, null,
+            WorkflowTicketCallers.RequesterCaller(kTrustedCallerId, kRestrictedVisibilityGroupId));
+
+        Assert.That(result?.Tasks.Select(task => task.Id).ToList(), Is.EqualTo(new List<long> { 1, 2 }));
+    }
+
+    [Test]
+    public async Task GetTicketAsync_ShowsEveryTaskToAnAdminAndWithoutVisibilityBasedWorkflow()
+    {
+        using WorkflowTicketService visibilityService = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+            new GlobalConfig { ReqVisibilityBased = true });
+        using WorkflowTicketService plainService = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+            new GlobalConfig { ReqVisibilityBased = false });
+
+        GetTicketResponse? adminResult = await visibilityService.GetTicketAsync(42, null, WorkflowTicketCallers.AdminCaller());
+        GetTicketResponse? requesterResult = await plainService.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(adminResult?.Tasks, Has.Count.EqualTo(2));
+            Assert.That(requesterResult?.Tasks, Has.Count.EqualTo(2));
+        });
+    }
+
+    /// <summary>
+    /// A ticket whose only request task is hidden is not shown at all, so both read endpoints answer it like an unknown ticket.
+    /// </summary>
+    [Test]
+    public async Task ReadsAnswerAWhollyHiddenTicketToTheRequesterLikeAnUnknownTicket()
+    {
+        WfTicket hiddenTicket = CreateTicketWithTasksInStates(kRestrictedStateId);
+        hiddenTicket.StateId = kRestrictedStateId;
+        using WorkflowTicketService service = new(CreateVisibilityApiConnection(hiddenTicket), new GlobalConfig { ReqVisibilityBased = true });
+
+        GetTicketResponse? ticket = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+        GetTicketStatusResponse? status = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticket, Is.Null);
+            Assert.That(status, Is.Null);
+        });
+    }
+
+    [Test]
+    public void GetTicketAsync_FailsClosedWhenTheVisibilityCannotBeDecided()
+    {
+        WorkflowTicketServiceApiConn apiConnection = CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId));
+        apiConnection.WorkflowConfigurations = [];
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqVisibilityBased = true });
+
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
+    }
+
+    /// <summary>
+    /// A requester gets the configured API initial state only if it lies in the phase a request starts in, an admin in any phase.
+    /// </summary>
+    [TestCase(false, 11, 1)]
+    [TestCase(true, 11, 11)]
+    [TestCase(false, 2, 2)]
+    [TestCase(true, 2, 2)]
+    public async Task CreateTicketAsync_StartsInTheConfiguredStateOnlyWhereTheCallerMay(bool isAdmin, int configuredStateId, int expectedStateId)
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 1, Name = "draft" }, new WfState { Id = 2, Name = "requested" }, new WfState { Id = 11, Name = "approved" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations =
+            [
+                CreateWorkflowConfiguration("request-and-approval",
+                    CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 1, 3, 21),
+                    CreateWorkflowConfigurationPhase(WorkflowPhases.approval, true, 11, 12, 22))
+            ]
+        };
+        WorkflowTicketCaller caller = isAdmin ? WorkflowTicketCallers.AdminCaller(kTrustedCallerId) : WorkflowTicketCallers.RequesterCaller(kTrustedCallerId);
+        using WorkflowTicketService service = new(apiConnection,
+            new GlobalConfig { ReqApiTicketInitialStateId = configuredStateId, ReqAvailableTaskTypes = kAccessRequestsAvailable });
+
+        await service.CreateTicketAsync(CreateBaseRequest("Initial state"), caller);
+
+        Assert.That(apiConnection.CreatedTicket?.StateId, Is.EqualTo(expectedStateId));
+    }
+
+    [TestCase("[0,1,3]")]
+    [TestCase("[]")]
+    [TestCase("")]
+    public void CreateTicketAsync_RejectsARequesterWhileAccessRequestsAreNotAvailable(string availableTaskTypes)
+    {
+        WorkflowTicketServiceApiConn apiConnection = new() { Protocols = [new IpProtocol { Id = 6, Name = "tcp" }] };
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = availableTaskTypes });
+
+        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            await service.CreateTicketAsync(CreateBaseRequest("No access requests"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception.Message, Does.Contain("not an available task type"));
+            Assert.That(apiConnection.SentQueries, Is.Empty);
+            Assert.That(apiConnection.CreatedTicket, Is.Null);
+        });
+    }
+
+    [Test]
+    public void CreateTicketAsync_FailsWhenTheAvailableTaskTypesCannotBeParsed()
+    {
+        using WorkflowTicketService service = new(new WorkflowTicketServiceApiConn(), new GlobalConfig { ReqAvailableTaskTypes = "{" });
+
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await service.CreateTicketAsync(CreateBaseRequest("Broken setting"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
+    }
+
+    [Test]
+    public async Task CreateTicketAsync_LetsAnAdminRequestAccessWhileItIsNotAnAvailableTaskType()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 17, Name = "requested" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
+        };
+        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" });
+
+        await service.CreateTicketAsync(CreateBaseRequest("Admin access request"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
+
+        Assert.That(apiConnection.CreatedTicket, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task CreateTicket_AnswersARequesterWithBadRequestWhileAccessRequestsAreNotAvailable()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new();
+        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" }))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(kTrustedCallerId, Roles.Requester)
+        };
+
+        ActionResult<CreateTicketResponse> result = await controller.CreateTicket(CreateBaseRequest("Requester access request"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(apiConnection.CreatedTicket, Is.Null);
+        });
+    }
+
+    private static WorkflowTicketServiceApiConn CreateVisibilityApiConnection(WfTicket ticket)
+    {
+        WorkflowConfigurationPhase requestPhase = CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 0, 49, 31);
+        requestPhase.PhaseMatrix.TransitionGroups =
+        [
+            new StateMatrixPhaseTransitionGroup
+            {
+                TransitionGroup = new StateMatrixTransitionGroup
+                {
+                    VisibilityGroupId = kRestrictedVisibilityGroupId,
+                    Transitions = [new StateMatrixTransition { FromStateId = kRestrictedStateId, ToStateId = kRestrictedStateId + 1 }]
+                }
+            }
+        ];
+        return new WorkflowTicketServiceApiConn
+        {
+            Ticket = ticket,
+            States = [new WfState { Id = 7, Name = "requested" }, new WfState { Id = kRestrictedStateId, Name = "restricted" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("visibility", requestPhase)]
+        };
+    }
+
+    private static WfTicket CreateTicketWithTasksInStates(params int[] taskStateIds)
+    {
+        return new WfTicket
+        {
+            Id = 42,
+            StateId = 7,
+            Requester = new UiUser { DbId = kTrustedCallerId, Name = "requester" },
+            Tasks = [.. taskStateIds.Select((stateId, index) => new WfReqTask
+            {
+                Id = index + 1,
+                TaskNumber = index + 1,
+                TaskType = WfTaskType.access.ToString(),
+                StateId = stateId
+            })]
+        };
     }
 
     [Test]
@@ -354,7 +563,7 @@ internal class WorkflowTicketServiceTest
                     ViolationJustification = "Business approved."
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
         List<WfReqTaskWriter> objectTasks = [.. apiConnection.LastTicketWriter.Tasks.Where(task => task.TaskType == WfTaskType.object_create.ToString())];
@@ -442,7 +651,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, kTrustedCallerId);
+        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
         Assert.Multiple(() =>
         {
@@ -513,7 +722,7 @@ internal class WorkflowTicketServiceTest
                     TimeObjectId = -2
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
         Assert.Multiple(() =>
@@ -561,7 +770,7 @@ internal class WorkflowTicketServiceTest
                     TimeObjectId = 404
                 }
             ]
-        }, kTrustedCallerId);
+        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
         List<WfReqElementWriter> elements = apiConnection.LastTicketWriter!.Tasks[0].Elements.WfElementList;
         Assert.Multiple(() =>
@@ -612,7 +821,7 @@ internal class WorkflowTicketServiceTest
                     SourceGroups = [-1]
                 }
             ]
-        }, 77))!;
+        }, WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.That(exception.Message, Does.Contain("addressgroup"));
     }
@@ -664,7 +873,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -725,7 +934,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77))!;
+        }, WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.Multiple(() =>
         {
@@ -781,7 +990,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -852,7 +1061,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         WfReqTaskWriter groupTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.group_create.ToString());
         WfReqTaskWriter accessTask = apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
@@ -928,7 +1137,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -998,7 +1207,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1141,7 +1350,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.That(response.Status, Is.EqualTo("requested"));
         service.Dispose();
@@ -1167,7 +1376,7 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Approval phase request"), 77);
+        CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Approval phase request"), WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1199,7 +1408,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
         InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Inactive workflow"), 77))!;
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Inactive workflow"), WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.That(exception.Message, Does.Contain("No active workflow phase is configured"));
     }
@@ -1225,7 +1434,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 1 });
 
         InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Invalid initial state"), 77))!;
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Invalid initial state"), WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.That(exception.Message, Does.Contain("does not belong to any active workflow phase"));
     }
@@ -1281,7 +1490,7 @@ internal class WorkflowTicketServiceTest
                         ServiceObjects = [-2]
                     }
                 ]
-            }, 77))!;
+            }, WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.That(exception.Message, Does.Contain("does not exist in the current state list"));
     }
@@ -1308,7 +1517,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Overlapping phase request"), 77))!;
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Overlapping phase request"), WorkflowTicketCallers.AdminCaller(77)))!;
 
         Assert.That(exception.Message, Does.Contain("matches multiple active workflow phases"));
     }
@@ -1365,7 +1574,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1442,7 +1651,7 @@ internal class WorkflowTicketServiceTest
                     ServiceGroups = [-4]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1530,7 +1739,7 @@ internal class WorkflowTicketServiceTest
                 }
             ],
             Options = new CreateTicketRequest.CreateTicketOptions { SortTasks = true }
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1615,7 +1824,7 @@ internal class WorkflowTicketServiceTest
                 }
             ],
             Options = new CreateTicketRequest.CreateTicketOptions { SortTasks = true }
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1647,6 +1856,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -1813,7 +2023,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1925,7 +2135,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), 77);
+        await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -1962,7 +2172,7 @@ internal class WorkflowTicketServiceTest
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), kTrustedCallerId);
+        await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
         Assert.Multiple(() =>
         {
@@ -2079,6 +2289,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -2187,7 +2398,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -2365,7 +2576,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, 77);
+        }, WorkflowTicketCallers.AdminCaller(77));
 
         Assert.Multiple(() =>
         {
@@ -2393,7 +2604,8 @@ internal class WorkflowTicketServiceTest
         };
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        await service.CreateTicketAsync(CreateBaseRequest("Actual requester"), kTrustedCallerId, callerName, callerDn: callerDn);
+        await service.CreateTicketAsync(CreateBaseRequest("Actual requester"),
+            WorkflowTicketCallers.AdminCaller(kTrustedCallerId, callerName ?? "", callerDn ?? ""));
 
         Assert.Multiple(() =>
         {
@@ -2422,7 +2634,7 @@ internal class WorkflowTicketServiceTest
         };
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Status enrichment failure"), kTrustedCallerId);
+        CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Status enrichment failure"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
         Assert.Multiple(() =>
         {
@@ -2447,7 +2659,7 @@ internal class WorkflowTicketServiceTest
         };
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42));
+        Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
     }
 
     [TestCase("999")]
@@ -2468,6 +2680,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -2653,7 +2866,7 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        await service.CreateTicketAsync(CreateBaseRequest("Default logging"), 77);
+        await service.CreateTicketAsync(CreateBaseRequest("Default logging"), WorkflowTicketCallers.AdminCaller(77));
 
         WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
         Assert.Multiple(() =>
@@ -2675,7 +2888,7 @@ internal class WorkflowTicketServiceTest
         CreateTicketRequest request = CreateBaseRequest("Explicit logging");
         request.Rules[0].Logging = " None ";
 
-        await service.CreateTicketAsync(request, 77);
+        await service.CreateTicketAsync(request, WorkflowTicketCallers.AdminCaller(77));
 
         WfReqTaskWriter accessTask = apiConnection.LastTicketWriter!.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
         Assert.That(accessTask.Tracking, Is.EqualTo(2));
@@ -2725,6 +2938,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -2796,6 +3010,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -2867,6 +3082,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -2938,6 +3154,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -3008,6 +3225,7 @@ internal class WorkflowTicketServiceTest
                 User = new ClaimsPrincipal(new ClaimsIdentity(
                     [
                         new Claim("x-hasura-user-id", "77"),
+                        new Claim(ClaimTypes.Role, Roles.Admin),
                         new Claim(ClaimTypes.Name, "Trusted Requester"),
                         new Claim("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")
                     ],
@@ -3186,6 +3404,7 @@ internal class WorkflowTicketServiceTest
         return new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new("x-hasura-user-id", $"{kTrustedCallerId}"),
+                new(ClaimTypes.Role, Roles.Admin),
                 new("unique_name", "trusted-caller"),
                 new(ClaimTypes.Name, "Trusted Requester"),
                 new("x-hasura-uuid", "uid=trusted,dc=fworch,dc=internal")

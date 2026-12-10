@@ -191,7 +191,7 @@ internal class GetTicketEndpointTest
         GetTicketApiConn apiConnection = new() { Ticket = BuildTicket() };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, null);
+        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, null, WorkflowTicketCallers.AdminCaller());
 
         Assert.That(result, Is.Not.Null);
         TicketTaskResponse accessTask = result!.Tasks[0];
@@ -230,7 +230,7 @@ internal class GetTicketEndpointTest
     {
         WorkflowTicketService service = new(new GetTicketApiConn(), new GlobalConfig());
 
-        Assert.That(await service.GetTicketAsync(kTicketId, null), Is.Null);
+        Assert.That(await service.GetTicketAsync(kTicketId, null, WorkflowTicketCallers.AdminCaller()), Is.Null);
     }
 
     [Test]
@@ -238,7 +238,7 @@ internal class GetTicketEndpointTest
     {
         WorkflowTicketService service = new(new GetTicketApiConn { Ticket = BuildTicket(), ExtStateErrors = kExtStateErrors }, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketAsync(kTicketId, null));
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketAsync(kTicketId, null, WorkflowTicketCallers.AdminCaller()));
     }
 
     [Test]
@@ -246,7 +246,7 @@ internal class GetTicketEndpointTest
     {
         WorkflowTicketService service = new(new GetTicketApiConn { Ticket = BuildTicket() }, new GlobalConfig());
 
-        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, new TicketTaskFilter { TaskType = "ACCESS" });
+        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, new TicketTaskFilter { TaskType = "ACCESS" }, WorkflowTicketCallers.AdminCaller());
 
         Assert.That(result!.Tasks.Select(task => task.Id), Is.EqualTo(kAccessTaskIds));
     }
@@ -256,7 +256,7 @@ internal class GetTicketEndpointTest
     {
         WorkflowTicketService service = new(new GetTicketApiConn { Ticket = BuildTicket() }, new GlobalConfig());
 
-        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, new TicketTaskFilter { TaskType = "access", Locked = false });
+        GetTicketResponse? result = await service.GetTicketAsync(kTicketId, new TicketTaskFilter { TaskType = "access", Locked = false }, WorkflowTicketCallers.AdminCaller());
 
         Assert.Multiple(() =>
         {

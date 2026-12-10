@@ -16,7 +16,9 @@ namespace FWO.Data.Workflow
 
         /// <summary>
         /// Requester to display: the requestor delivered with the ticket creation call ("name (id)", or whichever of
-        /// both is given), else the internal requester of the ticket.
+        /// both is given), else the internal requester of the ticket. The delivered requestor is free text, so if the
+        /// ticket also stores the authenticated caller as actual requester and the requestor names someone else, that
+        /// caller follows in brackets ("name (id) [login]"): the delivered name cannot pass for the user who created it.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public string RequesterDisplayName
@@ -25,20 +27,53 @@ namespace FWO.Data.Workflow
             {
                 string requestorName = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorName);
                 string requestorId = GetTicketOrTaskAdditionalInfoValue(AdditionalInfoKeys.RequestorId);
-                if (!string.IsNullOrWhiteSpace(requestorName) && !string.IsNullOrWhiteSpace(requestorId))
+                string requestor = BuildRequestorDisplayName(requestorName, requestorId);
+                if (string.IsNullOrWhiteSpace(requestor))
                 {
-                    return $"{requestorName} ({requestorId})";
+                    return Requester?.Name ?? "";
                 }
-                if (!string.IsNullOrWhiteSpace(requestorName))
+                string actualRequester = GetActualRequesterDisplayName();
+                if (string.IsNullOrWhiteSpace(actualRequester) || NamesActualRequester(requestorName, requestorId))
                 {
-                    return requestorName;
+                    return requestor;
                 }
-                if (!string.IsNullOrWhiteSpace(requestorId))
-                {
-                    return requestorId;
-                }
-                return Requester?.Name ?? "";
+                return $"{requestor} [{actualRequester}]";
             }
+        }
+
+        private static string BuildRequestorDisplayName(string requestorName, string requestorId)
+        {
+            if (!string.IsNullOrWhiteSpace(requestorName) && !string.IsNullOrWhiteSpace(requestorId))
+            {
+                return $"{requestorName} ({requestorId})";
+            }
+            return string.IsNullOrWhiteSpace(requestorName) ? requestorId : requestorName;
+        }
+
+        /// <summary>
+        /// Returns the authenticated caller who created the ticket through the API: the login name of the ticket's
+        /// requester, else the stored actual requester (Dn or login name); empty if the ticket stores none.
+        /// </summary>
+        private string GetActualRequesterDisplayName()
+        {
+            string storedActualRequester = GetAdditionalInfoValue(AdditionalInfoKeys.ActualRequester);
+            if (string.IsNullOrWhiteSpace(storedActualRequester))
+            {
+                return "";
+            }
+            return string.IsNullOrWhiteSpace(Requester?.Name) ? storedActualRequester : Requester.Name;
+        }
+
+        /// <summary>
+        /// Checks whether the delivered requestor name or id is the actual requester itself, by login name or Dn.
+        /// </summary>
+        private bool NamesActualRequester(string requestorName, string requestorId)
+        {
+            List<string> actualRequesterNames = [GetAdditionalInfoValue(AdditionalInfoKeys.ActualRequester), Requester?.Name ?? ""];
+            return actualRequesterNames
+                .Where(actualName => !string.IsNullOrWhiteSpace(actualName))
+                .Any(actualName => actualName.Equals(requestorName.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || actualName.Equals(requestorId.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

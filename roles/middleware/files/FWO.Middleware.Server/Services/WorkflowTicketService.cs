@@ -11,6 +11,7 @@ using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Services.Workflow;
 using System.Globalization;
+using System.Text.Json;
 
 namespace FWO.Middleware.Server.Services;
 
@@ -59,22 +60,30 @@ public sealed class WorkflowTicketService : IDisposable
     /// Creates a new workflow ticket from the high-level request payload.
     /// </summary>
     /// <param name="request">The high-level request payload.</param>
-    /// <param name="requesterId">Database id of the authenticated caller.</param>
-    /// <param name="callerName">Login name of the authenticated caller, recorded as changer in the change history.</param>
+    /// <param name="caller">The authenticated caller: the requester of the ticket, recorded as changer in the change history
+    /// if named, and stored as actual requester in the additional info of the ticket.</param>
     /// <param name="aggregateValidationErrors">Whether semantic validation errors should be returned as an aggregate.</param>
-    /// <param name="callerDn">Distinguished name of the authenticated caller, stored with <paramref name="callerName"/>
-    /// as actual requester in the additional info of the ticket; empty or null if the JWT carries none.</param>
-    public async Task<CreateTicketResponse> CreateTicketAsync(CreateTicketRequest request, int requesterId, string? callerName = null,
-        bool aggregateValidationErrors = false, string? callerDn = null)
+    /// <remarks>
+    /// A caller who is not an admin only gets what the request UI offers a requester: access requests only while
+    /// they are an available task type, and the configured API initial state only if it lies in the phase a
+    /// request starts in; otherwise the ticket starts in the start state of that phase.
+    /// </remarks>
+    public async Task<CreateTicketResponse> CreateTicketAsync(CreateTicketRequest request, WorkflowTicketCaller caller,
+        bool aggregateValidationErrors = false)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(caller);
         ValidateCreateTicket(request);
-        if (requesterId <= 0)
+        if (caller.Id <= 0)
         {
             throw new ArgumentException("'requesterId' must be a positive integer.");
         }
+        if (!caller.IsAdmin)
+        {
+            EnsureAccessRequestsAvailable();
+        }
 
-        (WorkflowPhases ticketPhase, int ticketStateId) = await ResolveInitialRequestPhaseAndStateAsync();
+        (WorkflowPhases ticketPhase, int ticketStateId) = await ResolveInitialRequestPhaseAndStateAsync(caller.IsAdmin);
         Dictionary<int, FwoOwner> ownersById = await ResolveOwnersAsync();
         Dictionary<string, int> ruleActionIds = await ResolveRuleActionIdsAsync();
         Dictionary<string, int> trackingIds = await ResolveTrackingIdsAsync();
@@ -84,18 +93,17 @@ public sealed class WorkflowTicketService : IDisposable
         try
         {
             RuleTaskLookups lookups = new(ownersById, ruleActionIds, trackingIds);
-            string actualRequester = string.IsNullOrWhiteSpace(callerDn) ? callerName ?? "" : callerDn;
-            ticket = ticketBuilder.Build(request, ticketStateId, requesterId, lookups, protocolIds, flowReferences, actualRequester);
+            ticket = ticketBuilder.Build(request, ticketStateId, caller.Id, lookups, protocolIds, flowReferences, caller.ActualRequester);
         }
         catch (CreateTicketValidationException exception) when (!aggregateValidationErrors)
         {
             throw new ArgumentException(exception.Errors.Errors[0].Message, exception);
         }
-        // requesterId is the id of the authenticated caller, so it is also the changer - but only when that
-        // caller is named. An internal caller supplies a requester without being the user who made the change,
-        // and attributing the change history entry to that requester would be wrong.
-        int? changerId = string.IsNullOrWhiteSpace(callerName) ? null : requesterId;
-        WfTicketCreationResult creation = await SaveTicketAsync(ticket, ticketPhase, callerName, changerId);
+        // the caller is the requester, so it is also the changer - but only when that caller is named. An internal
+        // caller supplies a requester without being the user who made the change, and attributing the change
+        // history entry to that requester would be wrong.
+        int? changerId = string.IsNullOrWhiteSpace(caller.Name) ? null : caller.Id;
+        WfTicketCreationResult creation = await SaveTicketAsync(ticket, ticketPhase, caller.Name, changerId);
         string status = await BuildTicketStatusAsync(creation.Ticket.StateId, tolerateStatusErrors: true);
 
         return new CreateTicketResponse
@@ -110,13 +118,12 @@ public sealed class WorkflowTicketService : IDisposable
     /// Returns the workflow ticket status and latest ticket comment.
     /// </summary>
     /// <param name="ticketId">Database id of the workflow ticket.</param>
-    /// <param name="ownTicketsOnlyRequesterId">Database id of a caller who may only read tickets they requested
-    /// themselves; null if the caller may read every ticket.</param>
+    /// <param name="caller">The authenticated caller, see <see cref="LoadReadableTicketAsync"/>.</param>
     /// <returns>The status, or null when no workflow ticket with that id exists or the caller may not read it.</returns>
-    public async Task<GetTicketStatusResponse?> GetTicketStatusAsync(long ticketId, int? ownTicketsOnlyRequesterId = null)
+    public async Task<GetTicketStatusResponse?> GetTicketStatusAsync(long ticketId, WorkflowTicketCaller caller)
     {
-        WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
-        if (ticket == null || !MayReadTicket(ticket, ownTicketsOnlyRequesterId))
+        WfTicket? ticket = await LoadReadableTicketAsync(ticketId, caller);
+        if (ticket == null)
         {
             return null;
         }
@@ -134,17 +141,16 @@ public sealed class WorkflowTicketService : IDisposable
     /// </summary>
     /// <param name="ticketId">Database id of the workflow ticket.</param>
     /// <param name="filter">Optional request task filter; null returns every task.</param>
-    /// <param name="ownTicketsOnlyRequesterId">Database id of a caller who may only read tickets they requested
-    /// themselves; null if the caller may read every ticket.</param>
+    /// <param name="caller">The authenticated caller, see <see cref="LoadReadableTicketAsync"/>.</param>
     /// <returns>The ticket, or null when no workflow ticket with that id exists or the caller may not read it.</returns>
     /// <remarks>
     /// The filter restricts the returned tasks only: a ticket whose tasks the filter excludes is
     /// still returned, with an empty task list, so it cannot be mistaken for a missing ticket.
     /// </remarks>
-    public async Task<GetTicketResponse?> GetTicketAsync(long ticketId, TicketTaskFilter? filter, int? ownTicketsOnlyRequesterId = null)
+    public async Task<GetTicketResponse?> GetTicketAsync(long ticketId, TicketTaskFilter? filter, WorkflowTicketCaller caller)
     {
-        WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
-        if (ticket == null || !MayReadTicket(ticket, ownTicketsOnlyRequesterId))
+        WfTicket? ticket = await LoadReadableTicketAsync(ticketId, caller);
+        if (ticket == null)
         {
             return null;
         }
@@ -155,18 +161,90 @@ public sealed class WorkflowTicketService : IDisposable
     }
 
     /// <summary>
-    /// Checks whether a caller restricted to their own tickets requested the ticket. A caller without a valid
-    /// id never matches, so a missing user id claim cannot open foreign tickets.
+    /// Loads a ticket as far as the caller may read it. An admin or auditor reads every ticket in full. Any other
+    /// caller only reads tickets they requested themselves, and of these only what the request UI shows them under
+    /// the workflow visibility groups.
     /// </summary>
-    /// <param name="ticket">The loaded ticket.</param>
-    /// <param name="ownTicketsOnlyRequesterId">Database id of the restricted caller; null if the caller may read every ticket.</param>
-    private static bool MayReadTicket(WfTicket ticket, int? ownTicketsOnlyRequesterId)
+    /// <param name="ticketId">Database id of the workflow ticket.</param>
+    /// <param name="caller">The authenticated caller.</param>
+    /// <returns>The ticket, narrowed for a restricted caller; null if it does not exist or the caller may not read it.</returns>
+    private async Task<WfTicket?> LoadReadableTicketAsync(long ticketId, WorkflowTicketCaller caller)
     {
-        if (ownTicketsOnlyRequesterId == null)
+        ArgumentNullException.ThrowIfNull(caller);
+        WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
+        if (ticket == null || caller.ReadsAllTickets)
+        {
+            return ticket;
+        }
+        if (!IsRequestedBy(ticket, caller))
+        {
+            return null;
+        }
+        return await RestrictToVisiblePartsAsync(ticket, caller) ? ticket : null;
+    }
+
+    /// <summary>
+    /// Checks whether the caller requested the ticket. A caller without a valid id never matches, so a missing user
+    /// id claim cannot open foreign tickets.
+    /// </summary>
+    private static bool IsRequestedBy(WfTicket ticket, WorkflowTicketCaller caller)
+    {
+        return caller.Id > 0 && ticket.Requester?.DbId == caller.Id;
+    }
+
+    /// <summary>
+    /// Narrows the ticket to what the request UI shows the caller under the workflow visibility groups, with the
+    /// workflow handler's own rule. Does nothing unless the workflow is visibility based.
+    /// </summary>
+    /// <param name="ticket">The loaded ticket; its task lists are narrowed in place.</param>
+    /// <param name="caller">The caller restricted to their own tickets.</param>
+    /// <returns>False if the caller may not see the ticket at all.</returns>
+    private async Task<bool> RestrictToVisiblePartsAsync(WfTicket ticket, WorkflowTicketCaller caller)
+    {
+        if (!globalConfig.ReqVisibilityBased)
         {
             return true;
         }
-        return ownTicketsOnlyRequesterId > 0 && ticket.Requester?.DbId == ownTicketsOnlyRequesterId;
+
+        using UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection, globalConfig.DefaultLanguage);
+        // the handler filters by its own copy of the setting; it must follow the decision taken above, or the
+        // ticket would be returned unfiltered
+        userConfig.ReqVisibilityBased = true;
+        userConfig.User.DbId = caller.Id;
+        userConfig.User.Name = caller.Name;
+        userConfig.User.Dn = caller.Dn;
+        userConfig.User.WorkflowVisibilityGroupIds = [.. caller.WorkflowVisibilityGroupIds];
+        WfHandler wfHandler = new(userConfig, apiConnection, WorkflowPhases.request, (List<UserGroup>?)null);
+        if (!await wfHandler.InitStateMatrices())
+        {
+            // without the state matrices the visibility cannot be decided, so nothing may be shown
+            throw new InvalidOperationException("Could not load the workflow state matrices to check the ticket visibility.");
+        }
+        return wfHandler.RestrictToVisibleParts(ticket);
+    }
+
+    /// <summary>
+    /// Ensures that access requests are an available task type (setting reqAvailableTaskTypes), as the request UI
+    /// requires for a requester. The object and group tasks a request derives from its rules are not checked, as
+    /// little as the group tasks the modelling derives.
+    /// </summary>
+    private void EnsureAccessRequestsAvailable()
+    {
+        List<WfTaskType> availableTaskTypes;
+        try
+        {
+            availableTaskTypes = string.IsNullOrWhiteSpace(globalConfig.ReqAvailableTaskTypes)
+                ? []
+                : JsonSerializer.Deserialize<List<WfTaskType>>(globalConfig.ReqAvailableTaskTypes) ?? [];
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException("The available task types (reqAvailableTaskTypes) could not be parsed.", exception);
+        }
+        if (!availableTaskTypes.Contains(WfTaskType.access))
+        {
+            throw new ArgumentException("Access requests are not an available task type for requesters.");
+        }
     }
 
     /// <summary>
@@ -203,34 +281,50 @@ public sealed class WorkflowTicketService : IDisposable
     /// <summary>
     /// Resolves the initial workflow phase and state id for a newly created request ticket.
     /// </summary>
-    private async Task<(WorkflowPhases Phase, int StateId)> ResolveInitialRequestPhaseAndStateAsync()
+    /// <param name="mayStartInAnyPhase">True for an admin, who gets the configured API initial state in any active
+    /// phase. Any other caller gets it only if it lies in the phase a request starts in, as a requester can not
+    /// bypass the approval in the UI either; otherwise the start state of that phase.</param>
+    private async Task<(WorkflowPhases Phase, int StateId)> ResolveInitialRequestPhaseAndStateAsync(bool mayStartInAnyPhase)
     {
         List<WfState> states = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates) ?? [];
         StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
         int configuredStateId = globalConfig.ReqApiTicketInitialStateId;
         if (configuredStateId >= 0)
         {
-            if (states.Any(state => state.Id == configuredStateId))
+            WorkflowPhases configuredPhase = ResolveConfiguredStatePhase(states, stateMatrix, configuredStateId);
+            if (mayStartInAnyPhase || configuredPhase == ResolveInitialWorkflowPhase(stateMatrix))
             {
-                List<WorkflowPhases> matchingPhases = StateMatrixConfigurationRepository.GetMatchingActiveWorkflowPhases(stateMatrix, configuredStateId);
-                if (matchingPhases.Count == 1)
-                {
-                    return (matchingPhases[0], configuredStateId);
-                }
-
-                if (matchingPhases.Count > 1)
-                {
-                    throw new InvalidOperationException($"Configured API ticket state id {configuredStateId} matches multiple active workflow phases: {string.Join(", ", matchingPhases)}.");
-                }
-
-                throw new InvalidOperationException($"Configured API ticket state id {configuredStateId} does not belong to any active workflow phase.");
+                return (configuredPhase, configuredStateId);
             }
+            Log.WriteInfo("Create Ticket", $"Configured API ticket state id {configuredStateId} lies in phase {configuredPhase}, " +
+                "which only admins may start a ticket in; the ticket starts in the start state of the first active phase.");
+        }
 
+        WorkflowPhases startPhase = ResolveInitialWorkflowPhase(stateMatrix);
+        return (startPhase, stateMatrix.Matrices[startPhase].LowestInputState);
+    }
+
+    /// <summary>
+    /// Resolves the active workflow phase the configured API initial state belongs to.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The state does not exist or belongs to no or several active phases.</exception>
+    private static WorkflowPhases ResolveConfiguredStatePhase(List<WfState> states, StateMatrixConfigurationSnapshot stateMatrix, int configuredStateId)
+    {
+        if (!states.Any(state => state.Id == configuredStateId))
+        {
             throw new InvalidOperationException($"Configured API ticket state id {configuredStateId} does not exist in the current state list.");
         }
 
-        WorkflowPhases phase = ResolveInitialWorkflowPhase(stateMatrix);
-        return (phase, stateMatrix.Matrices[phase].LowestInputState);
+        List<WorkflowPhases> matchingPhases = StateMatrixConfigurationRepository.GetMatchingActiveWorkflowPhases(stateMatrix, configuredStateId);
+        if (matchingPhases.Count > 1)
+        {
+            throw new InvalidOperationException($"Configured API ticket state id {configuredStateId} matches multiple active workflow phases: {string.Join(", ", matchingPhases)}.");
+        }
+        if (matchingPhases.Count == 0)
+        {
+            throw new InvalidOperationException($"Configured API ticket state id {configuredStateId} does not belong to any active workflow phase.");
+        }
+        return matchingPhases[0];
     }
 
     /// <summary>

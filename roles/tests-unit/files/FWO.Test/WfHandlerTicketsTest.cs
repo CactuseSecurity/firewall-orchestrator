@@ -126,6 +126,14 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task InitStateMatrices_ReturnsFalseWithoutApiConnection()
+        {
+            WfHandler handler = new();
+
+            Assert.That(await handler.InitStateMatrices(), Is.False);
+        }
+
+        [Test]
         public async Task HandleInjectedTicketId_ReturnsNewPhase_WhenStateInLaterPhase()
         {
             TicketTestApiConn apiConn = new() { Ticket = new WfTicket { Id = 7, StateId = 12 } };

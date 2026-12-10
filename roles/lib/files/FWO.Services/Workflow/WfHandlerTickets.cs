@@ -417,6 +417,19 @@ namespace FWO.Services.Workflow
                     || userConfig.User.Groups.Any(group => DistName.DnEquals(group, groupDn)));
         }
 
+        /// <summary>
+        /// Narrows an already loaded ticket to what the user of this handler may see under the workflow visibility groups,
+        /// with the same rule as the ticket list of the UI: request tasks, approvals and implementation tasks in states
+        /// the user's groups do not cover are removed. Does nothing unless the workflow is visibility based.
+        /// Needs the state matrices, see <see cref="InitStateMatrices"/>.
+        /// </summary>
+        /// <param name="ticket">Fully loaded ticket; its task lists are narrowed in place.</param>
+        /// <returns>False if the user may not see the ticket at all.</returns>
+        public bool RestrictToVisibleParts(WfTicket ticket)
+        {
+            return ApplyVisibilityRestrictions(ticket);
+        }
+
         private bool ApplyVisibilityRestrictions(WfTicket ticket)
         {
             if (!userConfig.ReqVisibilityBased)

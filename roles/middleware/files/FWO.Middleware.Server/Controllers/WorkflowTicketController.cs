@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using System.Security.Claims;
 
 namespace FWO.Middleware.Server.Controllers;
 
@@ -41,7 +40,9 @@ public class WorkflowTicketController : ControllerBase
     /// strings or collections and <c>413</c> when the serialized request body exceeds the body limit.
     /// Allowed roles: admin and requester. The requester of the new ticket is always the caller, taken from the JWT,
     /// and the caller is also stored as <c>actualRequester</c> in the additional info of the ticket, next to the
-    /// free-text <c>requestorName</c> / <c>requestorId</c> of the request.
+    /// free-text <c>requestorName</c> / <c>requestorId</c> of the request. A caller who is not admin gets a
+    /// <c>400</c> while access requests are not an available task type, and gets the configured API initial state
+    /// only if it lies in the phase a request starts in; otherwise the ticket starts in the start state of that phase.
     /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Requester}")]
     [HttpPost("createTicket")]
@@ -61,11 +62,8 @@ public class WorkflowTicketController : ControllerBase
 
         try
         {
-            int requesterId = GetCallerId();
-            string callerName = User.FindFirstValue("unique_name") ?? "";
-            string callerDn = User.FindFirstValue("x-hasura-uuid") ?? "";
-            CreateTicketResponse response = await workflowTicketService.CreateTicketAsync(request, requesterId, callerName,
-                aggregateValidationErrors: true, callerDn: callerDn);
+            CreateTicketResponse response = await workflowTicketService.CreateTicketAsync(request, WorkflowTicketCaller.FromPrincipal(User),
+                aggregateValidationErrors: true);
             return Ok(response);
         }
         catch (CreateTicketValidationException validationException)
@@ -88,7 +86,8 @@ public class WorkflowTicketController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Allowed roles: admin, auditor and requester. A requester who is neither admin nor auditor only gets
-    /// tickets they requested themselves; any other ticket answers 404 like a ticketId that names no ticket.
+    /// tickets they requested themselves, and with visibility based workflows only what the request UI shows them;
+    /// any other ticket answers 404 like a ticketId that names no ticket.
     /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Requester}")]
     [HttpPost("getTicketStatus")]
@@ -105,7 +104,7 @@ public class WorkflowTicketController : ControllerBase
 
         try
         {
-            GetTicketStatusResponse? response = await workflowTicketService.GetTicketStatusAsync(request.TicketId, GetOwnTicketsOnlyRequesterId());
+            GetTicketStatusResponse? response = await workflowTicketService.GetTicketStatusAsync(request.TicketId, WorkflowTicketCaller.FromPrincipal(User));
             return response == null ? NotFound() : Ok(response);
         }
         catch (Exception exception)
@@ -123,9 +122,11 @@ public class WorkflowTicketController : ControllerBase
     /// <c>options.filter</c> restricts the returned request tasks; the ticket itself is always
     /// returned when it exists. A ticketId that names no ticket answers 404 with the error contract
     /// of this endpoint. <c>requesterName</c> is the requestor delivered with createTicket ("name (id)"),
-    /// else the user name of the requester; the stored requester is in <c>requesterDn</c>.
+    /// followed by the user name of the creating user in brackets if the requestor names someone else
+    /// ("name (id) [login]"), else the user name of the requester; the stored requester is in <c>requesterDn</c>.
     /// Allowed roles: admin, auditor and requester. A requester who is neither admin nor auditor only gets
-    /// tickets they requested themselves; any other ticket answers 404 like a ticketId that names no ticket.
+    /// tickets they requested themselves, and with visibility based workflows only what the request UI shows them;
+    /// any other ticket answers 404 like a ticketId that names no ticket.
     /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Requester}")]
     [HttpPost("getTicket")]
@@ -144,7 +145,7 @@ public class WorkflowTicketController : ControllerBase
         long ticketId = request.TicketId.GetValueOrDefault();
         try
         {
-            GetTicketResponse? response = await workflowTicketService.GetTicketAsync(ticketId, request.Options.Filter, GetOwnTicketsOnlyRequesterId());
+            GetTicketResponse? response = await workflowTicketService.GetTicketAsync(ticketId, request.Options.Filter, WorkflowTicketCaller.FromPrincipal(User));
             if (response == null)
             {
                 return NotFound(GetTicketRequestValidator.BuildUnknownTicketError(ticketId));
@@ -157,23 +158,5 @@ public class WorkflowTicketController : ControllerBase
             Log.WriteError("Get Ticket", $"Error while fetching workflow ticket {ticketId}.", exception);
             return StatusCode(StatusCodes.Status500InternalServerError, "Internal server error");
         }
-    }
-
-    /// <summary>
-    /// Returns the database id of the authenticated caller, 0 if the JWT carries none.
-    /// </summary>
-    private int GetCallerId()
-    {
-        return FWO.Basics.JwtClaimParser.ExtractIntClaimValues(User.Claims, "x-hasura-user-id").FirstOrDefault();
-    }
-
-    /// <summary>
-    /// Returns the caller's database id when the caller may only read tickets they requested themselves,
-    /// that is a requester who is neither admin nor auditor; null when the caller may read every ticket.
-    /// </summary>
-    private int? GetOwnTicketsOnlyRequesterId()
-    {
-        bool readsAllTickets = User.IsInRole(Roles.Admin) || User.IsInRole(Roles.Auditor);
-        return readsAllTickets ? null : GetCallerId();
     }
 }

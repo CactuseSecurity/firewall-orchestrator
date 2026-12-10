@@ -1,0 +1,10 @@
+query getFlowSyncSkipCauseRules($skipCauseId: bigint!, $limit: Int!) {
+  flow_sync_skip_cause_rule(where: { skip_cause_id: { _eq: $skipCauseId } }, limit: $limit, order_by: { rule_id: asc }) {
+    rule {
+      rule_id
+      rule_uid
+      rule_name
+      rule_num_numeric
+    }
+  }
+}

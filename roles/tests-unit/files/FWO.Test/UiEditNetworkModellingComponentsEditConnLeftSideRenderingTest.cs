@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
@@ -546,6 +547,38 @@ namespace FWO.Test
             IRenderedComponent<EditConnLeftSide> component = RenderLibrary(context, handler);
 
             Assert.That(component.FindComponent<RequestInterfacePopup>().Instance.Apps, Is.SameAs(handler.RequestableApps));
+        }
+
+        [Test]
+        public async Task EditConnLeftSide_RequestInterfacePopupSelectsLazilyLoadedApps()
+        {
+            await using BunitContext context = CreateContext(out _, out SimulatedUserConfig userConfig);
+            LibraryApiConnection apiConn = new();
+            List<FwoOwner> requestableApps = [new FwoOwner { Id = 2, Name = "WithIps" }];
+            apiConn.Answers[OwnerQueries.getActiveOwnersWithIps] = _ => requestableApps;
+            ModellingConnectionHandler handler = CreateLibraryHandler(apiConn, userConfig);
+            IRenderedComponent<EditConnLeftSide> component = RenderLibrary(context, handler);
+            IRenderedComponent<RequestInterfacePopup> popup = component.FindComponent<RequestInterfacePopup>();
+
+            await ClickLibraryButton(component, userConfig.GetText("request_interface"));
+            IElement requestButtonWithApp = PopupRequestButton(popup, userConfig);
+            string ownerLabel = popup.Find("label.text-primary").TextContent;
+
+            requestableApps = [];
+            await ClickLibraryButton(component, userConfig.GetText("request_interface"));
+            IElement requestButtonWithoutApp = PopupRequestButton(popup, userConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(requestButtonWithApp.HasAttribute("disabled"), Is.False);
+                Assert.That(ownerLabel, Does.Contain("WithIps"));
+                Assert.That(requestButtonWithoutApp.HasAttribute("disabled"), Is.True);
+            });
+        }
+
+        private static IElement PopupRequestButton(IRenderedComponent<RequestInterfacePopup> popup, SimulatedUserConfig userConfig)
+        {
+            return popup.FindAll("button").Single(button => button.TextContent.Trim() == userConfig.GetText("request_interface"));
         }
 
         [Test]

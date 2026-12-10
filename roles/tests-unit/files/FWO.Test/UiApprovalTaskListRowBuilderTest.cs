@@ -433,8 +433,8 @@ internal class UiApprovalTaskListRowBuilderTest
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Values, Has.Count.EqualTo(3));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Values[0], Does.StartWith("member (").And.Contain("10.1.1.1"));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Values[1], Does.StartWith("old-member ("));
-            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0), Is.EqualTo(new TaskListBadge("add_member", "text-bg-success")));
-            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1), Is.EqualTo(new TaskListBadge("remove_member", "text-bg-danger")));
+            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0), Is.EqualTo(new TaskListBadge("add_member", "bg-success")));
+            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1), Is.EqualTo(new TaskListBadge("remove_member", "bg-danger")));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Badge(2), Is.EqualTo(new TaskListBadge("unchanged", "text-bg-secondary")));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kContent).Text, Does.Contain("(remove_member)"));
             Assert.That(row.Cell(ApprovalTaskListRowBuilder.kZone).Text, Is.EqualTo("internal"));

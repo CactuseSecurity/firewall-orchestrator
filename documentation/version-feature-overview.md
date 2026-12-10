@@ -14,6 +14,9 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.2.1 - Unreleased
+- The new device specific setting **Ignore in workflows** leaves managements and gateways that are only imported for reporting out of all workflows, while they stay in reports and compliance.
+
 ### 10.2.0 - 09.12.2026
 - The read-only AI MCP tools `list_help_pages` and `get_help_page` list online help pages and return localized help as Markdown.
 - AI chat uses the current page to understand references such as "this page" and defaults to answering in the language selected in the UI.

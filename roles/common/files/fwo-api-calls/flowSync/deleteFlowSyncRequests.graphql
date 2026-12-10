@@ -1,0 +1,5 @@
+mutation deleteFlowSyncRequests($mgmIds: [Int!]!, $handledUntil: timestamptz!) {
+  delete_flow_sync_request(where: { mgm_id: { _in: $mgmIds }, last_requested_at: { _lte: $handledUntil } }) {
+    affected_rows
+  }
+}

@@ -3914,6 +3914,341 @@
             },
             {
               "table": {
+                "name": "sync_request",
+                "schema": "flow"
+              },
+              "object_relationships": [
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "mgm_id",
+                      "first_requested_at",
+                      "last_requested_at",
+                      "run_now"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "first_requested_at",
+                      "last_requested_at",
+                      "run_now"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "first_requested_at",
+                      "last_requested_at",
+                      "run_now"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "last_requested_at",
+                      "run_now"
+                    ],
+                    "filter": {},
+                    "check": null
+                  },
+                  "comment": ""
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "sync_status",
+                "schema": "flow"
+              },
+              "object_relationships": [
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "mgm_id",
+                      "last_started_at",
+                      "last_finished_at",
+                      "last_succeeded"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "last_started_at",
+                      "last_finished_at",
+                      "last_succeeded"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "mgm_id",
+                      "last_started_at",
+                      "last_finished_at",
+                      "last_succeeded"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "last_started_at",
+                      "last_finished_at",
+                      "last_succeeded"
+                    ],
+                    "filter": {},
+                    "check": null
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "sync_skip_cause",
+                "schema": "flow"
+              },
+              "object_relationships": [
+                {
+                  "name": "management",
+                  "using": {
+                    "foreign_key_constraint_on": "mgm_id"
+                  }
+                },
+                {
+                  "name": "nw_object",
+                  "using": {
+                    "foreign_key_constraint_on": "obj_id"
+                  }
+                },
+                {
+                  "name": "nw_service",
+                  "using": {
+                    "foreign_key_constraint_on": "svc_id"
+                  }
+                },
+                {
+                  "name": "time_object",
+                  "using": {
+                    "foreign_key_constraint_on": "time_obj_id"
+                  }
+                }
+              ],
+              "array_relationships": [
+                {
+                  "name": "rules",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "skip_cause_id",
+                      "table": {
+                        "name": "sync_skip_cause_rule",
+                        "schema": "flow"
+                      }
+                    }
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "skip_cause_id",
+                      "mgm_id",
+                      "obj_id",
+                      "svc_id",
+                      "time_obj_id",
+                      "reason",
+                      "blocked_rule_count",
+                      "sole_blocker_rule_count",
+                      "sync_time"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "skip_cause_id",
+                      "mgm_id",
+                      "obj_id",
+                      "svc_id",
+                      "time_obj_id",
+                      "reason",
+                      "blocked_rule_count",
+                      "sole_blocker_rule_count",
+                      "sync_time"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "skip_cause_id",
+                      "mgm_id",
+                      "obj_id",
+                      "svc_id",
+                      "time_obj_id",
+                      "reason",
+                      "blocked_rule_count",
+                      "sole_blocker_rule_count",
+                      "sync_time"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "sync_skip_cause_rule",
+                "schema": "flow"
+              },
+              "object_relationships": [
+                {
+                  "name": "rule",
+                  "using": {
+                    "foreign_key_constraint_on": "rule_id"
+                  }
+                },
+                {
+                  "name": "skip_cause",
+                  "using": {
+                    "foreign_key_constraint_on": "skip_cause_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "check": {},
+                    "columns": [
+                      "skip_cause_id",
+                      "rule_id"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "skip_cause_id",
+                      "rule_id"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "skip_cause_id",
+                      "rule_id"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
                 "name": "log_entry",
                 "schema": "logging"
               },
@@ -12428,15 +12763,6 @@
                       "schema": "public"
                     },
                     "session_argument": "hasura_session"
-                  }
-                },
-                {
-                  "name": "get_rules_for_owner",
-                  "definition": {
-                    "function": {
-                      "name": "get_rules_for_owner",
-                      "schema": "public"
-                    }
                   }
                 },
                 {
@@ -42070,12 +42396,6 @@
                   "role": "reviewer"
                 }
               ]
-            },
-            {
-              "function": {
-                "name": "get_rules_for_owner",
-                "schema": "public"
-              }
             },
             {
               "function": {

@@ -3466,7 +3466,7 @@ internal class WorkflowTicketServiceTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 
@@ -3557,10 +3557,10 @@ internal class WorkflowTicketServiceTest
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
-                base.Dispose(disposing);
+                base.DisposeResources(disposing);
             }
         }
     }

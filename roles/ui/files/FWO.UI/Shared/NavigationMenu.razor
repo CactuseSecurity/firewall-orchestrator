@@ -10,11 +10,8 @@
 
 @if (InitComplete)
 {
-	<div class="position-sticky" style="z-index:15; top:0px;">
-		@{ ColorScheme currentColorScheme = ColorScheme.GetSchemeByName(globalConfig.ColorScheme); }
-		<nav id="navbar" class="navbar navbar-expand-xl navbar-dark bg-blue shadow w-100"
-		 style="--bg-color:@(currentColorScheme.Hex);
-         --bg-color-2:@(currentColorScheme.Hex2);">
+	<div class="position-sticky navigation-sticky">
+		<nav id="navbar" class="navbar navbar-expand-xl navbar-dark bg-blue shadow w-100">
 			<a class="navbar-brand pad-10" href="#">
 				@if (globalConfig.UseCustomLogo)
 				{
@@ -109,7 +106,7 @@
 							<span class="@Icons.Monitoring">
 								@if (ShowAlert)
 								{
-									<span class="@Icons.Alarm" style="color: red; margin-left: 5px; width: 15px; height: 10px;"></span>
+									<span class="@Icons.Alarm alarm-indicator"></span>
 								}
 							</span>
 							@(userConfig.GetText("monitoring"))

@@ -107,10 +107,16 @@
     private bool LoadPending { get; set; } = true;
     private bool ConfirmRejectAllTickets { get; set; } = false;
     private bool ConfirmCloseAllTicketsAsDone { get; set; } = false;
-    private List<long> RejectableTicketIds => [.. Tickets.Where(ticket => ticket.CanReject).Select(ticket => ticket.TicketId).Distinct()];
-    private List<long> DoneClosableTicketIds => [.. Tickets.Where(ticket => ticket.CanCloseAsDone).Select(ticket => ticket.TicketId).Distinct()];
-    private string RejectAllTicketsMessage => userConfig.GetText("U9040").Replace(Placeholder.COUNT, RejectableTicketIds.Count.ToString());
-    private string CloseAllTicketsAsDoneMessage => userConfig.GetText("U9041").Replace(Placeholder.COUNT, DoneClosableTicketIds.Count.ToString());
+    /// <summary>
+    /// Returns the distinct ids of the tickets that can be rejected.
+    /// </summary>
+    private List<long> GetRejectableTicketIds() => [.. Tickets.Where(ticket => ticket.CanReject).Select(ticket => ticket.TicketId).Distinct()];
+    /// <summary>
+    /// Returns the distinct ids of the tickets that can be closed as done.
+    /// </summary>
+    private List<long> GetDoneClosableTicketIds() => [.. Tickets.Where(ticket => ticket.CanCloseAsDone).Select(ticket => ticket.TicketId).Distinct()];
+    private string RejectAllTicketsMessage => userConfig.GetText("U9040").Replace(Placeholder.COUNT, GetRejectableTicketIds().Count.ToString());
+    private string CloseAllTicketsAsDoneMessage => userConfig.GetText("U9041").Replace(Placeholder.COUNT, GetDoneClosableTicketIds().Count.ToString());
 
     protected override async Task OnParametersSetAsync()
     {
@@ -375,7 +381,7 @@
     /// </summary>
     private async Task RejectAllTickets()
     {
-        List<long> ticketIds = RejectableTicketIds;
+        List<long> ticketIds = GetRejectableTicketIds();
         ConfirmRejectAllTickets = false;
         await RejectTickets(ticketIds);
     }
@@ -398,7 +404,7 @@
     /// </summary>
     private async Task CloseAllTicketsAsDone()
     {
-        List<long> ticketIds = DoneClosableTicketIds;
+        List<long> ticketIds = GetDoneClosableTicketIds();
         ConfirmCloseAllTicketsAsDone = false;
         await CloseTicketsAsDone(ticketIds);
     }

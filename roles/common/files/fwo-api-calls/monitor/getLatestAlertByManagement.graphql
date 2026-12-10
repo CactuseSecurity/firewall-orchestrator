@@ -1,0 +1,18 @@
+query getLatestAlertByManagement($mgmId: Int!, $alertCode: Int!) {
+  alert(where: { alert_mgm_id: { _eq: $mgmId }, alert_code: { _eq: $alertCode } }, order_by: { alert_id: desc }, limit: 1) {
+    alert_id
+    ref_log_id
+    ref_alert_id
+    source
+    title
+    description
+    alert_mgm_id
+    alert_dev_id
+    alert_timestamp
+    user_id
+    ack_by
+    ack_timestamp
+    json_data
+    alert_code
+  }
+}

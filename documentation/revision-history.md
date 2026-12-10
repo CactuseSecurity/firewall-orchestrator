@@ -68,6 +68,16 @@
   - the Authenticate sections are imported, as rulebases "01a Override Authenticate" and "04a Authenticate"; the names (and uids) of the other rulebases stay as they are
   - upgrade note: on the first import of each Guardicore management after the upgrade, rules whose position changes by the new order by creation time are recorded once as moved
   - firewall write: publishes only the rulesets the task changed and names the revision number; a rule deleted but not yet published counts as absent; a rule differing only in excluded ports, ICMP matches, network profile, attributes or scope is replaced; after a failed task a replaced rule is reverted to its published version (one with unpublished changes is written back in edit format); labels with compound criteria fail with a clear message; label changes are not undone when a task fails
+- importer: survive restarts of apache, the api and the middleware (#4683)
+  - requests that never reached the service (refused connection, 503 from apache) are retried for about 90 s
+  - an api outage ends the import cycle instead of failing every remaining management
+  - imports (configuration and rule hit) left unfinished by an importer process that was killed or lost the api are
+    rolled back after the next login, reported as a data issue, and their managements are imported last in that cycle
+  - a shutdown signal no longer cuts a rollback short
+- installer: an upgrade first lets the importer finish its running import (SIGUSR1, up to
+  fworch_importer_drain_timeout_sec) instead of interrupting it
+- systemd: middleware and UI report readiness (Type=notify), the importer has a bounded stop timeout and no
+  startup sleep, and the installer starts the importer only after the middleware answers
 
 ## 10.0.1 - 04.12.2026
 

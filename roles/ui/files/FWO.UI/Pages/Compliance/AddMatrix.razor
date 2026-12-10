@@ -22,10 +22,10 @@
         <div class="btn-group">
             <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}")">
                 <Authorized>
-                    <button type="button" class="btn btn-sm btn-danger" @onclick="Save">@(userConfig.GetText("add"))</button>
+                    <button type="button" class="btn btn-sm btn-success" @onclick="Save">@(userConfig.GetText("add"))</button>
                 </Authorized>
                 <NotAuthorized>
-                    <button type="button" class="btn btn-sm btn-danger" disabled>@(userConfig.GetText("add"))</button>
+                    <button type="button" class="btn btn-sm btn-success" disabled>@(userConfig.GetText("add"))</button>
                 </NotAuthorized> 
             </ExecutionModeAuthorizeView>
             <button type="button" class="btn btn-sm btn-secondary" @onclick="Cancel">@(userConfig.GetText("cancel"))</button>

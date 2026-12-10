@@ -16,6 +16,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getAlerts;
         public static readonly string getAlertById;
         public static readonly string acknowledgeAlert;
+        public static readonly string getLatestAlertByManagement;
         public static readonly string acknowledgeAllOpenAlerts;
         public static readonly string subscribeAlertChanges;
         public static readonly string subscribeOpenAlertsByCode;
@@ -49,6 +50,7 @@ namespace FWO.Api.Client.Queries
                 getAlerts = GetQueryText("monitor/getAlerts.graphql");
                 getAlertById = GetQueryText("monitor/getAlertById.graphql");
                 acknowledgeAlert = GetQueryText("monitor/acknowledgeAlert.graphql");
+                getLatestAlertByManagement = GetQueryText("monitor/getLatestAlertByManagement.graphql");
                 acknowledgeAllOpenAlerts = GetQueryText("monitor/acknowledgeAllOpenAlerts.graphql");
                 subscribeAlertChanges = GetQueryText("monitor/subscribeAlertChanges.graphql");
                 subscribeOpenAlertsByCode = GetQueryText("monitor/subscribeOpenAlertsByCode.graphql");

@@ -1,7 +1,7 @@
 .tooltip-wrapper {
     position: relative;
     display: inline-block;
-    border-bottom: 1px dotted black;
+    border-bottom: 1px dotted var(--fwo-text);
     cursor: help;
     /* pointer-events is inherited, so this turns hover back on below a parent that switched it off */
     pointer-events: auto;
@@ -14,8 +14,8 @@ span {
     top: 100%;
     left: 50%;
     margin-left: -60px;
-    background-color: #363636;
-    color: #fff;
+    background-color: var(--fwo-dark);
+    color: var(--fwo-dark-fg);
     text-align: center;
     padding: 5px 0;
     border-radius: 6px;
@@ -30,7 +30,7 @@ span {
         margin-left: -5px;
         border-width: 5px;
         border-style: solid;
-        border-color: transparent transparent #555 transparent;
+        border-color: transparent transparent var(--fwo-dark) transparent;
     }
 
 .tooltip-wrapper:hover span {

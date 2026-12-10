@@ -526,6 +526,7 @@ internal class WorkflowTicketServiceTest
                 {
                     Id = 500,
                     Name = "app-servers",
+                    ShowInRequestModule = true,
                     NwGroupMembers = [new FlowNwGroupMember { NwGroupId = 500, NwObjectId = 11, NwObject = currentMember }]
                 }
             ]
@@ -541,7 +542,7 @@ internal class WorkflowTicketServiceTest
             Title = "Replace app server",
             AddressGroups =
             [
-                new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 500, MemberIds = [12] }
+                new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 500, AddMemberIds = [12], RemoveMemberIds = [11] }
             ]
         }, kTrustedCallerId);
 
@@ -549,6 +550,7 @@ internal class WorkflowTicketServiceTest
         Assert.Multiple(() =>
         {
             Assert.That(apiConnection.SentQueries, Does.Contain(FlowQueries.getFlowAddressGroups));
+            Assert.That(apiConnection.SentQueries, Does.Contain(FlowQueries.getFlowAddressObjects));
             Assert.That(groupTask.TaskType, Is.EqualTo(WfTaskType.group_modify.ToString()));
             Assert.That(groupTask.Elements.WfElementList.Single(element => element.FlowNetworkObjectId == 12).RequestAction,
                 Is.EqualTo(RequestAction.create.ToString()));

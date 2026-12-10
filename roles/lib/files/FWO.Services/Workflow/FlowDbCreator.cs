@@ -186,6 +186,7 @@ namespace FWO.Services.Workflow
                 ManagementId = task.ManagementId,
                 BundleId = task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId),
                 GroupName = task.GetAddInfoValue(AdditionalInfoKeys.GrpName),
+                ReplacedGroupId = GetReplacedGroupId(task),
                 TimeStart = timeStart,
                 TimeEnd = timeEnd,
                 TimeName = GetTimeObjectName(task, timeStart, timeEnd, timeObjectPrecision, suffixes),
@@ -499,6 +500,7 @@ namespace FWO.Services.Workflow
             FlowNetworkReference groupReference = FlowNetworkReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.NetworkGroups[groupName] = groupReference;
+            await ReplaceNetworkGroup(payload.ReplacedGroupId, groupReference, context, groupMaps);
             await UpdateNetworkElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB network group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;
@@ -550,6 +552,7 @@ namespace FWO.Services.Workflow
             FlowServiceReference groupReference = FlowServiceReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.ServiceGroups[groupName] = groupReference;
+            await ReplaceServiceGroup(payload.ReplacedGroupId, groupReference, context, groupMaps);
             await UpdateServiceElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB service group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;
@@ -948,6 +951,12 @@ namespace FWO.Services.Workflow
         {
             public Dictionary<string, FlowNetworkReference> NetworkGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, FlowServiceReference> ServiceGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>The new group of each network group a group_modify task of this run replaced, by the old id.</summary>
+            public Dictionary<long, FlowNetworkReference> ReplacedNetworkGroups { get; } = [];
+
+            /// <summary>The new group of each service group a group_modify task of this run replaced, by the old id.</summary>
+            public Dictionary<long, FlowServiceReference> ReplacedServiceGroups { get; } = [];
         }
     }
 }

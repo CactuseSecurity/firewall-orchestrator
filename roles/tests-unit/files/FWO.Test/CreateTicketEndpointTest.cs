@@ -301,7 +301,7 @@ internal class CreateTicketEndpointTest
     public void GroupPredicateDefaultsToCreateAndAcceptsModify()
     {
         const string json =
-            """{"addressGroups":[{"id":-1,"memberIds":[5]},{"predicate":"modify","id":42,"memberIds":[5]}],"serviceGroups":[{"id":-2,"memberIds":[7]}]}""";
+            """{"addressGroups":[{"id":-1,"memberIds":[5]},{"predicate":"modify","id":42,"addMemberIds":[5],"removeMemberIds":[6]}],"serviceGroups":[{"id":-2,"memberIds":[7]}]}""";
 
         CreateTicketRequest request = JsonSerializer.Deserialize<CreateTicketRequest>(json)!;
 
@@ -309,6 +309,9 @@ internal class CreateTicketEndpointTest
         {
             Assert.That(request.AddressGroups[0].Predicate, Is.EqualTo(CreateTicketPredicates.kCreate));
             Assert.That(request.AddressGroups[1].Predicate, Is.EqualTo(CreateTicketPredicates.kModify));
+            Assert.That(request.AddressGroups[1].AddMemberIds, Is.EqualTo(new List<long> { 5 }));
+            Assert.That(request.AddressGroups[1].RemoveMemberIds, Is.EqualTo(new List<long> { 6 }));
+            Assert.That(request.AddressGroups[1].MemberIds, Is.Empty);
             Assert.That(request.ServiceGroups[0].Predicate, Is.EqualTo(CreateTicketPredicates.kCreate));
             Assert.That(request.ModifiesExistingGroups(), Is.True);
         });
@@ -321,7 +324,7 @@ internal class CreateTicketEndpointTest
         request.Rules = [];
         request.ServiceGroups =
         [
-            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "MODIFY", Id = 42, MemberIds = [7] }
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "MODIFY", Id = 42, AddMemberIds = [7], RemoveMemberIds = [8] }
         ];
 
         RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
@@ -355,8 +358,8 @@ internal class CreateTicketEndpointTest
         CreateTicketRequest request = CreateValidRequest();
         request.Rules = null!;
         string oversizedPredicate = new('m', CreateTicketRequest.kMaxIdentifierLength + 1);
-        request.AddressGroups = [new CreateTicketRequest.CreateAddressGroupRequest { Predicate = oversizedPredicate, Id = 42, MemberIds = [7] }];
-        request.ServiceGroups = [new CreateTicketRequest.CreateServiceGroupRequest { Predicate = oversizedPredicate, Id = 43, MemberIds = [8] }];
+        request.AddressGroups = [new CreateTicketRequest.CreateAddressGroupRequest { Predicate = oversizedPredicate, Id = 42 }];
+        request.ServiceGroups = [new CreateTicketRequest.CreateServiceGroupRequest { Predicate = oversizedPredicate, Id = 43 }];
 
         RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
 
@@ -365,6 +368,86 @@ internal class CreateTicketEndpointTest
             Assert.That(result.Errors.Select(error => error.Path),
                 Is.EquivalentTo(["rules", "addressGroups[0].predicate", "serviceGroups[0].predicate"]));
             Assert.That(result.Errors.Single(error => error.Path == "rules").Message, Does.Contain("must be an array"));
+        });
+    }
+
+    [Test]
+    public void ValidationRejectsMemberIdsWithModifyAndChangeListsWithCreate()
+    {
+        CreateTicketRequest request = CreateValidRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 42, MemberIds = [7], AddMemberIds = [8] },
+            new CreateTicketRequest.CreateAddressGroupRequest { Id = -1, Name = "new-group", MemberIds = [7], RemoveMemberIds = [8] }
+        ];
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = 43, MemberIds = [7] },
+            new CreateTicketRequest.CreateServiceGroupRequest { Id = -2, Name = "new-services", MemberIds = [7], AddMemberIds = [8] }
+        ];
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(
+                ["addressGroups[0].memberIds", "addressGroups[1]", "serviceGroups[0].memberIds", "serviceGroups[1]"]));
+            Assert.That(result.Errors.Single(error => error.Path == "addressGroups[0].memberIds").Message,
+                Does.Contain("only allowed with the predicate 'create'"));
+            Assert.That(result.Errors.Single(error => error.Path == "serviceGroups[1]").Message,
+                Does.Contain("only allowed with the predicate 'modify'"));
+        });
+    }
+
+    [Test]
+    public void ValidationRejectsConflictingAndNegativeRemovals()
+    {
+        CreateTicketRequest request = CreateValidRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 42, AddMemberIds = [7, 9, -1], RemoveMemberIds = [9, 7] }
+        ];
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = 43, RemoveMemberIds = [-2] }
+        ];
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(
+                ["addressGroups[0].removeMemberIds", "serviceGroups[0].removeMemberIds"]));
+            Assert.That(result.Errors.Single(error => error.Path == "addressGroups[0].removeMemberIds").Message,
+                Does.Contain("must not contain the same id: 7, 9"));
+            Assert.That(result.Errors.Single(error => error.Path == "serviceGroups[0].removeMemberIds").Message,
+                Does.Contain("only positive Flow object ids"));
+        });
+    }
+
+    [Test]
+    public void ValidationRejectsNullAndOversizedChangeLists()
+    {
+        CreateTicketRequest request = CreateValidRequest();
+        List<long> oversized = [.. Enumerable.Range(1, CreateTicketRequest.kMaxCollectionCount + 1).Select(value => (long)value)];
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 42, AddMemberIds = null!, RemoveMemberIds = [0] }
+        ];
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = 43, AddMemberIds = oversized }
+        ];
+
+        RequestValidationErrorResponse result = CreateTicketRequestValidator.Validate(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(
+                ["addressGroups[0].addMemberIds", "addressGroups[0].removeMemberIds", "serviceGroups[0].addMemberIds"]));
+            Assert.That(result.Errors.Single(error => error.Path == "addressGroups[0].addMemberIds").Message, Does.Contain("must be an array"));
+            Assert.That(result.Errors.Single(error => error.Path == "addressGroups[0].removeMemberIds").Message, Does.Contain("non-zero"));
+            Assert.That(result.Errors.Single(error => error.Path == "serviceGroups[0].addMemberIds").Message, Does.Contain("more than"));
         });
     }
 

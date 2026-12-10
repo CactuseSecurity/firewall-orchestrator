@@ -403,6 +403,9 @@ internal sealed class WorkflowTicketBuilder
         return tasks;
     }
 
+    /// <summary>
+    /// Adds a task unless building it failed; its validation errors are already reported.
+    /// </summary>
     private static void AddTask(List<WfReqTask> tasks, WfReqTask? task)
     {
         if (task != null)

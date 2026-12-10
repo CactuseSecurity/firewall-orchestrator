@@ -10,7 +10,7 @@ using NUnit.Framework;
 namespace FWO.Test;
 
 /// <summary>
-/// Covers createTicket group entries with the predicate <c>modify</c>, which turn a complete target member list
+/// Covers createTicket group entries with the predicate <c>modify</c>, which turn the members to add and to remove
 /// into a <c>group_modify</c> request task of an existing Flow group.
 /// </summary>
 [TestFixture]
@@ -37,7 +37,8 @@ internal class WorkflowTicketGroupModifyBuilderTest
             {
                 Predicate = "modify",
                 Id = kNetworkGroupId,
-                MemberIds = [12, 13, -1]
+                AddMemberIds = [13, -1],
+                RemoveMemberIds = [11]
             }
         ];
 
@@ -55,6 +56,7 @@ internal class WorkflowTicketGroupModifyBuilderTest
             Assert.That(groupTask.Elements, Has.Count.EqualTo(4));
             Assert.That(groupTask.Elements.All(element => element.Field == ElemFieldType.source.ToString()), Is.True);
             Assert.That(ActionOfFlowObject(groupTask, 12), Is.EqualTo(RequestAction.unchanged.ToString()));
+            Assert.That(groupTask.Elements.Single(element => element.FlowNetworkObjectId == 12).IpString, Is.EqualTo("192.0.2.12"));
             Assert.That(ActionOfFlowObject(groupTask, 13), Is.EqualTo(RequestAction.create.ToString()));
             Assert.That(ActionOfFlowObject(groupTask, 11), Is.EqualTo(RequestAction.delete.ToString()));
             Assert.That(groupTask.Elements.Single(element => element.FlowNetworkObjectId == 11).IpString, Is.EqualTo("192.0.2.11"));
@@ -79,7 +81,8 @@ internal class WorkflowTicketGroupModifyBuilderTest
                 Predicate = " Modify ",
                 Id = kServiceGroupId,
                 Name = "WEB-SERVICES",
-                MemberIds = [22, -2]
+                AddMemberIds = [-2],
+                RemoveMemberIds = [21]
             }
         ];
 
@@ -87,14 +90,15 @@ internal class WorkflowTicketGroupModifyBuilderTest
 
         WfReqTask groupTask = ticket.Tasks.Single(task => task.TaskType == WfTaskType.group_modify.ToString());
         WfReqElement removed = groupTask.Elements.Single(element => element.FlowServiceObjectId == 21);
+        WfReqElement kept = groupTask.Elements.Single(element => element.FlowServiceObjectId == 22);
         Assert.Multiple(() =>
         {
             Assert.That(groupTask.GetAddInfoValue(AdditionalInfoKeys.GrpName), Is.EqualTo("web-services"));
             Assert.That(groupTask.GetAddInfoLongValue(AdditionalInfoKeys.GroupId), Is.EqualTo(kServiceGroupId));
             Assert.That(groupTask.Elements, Has.Count.EqualTo(3));
             Assert.That(groupTask.Elements.All(element => element.Field == ElemFieldType.service.ToString()), Is.True);
-            Assert.That(groupTask.Elements.Single(element => element.FlowServiceObjectId == 22).RequestAction,
-                Is.EqualTo(RequestAction.unchanged.ToString()));
+            Assert.That(kept.RequestAction, Is.EqualTo(RequestAction.unchanged.ToString()));
+            Assert.That(kept.Port, Is.EqualTo(443));
             Assert.That(groupTask.Elements.Single(element => element.ObjectTaskEntityId == -2).RequestAction,
                 Is.EqualTo(RequestAction.create.ToString()));
             Assert.That(removed.RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
@@ -104,12 +108,93 @@ internal class WorkflowTicketGroupModifyBuilderTest
     }
 
     [Test]
+    public void ModifyGroup_OnlyAddingKeepsAllCurrentMembers()
+    {
+        CreateTicketRequest request = CreateRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13] }
+        ];
+
+        WfTicket ticket = Build(request);
+
+        WfReqTask groupTask = ticket.Tasks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(ActionOfFlowObject(groupTask, 11), Is.EqualTo(RequestAction.unchanged.ToString()));
+            Assert.That(ActionOfFlowObject(groupTask, 12), Is.EqualTo(RequestAction.unchanged.ToString()));
+            Assert.That(ActionOfFlowObject(groupTask, 13), Is.EqualTo(RequestAction.create.ToString()));
+        });
+    }
+
+    [Test]
+    public void ModifyGroup_CanReplaceAllMembers()
+    {
+        CreateTicketRequest request = CreateRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest
+            {
+                Predicate = "modify",
+                Id = kNetworkGroupId,
+                AddMemberIds = [13],
+                RemoveMemberIds = [11, 12]
+            }
+        ];
+
+        WfTicket ticket = Build(request);
+
+        WfReqTask groupTask = ticket.Tasks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(ActionOfFlowObject(groupTask, 11), Is.EqualTo(RequestAction.delete.ToString()));
+            Assert.That(ActionOfFlowObject(groupTask, 12), Is.EqualTo(RequestAction.delete.ToString()));
+            Assert.That(ActionOfFlowObject(groupTask, 13), Is.EqualTo(RequestAction.create.ToString()));
+        });
+    }
+
+    [Test]
+    public void ModifyGroup_SplitTasksBothListTheCompleteTargetMembers()
+    {
+        CreateTicketRequest request = CreateRequest();
+        request.Options.SortTasks = true;
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest
+            {
+                Predicate = "modify",
+                Id = kNetworkGroupId,
+                AddMemberIds = [13],
+                RemoveMemberIds = [11]
+            }
+        ];
+
+        WfTicket ticket = Build(request);
+
+        List<WfReqTask> groupTasks = [.. ticket.Tasks.Where(task => task.TaskType == WfTaskType.group_modify.ToString())];
+        Assert.Multiple(() =>
+        {
+            Assert.That(groupTasks, Has.Count.EqualTo(2));
+            foreach (WfReqTask groupTask in groupTasks)
+            {
+                List<long?> activeMembers = [.. groupTask.Elements
+                    .Where(element => element.RequestAction != RequestAction.delete.ToString())
+                    .Select(element => element.FlowNetworkObjectId)];
+                Assert.That(activeMembers, Is.EquivalentTo(new long?[] { 12, 13 }));
+            }
+            Assert.That(groupTasks[0].Elements.Any(element => element.RequestAction == RequestAction.create.ToString()), Is.True);
+            Assert.That(groupTasks[1].Elements.Single(element => element.RequestAction == RequestAction.delete.ToString()).FlowNetworkObjectId,
+                Is.EqualTo(11));
+        });
+    }
+
+    [Test]
     public void ModifyGroup_RuleCanReferenceModifiedGroupByFlowId()
     {
         CreateTicketRequest request = CreateRequest();
         request.AddressGroups =
         [
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, MemberIds = [11, 12, 13] }
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13] }
         ];
         request.Rules = [new CreateTicketRequest.CreateTicketRuleRequest { Action = "accept", DestinationGroups = [kNetworkGroupId] }];
 
@@ -120,12 +205,18 @@ internal class WorkflowTicketGroupModifyBuilderTest
     }
 
     [Test]
-    public void ModifyGroup_IgnoresRepeatedTargetMembers()
+    public void ModifyGroup_IgnoresNoOpsAndRepeatedIds()
     {
         CreateTicketRequest request = CreateRequest();
         request.AddressGroups =
         [
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, MemberIds = [11, 13, 13, 12] }
+            new CreateTicketRequest.CreateAddressGroupRequest
+            {
+                Predicate = "modify",
+                Id = kNetworkGroupId,
+                AddMemberIds = [11, 13, 13],
+                RemoveMemberIds = [99]
+            }
         ];
 
         WfTicket ticket = Build(request);
@@ -134,25 +225,62 @@ internal class WorkflowTicketGroupModifyBuilderTest
         Assert.Multiple(() =>
         {
             Assert.That(groupTask.Elements, Has.Count.EqualTo(3));
+            Assert.That(ActionOfFlowObject(groupTask, 11), Is.EqualTo(RequestAction.unchanged.ToString()));
             Assert.That(groupTask.Elements.Count(element => element.RequestAction == RequestAction.create.ToString()), Is.EqualTo(1));
+            Assert.That(groupTask.Elements.Any(element => element.RequestAction == RequestAction.delete.ToString()), Is.False);
         });
     }
 
     [Test]
-    public void ModifyGroup_RejectsTargetListThatChangesNothing()
+    public void ModifyGroup_RejectsChangesThatChangeNothing()
     {
         CreateTicketRequest request = CreateRequest();
         request.AddressGroups =
         [
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, MemberIds = [12, 11] }
+            new CreateTicketRequest.CreateAddressGroupRequest
+            {
+                Predicate = "modify",
+                Id = kNetworkGroupId,
+                AddMemberIds = [12],
+                RemoveMemberIds = [13]
+            }
+        ];
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId }
         ];
 
         List<RequestValidationError> errors = BuildErrors(request);
 
         Assert.Multiple(() =>
         {
-            Assert.That(errors.Single().Path, Is.EqualTo("addressGroups[0].memberIds"));
-            Assert.That(errors.Single().Message, Does.Contain("would not change the group"));
+            Assert.That(errors.Select(error => error.Path), Is.EquivalentTo(["addressGroups[0]", "serviceGroups[0]"]));
+            Assert.That(MessageAt(errors, "addressGroups[0]"), Does.Contain("does not change group 'app-servers'"));
+            Assert.That(MessageAt(errors, "serviceGroups[0]"), Does.Contain("does not change group 'web-services'"));
+        });
+    }
+
+    [Test]
+    public void ModifyGroup_RejectsRemovingAllMembers()
+    {
+        CreateTicketRequest request = CreateRequest();
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest
+            {
+                Predicate = "modify",
+                Id = kServiceGroupId,
+                AddMemberIds = [22],
+                RemoveMemberIds = [21, 22]
+            }
+        ];
+
+        List<RequestValidationError> errors = BuildErrors(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors.Single().Path, Is.EqualTo("serviceGroups[0].removeMemberIds"));
+            Assert.That(errors.Single().Message, Does.Contain("at least one member"));
         });
     }
 
@@ -163,16 +291,16 @@ internal class WorkflowTicketGroupModifyBuilderTest
         request.ServiceObjects = [new CreateTicketRequest.CreateServiceObjectRequest { Id = -2, Name = "dns", Protocol = "udp", PortStart = 53, PortEnd = 53 }];
         request.AddressGroups =
         [
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 999, MemberIds = [11] },
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, Name = "other-name", MemberIds = [] },
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = -5, MemberIds = [11] },
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 999, AddMemberIds = [11] },
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, Name = "other-name" },
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = -5, AddMemberIds = [11] },
             new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "delete", Id = -6, MemberIds = [11] },
             new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "rename", Id = -7, MemberIds = [11] }
         ];
         request.ServiceGroups =
         [
-            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, MemberIds = [21, 98, -2, -1] },
-            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, MemberIds = [21, 23] }
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, AddMemberIds = [23, 98, -2, -1] },
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, AddMemberIds = [23] }
         ];
 
         List<RequestValidationError> errors = BuildErrors(request);
@@ -183,23 +311,49 @@ internal class WorkflowTicketGroupModifyBuilderTest
             [
                 "addressGroups[0].id",
                 "addressGroups[1].name",
-                "addressGroups[1].memberIds",
+                "addressGroups[1]",
                 "addressGroups[2].id",
                 "addressGroups[3].predicate",
                 "addressGroups[4].predicate",
-                "serviceGroups[0].memberIds[1]",
-                "serviceGroups[0].memberIds[3]",
+                "serviceGroups[0].addMemberIds[1]",
+                "serviceGroups[0].addMemberIds[3]",
                 "serviceGroups[1].id"
             ]));
             Assert.That(MessageAt(errors, "addressGroups[0].id"), Does.Contain("Unknown Flow network group id 999"));
             Assert.That(MessageAt(errors, "addressGroups[1].name"), Does.Contain("renaming a group is not supported"));
-            Assert.That(MessageAt(errors, "addressGroups[1].memberIds"), Does.Contain("at least one member"));
+            Assert.That(MessageAt(errors, "addressGroups[1]"), Does.Contain("does not change group"));
             Assert.That(MessageAt(errors, "addressGroups[2].id"), Does.Contain("positive id of an existing Flow group"));
             Assert.That(MessageAt(errors, "addressGroups[3].predicate"), Is.EqualTo("not implemented yet"));
             Assert.That(MessageAt(errors, "addressGroups[4].predicate"), Does.Contain("Unknown predicate"));
-            Assert.That(MessageAt(errors, "serviceGroups[0].memberIds[1]"), Does.Contain("Unknown Flow service object id 98"));
-            Assert.That(MessageAt(errors, "serviceGroups[0].memberIds[3]"), Does.Contain("Unknown request object id -1"));
+            Assert.That(MessageAt(errors, "serviceGroups[0].addMemberIds[1]"), Does.Contain("Unknown Flow service object id 98"));
+            Assert.That(MessageAt(errors, "serviceGroups[0].addMemberIds[3]"), Does.Contain("Unknown request object id -1"));
             Assert.That(MessageAt(errors, "serviceGroups[1].id"), Does.Contain("more than once"));
+        });
+    }
+
+    [Test]
+    public void ModifyGroup_RejectsGroupsThatAreNotOffered()
+    {
+        FlowReferenceCatalog flowReferences = CreateFlowReferences();
+        flowReferences.NetworkGroups[kNetworkGroupId].ShowInRequestModule = false;
+        flowReferences.ServiceGroups[kServiceGroupId].RemovedDate = DateTime.UtcNow;
+        CreateTicketRequest request = CreateRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13] }
+        ];
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, AddMemberIds = [23] }
+        ];
+
+        List<RequestValidationError> errors = BuildErrors(request, flowReferences);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors.Select(error => error.Path), Is.EquivalentTo(["addressGroups[0].id", "serviceGroups[0].id"]));
+            Assert.That(MessageAt(errors, "addressGroups[0].id"), Does.Contain("Flow network group id 500 is not offered"));
+            Assert.That(MessageAt(errors, "serviceGroups[0].id"), Does.Contain("Flow service group id 600 is not offered"));
         });
     }
 
@@ -210,14 +364,14 @@ internal class WorkflowTicketGroupModifyBuilderTest
         request.ServiceObjects = [new CreateTicketRequest.CreateServiceObjectRequest { Id = -2, Name = "dns", Protocol = "udp", PortStart = 53, PortEnd = 53 }];
         request.AddressGroups =
         [
-            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, MemberIds = [11, -2] }
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13, -2] }
         ];
 
         List<RequestValidationError> errors = BuildErrors(request);
 
         Assert.Multiple(() =>
         {
-            Assert.That(errors.Single().Path, Is.EqualTo("addressGroups[0].memberIds[1]"));
+            Assert.That(errors.Single().Path, Is.EqualTo("addressGroups[0].addMemberIds[1]"));
             Assert.That(errors.Single().Message, Does.Contain("addressobject"));
         });
     }
@@ -271,11 +425,11 @@ internal class WorkflowTicketGroupModifyBuilderTest
         return builder.Build(request, kTicketStateId, kRequesterId, CreateLookups(), CreateProtocolIds(), CreateFlowReferences());
     }
 
-    private static List<RequestValidationError> BuildErrors(CreateTicketRequest request)
+    private static List<RequestValidationError> BuildErrors(CreateTicketRequest request, FlowReferenceCatalog? flowReferences = null)
     {
         WorkflowTicketBuilder builder = new(new GlobalConfig());
         CreateTicketValidationException exception = Assert.Throws<CreateTicketValidationException>(() =>
-            builder.Build(request, kTicketStateId, kRequesterId, CreateLookups(), CreateProtocolIds(), CreateFlowReferences()))!;
+            builder.Build(request, kTicketStateId, kRequesterId, CreateLookups(), CreateProtocolIds(), flowReferences ?? CreateFlowReferences()))!;
         return exception.Errors.Errors;
     }
 
@@ -313,6 +467,7 @@ internal class WorkflowTicketGroupModifyBuilderTest
         {
             Id = kNetworkGroupId,
             Name = "app-servers",
+            ShowInRequestModule = true,
             NwGroupMembers =
             [
                 new FlowNwGroupMember { NwGroupId = kNetworkGroupId, NwObjectId = 11, NwObject = networkObjects[0] },
@@ -323,6 +478,7 @@ internal class WorkflowTicketGroupModifyBuilderTest
         {
             Id = kServiceGroupId,
             Name = "web-services",
+            ShowInRequestModule = true,
             SvcGroupMembers =
             [
                 new FlowSvcGroupMember { SvcGroupId = kServiceGroupId, SvcObjectId = 21, SvcObject = serviceObjects[0] },

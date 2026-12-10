@@ -27,6 +27,7 @@ namespace FWO.Services.Workflow
                 payload.RuleActionId,
                 payload.ManagementId ?? 0,
                 payload.GroupName,
+                payload.ReplacedGroupId,
                 payload.TimeStart,
                 payload.TimeEnd);
         }
@@ -71,6 +72,6 @@ namespace FWO.Services.Workflow
         }
 
         private sealed record FlowPayloadMergeKey(string BundleId, long? TicketId, int? OwnerId, string TaskType, string TaskAction, int? RuleActionId,
-            int ManagementId, string GroupName, DateTime? TimeStart, DateTime? TimeEnd);
+            int ManagementId, string GroupName, long? ReplacedGroupId, DateTime? TimeStart, DateTime? TimeEnd);
     }
 }

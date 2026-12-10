@@ -52,6 +52,8 @@ namespace FWO.Test
             public List<FlowSvcObject> InsertedServiceObjects { get; } = [];
             public List<FlowSvcGroup> InsertedServiceGroups { get; } = [];
             public List<FlowTimeObject> InsertedTimeObjects { get; } = [];
+            public List<long> HiddenNetworkGroupIds { get; } = [];
+            public List<long> HiddenServiceGroupIds { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -214,6 +216,18 @@ namespace FWO.Test
                         AllowsTraffic = InsertedAccess.AllowsTraffic
                     };
                     return Task.FromResult((T)(object)new FlowAccessInsertResult { Returning = [inserted] });
+                }
+                if (query == FlowMutations.updateFlowNwGroupVisibility)
+                {
+                    Assert.That(GetValue<bool>(variables, "showInRequestModule"), Is.False);
+                    HiddenNetworkGroupIds.Add(GetValue<long>(variables, "nwgroupId"));
+                    return Task.FromResult((T)(object)new FlowNwGroup { Id = GetValue<long>(variables, "nwgroupId") });
+                }
+                if (query == FlowMutations.updateFlowSvcGroupVisibility)
+                {
+                    Assert.That(GetValue<bool>(variables, "showInRequestModule"), Is.False);
+                    HiddenServiceGroupIds.Add(GetValue<long>(variables, "svcgroupId"));
+                    return Task.FromResult((T)(object)new FlowSvcGroup { Id = GetValue<long>(variables, "svcgroupId") });
                 }
                 if (query == RequestQueries.updateRequestTaskFlowId)
                 {
@@ -2270,6 +2284,259 @@ namespace FWO.Test
                 StartTime = kObjectTimeStart,
                 EndTime = kObjectTimeEnd
             };
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyStoresAccessVersionsWithNewNetworkGroup()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(71, kReplacedNetworkGroupId, FlowState.Removed, DateTime.UtcNow));
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            FlowNwGroup newGroup = apiConn.InsertedNetworkGroups.Single();
+            FlowAccessInsert version = apiConn.InsertedAccesses.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(newGroup.Name, Is.EqualTo("AR-Test"));
+                Assert.That(newGroup.NwGroupMembers.Select(member => member.NwObjectId), Is.EquivalentTo(new long[] { 10, 11 }));
+                Assert.That(version.State, Is.EqualTo(FlowState.Requested));
+                Assert.That(version.OwnerId, Is.EqualTo(5));
+                Assert.That(version.AllowsTraffic, Is.True);
+                Assert.That(version.AccessSources!.Data.Cast<NwRef>().Select(member => member.NwObjId), Is.EquivalentTo(new long[] { 13, 10, 11 }));
+                Assert.That(version.AccessSourceGroups!.Data.Cast<NwGroupRef>().Select(member => member.NwGroupId), Is.EqualTo(new[] { newGroup.Id }));
+                Assert.That(version.AccessDestinations!.Data.Cast<NwRef>().Select(member => member.NwObjId), Is.EqualTo(new long[] { 12 }));
+                Assert.That(version.AccessServices!.Data.Cast<SvcRef>().Select(member => member.SvcObjId), Is.EqualTo(new long[] { 20 }));
+                Assert.That(version.AccessHash, Is.EqualTo(FlowHashGenerator.GenerateAccessHash(
+                    [NwHash("10.0.0.9"), NwHash("10.0.0.1"), NwHash("10.0.0.2")], [NwHash("10.0.1.1")], [SvcHash(443)], [], true)));
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(new[] { kReplacedNetworkGroupId }));
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyLetsSameTicketAccessUseNewNetworkGroup()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask accessTask = CreateAccessTask(40, "", "10.0.1.1", 443);
+            WfReqElement source = accessTask.Elements.Single(element => element.Field == ElemFieldType.source.ToString());
+            source.IpString = null;
+            source.IpEnd = null;
+            source.FlowNetworkGroupId = kReplacedNetworkGroupId;
+            WfTicket ticket = new()
+            {
+                Id = 7,
+                Tasks = [CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create)), accessTask]
+            };
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            long newGroupId = apiConn.InsertedNetworkGroups.Single().Id;
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConn.InsertedAccess!.AccessSourceGroups!.Data.Cast<NwGroupRef>().Single().NwGroupId, Is.EqualTo(newGroupId));
+                Assert.That(apiConn.InsertedAccess.AccessSources!.Data.Cast<NwRef>().Select(member => member.NwObjId), Is.EquivalentTo(new long[] { 10, 11 }));
+                Assert.That(apiConn.UpdatedRequestElements.Single(update => update.Id == source.Id).FlowNetworkGroupId, Is.EqualTo(newGroupId));
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(new[] { kReplacedNetworkGroupId }));
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyStoresAccessVersionsWithNewServiceGroup()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingAccesses.Add(new FlowAccess
+            {
+                Id = 75,
+                Hash = "access-75",
+                OwnerId = 5,
+                State = FlowState.Implemented,
+                Sources = [new FlowAccessSource { AccessId = 75, NwObjectId = 13 }],
+                Destinations = [new FlowAccessDestination { AccessId = 75, NwObjectId = 12 }],
+                Services = [new FlowAccessService { AccessId = 75, SvcObjectId = 20 }],
+                ServiceGroups = [new FlowAccessServiceGroup { AccessId = 75, SvcGroupId = kReplacedServiceGroupId }]
+            });
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateServiceGroupModifyTask(31, kReplacedServiceGroupId, (20, RequestAction.unchanged), (21, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            FlowSvcGroup newGroup = apiConn.InsertedServiceGroups.Single();
+            FlowAccessInsert version = apiConn.InsertedAccesses.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(version.AccessServiceGroups!.Data.Cast<SvcGroupRef>().Single().SvcGroupId, Is.EqualTo(newGroup.Id));
+                Assert.That(version.AccessServices!.Data.Cast<SvcRef>().Select(member => member.SvcObjId), Is.EquivalentTo(new long[] { 20, 21 }));
+                Assert.That(version.AccessSources!.Data.Cast<NwRef>().Single().NwObjId, Is.EqualTo(13));
+                Assert.That(version.AccessSourceGroups!.Data, Is.Empty);
+                Assert.That(apiConn.HiddenServiceGroupIds, Is.EqualTo(new[] { kReplacedServiceGroupId }));
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyLeadingToSameGroupReplacesNothing()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.delete));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void BuildFlowCreationPayloads_SetsReplacedGroupIdOnlyForGroupModify()
+        {
+            WfReqTask modifyTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged));
+            WfReqTask createTask = CreateNetworkGroupTask(31, "AR-New", "10.0.0.1");
+            createTask.SetAddInfo(AdditionalInfoKeys.GroupId, "-3");
+            WfTicket ticket = new() { Id = 7, Tasks = [modifyTask, createTask] };
+
+            List<FlowCreationPayload> payloads = FlowDbCreator.BuildFlowCreationPayloads(ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.That(payloads.Select(payload => payload.ReplacedGroupId), Is.EqualTo(new long?[] { kReplacedNetworkGroupId, null }));
+        }
+
+        private const long kReplacedNetworkGroupId = 55;
+        private const long kReplacedServiceGroupId = 65;
+
+        private static string NwHash(string ip)
+        {
+            return FlowHashGenerator.GenerateNwObjectHash($"{ip}/32", $"{ip}/32");
+        }
+
+        private static string SvcHash(int port)
+        {
+            return FlowHashGenerator.GenerateSvcObjectHash(6, port, port);
+        }
+
+        /// <summary>
+        /// Flow data with the network group 55 (member 10) and the service group 65 (member 20), both offered,
+        /// and the objects the group changes and accesses of the replacement tests use.
+        /// </summary>
+        private static FlowDbCreatorTestApiConn CreateGroupReplacementApiConn()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            foreach ((long id, string ip) in new[] { (10L, "10.0.0.1"), (11L, "10.0.0.2"), (12L, "10.0.1.1"), (13L, "10.0.0.9") })
+            {
+                apiConn.ExistingNetworkObjects.Add(new FlowNwObject
+                {
+                    Id = id,
+                    Name = $"host-{id}",
+                    IpStart = $"{ip}/32",
+                    IpEnd = $"{ip}/32",
+                    Hash = NwHash(ip),
+                    State = FlowState.Implemented,
+                    ShowInRequestModule = true
+                });
+            }
+            foreach ((long id, int port) in new[] { (20L, 443), (21L, 8443) })
+            {
+                apiConn.ExistingServiceObjects.Add(new FlowSvcObject
+                {
+                    Id = id,
+                    Name = $"tcp-{port}",
+                    ProtoId = 6,
+                    PortStart = port,
+                    PortEnd = port,
+                    Hash = SvcHash(port),
+                    State = FlowState.Implemented,
+                    ShowInRequestModule = true
+                });
+            }
+            apiConn.ExistingNetworkGroups.Add(new FlowNwGroup
+            {
+                Id = kReplacedNetworkGroupId,
+                Name = "AR-Test",
+                Hash = FlowHashGenerator.GenerateGroupHash([NwHash("10.0.0.1")]),
+                State = FlowState.Implemented,
+                ShowInRequestModule = true,
+                NwGroupMembers = [new FlowNwGroupMember { NwGroupId = kReplacedNetworkGroupId, NwObjectId = 10 }]
+            });
+            apiConn.ExistingServiceGroups.Add(new FlowSvcGroup
+            {
+                Id = kReplacedServiceGroupId,
+                Name = "SG-Test",
+                Hash = FlowHashGenerator.GenerateGroupHash([SvcHash(443)]),
+                State = FlowState.Implemented,
+                ShowInRequestModule = true,
+                SvcGroupMembers = [new FlowSvcGroupMember { SvcGroupId = kReplacedServiceGroupId, SvcObjectId = 20 }]
+            });
+            return apiConn;
+        }
+
+        /// <summary>
+        /// An access from 13 and the group (member 10) to 12 on service 20.
+        /// </summary>
+        private static FlowAccess CreateAccessUsingNetworkGroup(long accessId, long groupId, string state, DateTime? removedDate)
+        {
+            return new FlowAccess
+            {
+                Id = accessId,
+                Hash = $"access-{accessId}",
+                OwnerId = 5,
+                State = state,
+                RemovedDate = removedDate,
+                Sources = [new FlowAccessSource { AccessId = accessId, NwObjectId = 13 }, new FlowAccessSource { AccessId = accessId, NwObjectId = 10 }],
+                SourceGroups = [new FlowAccessSourceGroup { AccessId = accessId, NwGroupId = groupId }],
+                Destinations = [new FlowAccessDestination { AccessId = accessId, NwObjectId = 12 }],
+                Services = [new FlowAccessService { AccessId = accessId, SvcObjectId = 20 }]
+            };
+        }
+
+        private static WfReqTask CreateNetworkGroupModifyTask(long taskId, long groupId, params (long FlowObjectId, RequestAction Action)[] members)
+        {
+            return CreateGroupModifyTask(taskId, groupId, "AR-Test", members.Select((member, index) => new WfReqElement
+            {
+                Id = taskId * 10 + index + 1,
+                TaskId = taskId,
+                Field = ElemFieldType.source.ToString(),
+                FlowNetworkObjectId = member.FlowObjectId,
+                RequestAction = member.Action.ToString()
+            }));
+        }
+
+        private static WfReqTask CreateServiceGroupModifyTask(long taskId, long groupId, params (long FlowObjectId, RequestAction Action)[] members)
+        {
+            return CreateGroupModifyTask(taskId, groupId, "SG-Test", members.Select((member, index) => new WfReqElement
+            {
+                Id = taskId * 10 + index + 1,
+                TaskId = taskId,
+                Field = ElemFieldType.service.ToString(),
+                FlowServiceObjectId = member.FlowObjectId,
+                RequestAction = member.Action.ToString()
+            }));
+        }
+
+        private static WfReqTask CreateGroupModifyTask(long taskId, long groupId, string groupName, IEnumerable<WfReqElement> elements)
+        {
+            WfReqTask task = new()
+            {
+                Id = taskId,
+                TicketId = 7,
+                TaskType = WfTaskType.group_modify.ToString(),
+                RequestAction = RequestAction.modify.ToString(),
+                ManagementId = 2,
+                Elements = [.. elements]
+            };
+            task.SetAddInfo(AdditionalInfoKeys.GrpName, groupName);
+            task.SetAddInfo(AdditionalInfoKeys.GroupId, groupId.ToString(CultureInfo.InvariantCulture));
+            return task;
         }
 
         private static WfReqTask CreateObjectTask(long taskId, WfTaskType taskType, params WfReqElement[] elements)

@@ -212,7 +212,7 @@ public static class CreateTicketRequestValidator
     {
         ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
+        ValidateGroupMembers(new(value.Predicate, value.MemberIds, value.AddMemberIds, value.RemoveMemberIds), path, result);
     }
 
     /// <summary>Validates one declared service object.</summary>
@@ -236,7 +236,53 @@ public static class CreateTicketRequestValidator
     {
         ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
+        ValidateGroupMembers(new(value.Predicate, value.MemberIds, value.AddMemberIds, value.RemoveMemberIds), path, result);
+    }
+
+    /// <summary>
+    /// Validates the member lists of a group entry: <c>memberIds</c> belongs to <c>create</c>, <c>addMemberIds</c>
+    /// and <c>removeMemberIds</c> belong to <c>modify</c>. Removed members must be positive Flow object ids, and no
+    /// id may be both added and removed.
+    /// </summary>
+    /// <param name="members">The predicate and member lists of the group entry.</param>
+    /// <param name="path">The request path of the group.</param>
+    /// <param name="result">The response receiving validation errors.</param>
+    private static void ValidateGroupMembers(GroupMemberLists members, string path, RequestValidationErrorResponse result)
+    {
+        ValidateReferences(members.MemberIds, $"{path}.memberIds", result);
+        ValidateReferences(members.AddMemberIds, $"{path}.addMemberIds", result);
+        ValidateReferences(members.RemoveMemberIds, $"{path}.removeMemberIds", result);
+        if (members.MemberIds == null || members.AddMemberIds == null || members.RemoveMemberIds == null)
+        {
+            return;
+        }
+
+        if (!CreateTicketPredicates.IsModify(members.Predicate))
+        {
+            if (members.AddMemberIds.Count > 0 || members.RemoveMemberIds.Count > 0)
+            {
+                result.Errors.Add(BuildError(path,
+                    $"'{path}.addMemberIds' and '{path}.removeMemberIds' are only allowed with the predicate '{CreateTicketPredicates.kModify}'; use '{path}.memberIds' to declare the members of a new group."));
+            }
+            return;
+        }
+
+        if (members.MemberIds.Count > 0)
+        {
+            result.Errors.Add(BuildError($"{path}.memberIds",
+                $"'{path}.memberIds' is only allowed with the predicate '{CreateTicketPredicates.kCreate}'; use '{path}.addMemberIds' and '{path}.removeMemberIds' to change an existing group."));
+        }
+        if (members.RemoveMemberIds.Any(memberId => memberId < 0))
+        {
+            result.Errors.Add(BuildError($"{path}.removeMemberIds",
+                $"'{path}.removeMemberIds' must contain only positive Flow object ids, because only current members of the group can be removed."));
+        }
+        List<long> conflictingIds = [.. members.AddMemberIds.Intersect(members.RemoveMemberIds)];
+        if (conflictingIds.Count > 0)
+        {
+            result.Errors.Add(BuildError($"{path}.removeMemberIds",
+                $"'{path}.addMemberIds' and '{path}.removeMemberIds' must not contain the same id: {string.Join(", ", conflictingIds)}."));
+        }
     }
 
     /// <summary>Validates one declared time object.</summary>
@@ -355,4 +401,14 @@ public static class CreateTicketRequestValidator
     {
         return new RequestValidationError { Path = path, Message = message };
     }
+
+    /// <summary>
+    /// The predicate and member lists of one group entry.
+    /// </summary>
+    /// <param name="Predicate">The predicate of the entry.</param>
+    /// <param name="MemberIds">The members of a new group.</param>
+    /// <param name="AddMemberIds">The members to add to an existing group.</param>
+    /// <param name="RemoveMemberIds">The members to remove from an existing group.</param>
+    private sealed record GroupMemberLists(string? Predicate, List<long>? MemberIds, List<long>? AddMemberIds,
+        List<long>? RemoveMemberIds);
 }

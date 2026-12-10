@@ -28,12 +28,12 @@ internal sealed class WorkflowTicketFlowReferenceService
     public async Task<FlowReferenceCatalog> ResolveAsync(CreateTicketRequest request)
     {
         List<long> networkObjectIds = request.Rules.SelectMany(rule => rule.SourceObjects.Concat(rule.DestinationObjects))
-            .Concat(request.AddressGroups.SelectMany(group => group.MemberIds)).Where(id => id > 0).Distinct().ToList();
+            .Concat(request.AddressGroups.SelectMany(group => group.MemberIds.Concat(group.AddMemberIds))).Where(id => id > 0).Distinct().ToList();
         // positive group entry ids are existing Flow groups whose members are modified
         List<long> networkGroupIds = request.Rules.SelectMany(rule => rule.SourceGroups.Concat(rule.DestinationGroups))
             .Concat(request.AddressGroups.Select(group => group.Id)).Where(id => id > 0).Distinct().ToList();
         List<long> serviceObjectIds = request.Rules.SelectMany(rule => rule.ServiceObjects)
-            .Concat(request.ServiceGroups.SelectMany(group => group.MemberIds)).Where(id => id > 0).Distinct().ToList();
+            .Concat(request.ServiceGroups.SelectMany(group => group.MemberIds.Concat(group.AddMemberIds))).Where(id => id > 0).Distinct().ToList();
         List<long> serviceGroupIds = request.Rules.SelectMany(rule => rule.ServiceGroups)
             .Concat(request.ServiceGroups.Select(group => group.Id)).Where(id => id > 0).Distinct().ToList();
         List<long> timeIds = request.Rules.Where(rule => rule.TimeObjectId > 0).Select(rule => rule.TimeObjectId).Distinct().ToList();

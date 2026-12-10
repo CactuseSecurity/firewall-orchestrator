@@ -3,9 +3,13 @@
 ## 10.2.1 - Unreleased
 
 - workflow REST API: `createTicket` changes the members of existing Flow address and service groups (NET-4031, NET-4032, #5755)
-  - new optional `predicate` on `addressGroups` and `serviceGroups` entries (default `create`); `modify` takes the positive id of an existing Flow group and `memberIds` as the complete target member list (positive ids: existing Flow objects, negative ids: objects described in the same request)
-  - the result is a `group_modify` request task with `unchanged`, `create` and `delete` member elements; an optional `name` must match the group, a target list without change is rejected, `delete` is not implemented yet
+  - new optional `predicate` on `addressGroups` and `serviceGroups` entries (default `create`); `modify` takes the positive id of an existing Flow group and only the change: `addMemberIds` (positive ids: existing Flow objects, negative ids: objects described in the same request) and `removeMemberIds` (Flow object ids of current members); `memberIds` stays for `create` and is rejected with `modify`
+  - adding a current member and removing a non-member are ignored, so a retried request gives the same result; an id in both lists, a request that then changes nothing and a request that would remove all members are rejected
+  - the result is a `group_modify` request task with `unchanged`, `create` and `delete` member elements; an optional `name` must match the group, `delete` is not implemented yet
   - `rules` may be empty when the request modifies at least one group
+  - a group that is hidden from the request module or removed cannot be modified
+  - the action "Create flow" stores a `group_modify` as new Flow group: every live access that uses the old group gets a new version with the new group (state requested, same owner), request elements of the same run that name the old group by id use the new group, and the old group is no longer offered in the request module. The Hasura role `middleware-server` may now update `show_in_request_module` of Flow groups
+  - with `options.sortTasks` and task splitting, the remove half of a split `group_modify` keeps the added members as `unchanged`, so both halves list the complete member list
   - fix: when a ticket is saved, the members of a group task no longer stand in for the task's own request entity, so access elements keep their link to the object task of a new member
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
 

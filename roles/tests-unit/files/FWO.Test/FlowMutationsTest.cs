@@ -20,6 +20,8 @@ namespace FWO.Test
             Assert.That(FlowMutations.updateFlowNwGroup, Does.Contain("mutation updateFlowNwGroup"));
             Assert.That(FlowMutations.updateFlowNwObject, Does.Contain("mutation updateFlowNwObject"));
             Assert.That(FlowMutations.updateFlowNwGroups, Does.Contain("mutation updateFlowNwGroups"));
+            Assert.That(FlowMutations.updateFlowNwGroupVisibility, Does.Contain("mutation updateFlowNwGroupVisibility"));
+            Assert.That(FlowMutations.updateFlowNwGroupVisibility, Does.Contain("_set: { show_in_request_module: $showInRequestModule }"));
             Assert.That(FlowMutations.updateFlowNwObjects, Does.Contain("mutation updateFlowNwObjects"));
             Assert.That(FlowMutations.upsertFlowSvcObjectMapping, Does.Contain("mutation upsertFlowSvcObjectMapping"));
             Assert.That(FlowMutations.upsertFlowSvcObjectMapping, Does.Contain("update_firewall_nw_service_by_pk"));
@@ -33,6 +35,8 @@ namespace FWO.Test
             Assert.That(FlowMutations.updateFlowSvcGroup, Does.Contain("mutation updateFlowSvcGroup"));
             Assert.That(FlowMutations.updateFlowSvcObject, Does.Contain("mutation updateFlowSvcObject"));
             Assert.That(FlowMutations.updateFlowSvcGroups, Does.Contain("mutation updateFlowSvcGroups"));
+            Assert.That(FlowMutations.updateFlowSvcGroupVisibility, Does.Contain("mutation updateFlowSvcGroupVisibility"));
+            Assert.That(FlowMutations.updateFlowSvcGroupVisibility, Does.Contain("_set: { show_in_request_module: $showInRequestModule }"));
             Assert.That(FlowMutations.updateFlowSvcObjects, Does.Contain("mutation updateFlowSvcObjects"));
             Assert.That(FlowMutations.upsertFlowTimeObjectMapping, Does.Contain("mutation upsertFlowTimeObjectMapping"));
             Assert.That(FlowMutations.upsertFlowTimeObjectMapping, Does.Contain("update_time_object_by_pk"));

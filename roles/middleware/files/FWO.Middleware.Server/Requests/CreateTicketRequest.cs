@@ -325,12 +325,28 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the MemberIds value. Negative ids reference address objects declared in this request; positive ids
-        /// reference existing Flow address objects. With <c>modify</c> the list is the complete target member list:
-        /// members missing from it are removed, new ones are added. It must then contain at least one member.
+        /// Gets the MemberIds value: the members of a new group (<c>create</c> only). Negative ids reference address
+        /// objects declared in this request; positive ids reference existing Flow address objects. With <c>modify</c>
+        /// it must be empty; use <see cref="AddMemberIds"/> and <see cref="RemoveMemberIds"/> instead.
         /// </summary>
         [JsonPropertyName("memberIds")]
         public List<long> MemberIds { get; set; } = [];
+
+        /// <summary>
+        /// Gets the AddMemberIds value: the members to add to the existing group (<c>modify</c> only). Negative ids
+        /// reference address objects declared in this request; positive ids reference existing Flow address objects.
+        /// Ids that are already members are ignored.
+        /// </summary>
+        [JsonPropertyName("addMemberIds")]
+        public List<long> AddMemberIds { get; set; } = [];
+
+        /// <summary>
+        /// Gets the RemoveMemberIds value: the Flow address object ids of the members to remove from the existing
+        /// group (<c>modify</c> only). Ids that are not members are ignored. An id must not be in both lists, and
+        /// the group must keep at least one member.
+        /// </summary>
+        [JsonPropertyName("removeMemberIds")]
+        public List<long> RemoveMemberIds { get; set; } = [];
     }
 
     /// <summary>
@@ -404,12 +420,28 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the MemberIds value. Negative ids reference service objects declared in this request; positive ids
-        /// reference existing Flow service objects. With <c>modify</c> the list is the complete target member list:
-        /// members missing from it are removed, new ones are added. It must then contain at least one member.
+        /// Gets the MemberIds value: the members of a new group (<c>create</c> only). Negative ids reference service
+        /// objects declared in this request; positive ids reference existing Flow service objects. With <c>modify</c>
+        /// it must be empty; use <see cref="AddMemberIds"/> and <see cref="RemoveMemberIds"/> instead.
         /// </summary>
         [JsonPropertyName("memberIds")]
         public List<long> MemberIds { get; set; } = [];
+
+        /// <summary>
+        /// Gets the AddMemberIds value: the members to add to the existing group (<c>modify</c> only). Negative ids
+        /// reference service objects declared in this request; positive ids reference existing Flow service objects.
+        /// Ids that are already members are ignored.
+        /// </summary>
+        [JsonPropertyName("addMemberIds")]
+        public List<long> AddMemberIds { get; set; } = [];
+
+        /// <summary>
+        /// Gets the RemoveMemberIds value: the Flow service object ids of the members to remove from the existing
+        /// group (<c>modify</c> only). Ids that are not members are ignored. An id must not be in both lists, and
+        /// the group must keep at least one member.
+        /// </summary>
+        [JsonPropertyName("removeMemberIds")]
+        public List<long> RemoveMemberIds { get; set; } = [];
     }
 
     /// <summary>

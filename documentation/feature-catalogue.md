@@ -204,8 +204,8 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Login page welcome message and settings | 8.4 (8.3.2) |
 | PDF generation engine moved from wkhtml to Puppeteer | 8.7 |
 | Asynchronous initial JWT bootstrap; subscription-aware reconnect after JWT refresh | 9.1.5 |
-| UI themes with corporate design colours (six presets incl. two dark themes, live preview, readability check, eye-friendly status colours) | 10.2.0 |
 | AI chat uses the current page and the selected UI language | 10.2.0 |
+| UI themes with corporate design colours (six presets incl. two dark themes, live preview, readability check, eye-friendly status colours) | 10.2.1 |
 
 ## Security & hardening
 

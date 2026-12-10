@@ -14,10 +14,12 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.2.1 - Unreleased
+- Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
+
 ### 10.2.0 - 09.12.2026
 - The read-only AI MCP tools `list_help_pages` and `get_help_page` list online help pages and return localized help as Markdown.
 - AI chat uses the current page to understand references such as "this page" and defaults to answering in the language selected in the UI.
-- Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
 
 ### 10.1.0 - 08.12.2026
 - The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.

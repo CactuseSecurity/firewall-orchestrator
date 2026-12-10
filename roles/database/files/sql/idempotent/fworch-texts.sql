@@ -692,6 +692,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>KI-Anbieter, Modell, Endpunkt und die Grenzen der Agentenschleife des KI-Servers werden auf der neuen Seite Einstellungen - KI-Einstellungen gepflegt. Der API-Schl&uuml;ssel wird als Zugangsdaten in der Zugangsdatenverwaltung gespeichert. F&uuml;r einen OpenAI-kompatiblen Server kann sich der KI-Server auch mit OAuth 2.0 (Client Credentials) anmelden: er holt ein Zugriffstoken von der Token-URL und sendet es als Bearer-Token. Zus&auml;tzliche HTTP-Header, z.B. ein Profilname f&uuml;r ein API-Gateway vor dem Modell, k&ouml;nnen bei jeder Anfrage an den KI-Anbieter mitgesendet werden. F&uuml;r OpenAI stehen die Chat-Completions-API und die Responses-API (ohne Speicherung der Antworten beim Anbieter) zur Wahl, und der Denkaufwand eines Reasoning-Modells ist einstellbar. Gespeicherte &Auml;nderungen &uuml;bernimmt der KI-Server sofort und meldet, ob er sie verwenden kann.</li>
     <li>KI-Chat: Ein Chat mit der KI ist auf jeder Seite &uuml;ber die Navigationsleiste erreichbar. Er liegt rechts &uuml;ber der Seite, l&auml;sst sich in der Breite &auml;ndern und minimieren, und die KI arbeitet mit den Rollen des Benutzers. Sie beantwortet Fragen mit dem Wissen des KI-Modells, Fragen zur Bedienung anhand der Online-Hilfe, kennt die Seite, auf der sich der Benutzer gerade befindet, und antwortet in seiner Sprache; Daten von Firewall Orchestrator wie Regeln oder Objekte kann sie noch nicht lesen. Aktionen, die Daten &auml;ndern, f&uuml;hrt sie erst nach Freigabe durch den Benutzer aus. Der Chat wird in den KI-Einstellungen eingeschaltet und kann dort auf bestimmte Rollen beschr&auml;nkt werden.</li>
     <li>Die neue Ticket-Aktion &quot;Antrags-Snapshots aktualisieren&quot; aktualisiert ticketlokale Kopien von referenzierten Objekt-Auftr&auml;gen ausdr&uuml;cklich. Laufen diese Aktion und &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; als Ticket-Aktionen beim selben automatischen Ereignis, muss die Aktualisierung im selben Status die kleinere Reihenfolge haben. L&auml;uft die Erzeugung am Antrags-Auftrag, muss die Ticket-Aktualisierung in einem fr&uuml;heren Status stattfinden; als Schaltfl&auml;chen muss die Aktualisierung zuerst ausgel&ouml;st werden. Installation und Upgrade stellen die Aktion bereit, h&auml;ngen sie aber nicht an einen Status.</li>
+    <li>Flow-Daten: Unter Einstellungen &gt; Flow (Netzwerk-, Service- und Zeitobjekte) listet eine Tabelle die Objekte, die der Flow-Sync nicht automatisch zuordnen kann, sortiert nach der Zahl blockierter Regeln, auch zuordenbare, die noch keine Regel verwendet. Sie lassen sich einem vorhandenen benutzerdefinierten Objekt zuordnen oder in ein neues &uuml;bernehmen, mit gleichnamigen Objekten anderer Managements vorausgew&auml;hlt. Eine Liste der benutzerdefinierten Objekte zeigt die zugeordneten Objekte je Management; dort l&auml;sst sich das f&uuml;hrende Objekt w&auml;hlen und eine Zuordnung entfernen; im Katalog aller Flow-Objekte und Flow-Gruppen l&auml;sst sich das f&uuml;hrende Objekt bzw. die f&uuml;hrende Gruppe ebenfalls w&auml;hlen, und er zeigt, in welchen Managements ein Flow-Objekt fehlt. Nach Zuordnungen werden die betroffenen Managements kurz darauf neu synchronisiert, ohne auf die n&auml;chste Firewall-&Auml;nderung zu warten; die Seite zeigt, wann die Aktualisierung l&auml;uft und fertig ist. Je Management meldet ein Alarm, wie viele Regeln blockiert sind.</li>
     <li>Flow Integration: Zeitobjekte k&ouml;nnen &uuml;ber die neue Einstellung &quot;Zeitobjekt-Grenzen&quot; nur &uuml;ber ihr Enddatum definiert werden, f&uuml;r Firewalls, die keine Startzeit kennen. Das Startdatum wird dann weder abgefragt noch in die Flow DB &uuml;bernommen; Antr&auml;ge mit Startdatum ohne Enddatum werden beim Anlegen des Flows abgelehnt.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
@@ -705,6 +706,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>The AI provider, model, endpoint and the limits of the agent loop of the AI server are maintained on the new page Settings - AI Settings. The API key is stored as a credential in the credential management. For an OpenAI compatible server the AI server can log in with OAuth 2.0 (client credentials) too: it gets an access token from the token URL and sends it as bearer token. Additional HTTP headers, e.g. a profile name for an API gateway in front of the model, can be sent with every request to the AI provider. For OpenAI the Chat Completions API and the Responses API (without storing the answers at the provider) are offered, and the reasoning effort of a reasoning model can be set. The AI server applies saved changes at once and reports whether it can use them.</li>
     <li>AI chat: a chat with the AI can be reached on every page from the navigation bar. It lies on the right over the page, can be resized and minimized, and the AI works with the roles of the user. It answers questions with the knowledge of the AI model and questions on how to use Firewall Orchestrator based on the online help, knows the page the user is on and answers in the user''s language; it cannot read data of Firewall Orchestrator such as rules or objects yet. Actions that change data only run after the user approved them. The chat is switched on in the AI settings and can be restricted to certain roles there.</li>
     <li>The new ticket action &quot;Refresh request snapshots&quot; explicitly refreshes ticket-local copies of referenced object tasks. When it and &quot;Create implementation tasks&quot; are ticket actions on the same automatic event, the refresh must have the lower sort order in the same state. For request-task-scoped creation, refresh the ticket in an earlier state; when offered as buttons, trigger refresh first. Installation and upgrade provide the action but do not attach it to a state.</li>
+    <li>Flow data: under Settings &gt; Flow (network, service and time objects) a table lists the objects the flow sync cannot map automatically, ordered by the number of blocked rules, also those that can be mapped and that no rule uses yet. They can be assigned to an existing custom object or taken into a new one, with objects of the same name in other managements preselected. A list of the custom objects shows their mapped objects per management, where the leading object can be chosen and a mapping removed; the leading object or group can also be chosen in the catalog of all flow objects and flow groups, which also shows in which managements a flow object is missing. After mappings, the affected managements are synchronized again shortly, without waiting for the next firewall change; the page shows when the update runs and when it finished. Per management, an alert says how many rules are blocked.</li>
     <li>Flow integration: the new setting &quot;Time object bounds&quot; lets time objects be defined by their end date only, for firewalls that do not support a start time. A start date is then neither asked for nor taken over into the Flow DB; requests with a start date but no end date are refused when the flow is created.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
@@ -2317,18 +2319,128 @@ INSERT INTO txt VALUES ('time_object',			'German', 	'Zeitobjekt');
 INSERT INTO txt VALUES ('time_object',			'English', 	'Time object');
 INSERT INTO txt VALUES ('duplicate_objects',	'German', 	'Doppelte Objekte');
 INSERT INTO txt VALUES ('duplicate_objects',	'English', 	'Duplicate objects');
+INSERT INTO txt VALUES ('duplicate_network_objects',	'German', 	'Doppelte Netzwerkobjekte');
+INSERT INTO txt VALUES ('duplicate_network_objects',	'English', 	'Duplicate Network Objects');
+INSERT INTO txt VALUES ('duplicate_service_objects',	'German', 	'Doppelte Serviceobjekte');
+INSERT INTO txt VALUES ('duplicate_service_objects',	'English', 	'Duplicate Service Objects');
+INSERT INTO txt VALUES ('duplicate_time_objects',	'German', 	'Doppelte Zeitobjekte');
+INSERT INTO txt VALUES ('duplicate_time_objects',	'English', 	'Duplicate Time Objects');
+INSERT INTO txt VALUES ('duplicate_network_groups',	'German', 	'Doppelte Netzwerkgruppen');
+INSERT INTO txt VALUES ('duplicate_network_groups',	'English', 	'Duplicate Network Groups');
+INSERT INTO txt VALUES ('duplicate_service_groups',	'German', 	'Doppelte Servicegruppen');
+INSERT INTO txt VALUES ('duplicate_service_groups',	'English', 	'Duplicate Service Groups');
+INSERT INTO txt VALUES ('all_flow_network_objects',	'German', 	'Alle Flow-Netzwerkobjekte');
+INSERT INTO txt VALUES ('all_flow_network_objects',	'English', 	'All Flow Network Objects');
+INSERT INTO txt VALUES ('all_flow_service_objects',	'German', 	'Alle Flow-Serviceobjekte');
+INSERT INTO txt VALUES ('all_flow_service_objects',	'English', 	'All Flow Service Objects');
+INSERT INTO txt VALUES ('all_flow_time_objects',	'German', 	'Alle Flow-Zeitobjekte');
+INSERT INTO txt VALUES ('all_flow_time_objects',	'English', 	'All Flow Time Objects');
+INSERT INTO txt VALUES ('all_flow_network_groups',	'German', 	'Alle Flow-Netzwerkgruppen');
+INSERT INTO txt VALUES ('all_flow_network_groups',	'English', 	'All Flow Network Groups');
+INSERT INTO txt VALUES ('all_flow_service_groups',	'German', 	'Alle Flow-Servicegruppen');
+INSERT INTO txt VALUES ('all_flow_service_groups',	'English', 	'All Flow Service Groups');
+INSERT INTO txt VALUES ('time_span',		'German', 	'Zeitraum');
+INSERT INTO txt VALUES ('time_span',		'English', 	'Time span');
+INSERT INTO txt VALUES ('time_span_uid',		'German', 	'Zeitraum [UID]');
+INSERT INTO txt VALUES ('time_span_uid',		'English', 	'Time span [UID]');
+INSERT INTO txt VALUES ('name_port_protocol',	'German', 	'Name (Port und Protokoll)');
+INSERT INTO txt VALUES ('name_port_protocol',	'English', 	'Name (port and protocol)');
+INSERT INTO txt VALUES ('name_ip',		'German', 	'Name (IP)');
+INSERT INTO txt VALUES ('name_ip',		'English', 	'Name (IP)');
 INSERT INTO txt VALUES ('no_duplicate_conflicts',	'German', 	'Keine doppelten Zuordnungen gefunden');
 INSERT INTO txt VALUES ('no_duplicate_conflicts',	'English', 	'No duplicate conflicts found');
 INSERT INTO txt VALUES ('custom_objects',		'German', 	'Benutzerdefinierte Netzwerkobjekte');
 INSERT INTO txt VALUES ('custom_objects',		'English', 	'Custom Network Objects');
-INSERT INTO txt VALUES ('custom_network_objects','German', 	'Benutzerdefinierte Netzwerkobjekte');
-INSERT INTO txt VALUES ('custom_network_objects','English', 	'Custom Network Objects');
-INSERT INTO txt VALUES ('custom_service_objects','German', 	'Benutzerdefinierte Serviceobjekte');
-INSERT INTO txt VALUES ('custom_service_objects','English', 	'Custom Service Objects');
+INSERT INTO txt VALUES ('custom_network_objects','German', 	'Benutzerdefinierte Flow-Netzwerkobjekte');
+INSERT INTO txt VALUES ('custom_network_objects','English', 	'Custom Flow Network Objects');
+INSERT INTO txt VALUES ('custom_service_objects','German', 	'Benutzerdefinierte Flow-Serviceobjekte');
+INSERT INTO txt VALUES ('custom_service_objects','English', 	'Custom Flow Service Objects');
 INSERT INTO txt VALUES ('create_custom_network_object','German', 'Benutzerdefiniertes Netzwerkobjekt anlegen');
 INSERT INTO txt VALUES ('create_custom_network_object','English', 'Create Custom Network Object');
 INSERT INTO txt VALUES ('create_custom_service_object','German', 'Benutzerdefiniertes Serviceobjekt anlegen');
 INSERT INTO txt VALUES ('create_custom_service_object','English', 'Create Custom Service Object');
+INSERT INTO txt VALUES ('network_objects_without_flow',	'German', 	'Netzwerkobjekte ohne Flow-Objekt');
+INSERT INTO txt VALUES ('network_objects_without_flow',	'English', 	'Network Objects without Flow Object');
+INSERT INTO txt VALUES ('service_objects_without_flow',	'German', 	'Serviceobjekte ohne Flow-Objekt');
+INSERT INTO txt VALUES ('service_objects_without_flow',	'English', 	'Service Objects without Flow Object');
+INSERT INTO txt VALUES ('time_objects_without_flow',	'German', 	'Zeitobjekte ohne Flow-Objekt');
+INSERT INTO txt VALUES ('time_objects_without_flow',	'English', 	'Time Objects without Flow Object');
+INSERT INTO txt VALUES ('no_flow_sync_unmapped_objects',	'German', 	'Jedes Objekt hat ein Flow-Objekt.');
+INSERT INTO txt VALUES ('no_flow_sync_unmapped_objects',	'English', 	'Every object has a flow object.');
+INSERT INTO txt VALUES ('update_flow_data_now',	'German', 	'Flow-Daten jetzt aktualisieren');
+INSERT INTO txt VALUES ('update_flow_data_now',	'English', 	'Update flow data now');
+INSERT INTO txt VALUES ('flow_sync_update_pending',	'German', 	'Aktualisierung der Flow-Daten geplant f&uuml;r');
+INSERT INTO txt VALUES ('flow_sync_update_pending',	'English', 	'Flow data update scheduled for');
+INSERT INTO txt VALUES ('flow_sync_update_running',	'German', 	'Flow-Daten werden aktualisiert f&uuml;r');
+INSERT INTO txt VALUES ('flow_sync_update_running',	'English', 	'Updating the flow data of');
+INSERT INTO txt VALUES ('flow_sync_last_update',	'German', 	'Letzte Aktualisierung der Flow-Daten');
+INSERT INTO txt VALUES ('flow_sync_last_update',	'English', 	'Last update of the flow data');
+INSERT INTO txt VALUES ('flow_sync_update_failed',	'German', 	'Letzte Aktualisierung fehlgeschlagen (siehe Middleware-Log) f&uuml;r');
+INSERT INTO txt VALUES ('flow_sync_update_failed',	'English', 	'Last update failed (see middleware log) for');
+INSERT INTO txt VALUES ('since',			'German', 	'seit');
+INSERT INTO txt VALUES ('since',			'English', 	'since');
+INSERT INTO txt VALUES ('starts_at_latest',	'German', 	'beginnt sp&auml;testens');
+INSERT INTO txt VALUES ('starts_at_latest',	'English', 	'starts at the latest');
+INSERT INTO txt VALUES ('blocked_rules',		'German', 	'Blockierte Regeln');
+INSERT INTO txt VALUES ('blocked_rules',		'English', 	'Blocked rules');
+INSERT INTO txt VALUES ('solely_blocked_rules',	'German', 	'Nur hierdurch blockiert');
+INSERT INTO txt VALUES ('solely_blocked_rules',	'English', 	'Blocked only by this');
+INSERT INTO txt VALUES ('hide_not_mappable',	'German', 	'Nicht zuordenbare Objekte ausblenden');
+INSERT INTO txt VALUES ('hide_not_mappable',	'English', 	'Hide objects that cannot be mapped');
+INSERT INTO txt VALUES ('only_blocking_objects',	'German', 	'Nur Objekte, die Regeln blockieren');
+INSERT INTO txt VALUES ('only_blocking_objects',	'English', 	'Only objects blocking rules');
+INSERT INTO txt VALUES ('mapped_in_managements',	'German', 	'Zugeordnet in Managements');
+INSERT INTO txt VALUES ('mapped_in_managements',	'English', 	'Mapped in managements');
+INSERT INTO txt VALUES ('only_coverage_gaps',	'German', 	'Nur Flow-Objekte, die in einem Management fehlen');
+INSERT INTO txt VALUES ('only_coverage_gaps',	'English', 	'Only flow objects missing in a management');
+INSERT INTO txt VALUES ('assign_to_existing',	'German', 	'Vorhandenem zuordnen');
+INSERT INTO txt VALUES ('assign_to_existing',	'English', 	'Assign to existing');
+INSERT INTO txt VALUES ('create_new',		'German', 	'Neu anlegen');
+INSERT INTO txt VALUES ('create_new',		'English', 	'Create new');
+INSERT INTO txt VALUES ('custom_object',		'German', 	'Benutzerdefiniertes Objekt');
+INSERT INTO txt VALUES ('custom_object',		'English', 	'Custom object');
+INSERT INTO txt VALUES ('custom_time_objects',	'German', 	'Benutzerdefinierte Flow-Zeitobjekte');
+INSERT INTO txt VALUES ('custom_time_objects',	'English', 	'Custom Flow Time Objects');
+INSERT INTO txt VALUES ('mappings',		'German', 	'Zuordnungen');
+INSERT INTO txt VALUES ('mappings',		'English', 	'Mappings');
+INSERT INTO txt VALUES ('mapped_objects',		'German', 	'Zugeordnete Objekte');
+INSERT INTO txt VALUES ('mapped_objects',		'English', 	'Mapped objects');
+INSERT INTO txt VALUES ('leading',		'German', 	'f&uuml;hrend');
+INSERT INTO txt VALUES ('leading',		'English', 	'leading');
+INSERT INTO txt VALUES ('leading_object',		'German', 	'F&uuml;hrend');
+INSERT INTO txt VALUES ('leading_object',		'English', 	'Leading');
+INSERT INTO txt VALUES ('make_leading',		'German', 	'F&uuml;hrend machen');
+INSERT INTO txt VALUES ('make_leading',		'English', 	'Make leading');
+INSERT INTO txt VALUES ('choose_leading',		'German', 	'F&uuml;hrendes w&auml;hlen');
+INSERT INTO txt VALUES ('choose_leading',		'English', 	'Choose leading');
+INSERT INTO txt VALUES ('remove_mapping',		'German', 	'Zuordnung entfernen');
+INSERT INTO txt VALUES ('remove_mapping',		'English', 	'Remove mapping');
+INSERT INTO txt VALUES ('no_custom_objects',	'German', 	'Noch keine benutzerdefinierten Objekte.');
+INSERT INTO txt VALUES ('no_custom_objects',	'English', 	'No custom objects yet.');
+INSERT INTO txt VALUES ('suggested',		'German', 	'vorgeschlagen');
+INSERT INTO txt VALUES ('suggested',		'English', 	'suggested');
+INSERT INTO txt VALUES ('create_custom_time_object','German', 'Benutzerdefiniertes Zeitobjekt anlegen');
+INSERT INTO txt VALUES ('create_custom_time_object','English', 'Create Custom Time Object');
+INSERT INTO txt VALUES ('flow_sync_status_open',	'German', 	'Nicht zugeordnet');
+INSERT INTO txt VALUES ('flow_sync_status_open',	'English', 	'Not mapped');
+INSERT INTO txt VALUES ('flow_sync_status_mapped',	'German', 	'Zugeordnet, Regeln folgen mit dem n&auml;chsten Flow-Sync');
+INSERT INTO txt VALUES ('flow_sync_status_mapped',	'English', 	'Mapped, rules follow with the next flow sync');
+INSERT INTO txt VALUES ('flow_sync_status_not_mappable',	'German', 	'Nicht zuordenbar');
+INSERT INTO txt VALUES ('flow_sync_status_not_mappable',	'English', 	'Cannot be mapped');
+INSERT INTO txt VALUES ('flow_skip_reason_service_without_protocol',	'German', 	'Service ohne IP-Protokoll');
+INSERT INTO txt VALUES ('flow_skip_reason_service_without_protocol',	'English', 	'Service without IP protocol');
+INSERT INTO txt VALUES ('flow_skip_reason_service_without_ports',	'German', 	'Service mit Protokoll, aber ohne Ports');
+INSERT INTO txt VALUES ('flow_skip_reason_service_without_ports',	'English', 	'Service with protocol but without ports');
+INSERT INTO txt VALUES ('flow_skip_reason_network_object_without_ip',	'German', 	'Netzwerkobjekt ohne IP-Adresse');
+INSERT INTO txt VALUES ('flow_skip_reason_network_object_without_ip',	'English', 	'Network object without IP address');
+INSERT INTO txt VALUES ('flow_skip_reason_time_object_without_times',	'German', 	'Zeitobjekt ohne Start- und Endzeit');
+INSERT INTO txt VALUES ('flow_skip_reason_time_object_without_times',	'English', 	'Time object without start and end time');
+INSERT INTO txt VALUES ('flow_skip_reason_group_without_members',	'German', 	'Gruppe ohne verwendbare Mitglieder');
+INSERT INTO txt VALUES ('flow_skip_reason_group_without_members',	'English', 	'Group without usable members');
+INSERT INTO txt VALUES ('flow_skip_reason_group_not_in_flow',	'German', 	'Gruppe ohne Flow-Gruppe, obwohl alle Mitglieder aufgel&ouml;st sind');
+INSERT INTO txt VALUES ('flow_skip_reason_group_not_in_flow',	'English', 	'Group without flow group although all members resolve');
+INSERT INTO txt VALUES ('flow_skip_reason_unknown',	'German', 	'Unbekannt');
+INSERT INTO txt VALUES ('flow_skip_reason_unknown',	'English', 	'Unknown');
 INSERT INTO txt VALUES ('create_custom_flow_object',	'German', 	'Benutzerdefiniertes Flow-Objekt anlegen');
 INSERT INTO txt VALUES ('create_custom_flow_object',	'English', 	'Create custom flow object');
 INSERT INTO txt VALUES ('recalculate_flow_names',	'German', 	'Flow-Namen neu berechnen');
@@ -4932,6 +5044,40 @@ INSERT INTO txt VALUES ('U5019', 'German',  'Diese Cisco ASA-Managements werden 
 INSERT INTO txt VALUES ('U5019', 'English', 'These Cisco ASA managements are not imported because the SSH host key of the device is unknown or has changed:');
 INSERT INTO txt VALUES ('U5020', 'German',  'Auf dem Importer-Server den Key mit ssh-keyscan -p &lt;Port&gt; &lt;Host&gt; abrufen, seinen Fingerprint (ssh-keygen -lf) mit dem auf dem Ger&auml;t angezeigten Key vergleichen und ihn in /usr/local/fworch/etc/ssh_known_hosts eintragen. Die Warnung verschwindet nach dem n&auml;chsten erfolgreichen Import.');
 INSERT INTO txt VALUES ('U5020', 'English', 'On the importer host, fetch the key with ssh-keyscan -p &lt;port&gt; &lt;host&gt;, compare its fingerprint (ssh-keygen -lf) with the key shown on the device, and add it to /usr/local/fworch/etc/ssh_known_hosts. The warning disappears after the next successful import.');
+INSERT INTO txt VALUES ('U5021', 'German',  'Objekte, die der Flow-Sync nicht automatisch zuordnen kann, Stand des letzten Flow-Syncs jedes Managements, sortiert nach der Zahl blockierter Regeln. Zuordenbare Objekte, die noch keine Regel verwendet, sind auch aufgef&uuml;hrt: Zugeordnet stehen sie f&uuml;r k&uuml;nftige Regeln und Flow-Antr&auml;ge bereit. Eine Regel kann von mehreren Objekten blockiert sein; &quot;Nur hierdurch blockiert&quot; z&auml;hlt die Regeln, die allein durch die Zuordnung dieses Objekts in die Flow-Daten kommen.');
+INSERT INTO txt VALUES ('U5021', 'English', 'Objects the flow sync cannot map automatically, as of the last flow sync of each management, ordered by the number of blocked rules. Objects that can be mapped and that no rule uses yet are listed too: once mapped, they are ready for future rules and flow requests. A rule can be blocked by more than one object; &quot;Blocked only by this&quot; counts the rules that reach the flow data by mapping this object alone.');
+INSERT INTO txt VALUES ('U5022', 'German',  'Es werden die ersten @@COUNT@@ Regeln angezeigt.');
+INSERT INTO txt VALUES ('U5022', 'English', 'The first @@COUNT@@ rules are shown.');
+INSERT INTO txt VALUES ('U5023', 'German',  'Die Flow-Daten aller Managements werden in K&uuml;rze aktualisiert. Die Liste zeigt danach den neuen Stand.');
+INSERT INTO txt VALUES ('U5023', 'English', 'The flow data of all managements is updated shortly. The list then shows the new state.');
+INSERT INTO txt VALUES ('U5024', 'German',  'Objekte ohne technische Daten (z.B. ICMP-Services oder Netzwerkobjekte ohne IP-Adresse), denen Objekte mehrerer Managements zugeordnet sind. Regeln mit diesen Objekten kommen dadurch in die Flow-Daten.');
+INSERT INTO txt VALUES ('U5024', 'English', 'Objects without technical data (e.g. ICMP services or network objects without IP address) that objects of several managements are mapped to. This brings the rules with these objects into the flow data.');
+INSERT INTO txt VALUES ('U5025', 'German',  'Alle zugeordneten Objekte bringen ihre Regeln in die Flow-Daten. Pro Management ist eines f&uuml;hrend: Es gibt dem Flow-Objekt den Namen, wenn Namen aus Managements &uuml;bernommen werden. Das Entfernen einer Zuordnung h&auml;lt die Regeln des Objekts nach dem n&auml;chsten Flow-Sync wieder aus den Flow-Daten heraus.');
+INSERT INTO txt VALUES ('U5025', 'English', 'All mapped objects bring their rules into the flow data. Per management one of them is leading: it gives the flow object its name if names are taken from managements. Removing a mapping keeps the rules of the object out of the flow data again after the next flow sync.');
+INSERT INTO txt VALUES ('U5026', 'German',  'Zuordnung von &quot;@@OBJECT@@&quot; zu &quot;@@FLOW_OBJECT@@&quot; entfernen? Regeln und Gruppen mit diesem Objekt verlieren ihre Flow-Daten und werden nach dem n&auml;chsten Flow-Sync blockiert, bis das Objekt wieder zugeordnet ist.');
+INSERT INTO txt VALUES ('U5026', 'English', 'Remove the mapping of &quot;@@OBJECT@@&quot; to &quot;@@FLOW_OBJECT@@&quot;? Rules and groups with this object lose their flow data and are blocked after the next flow sync until the object is mapped again.');
+INSERT INTO txt VALUES ('U5027', 'German',  'Es gibt noch kein passendes benutzerdefiniertes Objekt. Bitte ein neues anlegen.');
+INSERT INTO txt VALUES ('U5027', 'English', 'There is no matching custom object yet. Please create a new one.');
+INSERT INTO txt VALUES ('U5028', 'German',  'In diesem Management ist bereits &quot;@@OBJECT@@&quot; zugeordnet und bleibt f&uuml;hrend. Das Objekt wird zus&auml;tzlich zugeordnet; das f&uuml;hrende Objekt l&auml;sst sich unter &quot;Zuordnungen&quot; des benutzerdefinierten Objekts &auml;ndern.');
+INSERT INTO txt VALUES ('U5028', 'English', 'In this management &quot;@@OBJECT@@&quot; is already mapped and stays leading. The object is mapped in addition; the leading object can be changed under &quot;Mappings&quot; of the custom object.');
+INSERT INTO txt VALUES ('U5029', 'German',  'Die Flow-Daten sind aktualisiert.');
+INSERT INTO txt VALUES ('U5029', 'English', 'The flow data is updated.');
+INSERT INTO txt VALUES ('U5030', 'German',  'Diese Objekte eines Managements haben dieselben technischen Daten und geh&ouml;ren daher zum selben Flow-Objekt. Alle bringen ihre Regeln in die Flow-Daten; das f&uuml;hrende gibt dem Flow-Objekt den Namen, wenn Namen aus Managements &uuml;bernommen werden.');
+INSERT INTO txt VALUES ('U5030', 'English', 'These objects of one management have the same technical data and therefore belong to the same flow object. All of them bring their rules into the flow data; the leading one gives the flow object its name if names are taken from managements.');
+INSERT INTO txt VALUES ('U5031', 'German',  'Flow-Objekte, denen in einem Management mehrere Objekte zugeordnet sind, ohne dass eines f&uuml;hrend ist. Pro Management ein f&uuml;hrendes Objekt w&auml;hlen.');
+INSERT INTO txt VALUES ('U5031', 'English', 'Flow objects that several objects of a management are mapped to, none of them leading. Choose one leading object per management.');
+INSERT INTO txt VALUES ('U5032', 'German',  'Alle Flow-Objekte, die Suche schr&auml;nkt sie ein. Hier lassen sich Name und Anzeige im Antragsmodul &auml;ndern und unter &quot;Zuordnungen&quot; das f&uuml;hrende Objekt pro Management w&auml;hlen. &quot;Zugeordnet in Managements&quot; zeigt L&uuml;cken zwischen Firewalls, die gleich sein sollten.');
+INSERT INTO txt VALUES ('U5032', 'English', 'All flow objects, narrowed down by the search. Their name and display in the request module can be changed here, and the leading object per management can be chosen under &quot;Mappings&quot;. &quot;Mapped in managements&quot; shows gaps between firewalls that should be alike.');
+INSERT INTO txt VALUES ('U5033', 'German',  'Angeboten werden nur benutzerdefinierte Objekte mit dem Protokoll @@PROTOCOL@@, denn ein Service l&auml;sst sich nur einem Objekt mit seinem Protokoll zuordnen.');
+INSERT INTO txt VALUES ('U5033', 'English', 'Only custom objects with the protocol @@PROTOCOL@@ are offered, because a service can only be mapped to an object with its protocol.');
+INSERT INTO txt VALUES ('U5034', 'German',  'Angeboten werden alle benutzerdefinierten Objekte dieser Seite.');
+INSERT INTO txt VALUES ('U5034', 'English', 'All custom objects of this page are offered.');
+INSERT INTO txt VALUES ('U5035', 'German',  'Alle zugeordneten Objekte bringen ihre Regeln in die Flow-Daten. Pro Management ist eines f&uuml;hrend: Es gibt dem Flow-Objekt den Namen, wenn Namen aus Managements &uuml;bernommen werden. Hier l&auml;sst sich nur das f&uuml;hrende Objekt &auml;ndern. Die Zuordnungen benutzerdefinierter Flow-Objekte lassen sich in deren Liste weiter oben &auml;ndern.');
+INSERT INTO txt VALUES ('U5035', 'English', 'All mapped objects bring their rules into the flow data. Per management one of them is leading: it gives the flow object its name if names are taken from managements. Only the leading object can be changed here. The mappings of custom flow objects can be changed in their list above.');
+INSERT INTO txt VALUES ('U5036', 'German',  'Alle zugeordneten Gruppen bringen ihre Regeln in die Flow-Daten. Pro Management ist eine f&uuml;hrend: Sie gibt der Flow-Gruppe den Namen, wenn Namen aus Managements &uuml;bernommen werden. Der Flow-Sync ordnet Gruppen nach ihren Mitgliedern zu; daher l&auml;sst sich hier nur die f&uuml;hrende Gruppe &auml;ndern.');
+INSERT INTO txt VALUES ('U5036', 'English', 'All mapped groups bring their rules into the flow data. Per management one of them is leading: it gives the flow group its name if names are taken from managements. The flow sync maps groups by their members, so only the leading group can be changed here.');
+INSERT INTO txt VALUES ('U5037', 'German',  'Der regelm&auml;&szlig;ige Flow-Sync nach Importen ist ausgeschaltet (Flow-Sync-Intervall 0 unter Einstellungen &gt; FW-&Auml;nderungstrigger-Einstellungen). Zuordnungen auf dieser Seite und &quot;Flow-Daten jetzt aktualisieren&quot; werden trotzdem synchronisiert; neue Importe erreichen die Flow-Daten erst mit dem n&auml;chsten solchen Sync.');
+INSERT INTO txt VALUES ('U5037', 'English', 'The regular flow sync after imports is off (flow sync sleep time 0 in Settings &gt; FW Change Trigger Settings). Mappings on this page and &quot;Update flow data now&quot; are still synchronized; new imports only reach the flow data with the next such sync.');
 INSERT INTO txt VALUES ('U5101', 'German',  'Sind sie sicher, dass sie folgendes Management l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5101', 'English', 'Are you sure you want to delete management: ');
 INSERT INTO txt VALUES ('U5102', 'German',  'L&ouml;scht alle Beispielmanagements (auf "_demo" endend) und alle zugeordneten Gateways');
@@ -7179,6 +7325,16 @@ INSERT INTO txt VALUES ('H5023',				'German', 	'Diese Seite verwaltet Flow-Diens
 INSERT INTO txt VALUES ('H5023',				'English', 	'This page manages flow service groups and shows duplicate mappings for the underlying services.');
 INSERT INTO txt VALUES ('H5024',				'German', 	'Diese Seite verwaltet Flow-Zeitobjekte und zeigt die doppelten Zuordnungen der zugrunde liegenden Zeitobjekte.');
 INSERT INTO txt VALUES ('H5024',				'English', 	'This page manages flow time objects and shows duplicate mappings for the underlying time objects.');
+INSERT INTO txt VALUES ('H5028',				'German', 	'Die Liste &quot;Netzwerkobjekte ohne Flow-Objekt&quot; (bzw. Service- oder Zeitobjekte) am Anfang der Seite zeigt die Objekte, die der letzte Flow-Sync ihres Managements nicht automatisch zuordnen konnte, mit dem Grund und der Zahl der blockierten Regeln. Zuordenbare Objekte, die noch keine Regel verwendet, sind auch aufgef&uuml;hrt: Zugeordnet stehen sie f&uuml;r k&uuml;nftige Regeln und Flow-Antr&auml;ge bereit. &quot;Nur Objekte, die Regeln blockieren&quot; blendet sie aus. &quot;Vorhandenem zuordnen&quot; ordnet das Objekt einem vorhandenen benutzerdefinierten Objekt zu; angeboten werden nur Objekte mit passenden technischen Daten, bei Services also mit demselben Protokoll. Passt keines, den Dialog abbrechen und &quot;Neu anlegen&quot; w&auml;hlen: Dann ist das Objekt f&uuml;r sein Management bereits ausgew&auml;hlt und gibt den Namen vor, gleichnamige Objekte mit passenden technischen Daten in anderen Managements sind als &quot;vorgeschlagen&quot; ausgew&auml;hlt und k&ouml;nnen abgew&auml;hlt werden. &quot;Regeln&quot; zeigt die blockierten Regeln. Objekte, die sich nicht zuordnen lassen (z.B. Services ohne IP-Protokoll oder Gruppen ohne verwendbare Mitglieder), werden mit ihrem Grund angezeigt, damit die Summen zum Alarm passen. &quot;Nicht zuordenbare Objekte ausblenden&quot; zeigt nur die Objekte, die sich zuordnen lassen.');
+INSERT INTO txt VALUES ('H5028',				'English', 	'The list &quot;Network Objects without Flow Object&quot; (or Service or Time Objects) at the top of the page shows the objects that the last flow sync of their management could not map automatically, with the reason and the number of blocked rules. Objects that can be mapped and that no rule uses yet are listed too: once mapped, they are ready for future rules and flow requests. &quot;Only objects blocking rules&quot; hides them. &quot;Assign to existing&quot; maps the object to an existing custom object; only objects with matching technical data are offered, for services those with the same protocol. If none fits, cancel the dialog and choose &quot;Create new&quot;: then the object is already selected for its management and gives the name, and objects with the same name and matching technical data in other managements are selected as &quot;suggested&quot; and can be deselected. &quot;Rules&quot; shows the blocked rules. Objects that cannot be mapped (e.g. services without IP protocol or groups without usable members) are listed with their reason, so that the totals match the alert. &quot;Hide objects that cannot be mapped&quot; shows only the objects that can be mapped.');
+INSERT INTO txt VALUES ('H5029',				'German', 	'Nach einer Zuordnung werden die Flow-Daten der betroffenen Managements neu synchronisiert, ohne auf die n&auml;chste Firewall-&Auml;nderung zu warten: sobald zwei Minuten lang nichts mehr zugeordnet wurde, sp&auml;testens aber zehn Minuten nach der ersten Zuordnung. So f&uuml;hrt eine Reihe von Zuordnungen zu einem einzigen Sync. &quot;Flow-Daten jetzt aktualisieren&quot; startet den Sync aller Managements ohne Wartezeit. Dies geschieht auch, wenn der regelm&auml;&szlig;ige Flow-Sync nach Importen ausgeschaltet ist (Flow-Sync-Intervall 0). &Uuml;ber der Liste steht, f&uuml;r welche Managements eine Aktualisierung wartet oder l&auml;uft, und danach, wann die letzte fertig war; ist sie fertig, l&auml;dt die Seite die Liste neu. F&uuml;r jedes Management mit blockierten Regeln gibt es einen Alarm, der bei jeder &Auml;nderung durch einen neuen ersetzt und quittiert wird, sobald keine Regel mehr blockiert ist.');
+INSERT INTO txt VALUES ('H5029',				'English', 	'After a mapping, the flow data of the affected managements is synchronized again without waiting for the next firewall change: once nothing was mapped for two minutes, but at the latest ten minutes after the first mapping. This way a series of mappings leads to a single sync. &quot;Update flow data now&quot; starts the sync of all managements without waiting. This also happens when the regular flow sync after imports is switched off (flow sync sleep time 0). Above the list, the page shows for which managements an update waits or runs, and afterwards when the last one finished; once it finished, the page reloads the list. Each management with blocked rules has one alert, which is replaced by a new one whenever it changes and acknowledged as soon as no rule is blocked any more.');
+INSERT INTO txt VALUES ('H5030',				'German', 	'Die Liste der benutzerdefinierten Objekte zeigt die Objekte ohne technische Daten mit den ihnen zugeordneten Objekten aller Managements. &quot;Zuordnungen&quot; listet diese pro Management auf. Alle zugeordneten Objekte bringen ihre Regeln in die Flow-Daten; pro Management ist eines f&uuml;hrend und gibt dem Flow-Objekt den Namen, wenn Namen aus Managements &uuml;bernommen werden. &quot;F&uuml;hrend machen&quot; w&auml;hlt ein anderes f&uuml;hrendes Objekt. &quot;Entfernen&quot; l&ouml;st eine Zuordnung, z.B. nach einer falschen Zuordnung; die Regeln und Gruppen, die das Objekt direkt oder &uuml;ber eine Gruppe verwenden, verlieren ihre Flow-Daten und werden nach dem n&auml;chsten Flow-Sync blockiert, bis das Objekt dem richtigen benutzerdefinierten Objekt zugeordnet ist. War es f&uuml;hrend, wird das n&auml;chste Objekt desselben Managements f&uuml;hrend. &quot;Bearbeiten&quot; &auml;ndert Namen und Anzeige im Antragsmodul.');
+INSERT INTO txt VALUES ('H5030',				'English', 	'The list of custom objects shows the objects without technical data with the objects of all managements mapped to them. &quot;Mappings&quot; lists them per management. All mapped objects bring their rules into the flow data; per management one of them is leading and gives the flow object its name if names are taken from managements. &quot;Make leading&quot; chooses another leading object. &quot;Remove&quot; removes a mapping, e.g. after a wrong assignment; the rules and groups that use the object, directly or through a group, lose their flow data and are blocked after the next flow sync until the object is mapped to the right custom object. If it was leading, the next object of the same management becomes leading. &quot;Edit&quot; changes the name and the display in the request module.');
+INSERT INTO txt VALUES ('H5031',				'German', 	'Bei doppelten Objekten macht &quot;F&uuml;hrend machen&quot; das gew&auml;hlte Objekt zum f&uuml;hrenden seines Managements; die anderen bleiben zus&auml;tzlich zugeordnet. Auch im Katalog aller Flow-Objekte zeigt &quot;Zuordnungen&quot; die zugeordneten Objekte pro Management, und &quot;F&uuml;hrend machen&quot; w&auml;hlt ein anderes f&uuml;hrendes Objekt. Entfernen l&auml;sst sich eine Zuordnung dort nicht; bei benutzerdefinierten Flow-Objekten lassen sich die Zuordnungen in deren Liste &auml;ndern. Die Spalte &quot;Zugeordnet in Managements&quot; zeigt, in wie vielen und welchen Managements einem Flow-Objekt ein Objekt zugeordnet ist, und l&auml;sst sich danach sortieren. &quot;Nur Flow-Objekte, die in einem Management fehlen&quot; zeigt die L&uuml;cken, z.B. wenn f&uuml;r denselben ICMP-Service zweier Firewalls, die gleich sein sollten, zwei benutzerdefinierte Objekte angelegt wurden; dann in der Liste der benutzerdefinierten Flow-Objekte unter &quot;Zuordnungen&quot; das falsche Objekt entfernen und das richtige zuordnen.');
+INSERT INTO txt VALUES ('H5031',				'English', 	'For duplicate objects, &quot;Make leading&quot; makes the chosen object the leading one of its management; the others stay mapped in addition. In the catalog of all flow objects, &quot;Mappings&quot; also shows the mapped objects per management, and &quot;Make leading&quot; chooses another leading object. A mapping cannot be removed there; for custom flow objects, the mappings can be changed in their list. The column &quot;Mapped in managements&quot; shows in how many and in which managements a flow object has a mapped object, and the catalog can be sorted by it. &quot;Only flow objects missing in a management&quot; shows the gaps, e.g. when two custom objects were created for the same ICMP service of two firewalls that should be alike; then remove the wrong mapping under &quot;Mappings&quot; in the list of custom flow objects and assign the object to the right one.');
+INSERT INTO txt VALUES ('H5032',				'German', 	'Bei doppelten Gruppen macht &quot;F&uuml;hrend machen&quot; die gew&auml;hlte Gruppe zur f&uuml;hrenden ihres Managements. Im Katalog zeigt &quot;Zuordnungen&quot; die Gruppen aller Managements, die einer Flow-Gruppe zugeordnet sind; &quot;F&uuml;hrend machen&quot; w&auml;hlt eine andere f&uuml;hrende Gruppe, die der Flow-Gruppe den Namen gibt, wenn Namen aus Managements &uuml;bernommen werden. Entfernen l&auml;sst sich eine Zuordnung dort nicht, weil der Flow-Sync Gruppen nach ihren Mitgliedern zuordnet. Die Spalte &quot;Zugeordnet in Managements&quot; zeigt, in wie vielen und welchen Managements einer Flow-Gruppe eine Gruppe zugeordnet ist, und l&auml;sst sich danach sortieren; &quot;Nur Flow-Objekte, die in einem Management fehlen&quot; zeigt die L&uuml;cken zwischen Firewalls, die gleich sein sollten.');
+INSERT INTO txt VALUES ('H5032',				'English', 	'For duplicate groups, &quot;Make leading&quot; makes the chosen group the leading one of its management. In the catalog, &quot;Mappings&quot; shows the groups of all managements mapped to a flow group; &quot;Make leading&quot; chooses another leading group, which gives the flow group its name if names are taken from managements. A mapping cannot be removed there, because the flow sync maps groups by their members. The column &quot;Mapped in managements&quot; shows in how many and in which managements a flow group has a mapped group, and the catalog can be sorted by it; &quot;Only flow objects missing in a management&quot; shows the gaps between firewalls that should be alike.');
 
 INSERT INTO txt VALUES ('H5101', 'German',  'Admins k&ouml;nnen mehrere unterschiedliche Managements einrichten und verwalten.<br>
     Die "Klonen"-Schaltfl&auml;che unterst&uuml;tzt beim Definieren eines neuen Managements, indem Daten von einem existierenden kopiert werden.
@@ -8233,8 +8389,8 @@ INSERT INTO txt VALUES ('H5485', 'German',  '&Auml;nderungsbenachrichtigungs-Int
 INSERT INTO txt VALUES ('H5485', 'English', 'Change notification sleep time (in seconds): Time between the checks for imported changes.');
 INSERT INTO txt VALUES ('H5485a', 'German', 'Regel-Eigent&uuml;mer-Zuordnungs-Aktualisierungs-Intervall (in Sekunden): Zeit zwischen den Checks auf importierte &Auml;nderungen.');
 INSERT INTO txt VALUES ('H5485a', 'English','Update Rule Owner Mapping sleep time (in seconds): Time between the checks for imported changes.');
-INSERT INTO txt VALUES ('H5485b', 'German', 'Flow-Sync-Intervall (in Sekunden): Zeit zwischen dem Pr&uuml;fen der import_control-Tabelle und dem Aktualisieren des Flow-Schemas bei Bedarf. 0 deaktiviert den Job.');
-INSERT INTO txt VALUES ('H5485b', 'English','Flow sync sleep time (in seconds): Time between checking the import_control table and updating the flow schema if required. 0 disables the job.');
+INSERT INTO txt VALUES ('H5485b', 'German', 'Flow-Sync-Intervall (in Sekunden): Zeit zwischen dem Pr&uuml;fen der import_control-Tabelle und dem Aktualisieren des Flow-Schemas bei Bedarf. 0 schaltet diesen regelm&auml;&szlig;igen Sync nach Importen aus; Syncs, die unter Einstellungen &gt; Flow angefordert werden (nach einer Zuordnung oder mit &quot;Flow-Daten jetzt aktualisieren&quot;), laufen trotzdem.');
+INSERT INTO txt VALUES ('H5485b', 'English','Flow sync sleep time (in seconds): Time between checking the import_control table and updating the flow schema if required. 0 turns off this regular sync after imports; syncs requested in Settings &gt; Flow (after a mapping or with &quot;Update flow data now&quot;) still run.');
 INSERT INTO txt VALUES ('H5485c', 'German', 'Einstellungen f&uuml;r Trigger zur Synchronisierung von Flow-Daten');
 INSERT INTO txt VALUES ('H5485c', 'English','Flow Sync Event Trigger Settings');
 INSERT INTO txt VALUES ('H5485d', 'German', 'Wartezeit auf Regel-Eigent&uuml;mer-Zuordnung (in Sekunden): Wirkt nur bei der Zuordnungsquelle Namensfeld. Steht eine Zuordnung noch aus, wartet der Soll-Ist-Abgleich h&ouml;chstens so lange darauf, statt sofort auf die deutlich langsamere Markersuche auszuweichen. Der Wert sollte zum Aktualisierungs-Intervall dar&uuml;ber passen. 0 schaltet das Warten ab.');

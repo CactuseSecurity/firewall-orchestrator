@@ -303,6 +303,10 @@ h5 {
     padding: 8px;
 }
 
+.navbar-help {
+    min-height: 70px;
+}
+
 .sidebar-help {
     padding-left: 8px;
     position: fixed;

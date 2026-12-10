@@ -11,15 +11,15 @@
                     @SummaryContent
                 </div>
             }
+            <div class="text-muted small mb-2">@UserConfig.GetText("U5030")</div>
             <Table TableClass="@TableClass"
                    TableItem="TItem"
                    Items="Items"
                    PageSize="PageSize"
-                   ColumnReorder="true"
-                   TableRowClass="@(GetTableRowClass)">
+                   ColumnReorder="true">
                 @if (ChildContent != null)
                 {
-                    @ChildContent(new DuplicateResolverState<TItem>(selectedItem, IsSelected))
+                    @ChildContent(new DuplicateResolverState<TItem>(resolvingItem, IsResolving))
                 }
                 <Column TableItem="TItem"
                         Title="@UserConfig.GetText("actions")"
@@ -27,8 +27,12 @@
                         Filterable="false"
                         Context="item">
                     <Template>
-                        <button type="button" class="btn btn-sm @(IsSelected(item) ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectItem(item)">
-                            @(DisplayService.DisplayButton(UserConfig, "select", Icons.Select))
+                        <button type="button" class="btn btn-sm btn-warning" disabled="@(!CanResolve || Resolving)" @onclick:stopPropagation="true" @onclick="() => ResolveAsync(item)">
+                            @if (IsResolving(item))
+                            {
+                                <Loading CssClass="me-1" />
+                            }
+                            @(DisplayService.DisplayButton(UserConfig, "make_leading", Icons.Check))
                         </button>
                     </Template>
                 </Column>
@@ -36,18 +40,9 @@
         }
     </Body>
     <Footer>
-        <div class="btn-group">
-            <button type="button" class="btn btn-sm btn-warning" disabled="@(!CanResolve || selectedItem is null || Resolving)" @onclick="ResolveAsync">
-                @if (Resolving)
-                {
-                    <Loading CssClass="me-1" />
-                }
-                @(DisplayService.DisplayButton(UserConfig, "save", Icons.Save))
-            </button>
-            <button type="button" class="btn btn-sm btn-secondary" @onclick="OnClose">
-                @(DisplayService.DisplayButton(UserConfig, "cancel", Icons.Cancel))
-            </button>
-        </div>
+        <button type="button" class="btn btn-sm btn-secondary" @onclick="OnClose">
+            @(DisplayService.DisplayButton(UserConfig, "close", Icons.Close))
+        </button>
     </Footer>
 </PopUp>
 
@@ -86,69 +81,37 @@
     [Parameter]
     public RenderFragment<DuplicateResolverState<TItem>>? ChildContent { get; set; }
 
-    private TItem? selectedItem;
+    private TItem? resolvingItem;
     private bool Resolving = false;
 
-    protected override void OnParametersSet()
+    private bool IsResolving(TItem item)
     {
-        List<TItem> items = [.. (Items ?? [])];
-        if (items.Count == 0)
-        {
-            selectedItem = default;
-            return;
-        }
-
-        if (selectedItem is null || !items.Contains(selectedItem))
-        {
-            selectedItem = items.First();
-        }
+        return Resolving && EqualityComparer<TItem>.Default.Equals(item, resolvingItem);
     }
 
-    private string GetTableRowClass(TItem item)
+    /// <summary>
+    /// Makes the item the leading (flow_active) one of its management; the others stay mapped as additional objects.
+    /// </summary>
+    private async Task ResolveAsync(TItem item)
     {
-        return EqualityComparer<TItem>.Default.Equals(item, selectedItem)
-            ? "table-warning"
-            : "";
-    }
-
-    private void SelectItem(TItem item)
-    {
-        selectedItem = item;
-    }
-
-    private bool IsSelected(TItem item)
-    {
-        return EqualityComparer<TItem>.Default.Equals(item, selectedItem);
-    }
-
-    private Task ResolveAsync()
-    {
-        if (selectedItem is null)
-        {
-            return Task.CompletedTask;
-        }
-
-        return ResolveSelectedItemAsync();
-    }
-
-    private async Task ResolveSelectedItemAsync()
-    {
-        if (selectedItem is null || Resolving)
+        if (Resolving || !CanResolve)
         {
             return;
         }
 
         Resolving = true;
+        resolvingItem = item;
         StateHasChanged();
         try
         {
-            await OnResolve.Invoke(selectedItem);
+            await OnResolve.Invoke(item);
         }
         finally
         {
             Resolving = false;
+            resolvingItem = default;
         }
     }
 
-    public sealed record DuplicateResolverState<TContextItem>(TContextItem? SelectedItem, Func<TContextItem, bool> IsSelected);
+    public sealed record DuplicateResolverState<TContextItem>(TContextItem? ResolvingItem, Func<TContextItem, bool> IsResolving);
 }

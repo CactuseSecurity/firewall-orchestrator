@@ -2478,6 +2478,37 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A Flow group imported without a management name has no name: a change that leads to its members is refused
+        /// like one that leads to a group of another name, instead of failing.
+        /// </summary>
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("  ")]
+        public async Task CreateFlowInFlowDb_GroupModifyMatchingGroupWithoutNameIsRefused(string? matchingGroupName)
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            FlowNwGroup unnamedGroup = CreateNetworkGroup(kEarlierNetworkGroupId, "", FlowState.Implemented, null, true, 10, 11);
+            unnamedGroup.Name = matchingGroupName!;
+            apiConn.ExistingNetworkGroups.Add(unnamedGroup);
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.RestoredNetworkGroups, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_matches_other_group"));
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo($"AR-Test = #{kEarlierNetworkGroupId}"));
+            });
+        }
+
         [Test]
         public async Task CreateFlowInFlowDb_ServiceGroupModifyUndoingAChangeOffersTheEarlierGroupAgain()
         {
@@ -2531,6 +2562,34 @@ namespace FWO.Test
                 Assert.That(apiConn.RestoredServiceGroups, Is.Empty);
                 Assert.That(apiConn.HiddenServiceGroupIds, Is.Empty);
                 Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("SG-Test = Other"));
+            });
+        }
+
+        [Test]
+        public async Task CreateFlowInFlowDb_ServiceGroupModifyMatchingGroupWithoutNameIsRefused()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingServiceGroups.Add(new FlowSvcGroup
+            {
+                Id = kEarlierServiceGroupId,
+                Name = null!,
+                Hash = FlowHashGenerator.GenerateGroupHash([SvcHash(443), SvcHash(8443)]),
+                State = FlowState.Implemented,
+                ShowInRequestModule = true,
+                SvcGroupMembers = [new FlowSvcGroupMember { SvcGroupId = kEarlierServiceGroupId, SvcObjectId = 20 },
+                    new FlowSvcGroupMember { SvcGroupId = kEarlierServiceGroupId, SvcObjectId = 21 }]
+            });
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateServiceGroupModifyTask(31, kReplacedServiceGroupId, (20, RequestAction.unchanged), (21, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.RestoredServiceGroups, Is.Empty);
+                Assert.That(apiConn.HiddenServiceGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo($"SG-Test = #{kEarlierServiceGroupId}"));
             });
         }
 

@@ -71,11 +71,14 @@ namespace FWO.Services.Workflow
             {
                 return GroupTakeOver.Use;
             }
-            if (!string.Equals(existingGroup.Name.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase))
+            // Flow groups imported without management names have no name: such a group counts as one of another name.
+            bool hasName = !string.IsNullOrWhiteSpace(existingGroup.Name);
+            if (!hasName || !string.Equals(existingGroup.Name.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase))
             {
+                string existingGroupLabel = hasName ? existingGroup.Name : $"#{existingGroup.Id}";
                 Log.WriteWarning(LogMessageTitle, $"Refused the change of Flow group {replacedGroupId} '{groupName}' for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}, " +
-                    $"because Flow group {existingGroup.Id} '{existingGroup.Name}' already has the same members.");
-                refusals.Add(new FlowCreationRefusal { ReasonTextKey = kGroupMatchesOtherGroupTextKey, RefusedValue = $"{groupName} = {existingGroup.Name}" });
+                    $"because Flow group {existingGroup.Id} '{existingGroupLabel}' already has the same members.");
+                refusals.Add(new FlowCreationRefusal { ReasonTextKey = kGroupMatchesOtherGroupTextKey, RefusedValue = $"{groupName} = {existingGroupLabel}" });
                 return GroupTakeOver.Refuse;
             }
             return FlowObjectEligibility.IsLive(existingGroup) ? GroupTakeOver.Use : GroupTakeOver.Restore;

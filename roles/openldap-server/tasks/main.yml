@@ -212,6 +212,7 @@
       - installation_mode == "upgrade"
       - >-
         internalca_ldap_identity_changed | default(false) | bool
+        or crypto_policy_pq_changed | default(false) | bool
         or openldap_running_services | split | sort
            != openldap_server_services | trim | split | sort
 
@@ -339,3 +340,7 @@
 - name: include upgrade script
   import_tasks: run-upgrades.yml
   when: "installation_mode == 'upgrade'"
+
+# after the upgrade scripts, which may change cn=config offline as well
+- name: reconcile the hybrid post-quantum TLS key exchange of slapd
+  include_tasks: tls-key-exchange.yml

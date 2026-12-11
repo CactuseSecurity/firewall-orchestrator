@@ -103,6 +103,10 @@ TLS-inspection appliances, or hardware that requires RSA, set
 Choose the algorithm before the first installation. Changing it later requires
 rotating the CA and all issued certificates with the reset procedure below.
 
+Post-quantum (ML-DSA) certificates are not offered yet; the TLS key exchange of the
+FWO endpoints is already hybrid post-quantum where OpenSSL supports it. See
+`documentation/cryptography.md`.
+
 The Hasura GraphQL API proxy requires a client certificate issued by this CA by
 default (`graphql_api_requires_client_certificate: true`). UI, middleware,
 importer, and installer integration tests present their local client identity.

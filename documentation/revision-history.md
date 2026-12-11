@@ -39,7 +39,8 @@
     management, and the other algorithms and the selection of "all" devices keep only those; without such a gateway, one
     implementation task without gateway is created
   - a gateway of another management entered individually in the request gets no implementation task, but an alert
-  - the path analysis button creates implementation tasks only on the found gateways of that management
+  - the path analysis button creates implementation tasks only on the found gateways of that management, and the path
+    analysis action "write to device list" writes only those to the device list of the request task
   - a planner cannot add an implementation task outside of it or move one there (error E8021); without visibility of the
     managements the check is left to the provisioning
   - the provisioning writes no implementation task outside of it, also of tickets created before the upgrade, but reports

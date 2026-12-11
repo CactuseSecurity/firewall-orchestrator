@@ -503,17 +503,39 @@ namespace FWO.Test
             Assert.That(DeviceIds(reqTask), Is.EqualTo(kOtherManagementGatewayTask));
         }
 
+        /// <summary>
+        /// A rule task gets its single implementation task through CreateGenericImplTask: on the rule gateway of another
+        /// management it is not created but reported with an alert, as the rule was entered individually.
+        /// </summary>
         [Test]
         public async Task RuleDeleteTask_OnGatewayOfOtherManagement_IsNotCreated()
         {
-            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId, api);
             WfReqTask reqTask = CreateRuleDeleteTask();
             reqTask.ManagementId = kManagementId;
             reqTask.Elements.Single().DeviceId = kOtherManagementGatewayId;
 
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
-            Assert.That(reqTask.ImplementationTasks, Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(AlertCount(api), Is.EqualTo(1), "the rule gateway of another management is reported");
+            });
+        }
+
+        [Test]
+        public async Task RuleDeleteTask_OnGatewayOfItsManagement_IsCreated()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            WfReqTask reqTask = CreateRuleDeleteTask();
+            reqTask.ManagementId = kManagementId;
+            reqTask.Elements.Single().DeviceId = kFirstGatewayId;
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.ImplementationTasks.Single().DeviceId, Is.EqualTo(kFirstGatewayId));
         }
 
         [Test]

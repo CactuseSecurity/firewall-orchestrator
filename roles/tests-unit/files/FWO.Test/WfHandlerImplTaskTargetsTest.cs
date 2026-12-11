@@ -35,6 +35,7 @@ namespace FWO.Test
         private static readonly List<int?> kSubManagementGatewayTasks = [1, 2];
         private static readonly List<int> kOffsetsOfTwoSinglePages = [0, 1];
         private static readonly List<int> kGatewayIds = [1, 2, 3];
+        private static readonly List<int> kSubManagementGatewayIds = [1, 2];
 
         private static InMemoryDeviceSpecificSettingsApiConnection CreateApi(ProvisioningObjectCreationMode globalMode)
         {
@@ -640,6 +641,53 @@ namespace FWO.Test
                 Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.addAlert)
                     .And.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.getOpenAlerts), "nobody asked for it, so no alert");
             });
+        }
+
+        /// <summary>
+        /// The path analysis action "write to device list" writes only the found gateways of the management of the request
+        /// task and its hierarchy: a gateway of another management on the path would otherwise count as entered and raise an
+        /// alert when the implementation tasks are created.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_KeepsFoundGatewaysOfTheRequestManagementOnly()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<Device> devices = CreateDevices();
+            WfReqTask reqTask = CreateAccessTask(kSuperManagementId);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null)
+            {
+                Devices = devices,
+                Managements = [new Management { Id = kSuperManagementId }, .. devices.Select(device => device.Management)],
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(kSubManagementGatewayIds), "the gateway of another management is not written");
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.addAlert));
+            });
+        }
+
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithoutRequestManagement_KeepsAllFoundGateways()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            WfReqTask reqTask = CreateAccessTask(null);
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null)
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.That(reqTask.GetDeviceList(), Is.EqualTo(kGatewayIds));
         }
 
         /// <summary>

@@ -448,6 +448,21 @@ namespace FWO.Services.Workflow
             return keptDeviceIds;
         }
 
+        /// <summary>
+        /// Keeps the gateways found by a path analysis that may lie within the management of the request task, see
+        /// <see cref="KeepDerivedGatewaysWithinRequestManagement(WfReqTask, List{int}, string)"/>.
+        /// </summary>
+        /// <param name="reqTask">Request task the gateways were found for; without management every gateway is kept.</param>
+        /// <param name="gateways">The gateways found.</param>
+        /// <param name="origin">How the gateways were found, for the log.</param>
+        /// <returns>The gateways that do not lie outside the management of the request task, in their found order.</returns>
+        private async Task<List<Device>> KeepDerivedGatewaysWithinRequestManagement(WfReqTask reqTask, List<Device> gateways, string origin)
+        {
+            List<int> foundIds = [.. gateways.Select(gateway => gateway.Id).Distinct()];
+            List<int> keptIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundIds, origin);
+            return [.. gateways.Where(gateway => keptIds.Contains(gateway.Id))];
+        }
+
         /// <summary>Whether a gateway is known to lie outside the management of the request task and its hierarchy.</summary>
         private bool IsGatewayOutsideRequestManagement(WfReqTask reqTask, int deviceId)
         {

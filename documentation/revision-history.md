@@ -14,7 +14,6 @@
   - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
-## 10.2.0 - Unreleased
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)

@@ -31,11 +31,11 @@ namespace FWO.Test
         private static readonly List<int?> kSuperManagementOnly = [kSuperManagementId];
         private static readonly List<int?> kNoManagement = [null];
         private static readonly List<int?> kExistingAndSecondSubManagement = [kFirstSubManagementId, kSecondSubManagementId];
-        private static readonly List<int?> kAllGateways = [1, 2, 3];
-        private static readonly List<int?> kRemainingGateways = [2, 3];
-        private static readonly List<int?> kAllGatewayTasks = [1, 2, 3];
+        private static readonly List<int?> kRemainingGateways = [2];
+        private static readonly List<int?> kSubManagementGatewayTasks = [1, 2];
         private static readonly List<int> kOffsetsOfTwoSinglePages = [0, 1];
         private static readonly List<int> kGatewayIds = [1, 2, 3];
+        private static readonly List<int> kSubManagementGatewayIds = [1, 2];
 
         private static InMemoryDeviceSpecificSettingsApiConnection CreateApi(ProvisioningObjectCreationMode globalMode)
         {
@@ -209,6 +209,32 @@ namespace FWO.Test
                 Assert.That(ManagementIds(reqTask), Is.EqualTo(kBothSubManagements), "the same targets as in the middleware");
                 Assert.That(middlewareClient.Calls.Single().ManagementId, Is.Null);
             });
+        }
+
+        /// <summary>
+        /// A target management outside the management of the request task and its hierarchy, e.g. as resolved with
+        /// outdated settings, gets no object implementation task; the super-management of the request management does.
+        /// </summary>
+        [Test]
+        public async Task ObjectTask_TargetOutsideRequestManagement_IsNotCreated()
+        {
+            ImplTaskTargetMiddlewareClient middlewareClient = new(CreateApi(ProvisioningObjectCreationMode.Supermanager))
+            {
+                FixedTargets = [new Management { Id = kSuperManagementId, Name = "mds" }, new Management { Id = kOtherManagementId, Name = "other" }]
+            };
+            WfHandler handler = CreateUiHandler(middlewareClient);
+            handler.Devices = CreateDevices();
+            handler.Managements =
+            [
+                new Management { Id = kSuperManagementId },
+                new Management { Id = kFirstSubManagementId, SuperManagerId = kSuperManagementId },
+                new Management { Id = kOtherManagementId }
+            ];
+            WfReqTask reqTask = CreateGroupTask(kFirstSubManagementId);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(ManagementIds(reqTask), Is.EqualTo(kSuperManagementOnly));
         }
 
         [Test]
@@ -484,8 +510,12 @@ namespace FWO.Test
             Assert.That(DeviceIds(reqTask).Skip(1), Is.EqualTo(kRemainingGateways));
         }
 
+        /// <summary>
+        /// The path analysis finds the gateways of both sub-managements and one of an unrelated management: an access task
+        /// of the super-management gets implementation tasks on the gateways of its sub-managements only.
+        /// </summary>
         [Test]
-        public async Task AccessTask_OfCheckPointSuperManagement_KeepsAllGatewaysOfThePathAnalysis()
+        public async Task AccessTask_OfCheckPointSuperManagement_KeepsGatewaysOfItsSubManagementsOnly()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi(ProvisioningObjectCreationMode.Supermanager);
             api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
@@ -498,8 +528,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(DeviceIds(reqTask), Is.EqualTo(kAllGatewayTasks), "only Guardicore tasks leave out gateways of other managements");
-                Assert.That(handler.Managements, Is.Not.Empty, "the middleware loads the management hierarchy to tell the vendor");
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "gateways of other managements are left out");
+                Assert.That(handler.Managements, Is.Not.Empty, "the middleware loads the management hierarchy to find the sub-managements");
             });
         }
 
@@ -589,12 +619,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task AccessTask_PathAnalysisToolCreatesTaskForEveryFoundGateway()
+        public async Task AccessTask_PathAnalysisToolCreatesTaskForEveryFoundGatewayOfTheRequestManagement()
         {
             PathAnalysisApiConnection api = new(CreateDevices());
+            List<Device> devices = CreateDevices();
             WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null)
             {
-                Devices = CreateDevices()
+                Devices = devices,
+                Managements = [new Management { Id = kSuperManagementId }, .. devices.Select(device => device.Management)]
             };
             WfReqTask reqTask = CreateAccessTask(kSuperManagementId);
             reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
@@ -604,9 +636,60 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(DeviceIds(reqTask), Is.EqualTo(kAllGateways));
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "the gateway of another management is left out");
                 Assert.That(reqTask.ImplementationTasks[0].Title, Is.EqualTo("Access: gw-a"));
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.addAlert)
+                    .And.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.getOpenAlerts), "nobody asked for it, so no alert");
             });
+        }
+
+        /// <summary>
+        /// The path analysis action "write to device list" writes only the found gateways of the management of the request
+        /// task and its hierarchy: a gateway of another management on the path would otherwise count as entered and raise an
+        /// alert when the implementation tasks are created.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_KeepsFoundGatewaysOfTheRequestManagementOnly()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<Device> devices = CreateDevices();
+            WfReqTask reqTask = CreateAccessTask(kSuperManagementId);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null)
+            {
+                Devices = devices,
+                Managements = [new Management { Id = kSuperManagementId }, .. devices.Select(device => device.Management)],
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(kSubManagementGatewayIds), "the gateway of another management is not written");
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.addAlert));
+            });
+        }
+
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithoutRequestManagement_KeepsAllFoundGateways()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null)
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.That(reqTask.GetDeviceList(), Is.EqualTo(kGatewayIds));
         }
 
         /// <summary>
@@ -619,6 +702,8 @@ namespace FWO.Test
             public bool Fail { get; init; }
             public int PageSize { get; init; } = int.MaxValue;
             public bool AlwaysHasMore { get; init; }
+            /// <summary>Targets to return instead of those resolved from the settings, e.g. one outside the request management.</summary>
+            public List<Management>? FixedTargets { get; init; }
 
             public override async Task<RestResponse<ImplTaskTargetResult>> GetImplTaskTargets(ImplTaskTargetParameters parameters)
             {
@@ -633,9 +718,9 @@ namespace FWO.Test
                     };
                 }
                 ImplTaskManagementResolver resolver = new(middlewareApi);
-                List<Management> targets = parameters.ManagementId is int managementId
+                List<Management> targets = FixedTargets ?? (parameters.ManagementId is int managementId
                     ? await resolver.ResolveObjectTargets(managementId, ToKind(parameters))
-                    : await resolver.ResolveObjectTargetsOfAllManagements(ToKind(parameters));
+                    : await resolver.ResolveObjectTargetsOfAllManagements(ToKind(parameters)));
                 List<Management> page = [.. targets.Skip(parameters.Options.Offset).Take(PageSize)];
                 bool hasMore = AlwaysHasMore || parameters.Options.Offset + page.Count < targets.Count;
                 List<HeaderParameter> headers = [new HeaderParameter(ImplTaskTargetPaging.kHasMoreHeader, hasMore ? "true" : "false")];
@@ -664,9 +749,13 @@ namespace FWO.Test
 
         private sealed class PathAnalysisApiConnection(List<Device> foundDevices) : SimulatedApiConnection
         {
+            /// <summary>Every query sent, e.g. to tell whether an alert was written.</summary>
+            public List<string> Queries { get; } = [];
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
+                Queries.Add(query);
                 if (query == FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis)
                 {
                     return Task.FromResult((QueryResponseType)(object)foundDevices);

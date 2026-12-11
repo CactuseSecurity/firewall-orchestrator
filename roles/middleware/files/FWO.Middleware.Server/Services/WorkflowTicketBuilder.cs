@@ -30,7 +30,7 @@ internal sealed class WorkflowTicketBuilder
     /// Builds the ticket object that is persisted through the existing whole-ticket insert path.
     /// </summary>
     public WfTicket Build(CreateTicketRequest request, int ticketStateId, int requesterId, RuleTaskLookups lookups,
-        Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences)
+        Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences, string actualRequester = "")
     {
         TicketBuildContext context = new();
         IReadOnlyDictionary<string, string> timeObjectOriginSuffixes =
@@ -55,7 +55,7 @@ internal sealed class WorkflowTicketBuilder
             PreWorkflowTicketReference = request.PreWorkflowTicketReference,
             StateId = ticketStateId,
             Requester = BuildRequester(requesterId),
-            AdditionalInfo = BuildTicketAdditionalInfo(request),
+            AdditionalInfo = BuildTicketAdditionalInfo(request, actualRequester),
             Locked = true,
             Tasks = tasks
         };
@@ -153,13 +153,20 @@ internal sealed class WorkflowTicketBuilder
         };
     }
 
-    private static string BuildTicketAdditionalInfo(CreateTicketRequest request)
+    /// <summary>
+    /// Builds the ticket's additional info: the free-text contact and requestor of the request, and the
+    /// authenticated caller as actual requester, so that a requestor naming another person stays traceable.
+    /// </summary>
+    /// <param name="request">The high-level request payload.</param>
+    /// <param name="actualRequester">Dn (else login name) of the authenticated caller; empty for internal callers.</param>
+    private static string BuildTicketAdditionalInfo(CreateTicketRequest request, string actualRequester)
     {
         Dictionary<string, string> additionalInfo = [];
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactName, request.RuleContactName);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactId, request.RuleContactId);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorName, request.RequestorName);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorId, request.RequestorId);
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.ActualRequester, actualRequester);
         return JsonSerializer.Serialize(additionalInfo);
     }
 

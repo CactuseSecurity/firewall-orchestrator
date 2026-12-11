@@ -314,6 +314,49 @@ namespace FWO.Test
             Assert.That(new WfTicket().RequesterDisplayName, Is.Empty);
         }
 
+        /// <summary>
+        /// A requestor that names someone else than the user who created the ticket through the API is followed by
+        /// that user, so the free-text name cannot pass for the creator towards approvers.
+        /// </summary>
+        [Test]
+        public void RequesterDisplayName_AppendsTheActualRequesterWhenTheRequestorNamesSomeoneElse()
+        {
+            WfTicket ticket = new()
+            {
+                Requester = new UiUser { Name = "mallory" },
+                AdditionalInfo = "{\"requestorName\":\"Chief Officer\",\"requestorId\":\"ciso\",\"actualRequester\":\"uid=mallory,dc=fworch,dc=internal\"}"
+            };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("Chief Officer (ciso) [mallory]"));
+        }
+
+        [Test]
+        public void RequesterDisplayName_AppendsTheStoredActualRequesterWhenTheRequesterIsNotLoaded()
+        {
+            WfTicket ticket = new() { AdditionalInfo = "{\"requestorName\":\"Chief Officer\",\"actualRequester\":\"uid=mallory\"}" };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("Chief Officer [uid=mallory]"));
+        }
+
+        [TestCase("{\"requestorName\":\"Alice Example\",\"requestorId\":\"ALICE\",\"actualRequester\":\"uid=alice\"}", "Alice Example (ALICE)")]
+        [TestCase("{\"requestorName\":\"uid=alice\",\"actualRequester\":\"uid=alice\"}", "uid=alice")]
+        [TestCase("{\"requestorName\":\"Alice Example\",\"requestorId\":\"a1\"}", "Alice Example (a1)")]
+        [TestCase("{\"requestorName\":\"Alice Example\",\"actualRequester\":\" \"}", "Alice Example")]
+        public void RequesterDisplayName_KeepsTheRequestorWhenItNamesTheActualRequesterOrNoneIsStored(string additionalInfo, string expected)
+        {
+            WfTicket ticket = new() { Requester = new UiUser { Name = "alice" }, AdditionalInfo = additionalInfo };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void RequesterDisplayName_ShowsOnlyTheInternalRequesterWithoutDeliveredRequestor()
+        {
+            WfTicket ticket = new() { Requester = new UiUser { Name = "alice" }, AdditionalInfo = "{\"actualRequester\":\"uid=alice\"}" };
+
+            Assert.That(ticket.RequesterDisplayName, Is.EqualTo("alice"));
+        }
+
         [Test]
         public void RequesterDisplayName_IsNotSerialized()
         {

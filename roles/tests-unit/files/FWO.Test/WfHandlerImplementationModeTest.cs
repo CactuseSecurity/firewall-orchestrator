@@ -556,6 +556,156 @@ namespace FWO.Test
             Assert.That(ManagementIds(reqTask).Single(), Is.EqualTo(kManagementId));
         }
 
+        private static List<string> CommentTexts(WfReqTask reqTask)
+        {
+            return [.. reqTask.Comments.Select(comment => comment.Comment.CommentText)];
+        }
+
+        /// <summary>
+        /// A gateway whose new rules are implemented by hand and provisioned disabled gets the hint on the request task, once,
+        /// also when the action runs again.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_ManualGatewayWithNewRulesDisabled_GetsTheHintOnce()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForNewRules, ProvisioningNewRuleImplementationMode.Manual);
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Does.Contain(kSecondGatewayId));
+                Assert.That(CommentTexts(reqTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-1" }));
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_AutomaticGatewaysWithNewRulesDisabled_GetNoHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.Comments, Is.Empty, "the firewall write creates the rules disabled itself");
+        }
+
+        [Test]
+        public async Task AccessTask_ManualGatewayWithoutNewRulesDisabled_GetsNoHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.Manual);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.Comments, Is.Empty);
+        }
+
+        [Test]
+        public async Task RuleDeleteTask_ManualGatewayWithNewRulesDisabled_GetsNoHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.Manual);
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateRuleDeleteTask(kFirstGatewayId);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.Comments, Is.Empty, "only new rules are provisioned disabled");
+        }
+
+        /// <summary>An access task handed to an external ticket system gets the hint naming its management; an object task does not.</summary>
+        [Test]
+        public async Task AccessTaskHandedToExternalTicketSystemWithNewRulesDisabled_GetsTheHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kExternalManagementNodeId);
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask accessTask = CreateAccessTask(8, kExternalManagementId, kNoGateway);
+            WfReqTask groupTask = CreateGroupTask(7, kExternalManagementId);
+
+            await InvokeAutoCreateImplTasks(handler, accessTask);
+            await InvokeAutoCreateImplTasks(handler, groupTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(accessTask.ImplementationTasks, Is.Empty);
+                Assert.That(CommentTexts(accessTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: cp2" }));
+                Assert.That(groupTask.Comments, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AccessTaskHandedToExternalTicketSystemWithoutNewRulesDisabled_GetsNoHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kExternalManagementNodeId);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask accessTask = CreateAccessTask(8, kExternalManagementId, kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, accessTask);
+
+            Assert.That(accessTask.Comments, Is.Empty);
+        }
+
+        /// <summary>
+        /// A manual gateway gets the hint also when rules are not auto planned (the default), as a planner then creates its
+        /// implementation task by hand and someone implements the rule by hand.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_ManualGatewayNotAutoPlannedWithNewRulesDisabled_GetsTheHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, false);
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForNewRules, ProvisioningNewRuleImplementationMode.Manual);
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty, "rules are not auto planned");
+                Assert.That(CommentTexts(reqTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-1" }));
+            });
+        }
+
+        /// <summary>
+        /// An access task handed to an external ticket system names the gateways of its management for which new rules are
+        /// provisioned disabled at gateway level, when the management itself does not provision them disabled.
+        /// </summary>
+        [Test]
+        public async Task AccessTaskHandedToExternalTicketSystem_GatewayWithNewRulesDisabled_GetsTheHintNamingTheGateway()
+        {
+            const long kExternalGatewayNodeId = 11;
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kExternalManagementNodeId);
+            api.AddNode(kExternalGatewayNodeId, DeviceSpecificScopeType.Gateway, kExternalGatewayId.ToString(), kExternalManagementNodeId);
+            api.SetValue(kExternalGatewayNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask accessTask = CreateAccessTask(8, kExternalManagementId, kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, accessTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(accessTask.ImplementationTasks, Is.Empty);
+                Assert.That(CommentTexts(accessTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-tufin" }));
+            });
+        }
+
         [Test]
         public async Task RuleDeleteTask_GatewayWithManualRuleMode_GetsNoTask()
         {

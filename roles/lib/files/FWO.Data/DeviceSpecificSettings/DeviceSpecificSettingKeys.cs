@@ -35,6 +35,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
 
+    /// <summary>
+    /// Whether new rules (access tasks) are written to the firewall disabled, e.g. in a pilot phase; a person enables them
+    /// on the firewall. While this is set, changes of existing rules keep their enabled state.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> ProvisionNewRulesDisabled =
+        new("provisionNewRulesDisabled", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<ProvisioningObjectCreationMode> ServiceObjectCreation =
         new("serviceObjectCreation", AllScopeTypes);
 
@@ -177,6 +184,7 @@ public static class DeviceSpecificSettingKeys
         CommonServiceRulesetNameFormat,
         CheckPointLayerGuardZoneNameReplacements,
         RuleLoggingOverride,
+        ProvisionNewRulesDisabled,
         ServiceObjectCreation,
         AddressObjectCreation,
         TimeObjectCreation,

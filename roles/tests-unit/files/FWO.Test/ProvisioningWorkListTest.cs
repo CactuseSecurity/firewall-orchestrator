@@ -125,6 +125,14 @@ namespace FWO.Test
                 return !GatewaysWithoutPositioning.Contains(gatewayId);
             }
 
+            /// <summary>Gateways whose new rules are provisioned disabled.</summary>
+            public HashSet<int> GatewaysWithNewRulesDisabled { get; } = [];
+
+            public bool ProvisionsNewRulesDisabled(int gatewayId)
+            {
+                return GatewaysWithNewRulesDisabled.Contains(gatewayId);
+            }
+
             public ExternalTicketSystemKind GetExternalTicketSystem(int managementId)
             {
                 return managementId == kExternalManagementId ? ExternalTicketSystemKind.TufinSecureChange : ExternalTicketSystemKind.Undefined;
@@ -897,6 +905,43 @@ namespace FWO.Test
                 Assert.That(sharedRule?.CoveredTaskNumbers, Is.EqualTo(kSecondTaskCovered));
                 Assert.That(workList.Items[1].Rule, Is.SameAs(sharedRule));
                 Assert.That(workList.Items[2].Rule, Is.Null);
+            }
+        }
+
+        /// <summary>
+        /// Gateways whose new rules are provisioned disabled differently do not share a rule, as it is written with the
+        /// settings of the writer's gateway only; either writer order leaves each gateway with a rule of its own state.
+        /// </summary>
+        [TestCase(kAutomaticManagementId)]
+        [TestCase(kSecondAutomaticGatewayId)]
+        public void Build_NewRulesOfGatewaysWithDifferentDisabledSetting_AreWrittenSeparately(int gatewayWithNewRulesDisabled)
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.Add(gatewayWithNewRulesDisabled);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.That(workList.Items.Select(item => item.Rule), Is.All.Null);
+        }
+
+        [Test]
+        public void Build_NewRulesOfGatewaysWithTheSameDisabledSetting_AreWrittenOnce()
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.UnionWith(kSharedRuleGateways);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleGateways));
+                Assert.That(workList.Items[1].Rule, Is.SameAs(workList.Items[0].Rule));
             }
         }
 

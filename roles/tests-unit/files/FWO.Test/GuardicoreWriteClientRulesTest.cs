@@ -237,6 +237,98 @@ namespace FWO.Test
             });
         }
 
+        private static Task<ModifyFirewallResult> WriteWithNewRulesDisabled(FirewallSimulation simulation, WfImplTask task, bool newRulesDisabled) =>
+            Write(simulation, task, Context() with { Settings = new GatewayDeviceSpecificSettings { FwWriteDeleteObjects = true, ProvisionNewRulesDisabled = newRulesDisabled } });
+
+        private static bool WrittenEnabled(RecordedFirewallRequest request) => JsonNode.Parse(request.Body!)![GuardicoreRules.kEnabled]!.GetValue<bool>();
+
+        /// <summary>The first rules of a connection are created disabled while new rules are provisioned disabled.</summary>
+        [Test]
+        public async Task NewConnection_RulesAreCreatedDisabledWhenTheSettingIsOn()
+        {
+            FirewallSimulation simulation = Simulation([]);
+
+            ModifyFirewallResult result = await WriteWithNewRulesDisabled(simulation, AccessTask(), true);
+
+            List<RecordedFirewallRequest> created = Calls(simulation, Method.Post, kRulesPath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(created, Has.Count.EqualTo(2));
+                Assert.That(created.Select(WrittenEnabled), Is.All.False);
+                Assert.That(result.Message, Does.Contain("provisionNewRulesDisabled"));
+            });
+        }
+
+        /// <summary>
+        /// While new rules are provisioned disabled, a rule a person disabled stays disabled when the connection is changed, so
+        /// it is not replaced at all, and a rule created for the connection takes the state of its rules.
+        /// </summary>
+        [Test]
+        public async Task DisabledRule_StaysDisabledAndNewProtocolRuleTakesTheConnectionState()
+        {
+            JsonObject disabled = WrittenTcpRule("r-tcp");
+            disabled[GuardicoreRules.kEnabled] = false;
+            FirewallSimulation simulation = Simulation([disabled]);
+
+            ModifyFirewallResult result = await WriteWithNewRulesDisabled(simulation, AccessTask(WfTaskType.rule_modify), true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp"), Is.Empty, "the disabled rule is unchanged");
+                Assert.That(WrittenEnabled(Calls(simulation, Method.Post, kRulesPath).Single()), Is.False, "the UDP rule is created disabled");
+            });
+        }
+
+        /// <summary>
+        /// Without the pilot setting the template decides the state again: a disabled rule of the connection is replaced as
+        /// enabled, and a rule created next to it is enabled as well.
+        /// </summary>
+        [Test]
+        public async Task DisabledRule_IsEnabledByTheTemplateWhenTheSettingIsOff()
+        {
+            JsonObject disabled = WrittenTcpRule("r-tcp");
+            disabled[GuardicoreRules.kEnabled] = false;
+            FirewallSimulation simulation = Simulation([disabled]);
+
+            ModifyFirewallResult result = await WriteWithNewRulesDisabled(simulation, AccessTask(WfTaskType.rule_modify), false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(WrittenEnabled(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp").Single()), Is.True);
+                Assert.That(WrittenEnabled(Calls(simulation, Method.Post, kRulesPath).Single()), Is.True);
+            });
+        }
+
+        /// <summary>An enabled rule is replaced as enabled although new rules are provisioned disabled; so is a rule created next to it.</summary>
+        [Test]
+        public async Task EnabledRule_IsReplacedEnabledAlthoughNewRulesAreDisabled()
+        {
+            JsonObject changed = WrittenTcpRule("r-tcp");
+            changed["ports"] = new JsonArray(8443);
+            FirewallSimulation simulation = Simulation([changed]);
+
+            ModifyFirewallResult result = await WriteWithNewRulesDisabled(simulation, AccessTask(), true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(WrittenEnabled(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp").Single()), Is.True);
+                Assert.That(WrittenEnabled(Calls(simulation, Method.Post, kRulesPath).Single()), Is.True);
+            });
+        }
+
+        [TestCase("{\"enabled\":false}", false)]
+        [TestCase("{\"enabled\":true}", true)]
+        [TestCase("{}", true)]
+        [TestCase("{\"enabled\":\"no\"}", true)]
+        public void IsEnabled_ReadsTheEnabledFieldWithEnabledAsDefault(string rule, bool expected)
+        {
+            Assert.That(GuardicoreRules.IsEnabled(JsonNode.Parse(rule)), Is.EqualTo(expected));
+        }
+
         /// <summary>
         /// Allow rules that FWO did not write (no connection marker, or one that only resembles it) are never taken over,
         /// replaced or deleted, even when they look exactly like the rule FWO would write.

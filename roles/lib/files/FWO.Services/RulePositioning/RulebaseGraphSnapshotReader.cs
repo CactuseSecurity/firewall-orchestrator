@@ -487,7 +487,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         {
             if (wireRule.Id is not > 0 || !returnedRuleIds.Add(wireRule.Id.Value) ||
                 wireRule.ManagementId != managementId || wireRule.RulebaseId != owner.Id ||
-                !wireRule.NativeOrder.HasValue ||
+                !wireRule.NativeOrder.HasValue || !wireRule.Disabled.HasValue ||
                 !IsHistoricallyValid(wireRule.Created, wireRule.Removed, importId))
             {
                 return false;
@@ -500,7 +500,8 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
                 MgmtId = managementId,
                 RulebaseId = wireRule.RulebaseId!.Value,
                 RuleNumNumeric = wireRule.NativeOrder.Value,
-                Action = wireRule.Action ?? ""
+                Action = wireRule.Action ?? "",
+                Disabled = wireRule.Disabled.Value
             });
         }
         return true;
@@ -695,6 +696,10 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         [JsonProperty("rule_action")]
         /// <summary>Gets or sets the normalized rule action.</summary>
         public string? Action { get; set; }
+
+        [JsonProperty("rule_disabled")]
+        /// <summary>Gets or sets whether the rule is disabled.</summary>
+        public bool? Disabled { get; set; }
 
         [JsonProperty("rule_create")]
         /// <summary>Gets or sets the first import containing this rule.</summary>

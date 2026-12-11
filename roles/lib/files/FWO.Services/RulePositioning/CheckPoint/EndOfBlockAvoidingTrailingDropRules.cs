@@ -54,14 +54,23 @@ public sealed class EndOfBlockAvoidingTrailingDropRules : CheckPointBoundaryBloc
         return Position(scope.Layer.Uid, CheckPointPositionAnchorKind.Bottom, null, algorithm);
     }
 
-    /// <summary>Finds the first rule in the uninterrupted blocking group at the end of a scope.</summary>
+    /// <summary>Finds the first enabled rule in the effective blocking group at the end of a scope.</summary>
     private static RulebaseGraphRule? FirstTrailingDropRule(IReadOnlyList<RulebaseGraphRule> rules)
     {
-        int index = rules.Count - 1;
-        while (index >= 0 && RuleActions.IsDropAction(rules[index].Action))
+        RulebaseGraphRule? firstTrailingDropRule = null;
+        for (int index = rules.Count - 1; index >= 0; index--)
         {
-            index--;
+            RulebaseGraphRule rule = rules[index];
+            if (rule.Disabled)
+            {
+                continue;
+            }
+            if (!RuleActions.IsDropAction(rule.Action))
+            {
+                break;
+            }
+            firstTrailingDropRule = rule;
         }
-        return index == rules.Count - 1 ? null : rules[index + 1];
+        return firstTrailingDropRule;
     }
 }

@@ -97,7 +97,7 @@ public sealed class RulebaseGraphSnapshot
     }
 
     /// <summary>
-    /// Copies only the rule identity and native order required for positioning.
+    /// Copies only the rule data required for positioning.
     /// </summary>
     private static RulebaseGraphRule CopyRule(Rule rule, Rulebase owner, int managementId)
     {
@@ -118,7 +118,7 @@ public sealed class RulebaseGraphSnapshot
             throw new ArgumentOutOfRangeException(nameof(rule), "A rule native order must be finite and non-negative.");
         }
         string uid = RequireIdentity(rule.Uid, "rule UID", nameof(rule));
-        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric, rule.Action ?? "");
+        return new RulebaseGraphRule(rule.Id, uid, rule.RuleNumNumeric, rule.Action ?? "", rule.Disabled);
     }
 
     /// <summary>
@@ -257,7 +257,7 @@ public sealed class RulebaseGraphNode
 }
 
 /// <summary>
-/// Immutable structural rule identity and native order.
+/// Immutable structural rule data required for positioning.
 /// </summary>
 public sealed class RulebaseGraphRule
 {
@@ -269,14 +269,17 @@ public sealed class RulebaseGraphRule
     public double NativeOrder { get; }
     /// <summary>Gets the normalized rule action.</summary>
     public string Action { get; }
+    /// <summary>Gets whether the rule is disabled.</summary>
+    public bool Disabled { get; }
 
-    /// <summary>Creates an immutable structural rule identity.</summary>
-    internal RulebaseGraphRule(long id, string uid, double nativeOrder, string action)
+    /// <summary>Creates immutable structural rule data.</summary>
+    internal RulebaseGraphRule(long id, string uid, double nativeOrder, string action, bool disabled)
     {
         Id = id;
         Uid = uid;
         NativeOrder = nativeOrder;
         Action = action;
+        Disabled = disabled;
     }
 }
 

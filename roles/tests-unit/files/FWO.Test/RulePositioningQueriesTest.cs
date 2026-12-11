@@ -58,6 +58,7 @@ public class RulePositioningQueriesTest
             Assert.That(query, Does.Contain("order_by: { id: asc }"));
             Assert.That(query, Does.Contain("order_by: [{ rule_num_numeric: asc }, { rule_id: asc }]"));
             Assert.That(query, Does.Contain("rule_action"));
+            Assert.That(query, Does.Contain("rule_disabled"));
         });
     }
 

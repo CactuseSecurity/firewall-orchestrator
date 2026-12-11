@@ -35,7 +35,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             ArgumentNullException.ThrowIfNull(implTask);
             ArgumentNullException.ThrowIfNull(context);
             FirewallVendorProfile profile = FirewallVendorProfile.For(context.Vendor);
-            List<FirewallWriteStep> steps = profile.WritesLabels ? LabelStepPlanner.Plan(implTask, context) : implTask.TaskType switch
+            List<FirewallWriteStep> steps = profile.IsHostBased ? LabelStepPlanner.Plan(implTask, context) : implTask.TaskType switch
             {
                 nameof(WfTaskType.object_create) or nameof(WfTaskType.object_modify) => PlanObjectTask(implTask, profile),
                 nameof(WfTaskType.group_create) => PlanGroupCreate(implTask, profile),

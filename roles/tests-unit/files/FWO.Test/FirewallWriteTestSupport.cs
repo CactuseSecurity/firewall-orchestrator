@@ -102,6 +102,11 @@ namespace FWO.Test
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
     }
 
+    internal sealed class SimulatedIllumioWriteClient(Management management, FirewallSimulation simulation) : IllumioWriteClient(management, true)
+    {
+        protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+    }
+
     internal sealed class SimulatedFirewallWriteClientFactory(FirewallSimulation simulation) : IFirewallWriteClientFactory
     {
         public int CreatedClients { get; private set; }
@@ -117,6 +122,7 @@ namespace FWO.Test
                 FirewallVendor.OpnSense => new SimulatedOpnSenseWriteClient(context.Management, simulation),
                 FirewallVendor.Azure => new SimulatedAzureWriteClient(context.Management, simulation),
                 FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation),
+                FirewallVendor.Illumio => new SimulatedIllumioWriteClient(context.Management, simulation),
                 _ => throw new NotSupportedException()
             };
         }

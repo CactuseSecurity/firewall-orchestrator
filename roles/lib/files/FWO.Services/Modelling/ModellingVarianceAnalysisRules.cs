@@ -42,7 +42,7 @@ namespace FWO.Services.Modelling
                     continue;
                 }
                 ruleFound = true;
-                if (WritesLabels(mgt))
+                if (WritesLabelRules(mgt))
                 {
                     CompareRuleSetToConn(connRules, conn, mgt);
                 }

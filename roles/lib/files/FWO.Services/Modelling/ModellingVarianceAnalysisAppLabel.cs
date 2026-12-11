@@ -44,7 +44,7 @@ namespace FWO.Services.Modelling
         {
             string key = userConfig.AppLabelKey?.Trim() ?? "";
             string extAppId = owner.ExtAppId?.Trim() ?? "";
-            if (!WritesLabels(mgt) || !userConfig.LabelBasedModelling || key.Length == 0 || extAppId.Length == 0)
+            if (!AssignsAppLabels(mgt) || !userConfig.LabelBasedModelling || key.Length == 0 || extAppId.Length == 0)
             {
                 return;
             }

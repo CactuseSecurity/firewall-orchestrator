@@ -138,7 +138,7 @@ namespace FWO.Services.Workflow
                 await EnsureManagementHierarchyLoaded();
                 deviceType = Managements.Find(management => management.Id == managementId)?.DeviceType;
             }
-            if (deviceType == null || !FirewallVendors.WritesLabels(deviceType.Id))
+            if (deviceType == null || !FirewallVendors.IsHostBased(deviceType.Id))
             {
                 return null;
             }

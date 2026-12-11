@@ -7,6 +7,7 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Services.Workflow;
 using FWO.Data.Report;
+using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -157,6 +158,30 @@ namespace FWO.Test
             List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
 
             Assert.That(tasks, Is.Not.Empty);
+        }
+
+        /// <summary>
+        /// Illumio writes the groups as IP lists named like the labels: the same group tasks are requested, compared by
+        /// address, obsolete ones deleted. Rules are still requested, to be implemented manually until #5933.
+        /// </summary>
+        [Test]
+        public async Task Request_ForIllumio_RequestsTheGroupsAsLabelNamedIpLists()
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            api.ManagementDeviceTypeId = FirewallVendors.kIllumioManagement;
+            api.ManagementExtMgtData = null;
+
+            List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Task(tasks, "New AppRole: AR504711-002").OnManagement?.Id, Is.EqualTo(GuardicoreVarianceTestApiConn.kManagementId));
+                Assert.That(Task(tasks, "Update AppRole: AR504711-003: Remove Members").TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(tasks.Exists(task => task.Title.Contains("AR504711-001")), Is.False, "same addresses in other notation");
+                Assert.That(Task(tasks, "Update NetworkArea: NA50").TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(DeletedLabels(tasks), Is.EqualTo(kObsoleteLabels));
+                Assert.That(tasks.Count(task => task.TaskType == nameof(WfTaskType.access)), Is.EqualTo(1), "the rule is requested; the writer leaves it to be implemented manually");
+            });
         }
 
         [Test]

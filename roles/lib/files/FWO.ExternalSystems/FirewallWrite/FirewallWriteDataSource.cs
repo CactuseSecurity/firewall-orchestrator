@@ -164,7 +164,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Loads the modelled connection of a rule task of a management that writes labels, whose writer finds, replaces and
+        /// Loads the modelled connection of a rule task of a management that writes label rules, whose writer finds, replaces and
         /// deletes the rules of the connection by its marker: the marker of the request task (<c>ConnMarker</c>) and the
         /// owner of the connection (name and external app id) and whether it is a common service, which name the ruleset of
         /// its rules (see <see cref="GuardicoreRulesets"/>). The request task data can be changed by
@@ -177,7 +177,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private async Task<ModelledConnectionInfo> LoadModelledConnection(WfImplTask implTask, WfReqTask? requestTask, Management management)
         {
             string? marker = NonBlank(requestTask?.GetAddInfoValue(AdditionalInfoKeys.ConnMarker));
-            if (requestTask == null || marker == null || !kRuleTaskTypes.Contains(implTask.TaskType) || !FirewallVendors.WritesLabels(management.DeviceType.Id))
+            if (requestTask == null || marker == null || !kRuleTaskTypes.Contains(implTask.TaskType) || !FirewallVendors.WritesLabelRules(management.DeviceType.Id))
             {
                 return new(null, null, false, false);
             }

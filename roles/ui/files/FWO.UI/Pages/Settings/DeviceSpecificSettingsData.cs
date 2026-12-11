@@ -88,8 +88,8 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>Only shown for scopes below a Fortinet device type.</summary>
         public bool FortinetOnly { get; init; } = false;
 
-        /// <summary>Not shown at or below device types that write groups as labels (Guardicore), whose value is fixed.</summary>
-        public bool NotForLabelWriters { get; init; } = false;
+        /// <summary>Not shown at or below host-based device types (Guardicore, Illumio), whose value is fixed.</summary>
+        public bool NotForHostBased { get; init; } = false;
 
         /// <summary>Formats the field's value of a resolved settings object for the editor.</summary>
         public required Func<GlobalDeviceSpecificSettings, string> Read { get; init; }
@@ -114,7 +114,7 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>Whether the field is offered on the node's current device path.</summary>
         public bool AppliesTo(DeviceSpecificNode node) => AppliesToLevel(node.Level)
             && (!FortinetOnly || node.IsFortinet || node.Level == DeviceSpecificScopeType.Global)
-            && (!NotForLabelWriters || !node.WritesLabels)
+            && (!NotForHostBased || !node.IsHostBased)
             && (!FirewallWriteOnly || node.Level == DeviceSpecificScopeType.Global || node.SupportsFirewallWrite);
 
         /// <summary>The default shipped for the node's device type, or null if there is none.</summary>
@@ -149,8 +149,8 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>True for nodes at or below a device type the firewall write library can write to.</summary>
         public bool SupportsFirewallWrite => DeviceTypeId is int deviceTypeId && FirewallVendors.FromDeviceTypeId(deviceTypeId) != FirewallVendor.Unsupported;
 
-        /// <summary>True for nodes at or below a device type that writes groups as labels (Guardicore).</summary>
-        public bool WritesLabels => DeviceTypeId is int deviceTypeId && FirewallVendors.WritesLabels(deviceTypeId);
+        /// <summary>True for nodes at or below a host-based device type, which writes groups as named address sets (Guardicore, Illumio).</summary>
+        public bool IsHostBased => DeviceTypeId is int deviceTypeId && FirewallVendors.IsHostBased(deviceTypeId);
 
         public string Id => $"{Level}:{Scope.ObjectKey}";
         public DeviceSpecificScopeType Level => Scope.ScopeType;
@@ -417,7 +417,7 @@ namespace FWO.Ui.Pages.Settings
                 maxLevel: DeviceSpecificScopeType.Management),
             ExcludedObjectTypesField(),
             BoolField(DeviceSpecificSettingKeys.ResolveServiceGroups, "dss_resolve_service_groups", s => s.ResolveServiceGroups,
-                DeviceSpecificScopeType.Management, notForLabelWriters: true),
+                DeviceSpecificScopeType.Management, notForHostBased: true),
             TextField(DeviceSpecificSettingKeys.Templates, "dss_templates", s => s.Templates, DeviceSpecificFieldKind.TemplateText,
                 minLevel: DeviceSpecificScopeType.DeviceType, maxLevel: DeviceSpecificScopeType.DeviceType),
             .. RequestFields(),
@@ -795,7 +795,7 @@ namespace FWO.Ui.Pages.Settings
             Func<GlobalDeviceSpecificSettings, bool> get,
             DeviceSpecificScopeType maxLevel = DeviceSpecificScopeType.Gateway,
             DeviceSpecificFieldSection section = DeviceSpecificFieldSection.General,
-            bool notForLabelWriters = false) => new()
+            bool notForHostBased = false) => new()
             {
                 Key = key,
                 LabelTextKey = textKey,
@@ -805,7 +805,7 @@ namespace FWO.Ui.Pages.Settings
                 MaxLevel = maxLevel,
                 Section = section,
                 FirewallWriteOnly = section == DeviceSpecificFieldSection.FirewallWrite,
-                NotForLabelWriters = notForLabelWriters,
+                NotForHostBased = notForHostBased,
                 Read = s => get(s).ToString(),
                 SetOverride = (changes, value) => changes.Set(key, bool.Parse(value))
             };

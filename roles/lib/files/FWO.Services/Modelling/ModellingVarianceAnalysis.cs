@@ -155,7 +155,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private bool HasLabelsNotFittingModeForLabelWriter(Management mgt, ModellingConnection conn)
         {
-            if (!WritesLabels(mgt) || FitsLabelModellingMode(conn, requestDummyAppRoleId))
+            if (!WritesLabelRules(mgt) || FitsLabelModellingMode(conn, requestDummyAppRoleId))
             {
                 return false;
             }
@@ -301,7 +301,7 @@ namespace FWO.Services.Modelling
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
                     ReqElements = [];
-                    if (WritesLabels(mgt))
+                    if (IsHostBased(mgt))
                     {
                         AnalyseLabelWriterAreasForRequest(conn, mgt);
                     }
@@ -405,7 +405,7 @@ namespace FWO.Services.Modelling
             {
                 return new() { ManagementName = mgt.Name };
             }
-            if (WritesLabels(mgt))
+            if (IsHostBased(mgt))
             {
                 return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
             }
@@ -468,10 +468,10 @@ namespace FWO.Services.Modelling
             {
                 modelledAppRole.HasDifference = true;
                 ModellingAppRole changedAppRole = new(modelledAppRole) { ManagementName = mgt.Name, SurplusAppServers = deletedAppServers };
-                bool writesLabels = WritesLabels(mgt);
+                bool isHostBased = IsHostBased(mgt);
                 foreach (var appServer in changedAppRole.AppServers.Select(a => a.Content))
                 {
-                    appServer.NotImplemented = newAppServers.FirstOrDefault(a => writesLabels
+                    appServer.NotImplemented = newAppServers.FirstOrDefault(a => isHostBased
                         ? HasSameIpRange(a.Content, appServer)
                         : IsSameGroupMember(a.Content, appServer)) != null;
                 }

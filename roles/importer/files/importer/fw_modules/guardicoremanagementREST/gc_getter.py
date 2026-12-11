@@ -8,6 +8,7 @@ from fw_modules.guardicoremanagementREST import gc_const
 from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
+from fwo_redaction import redact_url_credentials
 
 HTTP_CONTENT_TYPE_JSON = "application/json"
 
@@ -17,12 +18,26 @@ def build_api_base_url(hostname: str, port: int | str | None) -> str:
     return f"https://{hostname}{port_suffix}"
 
 
+def describe_redirect(response: requests.Response) -> str | None:
+    """
+    Return the reason why a redirect answer is not followed, None for another answer. The management is called
+    without following redirects, so that the credentials and the token go to the configured host only.
+    """
+    if not response.is_redirect:
+        return None
+    location = redact_url_credentials(response.headers.get("Location", ""))
+    return (
+        f"HTTP {response.status_code} redirect to '{location[: gc_const.GC_MAX_ERROR_LOCATION_LENGTH]}' is not "
+        "followed: check the host name and port of the management"
+    )
+
+
 def login(session: requests.Session, base_url: str, user: str, password: str) -> str:
     """
     Log in to the Guardicore management and return the access token.
 
     Raises:
-        FwLoginFailedError: If the login is rejected or the response holds no token.
+        FwLoginFailedError: If the login is rejected or redirected, or the response holds no token.
 
     """
     endpoint = base_url + gc_const.GC_AUTH_ENDPOINT
@@ -32,11 +47,15 @@ def login(session: requests.Session, base_url: str, user: str, password: str) ->
             json={"username": user, "password": password},
             headers={"Content-Type": HTTP_CONTENT_TYPE_JSON},
             timeout=FWO_HTTP_TIMEOUT,
+            allow_redirects=False,
         )
+        redirect = describe_redirect(response)
+        if redirect is not None:
+            raise FwLoginFailedError(f"Guardicore login failed for {endpoint}: {redirect}")
         response.raise_for_status()
         result = response.json()
     except (requests.exceptions.RequestException, ValueError) as exc:
-        raise FwLoginFailedError(f"Guardicore login failed for {endpoint}: {exc}") from exc
+        raise FwLoginFailedError(f"Guardicore login failed for {endpoint}: {redact_url_credentials(str(exc))}") from exc
 
     if isinstance(result, dict):
         result_dict = cast("dict[str, Any]", result)
@@ -49,11 +68,14 @@ def login(session: requests.Session, base_url: str, user: str, password: str) ->
 
 def get_page(session: requests.Session, url: str, params: dict[str, Any]) -> dict[str, Any]:
     try:
-        response = session.get(url, params=params, timeout=FWO_HTTP_TIMEOUT)
+        response = session.get(url, params=params, timeout=FWO_HTTP_TIMEOUT, allow_redirects=False)
+        redirect = describe_redirect(response)
+        if redirect is not None:
+            raise FwApiCallFailedError(f"Guardicore API call to {url} failed: {redirect}")
         response.raise_for_status()
         result = response.json()
     except (requests.exceptions.RequestException, ValueError) as exc:
-        raise FwApiCallFailedError(f"Guardicore API call to {url} failed: {exc}") from exc
+        raise FwApiCallFailedError(f"Guardicore API call to {url} failed: {redact_url_credentials(str(exc))}") from exc
     if not isinstance(result, dict):
         raise FwApiCallFailedError(f"Guardicore API call to {url} returned no object list.")
     result_dict = cast("dict[str, Any]", result)

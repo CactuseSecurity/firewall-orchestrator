@@ -67,10 +67,19 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Writes the implementation task and sets the resulting request state. Returns false if the write is retried
-        /// later, as configured for its management; the request is then already stored.
+        /// later, as configured for its management, or the request was discarded; the request is then already stored.
+        /// A task that does not stay within the management of its request task is not written, also when its request was
+        /// queued before or is retried: the request is discarded, the task is left to a person and an alert names why.
         /// </summary>
         private async Task<bool> WriteImplTask(ExternalRequest request, WfImplTask implTask, ExternalRequestHandler extReqHandler)
         {
+            string? scopeReason = await extReqHandler.GetReasonNotWithinRequestManagement(implTask);
+            if (scopeReason != null)
+            {
+                Log.WriteWarning(kFirewallWriteLogTitle, $"{RequestInfo(request)}: not written, {scopeReason}");
+                await extReqHandler.DiscardNotWritableRequest(request, implTask, scopeReason + " Correct the implementation task.");
+                return false;
+            }
             (CoveringResult covering, int writerTaskNumber) = await extReqHandler.GetCoveringResult(request, implTask);
             if (covering != CoveringResult.NotCovered)
             {

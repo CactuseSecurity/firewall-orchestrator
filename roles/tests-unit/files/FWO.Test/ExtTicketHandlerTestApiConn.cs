@@ -336,6 +336,17 @@ namespace FWO.Test
                 GraphQLResponse<dynamic> response = new() { Data = devices };
                 return response.Data;
             }
+            else if (responseType == typeof(List<Management>))
+            {
+                // the management hierarchy: management 1 of the test gateways and management 2, both without hierarchy
+                List<Management>? managements =
+                [
+                    new(){ Id = 1, Name = "TestMgmt1" },
+                    new(){ Id = 2, Name = "TestMgmt2" }
+                ];
+                GraphQLResponse<dynamic> response = new() { Data = managements };
+                return response.Data;
+            }
             else if (responseType == typeof(List<FwoOwner>))
             {
                 List<FwoOwner>? owners =

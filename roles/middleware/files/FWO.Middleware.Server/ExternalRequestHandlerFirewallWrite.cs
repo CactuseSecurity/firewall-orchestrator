@@ -201,6 +201,21 @@ namespace FWO.Middleware.Server
         /// <param name="implTask">The implementation task of the request.</param>
         public Task<int?> ResolveImplTaskManagementId(WfImplTask implTask) => wfHandler.ResolveImplTaskManagementId(null, implTask);
 
+        /// <summary>
+        /// Checks right before the write that the implementation task loaded by <see cref="LoadImplTaskOfRequest"/> stays
+        /// within the management of its request task, with the hierarchy the middleware loads itself, see
+        /// <see cref="FWO.Services.Workflow.WfHandler.GetReasonNotWithinRequestManagement"/>.
+        /// </summary>
+        /// <param name="implTask">The implementation task of the request.</param>
+        /// <returns>Null if it may be written; otherwise the reason it must not be written.</returns>
+        public async Task<string?> GetReasonNotWithinRequestManagement(WfImplTask implTask)
+        {
+            (WfReqTask? reqTask, _) = FindImplTask(firewallWriteTicket, implTask.Id);
+            return reqTask == null
+                ? "its request task could not be found to check that its target lies within the management of the request task."
+                : await wfHandler.GetReasonNotWithinRequestManagement(reqTask, implTask);
+        }
+
         /// <summary>Whether a firewall write request has finished, done or rejected.</summary>
         private static bool IsFinishedWrite(ExternalRequest request) =>
             DoneStates.Contains(request.ExtRequestState) || RejectedStates.Contains(request.ExtRequestState);

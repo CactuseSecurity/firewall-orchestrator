@@ -33,6 +33,20 @@
   - alert per management (code 91, source flowSync) with the number of blocked rules and objects and the 5 objects blocking the most rules, written only when this changes; it replaces the previous one, and is acknowledged when no rule is blocked any more; replaces the info entry under Monitoring > All
   - middleware log: start and end of each run and of each management with its duration and whether it was requested in Settings > Flow; one summary line per management (info), one line per object with example rules (debug)
   - database: new tables flow.sync_skip_cause, flow.sync_skip_cause_rule, flow.sync_request and flow.sync_status
+- workflow fix: an implementation task stays within the management of its request task, i.e. that management with its
+  super- and sub-managements; before, the path analysis could add gateways of other managements, e.g. the Guardicore
+  dummy gateway for a Check Point access task from the modelling. Request tasks without management are not limited
+  - "Create implementation tasks": the algorithms "For each device" and "First device" select among the gateways of that
+    management, and the other algorithms and the selection of "all" devices keep only those; without such a gateway, one
+    implementation task without gateway is created
+  - a gateway of another management entered individually in the request gets no implementation task, but an alert
+  - the path analysis button creates implementation tasks only on the found gateways of that management, and the path
+    analysis action "write to device list" writes only those to the device list of the request task
+  - a planner cannot add an implementation task outside of it or move one there (error E8021); without visibility of the
+    managements the check is left to the provisioning
+  - the provisioning writes no implementation task outside of it, also of tickets created before the upgrade, but reports
+    it with an alert and waits for a person; this is checked again right before each firewall write, so a request queued
+    before the upgrade, a retried request or a task changed since is not written either
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once

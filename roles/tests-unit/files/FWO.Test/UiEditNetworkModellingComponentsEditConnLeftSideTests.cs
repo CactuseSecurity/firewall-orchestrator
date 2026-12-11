@@ -132,10 +132,9 @@ namespace FWO.Test
             IRenderedComponent<EditConnLeftSide> component = RenderEditConnLeftSide(context);
             SetComponentProperty(component.Instance, nameof(EditConnLeftSide.ConnHandler), handler);
 
-            component.Instance.RequestNewInterface();
+            await component.InvokeAsync(component.Instance.RequestNewInterface);
 
             Assert.That(GetPrivateField<bool>(component.Instance, "SelectAppMode"), Is.True);
-            await Task.CompletedTask;
         }
 
         [Test]

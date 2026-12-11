@@ -340,13 +340,11 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
             path.Remove(uid);
             return true;
         }
-        if (string.Equals(service.Type?.Name, kGroupObjectType, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(service.Type?.Name, kGroupObjectType, StringComparison.OrdinalIgnoreCase) &&
+            (!TryParseMemberReferences(service.MemberRefs, out List<string> members) ||
+                members.Any(member => !TryCollectServiceClosure(member, servicesByUid, reachable, path))))
         {
-            if (!TryParseMemberReferences(service.MemberRefs, out List<string> members) ||
-                members.Any(member => !TryCollectServiceClosure(member, servicesByUid, reachable, path)))
-            {
-                return false;
-            }
+            return false;
         }
         path.Remove(uid);
         return true;

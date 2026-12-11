@@ -52,6 +52,12 @@ namespace FWO.Test
             public int FailingTicketReads { get; set; }
             public int NewImplTaskCount { get; private set; }
 
+            /// <summary>Gateways returned for the device details query.</summary>
+            public List<Device> Gateways { get; set; } = [new() { Id = 5, Name = "FW1" }];
+
+            /// <summary>Device specific settings nodes returned for the settings query, e.g. to ignore a gateway in workflows.</summary>
+            public List<DeviceSpecificConfigNodeData> SettingsNodes { get; set; } = [];
+
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
@@ -77,7 +83,15 @@ namespace FWO.Test
                 }
                 if (query == DeviceQueries.getDeviceDetails)
                 {
-                    return Task.FromResult((T)(object)new List<Device> { new() { Id = 5, Name = "FW1" } });
+                    return Task.FromResult((T)(object)Gateways);
+                }
+                if (query == DeviceQueries.getManagementHierarchy)
+                {
+                    return Task.FromResult((T)(object)Gateways.Select(gateway => gateway.Management).Where(management => management.Id > 0).ToList());
+                }
+                if (query == DeviceSpecificSettingsQueries.getNodesByNaturalKeys)
+                {
+                    return Task.FromResult((T)(object)SettingsNodes);
                 }
                 if (query == OwnerQueries.getOwners)
                 {
@@ -568,6 +582,23 @@ namespace FWO.Test
                 Assert.That(apiConn.Queries, Does.Contain(RequestQueries.newComment));
                 Assert.That(apiConn.Queries, Does.Contain(RequestQueries.addCommentToTicket));
             });
+        }
+
+        [Test]
+        public async Task CreateUnusedRuleDeleteTicket_ForGatewayIgnoredInWorkflows_CreatesNoTicket()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection settings = new();
+            Management management = IgnoreInWorkflowsTestData.AddManagement(settings, 1, "mgm", new DeviceType { Id = 9, Name = "Check Point", Version = "R8x" });
+            Device gateway = IgnoreInWorkflowsTestData.AddGateway(settings, management, 5, "FW1");
+            IgnoreInWorkflowsTestData.SetIgnored(settings, gateway, true);
+            TicketCreatorTestApiConn apiConn = new() { Gateways = [gateway], SettingsNodes = settings.Nodes };
+            TicketCreator ticketCreator = CreateTicketCreator(apiConn);
+
+            await ticketCreator.CreateUnusedRuleDeleteTicket(5, ["rule-1"], "cleanup");
+            await ticketCreator.CreateDecertRuleDeleteTicket(5, ["rule-1"], "cleanup");
+
+            Assert.That(apiConn.Queries.Count(query => query == RequestQueries.newTicket), Is.EqualTo(1),
+                "only the decertification creates its ticket, as the recertification is no ticket workflow");
         }
 
         [Test]

@@ -133,6 +133,30 @@ internal sealed class PlanningImplTaskEditorTest
     }
 
     [Test]
+    public async Task Open_DoesNotOfferWhatIsIgnoredInWorkflowsExceptTheValuesOfTheTask()
+    {
+        handler.Devices.Add(new Device { Id = 10, Name = "Firewall A2", Management = kManagementA });
+        handler.IgnoredInWorkflows = new WorkflowIgnoreList([kManagementB.Id], [9, 10]);
+        PlanningImplTaskEditor editor = CreateEditor();
+        WfImplTask taskOnIgnoredDevice = ImplementationTask();
+        taskOnIgnoredDevice.DeviceId = 10;
+
+        await editor.OpenManagement(ImplementationTask(), new WfReqTask { Id = 11 });
+        List<Management> offeredManagements = editor.Managements;
+        List<int> offeredDeviceIds = [.. editor.AvailableDevices().Select(device => device.Id)];
+        await editor.OpenDevice(taskOnIgnoredDevice, new WfReqTask { Id = 11 });
+        List<int> offeredDeviceIdsOfIgnoredDeviceTask = [.. editor.AvailableDevices().Select(device => device.Id)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offeredManagements, Is.EqualTo(new List<Management> { kManagementA }));
+            Assert.That(editor.SelectedDevice?.Id, Is.EqualTo(10));
+            Assert.That(offeredDeviceIds, Is.EqualTo(new List<int> { 8 }));
+            Assert.That(offeredDeviceIdsOfIgnoredDeviceTask, Is.EqualTo(new List<int> { 8, 10 }), "the device of the task stays selectable");
+        });
+    }
+
+    [Test]
     public async Task SaveDevice_RejectsDeviceOfAnotherManagement()
     {
         PlanningImplTaskEditor editor = CreateEditor();

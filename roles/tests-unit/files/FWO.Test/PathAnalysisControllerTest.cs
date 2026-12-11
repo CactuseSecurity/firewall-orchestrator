@@ -208,6 +208,25 @@ internal class PathAnalysisControllerTest
         Assert.That(response.Devices.Select(device => device.Name), Is.EqualTo(new List<string> { PathAnalysisTestData.kCoreName }));
     }
 
+    /// <summary>Verifies a gateway ignored in workflows is left out of the result, the other gateways are not.</summary>
+    [Test]
+    public async Task ResolvePathDevices_LeavesGatewaysIgnoredInWorkflowsOut()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection settings = new();
+        Management management = IgnoreInWorkflowsTestData.AddManagement(settings, 1, "mgm",
+            new DeviceType { Id = 9, Name = "Check Point", Version = "R8x" });
+        IgnoreInWorkflowsTestData.AddGateway(settings, management, PathAnalysisTestData.kAccessADeviceId, PathAnalysisTestData.kAccessAName);
+        IgnoreInWorkflowsTestData.AddGateway(settings, management, PathAnalysisTestData.kAccessBDeviceId, PathAnalysisTestData.kAccessBName);
+        Device core = IgnoreInWorkflowsTestData.AddGateway(settings, management, PathAnalysisTestData.kCoreDeviceId, PathAnalysisTestData.kCoreName);
+        IgnoreInWorkflowsTestData.SetIgnored(settings, core, true);
+
+        ResolvePathDevicesResponse response = await CreateService(PathAnalysisTestData.CreateApiConnection(), settings)
+            .ResolvePathDevicesAsync(Deserialize(Request()));
+
+        Assert.That(response.Devices.Select(device => device.Name),
+            Is.EquivalentTo((List<string>)[PathAnalysisTestData.kAccessAName, PathAnalysisTestData.kAccessBName]));
+    }
+
     /// <summary>Verifies id and name filters must both match.</summary>
     [Test]
     public async Task ResolvePathDevices_WithContradictingFilters_ReturnsNoDevice()
@@ -293,13 +312,16 @@ internal class PathAnalysisControllerTest
         long configuredAlgorithmId = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree)
     {
         SimulatedGlobalConfig globalConfig = CreateGlobalConfig(configuredAlgorithmId);
-        return new PathAnalysisController(new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig)), globalConfig);
+        return new PathAnalysisController(new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig),
+            new InMemoryDeviceSpecificSettingsApiConnection()), globalConfig);
     }
 
-    private static PathAnalysisService CreateService(PathAnalysisMatrixApiConnection apiConnection)
+    private static PathAnalysisService CreateService(PathAnalysisMatrixApiConnection apiConnection,
+        InMemoryDeviceSpecificSettingsApiConnection? settingsConnection = null)
     {
         SimulatedGlobalConfig globalConfig = CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree);
-        return new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig));
+        return new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig),
+            settingsConnection ?? new InMemoryDeviceSpecificSettingsApiConnection());
     }
 
     private static SimulatedGlobalConfig CreateGlobalConfig(long configuredAlgorithmId)

@@ -678,6 +678,8 @@ namespace FWO.Test
         {
             PathAnalysisApiConnection api = new(CreateDevices());
             WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
             WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null)
             {
                 Devices = CreateDevices(),

@@ -604,32 +604,53 @@ namespace FWO.Report
                         continue;
                     }
 
-                    if (_rulesCache.TryGetValue((gateway.Id, managementReport.Id), out Rule[]? exportRules))
+                    foreach (RuleTreeItem row in GetExportRows(managementReport, gateway))
                     {
-                        foreach (Rule rule in exportRules)
+                        if (IsHeaderRow(row))
                         {
-                            report.Append(ruleDisplayCsv.OutputCsv(managementReport.Name));
-                            report.Append(ruleDisplayCsv.OutputCsv(gateway.Name));
-                            report.Append(ruleDisplayCsv.DisplayNumberCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayNameCsv(rule) + ruleDisplayCsv.DisplayRuleLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplaySourceZoneCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplaySourceCsv(rule, ReportType) + ruleDisplayCsv.DisplaySourceLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayDestinationZoneCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayDestinationCsv(rule, ReportType) + ruleDisplayCsv.DisplayDestinationLabelsCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayServicesCsv(rule, ReportType));
-                            report.Append(ruleDisplayCsv.DisplayActionCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayTrackCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayEnabledCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayUidCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayCommentCsv(rule));
-                            report.Append(ruleDisplayCsv.DisplayLastModifiedCsv(rule));
-                            report = RuleDisplayBase.RemoveLastChars(report, 1);
-                            report.AppendLine("");
+                            report.AppendLine(ruleDisplayCsv.DisplayHeaderRowCsv(managementReport.Name, gateway.Name, row.Data.DisplayOrderNumberString, row.Data.SectionHeader));
+                        }
+                        else if (row.IsRulebaseReference)
+                        {
+                            report.AppendLine(ruleDisplayCsv.DisplayHeaderRowCsv(managementReport.Name, gateway.Name, "", GetRulebaseReferenceText(managementReport, gateway, row)));
+                        }
+                        else
+                        {
+                            report.AppendLine(GetRuleCsv(ruleDisplayCsv, managementReport.Name, gateway.Name, row.Data));
                         }
                     }
                 }
             }
             return report.ToString();
+        }
+
+        private string GetRuleCsv(RuleDisplayCsv ruleDisplayCsv, string? managementName, string? gatewayName, Rule rule)
+        {
+            StringBuilder row = new();
+            row.Append(ruleDisplayCsv.OutputCsv(managementName));
+            row.Append(ruleDisplayCsv.OutputCsv(gatewayName));
+            row.Append(ruleDisplayCsv.DisplayNumberCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayNameCsv(rule) + ruleDisplayCsv.DisplayRuleLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplaySourceZoneCsv(rule));
+            row.Append(ruleDisplayCsv.DisplaySourceCsv(rule, ReportType) + ruleDisplayCsv.DisplaySourceLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayDestinationZoneCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayDestinationCsv(rule, ReportType) + ruleDisplayCsv.DisplayDestinationLabelsCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayServicesCsv(rule, ReportType));
+            row.Append(ruleDisplayCsv.DisplayActionCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayTrackCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayEnabledCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayUidCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayCommentCsv(rule));
+            row.Append(ruleDisplayCsv.DisplayLastModifiedCsv(rule));
+            return RuleDisplayBase.RemoveLastChars(row, 1).ToString();
+        }
+
+        /// <summary>
+        /// Plain text of a reference row for csv and json: the rulebase name and the rule tree listing it completely.
+        /// </summary>
+        private string GetRulebaseReferenceText(ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            return $"{row.Header} - {userConfig.GetText("rulebase_listed_above")}: {GetReferenceListingTreeName(managementReport, device, row)}";
         }
 
         public override string ExportToJson()
@@ -656,14 +677,30 @@ namespace FWO.Report
         {
             RuleDisplayJson ruleDisplayJson = new(userConfig);
             ruleDisplayJson.SetLabelPresence(_rulesCache.Values.SelectMany(rules => rules));
-            TryBuildRuleTree();
 
             return ExportToJson(
                 hasItems: dev => dev.ContainsRules(),
-                getItems: (dev, mgmt) => _rulesCache[(dev.Id, mgmt.Id)],
-                renderItem: rule => ruleDisplayJson.DisplayRuleJsonObject(rule, ReportType),
+                getItems: (dev, mgmt) => GetExportRows(mgmt, dev).Select(row => (Management: mgmt, Device: dev, Row: row)),
+                renderItem: item => GetRowJson(ruleDisplayJson, item.Management, item.Device, item.Row),
                 itemsPropertyName: "rules"
             );
+        }
+
+        /// <summary>
+        /// Json object of one row of a rule tree: a header object for policies, layers, sections and rulebase references, else the rule.
+        /// </summary>
+        private string GetRowJson(RuleDisplayJson ruleDisplayJson, ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            if (row.IsRulebaseReference)
+            {
+                return ruleDisplayJson.DisplayTreeHeaderJsonObject("rulebase reference", "", row.Header, GetReferenceListingTreeName(managementReport, device, row));
+            }
+            if (IsHeaderRow(row))
+            {
+                string headerType = row.IsOrderedLayerHeader ? "layer" : row.IsSectionHeader ? "section" : "policy";
+                return ruleDisplayJson.DisplayTreeHeaderJsonObject(headerType, row.Data.DisplayOrderNumberString, row.Data.SectionHeader);
+            }
+            return ruleDisplayJson.DisplayRuleJsonObject(row.Data, ReportType);
         }
 
         public override string ExportToHtml()
@@ -770,19 +807,19 @@ namespace FWO.Report
                 report.AppendLine("<table>");
                 AppendRuleHeadlineHtml(ref report, ruleDisplayHtml);
 
-                RulebaseLink? nextRbLink = device.RulebaseLinks.FirstOrDefault(_ => _.IsInitial);
-                if (nextRbLink != null)
+                foreach (RuleTreeItem row in GetExportRows(managementReport, device))
                 {
-                    foreach (RuleTreeItem row in GetHtmlRows(managementReport, device))
+                    if (IsHeaderRow(row))
                     {
-                        if (row.IsRulebaseReference)
-                        {
-                            AppendRulebaseReferenceHtml(ref report, managementReport, device, row, ruleDisplayHtml.LabelColumnCount);
-                        }
-                        else
-                        {
-                            AppendRuleHtml(ref report, row.Data, chapterNumber, ruleDisplayHtml, GatewayHitContext.For(managementReport, device, row.Data, Query.ManagementRulebaseView));
-                        }
+                        report.AppendLine(RuleDisplayHtml.DisplaySectionHeader(row.Data, GetRuleTableColumnCount(ruleDisplayHtml)));
+                    }
+                    else if (row.IsRulebaseReference)
+                    {
+                        AppendRulebaseReferenceHtml(ref report, managementReport, device, row, ruleDisplayHtml.LabelColumnCount);
+                    }
+                    else
+                    {
+                        AppendRuleHtml(ref report, row.Data, chapterNumber, ruleDisplayHtml, GatewayHitContext.For(managementReport, device, row.Data, Query.ManagementRulebaseView));
                     }
                 }
                 report.AppendLine("</table>");
@@ -807,17 +844,40 @@ namespace FWO.Report
         }
 
         /// <summary>
-        /// Returns the rows of a rule tree for html: the real rules and, in management rulebases view, the references to
-        /// rulebases listed completely in another rule tree.
+        /// Returns the complete rows of a rule tree for exports in display order, like the interactive report shows them
+        /// fully expanded: policy, ordered layer and section headers, the real rules (including inline layers) and,
+        /// in management rulebases view, the references to rulebases listed completely in another rule tree.
+        /// Falls back to the real rules only if no rule tree was built, and to no rows if no rules are cached either.
         /// </summary>
-        private IEnumerable<RuleTreeItem> GetHtmlRows(ManagementReport managementReport, DeviceReport device)
+        internal IReadOnlyList<RuleTreeItem> GetExportRows(ManagementReport managementReport, DeviceReport device)
         {
-            if (Query.ManagementRulebaseView && UsedRuleTreeBuilder != null
+            if (UsedRuleTreeBuilder != null
                 && UsedRuleTreeBuilder.RuleTreeCache.TryGetValue((managementReport.Id, device.Id), out RuleTreeItem? ruleTree))
             {
-                return ruleTree.ElementsFlat.Where(row => row.IsRule || row.IsRulebaseReference);
+                return [.. ruleTree.ElementsFlat.Where(row => row.IsRule || row.IsRulebaseReference || IsHeaderRow(row))];
             }
-            return _rulesCache[(device.Id, managementReport.Id)].Select(rule => new RuleTreeItem { Data = rule, IsRule = true });
+            if (_rulesCache.TryGetValue((device.Id, managementReport.Id), out Rule[]? rules))
+            {
+                return [.. rules.Select(rule => new RuleTreeItem { Data = rule, IsRule = true })];
+            }
+            return [];
+        }
+
+        /// <summary>
+        /// Checks whether a rule tree row is a policy, ordered layer or section header.
+        /// </summary>
+        internal static bool IsHeaderRow(RuleTreeItem row)
+        {
+            return row.IsOrderedLayerHeader || row.IsSectionHeader || row.IsPolicyHeader;
+        }
+
+        /// <summary>
+        /// Returns the name of the rule tree that lists the rulebase of a reference row completely.
+        /// </summary>
+        internal static string GetReferenceListingTreeName(ManagementReport managementReport, DeviceReport device, RuleTreeItem row)
+        {
+            int listingTreeId = device.ReferencedRulebaseTreeIds.GetValueOrDefault(row.ReferencedRulebaseId);
+            return managementReport.Devices.FirstOrDefault(tree => tree.Id == listingTreeId)?.Name ?? "";
         }
 
         /// <summary>
@@ -826,7 +886,7 @@ namespace FWO.Report
         private void AppendRulebaseReferenceHtml(ref StringBuilder report, ManagementReport managementReport, DeviceReport device, RuleTreeItem row, int labelColumnCount)
         {
             int listingTreeId = device.ReferencedRulebaseTreeIds.GetValueOrDefault(row.ReferencedRulebaseId);
-            string listingTreeName = managementReport.Devices.FirstOrDefault(tree => tree.Id == listingTreeId)?.Name ?? "";
+            string listingTreeName = GetReferenceListingTreeName(managementReport, device, row);
             string anchorId = DeviceReportExtensions.GetRuleTreeAnchorId(managementReport.Id, listingTreeId);
             report.AppendLine($"<tr><td colspan=\"{ColumnCount + labelColumnCount}\"><b>{HtmlOutputEncoder.EncodeText(row.Header)}</b> - {userConfig.GetText("rulebase_listed_above")}: "
                 + $"<a href=\"#{anchorId}\">{HtmlOutputEncoder.EncodeText(listingTreeName)}</a></td></tr>");
@@ -868,10 +928,26 @@ namespace FWO.Report
                 report.AppendLine($"<td>{RuleDisplayBase.DisplayLastModified(rule)}</td>");
             }
             report.AppendLine("</tr>");
-            if (ReportType == ReportType.UnusedRules)
+        }
+
+        /// <summary>
+        /// Number of columns of the html rule table of this report type, as written by <see cref="AppendRuleHeadlineHtml"/>.
+        /// </summary>
+        private int GetRuleTableColumnCount(RuleDisplayHtml labelDisplay)
+        {
+            // name, source zone, source, destination zone, destination, services, action, track, enabled, uid, comment
+            int columnCount = 11 + labelDisplay.LabelColumnCount;
+            if (!ReportType.IsRulebaseReport())
             {
-                report.AppendLine(RuleDisplayHtml.DisplaySectionHeader(rule, ColumnCount + ruleDisplayHtml.LabelColumnCount));
+                columnCount++; // number
             }
+            columnCount += ReportType switch
+            {
+                ReportType.Recertification => 5, // next recert, owner, ip matches, last hit, last modified
+                ReportType.UnusedRules => 2,     // last hit, last modified
+                _ => 1                           // last modified
+            };
+            return columnCount;
         }
 
         private void AppendObjectsForManagementHtml(ref StringBuilder report, int chapterNumber, ManagementReport managementReport)

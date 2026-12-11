@@ -46,7 +46,29 @@ namespace FWO.Ui.Display
 
         private static string DisplayNumber(Rule rule)
         {
-            return DisplayJsonPlain("number", rule.OrderNumber.ToString(CultureInfo.InvariantCulture));
+            return DisplayJsonPlain("number", rule.OrderNumber.ToString(CultureInfo.InvariantCulture))
+                + DisplayJsonPlain("display number", JsonConvert.ToString(rule.DisplayOrderNumberString));
+        }
+
+        /// <summary>
+        /// Json object of a rule tree header row (policy, ordered layer, section or rulebase reference) for the rules array.
+        /// </summary>
+        /// <param name="headerType">Kind of header: "policy", "layer", "section" or "rulebase reference".</param>
+        /// <param name="number">Hierarchical number of the header, omitted if empty.</param>
+        /// <param name="text">Name of the policy, layer, section or referenced rulebase.</param>
+        /// <param name="listedIn">Name of the rule tree listing a referenced rulebase completely, omitted if null.</param>
+        /// <returns>The json object followed by a comma.</returns>
+        public string DisplayTreeHeaderJsonObject(string headerType, string? number, string? text, string? listedIn = null)
+        {
+            StringBuilder stringBuilder = new();
+            stringBuilder.Append('{');
+            stringBuilder.Append(DisplayJsonString("header type", headerType));
+            stringBuilder.Append(string.IsNullOrEmpty(number) ? "" : DisplayJsonString("number", number));
+            stringBuilder.Append(DisplayJsonString("section header", text ?? ""));
+            stringBuilder.Append(DisplayJsonString("listed in", listedIn));
+            RemoveLastChars(stringBuilder, 1);
+            stringBuilder.Append("},");
+            return stringBuilder.ToString();
         }
 
         protected string DisplayName(string? name)

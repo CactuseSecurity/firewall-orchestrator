@@ -10,6 +10,7 @@ using FWO.Test.Mocks;
 using FWO.Ui.Pages.Reporting;
 using AngleSharp;
 using AngleSharp.Dom;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System.Reflection;
@@ -84,7 +85,7 @@ namespace FWO.Test
 
             var reportRules = ConstructReportRules(query, userConfig, ReportType.Rules, ConstructRuleReportRules(false));
 
-            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report</h2><p>Time of configuration: 2026-05-20T09:38:32Z (UTC)</p><p>Generated on: 2026-05-20T09:38:32Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#1234-1234-1234-1234\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Mock Device 1</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Objects</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Services</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Users</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"1234-1234-1234-1234\">TestMgt</h3><hr><h4 id=\"1234-1234-1234-1234\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\"><span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x1\" target=\"_top\" style=\"\">TestService1</a> (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-people-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x2\" target=\"_top\" style=\"\">TestUser2</a>@<span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td>not<br><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x2\" target=\"_top\" style=\"\">TestService2</a> (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Objects</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>IP Address</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr style=\"\"><td>1</td><td><a name=\"nwobj1x1\">TestIp1</a></td><td>Network</td><td>1.2.3.4/32</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr style=\"\"><td>2</td><td><a name=\"nwobj1x2\">TestIp2</a></td><td>Network</td><td>127.0.0.1/32</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr style=\"\"><td>3</td><td><a name=\"nwobj1x3\">TestIpRange</a></td><td>IP Range</td><td>1.2.3.4-1.2.3.5</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Services</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Protocol</th><th>Port</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"svc1x1\">TestService1</a></td><td></td><td>TCP</td><td>443</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr><td>2</td><td><a name=\"svc1x2\">TestService2</a></td><td></td><td>UDP</td><td>6666-7777</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Users</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"user1x1\">TestUser1</a></td><td></td><td></td><td></td><td></td></tr><tr><td>2</td><td><a name=\"user1x2\">TestUser2</a></td><td>Group</td><td></td><td></td><td></td></tr></table><hr></body></html>";
+            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report</h2><p>Time of configuration: 2026-05-20T09:38:32Z (UTC)</p><p>Generated on: 2026-05-20T09:38:32Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#1234-1234-1234-1234\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Mock Device 1</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Objects</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Services</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Users</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"1234-1234-1234-1234\">TestMgt</h3><hr><h4 id=\"1234-1234-1234-1234\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1</td><td class=\"bg-gray\" colspan=\"12\"><b>Mock Rulebase 1</b></td></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\"><span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x1\" target=\"_top\" style=\"\">TestService1</a> (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-people-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x2\" target=\"_top\" style=\"\">TestUser2</a>@<span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td>not<br><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x2\" target=\"_top\" style=\"\">TestService2</a> (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Objects</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>IP Address</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr style=\"\"><td>1</td><td><a name=\"nwobj1x1\">TestIp1</a></td><td>Network</td><td>1.2.3.4/32</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr style=\"\"><td>2</td><td><a name=\"nwobj1x2\">TestIp2</a></td><td>Network</td><td>127.0.0.1/32</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr style=\"\"><td>3</td><td><a name=\"nwobj1x3\">TestIpRange</a></td><td>IP Range</td><td>1.2.3.4-1.2.3.5</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Services</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Protocol</th><th>Port</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"svc1x1\">TestService1</a></td><td></td><td>TCP</td><td>443</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr><tr><td>2</td><td><a name=\"svc1x2\">TestService2</a></td><td></td><td>UDP</td><td>6666-7777</td><td>Member-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>019e44c0-4816-7c9a-9b94-5417d3cbb15f</td><td>Comment-019e44c0-4816-7c9a-9b94-5417d3cbb15f</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Users</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"user1x1\">TestUser1</a></td><td></td><td></td><td></td><td></td></tr><tr><td>2</td><td><a name=\"user1x2\">TestUser2</a></td><td>Group</td><td></td><td></td><td></td></tr></table><hr></body></html>";
             expectedHtmlResult = GuidRegexPattern().Replace(expectedHtmlResult, StaticUid);
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -105,7 +106,7 @@ namespace FWO.Test
             Log.WriteInfo("Test Log", "starting rules report resolved html generation");
             ReportRules reportRules = ConstructReportRules(query, userConfig, ReportType.ResolvedRules, ConstructRuleReportRules(true));
 
-            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report (resolved)</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report (resolved)</h2><p>Time of configuration: 2023-04-20T15:50:04Z (UTC)</p><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#" + StaticAnkerId + "\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#" + StaticAnkerId + "\">Mock Device 1</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"" + StaticAnkerId + "\">TestMgt</h3><hr><h4 id=\"" + StaticAnkerId + "\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\">TestIp1 (1.2.3.4/32)</span><br><span style=\"\">TestIp2 (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\">TestIpRange (1.2.3.4-1.2.3.5)</span></td><td>TestService1 (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\">TestUser1@TestIp1 (1.2.3.4/32)</span><br><span style=\"\">TestUser1@TestIp2 (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\">TestUser2@TestIpRange (1.2.3.4-1.2.3.5)</span></td><td>not<br>TestService2 (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr></body></html>";
+            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report (resolved)</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report (resolved)</h2><p>Time of configuration: 2023-04-20T15:50:04Z (UTC)</p><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#" + StaticAnkerId + "\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#" + StaticAnkerId + "\">Mock Device 1</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"" + StaticAnkerId + "\">TestMgt</h3><hr><h4 id=\"" + StaticAnkerId + "\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1</td><td class=\"bg-gray\" colspan=\"12\"><b>Mock Rulebase 1</b></td></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\">TestIp1 (1.2.3.4/32)</span><br><span style=\"\">TestIp2 (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\">TestIpRange (1.2.3.4-1.2.3.5)</span></td><td>TestService1 (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\">TestUser1@TestIp1 (1.2.3.4/32)</span><br><span style=\"\">TestUser1@TestIp2 (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\">TestUser2@TestIpRange (1.2.3.4-1.2.3.5)</span></td><td>not<br>TestService2 (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr></body></html>";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedHtmlResult = RFC3339DateTimePattern().Replace(expectedHtmlResult, UTCNOW);
@@ -126,7 +127,7 @@ namespace FWO.Test
 
             ReportRules reportRules = ConstructReportRules(query, userConfig, ReportType.ResolvedRulesTech, ConstructRuleReportRules(true));
 
-            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report (technical)</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report (technical)</h2><p>Time of configuration: 2023-04-20T15:50:04Z (UTC)</p><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#" + StaticAnkerId + "\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#" + StaticAnkerId + "\">Mock Device 1</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"" + StaticAnkerId + "\">TestMgt</h3><hr><h4 id=\"" + StaticAnkerId + "\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\">1.2.3.4/32</span><br><span style=\"\">127.0.0.1/32</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\">1.2.3.4-1.2.3.5</span></td><td>443/TCP</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\">TestUser1@1.2.3.4/32</span><br><span style=\"\">TestUser1@127.0.0.1/32</span></td><td></td><td>not<br><span style=\"\">TestUser2@1.2.3.4-1.2.3.5</span></td><td>not<br>6666-7777/UDP</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr></body></html>";
+            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Rules Report (technical)</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Rules Report (technical)</h2><p>Time of configuration: 2023-04-20T15:50:04Z (UTC)</p><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#" + StaticAnkerId + "\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#" + StaticAnkerId + "\">Mock Device 1</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"" + StaticAnkerId + "\">TestMgt</h3><hr><h4 id=\"" + StaticAnkerId + "\">Mock Device 1</h4><table><tr><th>No.</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th><th>LastModified</th></tr><tr><td>1</td><td class=\"bg-gray\" colspan=\"12\"><b>Mock Rulebase 1</b></td></tr><tr><td>1.1</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\">1.2.3.4/32</span><br><span style=\"\">127.0.0.1/32</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\">1.2.3.4-1.2.3.5</span></td><td>443/TCP</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td><td>2023-04-05</td></tr><tr><td>1.2</td><td>TestRule2</td><td></td><td>not<br><span style=\"\">TestUser1@1.2.3.4/32</span><br><span style=\"\">TestUser1@127.0.0.1/32</span></td><td></td><td>not<br><span style=\"\">TestUser2@1.2.3.4-1.2.3.5</span></td><td>not<br>6666-7777/UDP</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td><td>2023-04-05</td></tr></table><hr></body></html>";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedHtmlResult = RFC3339DateTimePattern().Replace(expectedHtmlResult, UTCNOW);
@@ -146,7 +147,7 @@ namespace FWO.Test
             Log.WriteInfo("Test Log", "starting unused rules report html generation");
             ReportRules reportRules = ConstructReportRules(query, userConfig, ReportType.UnusedRules, ConstructRuleReportRules(false));
 
-            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Unused Rules Report</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Unused Rules Report</h2><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#1234-1234-1234-1234\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Mock Device 1</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Objects</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Services</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Users</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"1234-1234-1234-1234\">TestMgt</h3><hr><h4 id=\"1234-1234-1234-1234\">Mock Device 1</h4><table><tr><th>No.</th><th>Last Hit</th><th>LastModified</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th></tr><tr><td>1.1</td><td>2022-04-19</td><td>2023-04-05</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\"><span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x1\" target=\"_top\" style=\"\">TestService1</a> (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td></tr><tr><td class=\"bg-gray\" colspan=\"14\"><b></b></td></tr><tr><td>1.2</td><td></td><td>2023-04-05</td><td>TestRule2</td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-people-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x2\" target=\"_top\" style=\"\">TestUser2</a>@<span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td>not<br><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x2\" target=\"_top\" style=\"\">TestService2</a> (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td></tr><tr><td class=\"bg-gray\" colspan=\"14\"><b></b></td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Objects</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>IP Address</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr style=\"\"><td>1</td><td><a name=\"nwobj1x1\">TestIp1</a></td><td>Network</td><td>1.2.3.4/32</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr style=\"\"><td>2</td><td><a name=\"nwobj1x2\">TestIp2</a></td><td>Network</td><td>127.0.0.1/32</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr style=\"\"><td>3</td><td><a name=\"nwobj1x3\">TestIpRange</a></td><td>IP Range</td><td>1.2.3.4-1.2.3.5</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Services</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Protocol</th><th>Port</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"svc1x1\">TestService1</a></td><td></td><td>TCP</td><td>443</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr><td>2</td><td><a name=\"svc1x2\">TestService2</a></td><td></td><td>UDP</td><td>6666-7777</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Users</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"user1x1\">TestUser1</a></td><td></td><td></td><td></td><td></td></tr><tr><td>2</td><td><a name=\"user1x2\">TestUser2</a></td><td>Group</td><td></td><td></td><td></td></tr></table><hr></body></html>";
+            string expectedHtmlResult = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'\"/><title>Unused Rules Report</title><style>table {font-family: arial, sans-serif;font-size: 10px;border-collapse: collapse;width: 100%;}td {border: 1px solid #000000;text-align: left;padding: 3px;}th {border: 1px solid #000000;text-align: left;padding: 3px;background-color: #dddddd;}</style></head><body><h2>Unused Rules Report</h2><p>Generated on: 2026-05-20T10:00:36Z (UTC)</p><p>Devices: TestMgt [Mock Device 1]</p><p>Filter: TestFilter</p><hr><div id=\"toc_container\"><h2>Table of content</h2><ul class=\"toc_list\"><li><a href=\"#1234-1234-1234-1234\">TestMgt</a></li><ul><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Mock Device 1</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Objects</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Network Services</a></li><li class=\"subli\"><a href=\"#1234-1234-1234-1234\">Users</a></li></ul></ul></div><style>#toc_container {background: #f9f9f9 none repeat scroll 0 0;border: 1px solid #aaa;display: table;font-size: 95%;margin-bottom: 1em;padding: 10px;width: 100%;}#toc_container ul{list-style-type: none;}.subli {list-style-type: square;}.toc_list ul li {margin-bottom: 4px;}.toc_list a {color: black;font-family: 'Arial';font-size: 12pt;}</style><hr><h3 id=\"1234-1234-1234-1234\">TestMgt</h3><hr><h4 id=\"1234-1234-1234-1234\">Mock Device 1</h4><table><tr><th>No.</th><th>Last Hit</th><th>LastModified</th><th>Name</th><th>Source Zone</th><th>Source</th><th>Destination Zone</th><th>Destination</th><th>Services</th><th>Action</th><th>Track</th><th>Enabled</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td class=\"bg-gray\" colspan=\"13\"><b>Mock Rulebase 1</b></td></tr><tr><td>1.1</td><td>2022-04-19</td><td>2023-04-05</td><td>TestRule1</td><td>srczn1<br>srczn2<br>srczn3</td><td><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td>dstzn1<br>dstzn2<br>dstzn3</td><td><span style=\"\"><span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x1\" target=\"_top\" style=\"\">TestService1</a> (443/TCP)</td><td>accept</td><td>none</td><td><b>Y</b></td><td>uid1</td><td>comment1</td></tr><tr><td>1.2</td><td></td><td>2023-04-05</td><td>TestRule2</td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x1\" target=\"_top\" style=\"\">TestIp1</a> (1.2.3.4/32)</span><br><span style=\"\"><span class=\"bi bi-person-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x1\" target=\"_top\" style=\"\">TestUser1</a>@<span class=\"bi bi-diagram-3-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x2\" target=\"_top\" style=\"\">TestIp2</a> (127.0.0.1/32)</span></td><td></td><td>not<br><span style=\"\"><span class=\"bi bi-people-fill\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#user1x2\" target=\"_top\" style=\"\">TestUser2</a>@<span class=\"bi bi-three-dots\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#nwobj1x3\" target=\"_top\" style=\"\">TestIpRange</a> (1.2.3.4-1.2.3.5)</span></td><td>not<br><span class=\"bi bi-wrench-adjustable\">&nbsp;</span><a onclick=\"event.stopPropagation();\" href=\"#svc1x2\" target=\"_top\" style=\"\">TestService2</a> (6666-7777/UDP)</td><td>deny</td><td>none</td><td><b>Y</b></td><td>uid2:123</td><td>comment2</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Objects</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>IP Address</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr style=\"\"><td>1</td><td><a name=\"nwobj1x1\">TestIp1</a></td><td>Network</td><td>1.2.3.4/32</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr style=\"\"><td>2</td><td><a name=\"nwobj1x2\">TestIp2</a></td><td>Network</td><td>127.0.0.1/32</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr style=\"\"><td>3</td><td><a name=\"nwobj1x3\">TestIpRange</a></td><td>IP Range</td><td>1.2.3.4-1.2.3.5</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Network Services</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Protocol</th><th>Port</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"svc1x1\">TestService1</a></td><td></td><td>TCP</td><td>443</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr><tr><td>2</td><td><a name=\"svc1x2\">TestService2</a></td><td></td><td>UDP</td><td>6666-7777</td><td>Member-019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>019df806-887d-72c1-bc1b-1315b3d3ec53</td><td>Comment-019df806-887d-72c1-bc1b-1315b3d3ec53</td></tr></table><hr><h4 id=\"1234-1234-1234-1234\">Users</h4><table><tr><th>No.</th><th>Name</th><th>Type</th><th>Members</th><th>Uid</th><th>Comment</th></tr><tr><td>1</td><td><a name=\"user1x1\">TestUser1</a></td><td></td><td></td><td></td><td></td></tr><tr><td>2</td><td><a name=\"user1x2\">TestUser2</a></td><td>Group</td><td></td><td></td><td></td></tr></table><hr></body></html>";
             expectedHtmlResult = GuidRegexPattern().Replace(expectedHtmlResult, StaticUid);
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -1033,8 +1034,9 @@ namespace FWO.Test
                                        "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
                                        "# data protection level: For internal use only#" +
                                        "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
-                                       "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
+                                       "\"TestMgt\",\"Mock Device 1\",\"1\",\"Mock Rulebase 1\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"" +
+                                       "\"TestMgt\",\"Mock Device 1\",\"1.1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"TestIp1 (1.2.3.4/32),TestIp2 (127.0.0.1/32)\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"TestIpRange (1.2.3.4-1.2.3.5)\",\"TestService1 (443/TCP)\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+                                       "\"TestMgt\",\"Mock Device 1\",\"1.2\",\"TestRule2\",\"\",\"not(TestUser1@TestIp1 (1.2.3.4/32),TestUser1@TestIp2 (127.0.0.1/32))\",\"\",\"not(TestUser2@TestIpRange (1.2.3.4-1.2.3.5))\",\"not(TestService2 (6666-7777/UDP))\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedCsvResult = RFC3339DateTimePattern().Replace(expectedCsvResult, UTCNOW);
@@ -1059,8 +1061,9 @@ namespace FWO.Test
             "# report generator: Firewall Orchestrator - https://fwo.cactus.de/en" +
             "# data protection level: For internal use only#" +
             "\"management-name\",\"device-name\",\"rule-number\",\"rule-name\",\"source-zone\",\"source\",\"destination-zone\",\"destination\",\"service\",\"action\",\"track\",\"rule-enabled\",\"rule-uid\",\"rule-comment\",\"last-modified\"" +
-            "\"TestMgt\",\"Mock Device 1\",\"1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
-            "\"TestMgt\",\"Mock Device 1\",\"2\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
+            "\"TestMgt\",\"Mock Device 1\",\"1\",\"Mock Rulebase 1\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"" +
+            "\"TestMgt\",\"Mock Device 1\",\"1.1\",\"TestRule1\",\"\"\"srczn1\"\",\"\"srczn2\"\",\"\"srczn3\"\"\",\"1.2.3.4/32,127.0.0.1/32\",\"\"\"dstzn1\"\",\"\"dstzn2\"\",\"\"dstzn3\"\"\",\"1.2.3.4-1.2.3.5\",\"443/TCP\",\"accept\",\"none\",\"enabled\",\"uid1\",\"comment1\",\"2023-04-05\"" +
+            "\"TestMgt\",\"Mock Device 1\",\"1.2\",\"TestRule2\",\"\",\"not(TestUser1@1.2.3.4/32,TestUser1@127.0.0.1/32)\",\"\",\"not(TestUser2@1.2.3.4-1.2.3.5)\",\"not(6666-7777/UDP)\",\"deny\",\"none\",\"enabled\",\"uid2:123\",\"comment2\",\"2023-04-05\"";
 
             string UTCNOW = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             expectedCsvResult = RFC3339DateTimePattern().Replace(expectedCsvResult, UTCNOW);
@@ -1241,11 +1244,11 @@ namespace FWO.Test
             "\"date of configuration shown\": \"2023-04-20T15:50:04Z (UTC)\",\"device filter\": \"TestMgt [Mock Device 1]\",\"other filters\": \"TestFilter\"," +
             "\"report generator\": \"Firewall Orchestrator - https://fwo.cactus.de/en\",\"data protection level\": \"For internal use only\"," +
             "\"managements\": [{\"TestMgt\": {\"gateways\": [{\"Mock Device 1\": {" +
-            "\"rules\": [{\"number\": 1,\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
+            "\"rules\": [{\"header type\": \"layer\",\"number\": \"1\",\"section header\": \"Mock Rulebase 1\"},{\"number\": 1,\"display number\": \"1.1\",\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
             "\"source\": [\"TestIp1 (1.2.3.4/32)\",\"TestIp2 (127.0.0.1/32)\"],\"destination zones\": [\"dstzn1\",\"dstzn2\",\"dstzn3\"],\"destination negated\": false," +
             "\"destination\": [\"TestIpRange (1.2.3.4-1.2.3.5)\"],\"service negated\": false," +
             "\"service\": [\"TestService1 (443/TCP)\"],\"action\": \"accept\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid1\",\"comment\": \"comment1\"}," +
-            "{\"number\": 2,\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
+            "{\"number\": 2,\"display number\": \"1.2\",\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
             "\"source\": [\"TestUser1@TestIp1 (1.2.3.4/32)\",\"TestUser1@TestIp2 (127.0.0.1/32)\"],\"destination zones\": [],\"destination negated\": true," +
             "\"destination\": [\"TestUser2@TestIpRange (1.2.3.4-1.2.3.5)\"],\"service negated\": true," +
             "\"service\": [\"TestService2 (6666-7777/UDP)\"],\"action\": \"deny\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid2:123\",\"comment\": \"comment2\"}]}}]}}]}";
@@ -1293,11 +1296,11 @@ namespace FWO.Test
             "\"device filter\": \"TestMgt [Mock Device 1]\",\"other filters\": \"TestFilter\"," +
             "\"report generator\": \"Firewall Orchestrator - https://fwo.cactus.de/en\",\"data protection level\": \"For internal use only\"," +
             "\"managements\": [{\"TestMgt\": {\"gateways\": [{\"Mock Device 1\": {" +
-            "\"rules\": [{\"number\": 1,\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
+            "\"rules\": [{\"header type\": \"layer\",\"number\": \"1\",\"section header\": \"Mock Rulebase 1\"},{\"number\": 1,\"display number\": \"1.1\",\"name\": \"TestRule1\",\"source zones\": [\"srczn1\",\"srczn2\",\"srczn3\"],\"source negated\": false," +
             "\"source\": [\"1.2.3.4/32\",\"127.0.0.1/32\"],\"destination zones\": [\"dstzn1\",\"dstzn2\",\"dstzn3\"],\"destination negated\": false," +
             "\"destination\": [\"1.2.3.4-1.2.3.5\"],\"service negated\": false," +
             "\"service\": [\"443/TCP\"],\"action\": \"accept\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid1\",\"comment\": \"comment1\"}," +
-            "{\"number\": 2,\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
+            "{\"number\": 2,\"display number\": \"1.2\",\"name\": \"TestRule2\",\"source zones\": [],\"source negated\": true," +
             "\"source\": [\"TestUser1@1.2.3.4/32\",\"TestUser1@127.0.0.1/32\"],\"destination zones\": []," +
             "\"destination negated\": true,\"destination\": [\"TestUser2@1.2.3.4-1.2.3.5\"],\"service negated\": true," +
             "\"service\": [\"6666-7777/UDP\"],\"action\": \"deny\",\"tracking\": \"none\",\"disabled\": false,\"rule uid\": \"uid2:123\",\"comment\": \"comment2\"}]}}]}}]}";
@@ -1703,6 +1706,181 @@ namespace FWO.Test
             string reportHtml = reportRules.ExportToHtml();
 
             Assert.That(reportHtml, Does.Contain("<tr><td colspan=\"15\"><b>"));
+        }
+
+        [Test]
+        public void RulesGenerateHtml_RendersLayersSectionsAndInlineRules()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.Rules);
+
+            string reportHtml = RemoveLinebreaks(reportRules.ExportToHtml());
+
+            string[] expectedInOrder =
+            [
+                "<tr><td>1</td><td class=\"bg-gray\" colspan=\"12\"><b>Layer A</b></td></tr>",
+                "<td>1.1</td><td>Mock Rule 1</td>",
+                "<tr><td></td><td class=\"bg-gray\" colspan=\"12\"><b>Section S</b></td></tr>",
+                "<td>1.2</td><td>Mock Rule 2</td>",
+                "<td>1.2.1</td><td>Mock Rule 3</td>",
+                "<tr><td></td><td class=\"bg-gray\" colspan=\"12\"><b>Empty Section</b></td></tr>",
+                "<tr><td>2</td><td class=\"bg-gray\" colspan=\"12\"><b>Layer B</b></td></tr>",
+                "<td>2.1</td><td>Mock Rule 4</td>"
+            ];
+            int lastIndex = -1;
+            foreach (string expected in expectedInOrder)
+            {
+                int index = reportHtml.IndexOf(expected, StringComparison.Ordinal);
+                Assert.That(index, Is.GreaterThan(lastIndex), $"missing or out of order: {expected}");
+                lastIndex = index;
+            }
+        }
+
+        [Test]
+        public void RulesGenerateHtml_EncodesHeaderText()
+        {
+            const string kPayload = "<img src=x>";
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.Rules, managementReport => managementReport.Rulebases[1].Name = kPayload);
+
+            string reportHtml = reportRules.ExportToHtml();
+            using IDocument document = BrowsingContext.New(Configuration.Default)
+                .OpenAsync(request => request.Content(reportHtml)).GetAwaiter().GetResult();
+
+            Assert.That(document.QuerySelectorAll("img"), Is.Empty);
+            Assert.That(document.Body!.TextContent, Does.Contain(kPayload));
+        }
+
+        [Test]
+        public void UnusedRulesGenerateHtml_HasNoEmptyHeaderRowsAfterRules()
+        {
+            ReportRules reportRules = ConstructReportRules(query, userConfig, ReportType.UnusedRules, ConstructRuleReportRules(false));
+
+            string reportHtml = RemoveLinebreaks(reportRules.ExportToHtml());
+
+            Assert.That(reportHtml, Does.Not.Contain("<b></b>"));
+            Assert.That(reportHtml, Does.Contain("<tr><td>1</td><td class=\"bg-gray\" colspan=\"13\"><b>Mock Rulebase 1</b></td></tr>"));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_ContainsHeaderRowsInTreeOrder()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules);
+
+            List<List<string>> rows = ParseCsvRows(reportRules.ExportToCsv());
+            List<string> columnLine = rows[0];
+            List<List<string>> dataRows = rows.Skip(1).ToList();
+
+            int numberIndex = columnLine.IndexOf("rule-number");
+            int nameIndex = columnLine.IndexOf("rule-name");
+            string[] expected = ["1|Layer A", "1.1|Mock Rule 1", "|Section S", "1.2|Mock Rule 2", "1.2.1|Mock Rule 3", "|Empty Section", "2|Layer B", "2.1|Mock Rule 4"];
+            Assert.That(dataRows.Select(row => $"{row[numberIndex]}|{row[nameIndex]}"), Is.EqualTo(expected));
+            Assert.That(dataRows.Select(row => row.Count), Is.All.EqualTo(columnLine.Count));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_NeutralizesHeaderFormula()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules, managementReport => managementReport.Rulebases[1].Name = "=cmd()");
+
+            string csvExport = reportRules.ExportToCsv();
+
+            Assert.That(csvExport, Does.Contain("\"'=cmd()\""));
+            Assert.That(csvExport, Does.Not.Contain("\"=cmd()\""));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateCsv_ManagementRulebaseView_ReferenceRow()
+        {
+            DynGraphqlQuery managementViewQuery = new("TestFilter") { ReportTimeString = "2023-04-20T17:50:04", ManagementRulebaseView = true };
+            MockReportRules reportRules = ConstructReportRules(managementViewQuery, userConfig, ReportType.ResolvedRules, ConstructRuleReportRules(true));
+            ManagementReport managementData = reportRules.ReportData.ManagementData.Single();
+            RulebaseReport rulebase = managementData.Rulebases.Single();
+            managementData.Devices =
+            [
+                CreateRuleTree(-1, "Start A", rulebase.Id, []),
+                CreateRuleTree(-2, "Start B", rulebase.Id, new Dictionary<int, int> { [rulebase.Id] = -1 })
+            ];
+            reportRules.TryBuildMockRuleTree();
+
+            List<List<string>> rows = ParseCsvRows(reportRules.ExportToCsv());
+
+            string expectedText = $"{rulebase.Name} - {userConfig.GetText("rulebase_listed_above")}: Start A";
+            List<string> referenceRow = rows.Single(row => row.Contains(expectedText));
+            Assert.That(referenceRow[1], Is.EqualTo("Start B"));
+            Assert.That(referenceRow, Has.Count.EqualTo(rows[0].Count));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateJson_ContainsHeaderObjectsInTreeOrder()
+        {
+            MockReportRules reportRules = ConstructStructuredReportRules(ReportType.ResolvedRules);
+
+            JObject json = JObject.Parse(reportRules.ExportToJson());
+            JArray rules = (JArray)json["managements"]![0]!["Mgmt"]!["gateways"]![0]!["Device1"]!["rules"]!;
+
+            string[] described = [.. rules.Select(row => row["header type"] != null
+                ? $"{row["header type"]}|{row["number"]}|{row["section header"]}"
+                : $"rule|{row["display number"]}|{row["name"]}")];
+            string[] expected = ["layer|1|Layer A", "rule|1.1|Mock Rule 1", "section||Section S", "rule|1.2|Mock Rule 2",
+                "rule|1.2.1|Mock Rule 3", "section||Empty Section", "layer|2|Layer B", "rule|2.1|Mock Rule 4"];
+            Assert.That(described, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ResolvedRulesGenerateJson_ManagementRulebaseView_ReferenceObject()
+        {
+            DynGraphqlQuery managementViewQuery = new("TestFilter") { ReportTimeString = "2023-04-20T17:50:04", ManagementRulebaseView = true };
+            MockReportRules reportRules = ConstructReportRules(managementViewQuery, userConfig, ReportType.ResolvedRules, ConstructRuleReportRules(true));
+            ManagementReport managementData = reportRules.ReportData.ManagementData.Single();
+            RulebaseReport rulebase = managementData.Rulebases.Single();
+            managementData.Devices =
+            [
+                CreateRuleTree(-1, "Start A", rulebase.Id, []),
+                CreateRuleTree(-2, "Start B", rulebase.Id, new Dictionary<int, int> { [rulebase.Id] = -1 })
+            ];
+            reportRules.TryBuildMockRuleTree();
+
+            JObject json = JObject.Parse(reportRules.ExportToJson());
+            JToken reference = json["managements"]![0]!["TestMgt"]!["gateways"]![1]!["Start B"]!["rules"]![0]!;
+
+            Assert.That(reference["header type"]!.Value<string>(), Is.EqualTo("rulebase reference"));
+            Assert.That(reference["section header"]!.Value<string>(), Is.EqualTo(rulebase.Name));
+            Assert.That(reference["listed in"]!.Value<string>(), Is.EqualTo("Start A"));
+        }
+
+        /// <summary>
+        /// Parses the csv lines below the "#" report header into cells (quoted cells, "" as escaped quote).
+        /// </summary>
+        private static List<List<string>> ParseCsvRows(string csv)
+        {
+            List<List<string>> rows = [];
+            foreach (string line in csv.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0 && !line.StartsWith('#')))
+            {
+                List<string> cells = [];
+                System.Text.StringBuilder cell = new();
+                bool inQuotes = false;
+                int i = 0;
+                while (i < line.Length)
+                {
+                    char c = line[i];
+                    if (inQuotes && c == '"' && i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
+                    else if (c == '"') { inQuotes = !inQuotes; }
+                    else if (c == ',' && !inQuotes) { cells.Add(cell.ToString()); cell.Clear(); }
+                    else { cell.Append(c); }
+                    i++;
+                }
+                cells.Add(cell.ToString());
+                rows.Add(cells);
+            }
+            return rows;
+        }
+
+        private MockReportRules ConstructStructuredReportRules(ReportType reportType, Action<ManagementReport>? adjust = null)
+        {
+            ManagementReport managementReport = MockReportRules.CreateStructuredManagementReport();
+            adjust?.Invoke(managementReport);
+            MockReportRules reportRules = new(new DynGraphqlQuery("") { ReportTimeString = "2023-04-20T17:50:04" }, userConfig, reportType, () => [managementReport]);
+            reportRules.TryBuildMockRuleTree();
+            return reportRules;
         }
 
         private static readonly List<Dictionary<string, List<string>>> LabelledSource = [new() { ["Stage"] = ["Prod"] }];

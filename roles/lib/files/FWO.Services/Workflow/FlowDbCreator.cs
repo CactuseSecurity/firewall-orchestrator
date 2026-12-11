@@ -474,6 +474,10 @@ namespace FWO.Services.Workflow
             {
                 // the group hash is derived from the member hashes, so an existing group holds exactly
                 // the members resolved above, no matter whether it was loaded or created in this run
+                if (!await TryTakeOverNetworkGroup(payload, groupName, existingGroup!))
+                {
+                    return false;
+                }
                 group = existingGroup!;
             }
             else
@@ -526,6 +530,10 @@ namespace FWO.Services.Workflow
             {
                 // the group hash is derived from the member hashes, so an existing group holds exactly
                 // the members resolved above, no matter whether it was loaded or created in this run
+                if (!await TryTakeOverServiceGroup(payload, groupName, existingGroup!))
+                {
+                    return false;
+                }
                 group = existingGroup!;
             }
             else

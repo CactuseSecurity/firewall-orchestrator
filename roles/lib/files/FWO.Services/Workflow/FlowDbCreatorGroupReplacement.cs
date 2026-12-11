@@ -14,9 +14,91 @@ namespace FWO.Services.Workflow
     /// as the change itself, while the old access stays until the import of the firewall shows it removed, as for a
     /// rule changed on the firewall. Request elements of the same run that name the old group by id resolve to the
     /// new group, and the old group is no longer offered in the request module.
+    /// The group with the members of the change may already exist, because the hash does not include the name. A group
+    /// of the same name is used and, if it is no longer offered, offered again: this is the case when a change is
+    /// undone. A group of another name is not taken over, so the change is refused instead of moving the accesses to
+    /// another group.
+    /// An access stores the objects it uses directly together with the members of its groups, so the new version cannot
+    /// tell them apart: an object that the access uses directly and that the change removes from the group is dropped
+    /// from the new version, see issue #6005.
     /// </remarks>
     public partial class FlowDbCreator
     {
+        private const string kGroupMatchesOtherGroupTextKey = "flow_creation_group_matches_other_group";
+
+        /// <summary>
+        /// Checks whether a group payload may use the existing network group that has exactly its members, and offers
+        /// a group of the same name again that a group_modify brings back, see the remarks of the class.
+        /// </summary>
+        /// <returns>False when the payload is refused.</returns>
+        private async Task<bool> TryTakeOverNetworkGroup(FlowCreationPayload payload, string groupName, FlowNwGroup existingGroup)
+        {
+            GroupTakeOver takeOver = DecideGroupTakeOver(payload, groupName, existingGroup);
+            if (takeOver == GroupTakeOver.Restore)
+            {
+                string state = GetRestoredState(existingGroup);
+                await apiConnection.SendQueryAsync<FlowNwGroup>(FlowMutations.restoreFlowNwGroup, new { nwgroupId = existingGroup.Id, state });
+                MarkRestored(existingGroup, state);
+            }
+            return takeOver != GroupTakeOver.Refuse;
+        }
+
+        /// <summary>
+        /// Checks whether a group payload may use the existing service group that has exactly its members, and offers
+        /// a group of the same name again that a group_modify brings back, see the remarks of the class.
+        /// </summary>
+        /// <returns>False when the payload is refused.</returns>
+        private async Task<bool> TryTakeOverServiceGroup(FlowCreationPayload payload, string groupName, FlowSvcGroup existingGroup)
+        {
+            GroupTakeOver takeOver = DecideGroupTakeOver(payload, groupName, existingGroup);
+            if (takeOver == GroupTakeOver.Restore)
+            {
+                string state = GetRestoredState(existingGroup);
+                await apiConnection.SendQueryAsync<FlowSvcGroup>(FlowMutations.restoreFlowSvcGroup, new { svcgroupId = existingGroup.Id, state });
+                MarkRestored(existingGroup, state);
+            }
+            return takeOver != GroupTakeOver.Refuse;
+        }
+
+        /// <summary>
+        /// Decides how a group payload uses the existing group with its members. Only a group_modify that finds
+        /// another group than the one it changes is restricted: to a group of the same name, which is offered again
+        /// if needed, while a group of another name is refused and reported.
+        /// </summary>
+        private GroupTakeOver DecideGroupTakeOver(FlowCreationPayload payload, string groupName, FlowGroup existingGroup)
+        {
+            if (payload.ReplacedGroupId is not long replacedGroupId || existingGroup.Id == replacedGroupId)
+            {
+                return GroupTakeOver.Use;
+            }
+            if (!string.Equals(existingGroup.Name.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                Log.WriteWarning(LogMessageTitle, $"Refused the change of Flow group {replacedGroupId} '{groupName}' for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}, " +
+                    $"because Flow group {existingGroup.Id} '{existingGroup.Name}' already has the same members.");
+                refusals.Add(new FlowCreationRefusal { ReasonTextKey = kGroupMatchesOtherGroupTextKey, RefusedValue = $"{groupName} = {existingGroup.Name}" });
+                return GroupTakeOver.Refuse;
+            }
+            return FlowObjectEligibility.IsLive(existingGroup) ? GroupTakeOver.Use : GroupTakeOver.Restore;
+        }
+
+        /// <summary>
+        /// The state of a group that is offered again: implemented while it was not removed, otherwise requested.
+        /// </summary>
+        private static string GetRestoredState(FlowGroup group)
+        {
+            return group.RemovedDate == null && group.State == FlowState.Implemented ? FlowState.Implemented : FlowState.Requested;
+        }
+
+        /// <summary>
+        /// Keeps the loaded group in step with a group that was offered again.
+        /// </summary>
+        private static void MarkRestored(FlowGroup group, string state)
+        {
+            group.State = state;
+            group.RemovedDate = null;
+            group.ShowInRequestModule = true;
+            Log.WriteInfo(LogMessageTitle, $"Flow group {group.Id} '{group.Name}' is offered again in state {state}, because a group change brought its members back.");
+        }
         /// <summary>
         /// Returns the id of the existing Flow group a group_modify task changes, or null for every other task.
         /// </summary>
@@ -209,6 +291,14 @@ namespace FWO.Services.Workflow
                 AccessServiceGroups = FlowAccessInsertHelper.BuildMembersContainer(content.Services.GroupIds.Select(id => new SvcGroupRef { SvcGroupId = id })),
                 AccessTimeObjects = FlowAccessInsertHelper.BuildMembersContainer(content.TimeObjectIds.Select(id => new TimeRef { TimeObjId = id }))
             };
+        }
+
+        /// <summary>How a group payload uses the existing group that has exactly its members.</summary>
+        private enum GroupTakeOver
+        {
+            Use,
+            Restore,
+            Refuse
         }
 
         /// <summary>The kind of the replaced group, which decides the access sides it can be used in.</summary>

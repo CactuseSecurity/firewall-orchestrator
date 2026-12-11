@@ -118,9 +118,10 @@
 
 # A process still in ExecStartPre has no main PID yet and is skipped.
 - name: Read the main processes of middleware and UI
-  command: systemctl show --property=MainPID --value {{ item }}
-  register: test_dotnet_service_main_pids
-  changed_when: false
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+  register: test_dotnet_service_status
+  become: true
   failed_when: false
   loop: >-
     {{ ([product_name ~ '-middleware'] if 'middlewareserver' in group_names else [])
@@ -128,14 +129,14 @@
 
 - name: Read the memory maps of the running middleware and UI processes
   slurp:
-    src: "/proc/{{ item.stdout | trim }}/maps"
+    src: "/proc/{{ item.status.MainPID | default('0', true) }}/maps"
   register: test_dotnet_service_maps
   become: true
   failed_when: false
-  loop: "{{ test_dotnet_service_main_pids.results }}"
+  loop: "{{ test_dotnet_service_status.results }}"
   loop_control:
     label: "{{ item.item }}"
-  when: item.stdout | default('0', true) | trim | int > 0
+  when: item.status.MainPID | default('0', true) | int > 0
 
 - name: Evaluate the dotnet runtime loaded by the running middleware and UI processes
   include_tasks: "{{ dotnet_loaded_runtime_evaluation }}"

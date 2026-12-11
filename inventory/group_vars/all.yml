@@ -704,7 +704,7 @@ dotnet_version: "10.0"
 # framework-dependent and run on the shared frameworks of the host, so raising the ASP.NET Core package
 # references does not bring runtime security fixes to existing installations. Raise this together with
 # security-relevant ASP.NET Core bumps; install and upgrade then enforce it (roles/lib/tasks/ensure_min_dotnet_runtime.yml)
-dotnet_min_runtime_version: "10.0.15"
+dotnet_min_runtime_version: "10.0.16"
 dotnet_required_shared_frameworks:
   - Microsoft.NETCore.App
   - Microsoft.AspNetCore.App

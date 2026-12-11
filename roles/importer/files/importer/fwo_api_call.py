@@ -281,6 +281,7 @@ class FwoApiCall:
         object_type: str | None = None,
         description: str | None = None,
         source: str = "import",
+        import_id: int | None = None,
     ) -> None:
         if obj_name in {"all", "Original"}:
             return  # ignore resolve errors for enriched objects that are not in the native config
@@ -295,6 +296,8 @@ class FwoApiCall:
             query_variables.update({"devId": dev_id})
         if mgm_id is not None:
             query_variables.update({"mgmId": mgm_id})
+        if import_id is not None:
+            query_variables.update({"importId": import_id})
         if obj_name is not None:
             query_variables.update({"objectName": obj_name})
         if object_type is not None:

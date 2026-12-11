@@ -65,10 +65,12 @@ internal sealed class TicketServiceReferenceIndex
         return candidate;
     }
 
+    /// <summary>Checks whether a candidate task is strictly ordered before the access task.</summary>
     private bool IsBefore(WfReqTask candidate) =>
         candidate.TaskNumber < accessTask.TaskNumber ||
         candidate.TaskNumber == accessTask.TaskNumber && candidate.Id < accessTask.Id;
 
+    /// <summary>Checks whether a task represents a supported service object or group change.</summary>
     private static bool IsSupportedServiceTask(WfReqTask task)
     {
         bool isGroup = task.TaskType == WfTaskType.group_create.ToString() ||
@@ -78,6 +80,7 @@ internal sealed class TicketServiceReferenceIndex
             WfObjectTaskHelper.OrdersServiceObject(task);
     }
 
+    /// <summary>Creates a typed service-resolution control-flow failure.</summary>
     private static ServiceResolutionException Failure(
         CreationRuleServiceResolutionFailureCategory category) => new(category);
 }

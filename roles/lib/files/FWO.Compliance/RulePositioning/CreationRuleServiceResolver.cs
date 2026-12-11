@@ -63,6 +63,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Rejects missing or unsupported access-rule creation tasks.</summary>
     private static void ValidateAccessTask(WfReqTask task)
     {
         if (task == null || task.Elements == null)
@@ -76,6 +77,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Returns the active service elements after validating their request actions.</summary>
     private static List<WfReqElement> ActiveServices(WfReqTask task)
     {
         List<WfReqElement> result = [];
@@ -94,6 +96,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return result;
     }
 
+    /// <summary>Loads every catalog service group required by the ticket references.</summary>
     private async Task<CatalogIndex> LoadCatalogAsync(
         IReadOnlyCollection<WfReqElement> accessServices,
         TicketServiceReferenceIndex referenceIndex,
@@ -129,6 +132,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Loads catalog service groups by Flow identifier in bounded chunks.</summary>
     private async Task LoadCatalogIdsAsync(
         List<long> ids,
         List<FlowServiceGroupResolution> groups,
@@ -143,6 +147,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Loads catalog service groups by name in bounded chunks.</summary>
     private async Task LoadCatalogNamesAsync(
         List<string> names,
         List<FlowServiceGroupResolution> groups,
@@ -157,6 +162,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Collects the catalog group identities reachable from service elements.</summary>
     private static void CollectCatalogRequests(
         IEnumerable<WfReqElement> elements,
         TicketServiceReferenceIndex referenceIndex,
@@ -190,6 +196,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Collects catalog requests nested in one ticket-local service group.</summary>
     private static void CollectGroupCatalogRequests(
         WfReqElement reference,
         WfReqTask groupTask,
@@ -219,6 +226,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Removes identical group snapshots returned by multiple selectors.</summary>
     private static List<FlowServiceGroupResolution> ReconcileCatalogGroups(
         IEnumerable<FlowServiceGroupResolution> groups)
     {
@@ -233,6 +241,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return result;
     }
 
+    /// <summary>Checks whether two catalog results describe the same service group snapshot.</summary>
     private static bool EquivalentCatalogGroups(
         FlowServiceGroupResolution left,
         FlowServiceGroupResolution right)
@@ -247,6 +256,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
             member.PortStart == candidate.PortStart && member.PortEnd == candidate.PortEnd));
     }
 
+    /// <summary>Resolves service elements into validated semantic leaves.</summary>
     private static List<NetworkService> ResolveElements(
         IEnumerable<WfReqElement> elements,
         ResolutionContext context,
@@ -276,6 +286,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return services;
     }
 
+    /// <summary>Resolves one exact ticket-local service object or group reference.</summary>
     private static List<NetworkService> ResolveTicketReference(
         WfReqElement reference,
         ResolutionContext context,
@@ -300,6 +311,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return [ToService(requested, CreationRuleServiceResolutionFailureCategory.ObjectUnresolved)];
     }
 
+    /// <summary>Resolves one ticket-local service group within a bounded group path.</summary>
     private static List<NetworkService> ResolveTicketGroup(
         WfReqElement reference,
         WfReqTask groupTask,
@@ -378,12 +390,14 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return matches;
     }
 
+    /// <summary>Checks whether a group reference selects one member rather than the whole group.</summary>
     private static bool HasMemberSelector(WfReqElement reference, WfReqTask groupTask) =>
         reference.FlowServiceObjectId is > 0 || reference.FlowServiceGroupId is > 0 ||
         reference.ServiceId is > 0 || HasConcreteService(reference) ||
         !string.IsNullOrWhiteSpace(reference.Name) &&
         !SameName(reference.Name, GroupName(groupTask));
 
+    /// <summary>Matches a group reference to one member using its strongest available identity.</summary>
     private static bool MatchesReferencedMember(WfReqElement reference, WfReqElement member)
     {
         if (reference.FlowServiceObjectId is > 0)
@@ -407,6 +421,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return SameName(reference.Name, member.Name);
     }
 
+    /// <summary>Resolves the active members of a ticket-local service group.</summary>
     private static List<NetworkService> ResolveGroupMembers(
         IEnumerable<WfReqElement> members,
         ResolutionContext context,
@@ -444,6 +459,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return services;
     }
 
+    /// <summary>Resolves one catalog group identity into validated semantic leaves.</summary>
     private static List<NetworkService> ResolveCatalogGroup(
         GroupIdentity identity,
         ResolutionContext context,
@@ -457,6 +473,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return [.. group.Members.Select(member => ToService(member, failureCategory))];
     }
 
+    /// <summary>Maps a workflow service element to validated positioning semantics.</summary>
     private static NetworkService ToService(
         WfReqElement element,
         CreationRuleServiceResolutionFailureCategory failureCategory)
@@ -473,6 +490,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return RequireValid(service, failureCategory);
     }
 
+    /// <summary>Maps a Flow catalog member to validated positioning semantics.</summary>
     private static NetworkService ToService(
         FlowServiceMemberResolution member,
         CreationRuleServiceResolutionFailureCategory failureCategory)
@@ -488,6 +506,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return RequireValid(service, failureCategory);
     }
 
+    /// <summary>Returns a service after validating its protocol and port shape.</summary>
     private static NetworkService RequireValid(
         NetworkService service,
         CreationRuleServiceResolutionFailureCategory failureCategory)
@@ -499,20 +518,25 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         return service;
     }
 
+    /// <summary>Enumerates the service elements of one request task.</summary>
     private static IEnumerable<WfReqElement> ServiceMembers(WfReqTask task) =>
         task.Elements.Where(element => element.Field == ElemFieldType.service.ToString());
 
+    /// <summary>Checks whether an element carries concrete protocol semantics.</summary>
     private static bool HasConcreteService(WfReqElement element) => element.ProtoId != null;
 
+    /// <summary>Checks whether a task represents a service-group change.</summary>
     private static bool IsServiceGroupTask(WfReqTask task) =>
         (task.TaskType == WfTaskType.group_create.ToString() ||
          task.TaskType == WfTaskType.group_modify.ToString() ||
          task.TaskType == WfTaskType.group_delete.ToString()) &&
         WfObjectTaskHelper.OrdersServiceObject(task);
 
+    /// <summary>Checks whether a task represents a service-object change.</summary>
     private static bool IsServiceObjectTask(WfReqTask task) =>
         WfObjectTaskHelper.IsObjectTask(task.TaskType) && WfObjectTaskHelper.OrdersServiceObject(task);
 
+    /// <summary>Enters one group while rejecting cycles and excessive nesting.</summary>
     private static void EnterGroup(WfReqTask groupTask, HashSet<long> groupPath, int depth)
     {
         if (depth >= kMaximumGroupDepth || !groupPath.Add(groupTask.Id))
@@ -521,20 +545,25 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
         }
     }
 
+    /// <summary>Builds a catalog group identity from a workflow element.</summary>
     private static GroupIdentity GroupIdentityForElement(WfReqElement element) => new(
         element.FlowServiceGroupId,
         FirstName(element.GroupName, element.Name));
 
+    /// <summary>Returns the first usable group name stored on a task.</summary>
     private static string GroupName(WfReqTask task) =>
         FirstName(task.GetAddInfoValue(AdditionalInfoKeys.GrpName), task.Title);
 
+    /// <summary>Returns the first non-empty trimmed name.</summary>
     private static string FirstName(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) ? first.Trim() : second?.Trim() ?? string.Empty;
 
+    /// <summary>Compares two non-empty names without case sensitivity.</summary>
     private static bool SameName(string? left, string? right) =>
         !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right) &&
         string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Creates a typed service-resolution control-flow failure.</summary>
     private static ServiceResolutionException Failure(
         CreationRuleServiceResolutionFailureCategory category) => new(category);
 
@@ -551,6 +580,7 @@ public sealed class CreationRuleServiceResolver(IFlowGroupResolver flowGroupReso
 
     private sealed class CatalogIndex(IReadOnlyCollection<FlowServiceGroupResolution> groups)
     {
+        /// <summary>Resolves one unambiguous catalog group identity.</summary>
         internal FlowServiceGroupResolution Resolve(GroupIdentity identity)
         {
             List<FlowServiceGroupResolution> matches = identity.QueryId is > 0

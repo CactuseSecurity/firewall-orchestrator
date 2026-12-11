@@ -159,6 +159,33 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_ShowsSelectedServiceFirstAndOnlyItsProtocol()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            // more services than fit on the first page of the table come before the service of the skip cause
+            apiConnection.AddServicesBeforeFirstManagementServices(Enumerable.Range(1, 6).Select(index => new NetworkService
+            {
+                Id = 40 + index,
+                Name = $"Other {index}",
+                Uid = $"svc-other-{index}",
+                ProtoId = 6,
+                Type = new NetworkServiceType { Name = ServiceType.SimpleService }
+            }));
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+                // the UDP service of the second management cannot be mapped together with a TCP service
+                Assert.That(component.Markup, Does.Not.Contain("svc-b"));
+            });
+        }
+
+        [Test]
         public async Task FlowServiceObjectsPage_UpdateFlowDataNow_RequestsSyncWithoutWaiting()
         {
             await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
@@ -2142,6 +2169,14 @@ namespace FWO.Test
             {
                 managementOne.Services[0] = customServiceCandidate;
             }
+        }
+
+        /// <summary>
+        /// Puts further services in front of the services of the first management.
+        /// </summary>
+        public void AddServicesBeforeFirstManagementServices(IEnumerable<NetworkService> services)
+        {
+            managementOne.Services = [.. services, .. managementOne.Services];
         }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)

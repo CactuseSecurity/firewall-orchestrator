@@ -44,8 +44,9 @@ namespace FWO.Services
         /// <summary>
         /// Returns the objects of the management that still have no flow object after the sync, whether rules use them
         /// or not: leaf objects without a deterministic hash, the members of groups that keep the group out of the flow
-        /// data, and groups without usable members. The sync data only holds objects that were unmapped before the sync;
-        /// those mapped by it have a hash in the refreshed flow data and are left out.
+        /// data, and groups without usable members. The sync data only holds objects that were unmapped before the sync,
+        /// and the mapped groups; those mapped by the sync, or still matching their flow group, have a hash in the
+        /// refreshed flow data and are left out.
         /// </summary>
         internal static List<FlowSyncSkipCause> FindUnmappedObjectCauses(FlowSyncManagementData managementData, FlowSyncFlowData flowData)
         {

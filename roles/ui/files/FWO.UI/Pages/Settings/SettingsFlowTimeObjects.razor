@@ -580,6 +580,7 @@ else
             selection.SelectedObject = ownObject ??
                 FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName, timeObject => timeObject.Name, _ => true);
             selection.IsSuggested = ownObject == null && selection.SelectedObject != null;
+            selection.Candidates = FlowSyncSkipCauseDisplay.WithSelectedFirst(selection.Candidates, selection.SelectedObject);
         }
     }
 

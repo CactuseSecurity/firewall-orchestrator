@@ -1127,6 +1127,112 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_MapsNetworkGroupAgainWhenItsMembersChanged()
+        {
+            // the importer replaced the member (new IP) but kept the group and its mapping to the old flow group
+            NetworkObject oldMember = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject newMember = CreateNetworkObject(11, "src", "10.0.0.5", "10.0.0.5");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkObject group = CreateNetworkGroup(10, "source-group", newMember);
+            FlowNwObject oldFlowMember = CreateFlowNwObject(91, oldMember);
+            FlowNwGroup oldFlowGroup = CreateFlowNwGroup(301, group, oldFlowMember);
+            group.FlowNetworkGroupId = oldFlowGroup.Id;
+            NetworkService service = CreateService(3, "https", 6, 443, 443);
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 8, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [newMember, destination, group],
+                    ServiceObjects = [service],
+                    Rules = [CreateRule(30, group, destination, service)]
+                }
+            };
+            apiConn.FlowNetworkObjects.Add(oldFlowMember);
+            apiConn.FlowNetworkGroups.Add(oldFlowGroup);
+            FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[7]" });
+
+            bool result = await flowSync.Run();
+
+            long newFlowGroupId = apiConn.FlowNetworkGroups.Single(flowGroup => flowGroup.Id != oldFlowGroup.Id).Id;
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.InsertedNetworkGroups, Has.Count.EqualTo(1));
+            Assert.That(GetMappingUpdates(apiConn.NetworkObjectMappingUpdates, "obj_id", "flow_nwgrp_id"), Does.Contain((10L, (long?)newFlowGroupId)));
+            Assert.That(apiConn.InsertedAccesses.Single().AccessSourceGroups!.Data.OfType<NwGroupRef>().Single().NwGroupId, Is.EqualTo(newFlowGroupId));
+            Assert.That(apiConn.StoredSkipCauses[7], Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_LeavesMappedNetworkGroupWhoseMembersAreUnchanged()
+        {
+            NetworkObject member = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkObject group = CreateNetworkGroup(10, "source-group", member);
+            FlowNwObject flowMember = CreateFlowNwObject(91, member);
+            FlowNwGroup flowGroup = CreateFlowNwGroup(301, group, flowMember);
+            group.FlowNetworkGroupId = flowGroup.Id;
+            NetworkService service = CreateService(3, "https", 6, 443, 443);
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 8, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [destination, group],
+                    ServiceObjects = [service],
+                    Rules = [CreateRule(30, group, destination, service)]
+                }
+            };
+            apiConn.FlowNetworkObjects.Add(flowMember);
+            apiConn.FlowNetworkGroups.Add(flowGroup);
+            FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[7]" });
+
+            bool result = await flowSync.Run();
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+            Assert.That(GetMappingUpdates(apiConn.NetworkObjectMappingUpdates, "obj_id", "flow_nwgrp_id").Select(update => update.Id), Does.Not.Contain(10L));
+            Assert.That(apiConn.InsertedAccesses.Single().AccessSourceGroups!.Data.OfType<NwGroupRef>().Single().NwGroupId, Is.EqualTo(301));
+            Assert.That(apiConn.StoredSkipCauses[7], Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_MapsServiceGroupAgainWhenItsMembersChanged()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService oldMember = CreateService(3, "https", 6, 443, 443);
+            NetworkService newMember = CreateService(4, "https", 6, 8443, 8443);
+            NetworkService group = CreateServiceGroup(20, "service-group", newMember);
+            FlowSvcObject oldFlowMember = CreateFlowSvcObject(191, oldMember);
+            FlowSvcGroup oldFlowGroup = CreateFlowSvcGroup(401, group, oldFlowMember);
+            group.FlowServiceGroupId = oldFlowGroup.Id;
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 8, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [newMember, group],
+                    Rules = [CreateRule(30, source, destination, group)]
+                }
+            };
+            apiConn.FlowServiceObjects.Add(oldFlowMember);
+            apiConn.FlowServiceGroups.Add(oldFlowGroup);
+            FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[7]" });
+
+            bool result = await flowSync.Run();
+
+            long newFlowGroupId = apiConn.FlowServiceGroups.Single(flowGroup => flowGroup.Id != oldFlowGroup.Id).Id;
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.InsertedServiceGroups, Has.Count.EqualTo(1));
+            Assert.That(GetMappingUpdates(apiConn.ServiceObjectMappingUpdates, "svc_id", "flow_svcgrp_id"), Does.Contain((20L, (long?)newFlowGroupId)));
+            Assert.That(apiConn.InsertedAccesses.Single().AccessServiceGroups!.Data.OfType<SvcGroupRef>().Single().SvcGroupId, Is.EqualTo(newFlowGroupId));
+        }
+
+        [Test]
         public void FlowSyncFlowData_IndexesExistingFlowObjectsAndReverseMappings()
         {
             string nwHash = FlowHashGenerator.GenerateNwObjectHash("10.0.0.1", "10.0.0.1");
@@ -1846,6 +1952,20 @@ namespace FWO.Test
         {
             PropertyInfo? property = variables?.GetType().GetProperty(propertyName);
             return property != null ? (TValue)property.GetValue(variables)! : default!;
+        }
+
+        /// <summary>
+        /// Reads the id and the new flow id of mapping updates (<c>where: { idField: { _eq } }, _set: { flowField }</c>).
+        /// </summary>
+        private static List<(long Id, long? FlowId)> GetMappingUpdates(List<object> updates, string idField, string flowField)
+        {
+            return [.. updates.Select(update =>
+            {
+                object idFilter = GetVariable<object>(GetVariable<object>(update, "where"), idField);
+                object set = GetVariable<object>(update, "_set");
+                PropertyInfo? flowProperty = set.GetType().GetProperty(flowField);
+                return (GetVariable<long>(idFilter, "_eq"), flowProperty != null ? (long?)flowProperty.GetValue(set) : null);
+            })];
         }
     }
 }

@@ -489,11 +489,14 @@ else
             if (ownObject != null)
             {
                 selection.SelectedObject = ownObject;
-                continue;
             }
-            selection.SelectedObject = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
-                nwObject => nwObject.Name, nwObject => string.Equals(nwObject.Type?.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
-            selection.IsSuggested = selection.SelectedObject != null;
+            else
+            {
+                selection.SelectedObject = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
+                    nwObject => nwObject.Name, nwObject => string.Equals(nwObject.Type?.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
+                selection.IsSuggested = selection.SelectedObject != null;
+            }
+            selection.Candidates = FlowSyncSkipCauseDisplay.WithSelectedFirst(selection.Candidates, selection.SelectedObject);
         }
     }
 

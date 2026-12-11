@@ -706,7 +706,8 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds or reuses a flow network group and prepares mapping updates for the normalized group.
+        /// Builds or reuses a flow network group and prepares mapping updates for the normalized group. A mapped group
+        /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
         private static bool TryBuildNwGroup(NetworkObject group, FlowSyncFlowData flowData, Dictionary<string, FlowNwGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
         {
@@ -717,6 +718,10 @@ namespace FWO.Services
 
             var hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
             var alreadyExists = flowData.NwGroups.TryGetValue(hash, out var existingFlowGroup);
+            if (existingFlowGroup != null && existingFlowGroup.Id == group.FlowNetworkGroupId)
+            {
+                return true;
+            }
             var alreadyBeingInserted = pendingInserts.TryGetValue(hash, out var pendingInsert);
 
             if (!alreadyExists && !alreadyBeingInserted)
@@ -822,7 +827,8 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds or reuses a flow service group and prepares mapping updates for the normalized group.
+        /// Builds or reuses a flow service group and prepares mapping updates for the normalized group. A mapped group
+        /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
         private static bool TryBuildSvcGroup(NetworkService group, FlowSyncFlowData flowData, Dictionary<string, FlowSvcGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
         {
@@ -833,6 +839,10 @@ namespace FWO.Services
 
             var hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
             var alreadyExists = flowData.SvcGroups.TryGetValue(hash, out var existingFlowGroup);
+            if (existingFlowGroup != null && existingFlowGroup.Id == group.FlowServiceGroupId)
+            {
+                return true;
+            }
             var alreadyBeingInserted = pendingInserts.TryGetValue(hash, out var pendingInsert);
 
             if (!alreadyExists && !alreadyBeingInserted)

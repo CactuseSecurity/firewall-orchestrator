@@ -382,7 +382,8 @@ else
     /// <summary>
     /// Opens the custom object dialog for a service that keeps rules out of the flow data: the service is selected for
     /// its management and gives the name, and services of other managements with the same name and protocol are
-    /// selected as suggestions.
+    /// selected as suggestions. Only services with its protocol are listed, as services of different protocols cannot
+    /// be mapped to the same custom object.
     /// </summary>
     private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
@@ -391,18 +392,25 @@ else
         NetworkService? mappedService = customServiceObjectSelections
             .SelectMany(selection => selection.Candidates)
             .FirstOrDefault(service => service.Id == entry.ObjectId);
+        int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
         foreach (CustomObjectManagementSelection selection in customServiceObjectSelections)
         {
+            if (protoId.HasValue)
+            {
+                selection.Candidates = [.. selection.Candidates.Where(service => service.ProtoId == protoId)];
+            }
             NetworkService? ownService = selection.Candidates.FirstOrDefault(service => service.Id == entry.ObjectId);
             if (ownService != null)
             {
                 selection.SelectedService = ownService;
-                continue;
             }
-            int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
-            selection.SelectedService = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
-                service => service.Name, service => service.ProtoId == protoId);
-            selection.IsSuggested = selection.SelectedService != null;
+            else
+            {
+                selection.SelectedService = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
+                    service => service.Name, service => service.ProtoId == protoId);
+                selection.IsSuggested = selection.SelectedService != null;
+            }
+            selection.Candidates = FlowSyncSkipCauseDisplay.WithSelectedFirst(selection.Candidates, selection.SelectedService);
         }
     }
 

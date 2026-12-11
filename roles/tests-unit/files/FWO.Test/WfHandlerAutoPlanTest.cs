@@ -45,6 +45,8 @@ namespace FWO.Test
         private static readonly List<int> kFirstAndOtherManagementGateway = [kFirstGatewayId, kOtherManagementGatewayId];
         private static readonly List<int?> kFirstAndOtherManagementGatewayTasks = [kFirstGatewayId, kOtherManagementGatewayId];
         private static readonly List<int> kRequestedManagements = [kManagementId, kUnknownManagementId];
+        private static readonly List<int> kTaskManagement = [kManagementId];
+        private static readonly List<int> kTaskAndSubManagement = [kManagementId, kOtherManagementId];
         private static readonly List<int> kNoIds = [];
         private static readonly List<Device> kNoGateways = [];
         private static readonly List<(DeviceSpecificScopeType ScopeType, int? Id)> kExpectedResolvedLevels =
@@ -176,6 +178,7 @@ namespace FWO.Test
                 DeviceType = new DeviceType { Id = kDeviceTypeId, Name = "Check Point", Version = "R8x" }
             };
             handler.Devices.Add(new Device { Id = kOtherManagementGatewayId, Name = "gw-other", Management = otherManagement });
+            api.Managements.Add(otherManagement);
             return handler;
         }
 
@@ -296,16 +299,75 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// An access task of a management (e.g. from modelling) orders the rule on that management only: gateways the path
+        /// analysis finds on other managements, e.g. a Guardicore dummy gateway, get no implementation task.
+        /// </summary>
         [Test]
-        public async Task AccessTask_OfOtherVendor_KeepsAlgorithmGatewaysOfAllManagements()
+        public async Task AccessTask_OfOtherVendor_KeepsAlgorithmGatewaysOfItsManagementOnly()
         {
             WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
-            handler.PathAnalyzerOverride = new FixedPathAnalyzer(kFirstAndOtherManagementGateway);
+            FixedPathAnalyzer analyzer = new(kFirstAndOtherManagementGateway);
+            handler.PathAnalyzerOverride = analyzer;
             WfReqTask reqTask = CreateAccessTask(kNoGateway);
 
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
-            Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstGatewayTask));
+                Assert.That(analyzer.Requests.Single().ManagementIds, Is.EquivalentTo(kTaskManagement));
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_AlgorithmGatewaysOfOtherManagementsOnly_CreatesFallbackTaskWithoutGateway()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            handler.PathAnalyzerOverride = new FixedPathAnalyzer(kOtherManagementGateway);
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+            int? targetManagementId = await handler.ResolveImplTaskManagementId(reqTask, reqTask.ImplementationTasks.Single());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kTaskWithoutGateway));
+                Assert.That(targetManagementId, Is.EqualTo(kManagementId));
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_AlgorithmGatewayOfSubManagement_IsKept()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            Management taskManagement = handler.Devices.First(device => device.Id == kFirstGatewayId).Management;
+            Management subManagement = handler.Devices.First(device => device.Id == kOtherManagementGatewayId).Management;
+            subManagement.SuperManagerId = kManagementId;
+            handler.Managements = [taskManagement, subManagement];
+            FixedPathAnalyzer analyzer = new(kFirstAndOtherManagementGateway);
+            handler.PathAnalyzerOverride = analyzer;
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+                Assert.That(analyzer.Requests.Single().ManagementIds, Is.EquivalentTo(kTaskAndSubManagement));
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_UnknownAlgorithmGatewayOfManagementTask_IsLeftOut()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            handler.PathAnalyzerOverride = new FixedPathAnalyzer([kFirstGatewayId, kUnknownGatewayId]);
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstGatewayTask));
         }
 
         [Test]
@@ -332,24 +394,59 @@ namespace FWO.Test
         public async Task AccessTask_WithoutManagement_KeepsAlgorithmGatewaysOfAllManagements()
         {
             WfHandler handler = CreateHandlerWithOtherManagementGateway();
-            handler.PathAnalyzerOverride = new FixedPathAnalyzer(kFirstAndOtherManagementGateway);
+            FixedPathAnalyzer analyzer = new(kFirstAndOtherManagementGateway);
+            handler.PathAnalyzerOverride = analyzer;
             WfReqTask reqTask = CreateAccessTask(kNoGateway);
             reqTask.ManagementId = null;
 
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
-            Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kFirstAndOtherManagementGatewayTasks));
+                Assert.That(analyzer.Requests.Single().ManagementIds, Is.Null);
+            });
         }
 
+        /// <summary>
+        /// A gateway entered for an access task of a management, but belonging to another management, gets no
+        /// implementation task: the request task orders the rule on its own management. It is reported instead, and no
+        /// fallback task is created, as a target was entered.
+        /// </summary>
         [Test]
-        public async Task AccessTask_EnteredGatewayOfOtherManagement_IsKept()
+        public async Task AccessTask_EnteredGatewayOfOtherManagement_IsNotCreated()
         {
             WfHandler handler = CreateHandlerWithOtherManagementGateway();
             WfReqTask reqTask = CreateAccessTask(kOtherManagementGateway);
 
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
+            Assert.That(reqTask.ImplementationTasks, Is.Empty);
+        }
+
+        [Test]
+        public async Task AccessTask_EnteredGatewayOfOtherManagementWithoutRequestManagement_IsKept()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            WfReqTask reqTask = CreateAccessTask(kOtherManagementGateway);
+            reqTask.ManagementId = null;
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
             Assert.That(DeviceIds(reqTask), Is.EqualTo(kOtherManagementGatewayTask));
+        }
+
+        [Test]
+        public async Task RuleDeleteTask_OnGatewayOfOtherManagement_IsNotCreated()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            WfReqTask reqTask = CreateRuleDeleteTask();
+            reqTask.ManagementId = kManagementId;
+            reqTask.Elements.Single().DeviceId = kOtherManagementGatewayId;
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(reqTask.ImplementationTasks, Is.Empty);
         }
 
         [Test]

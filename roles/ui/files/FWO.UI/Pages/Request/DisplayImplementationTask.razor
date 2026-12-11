@@ -673,15 +673,13 @@
             UpdateElements();
             if (CheckImplTaskValues())
             {
-                if (WfHandler.AddImplTaskMode)
+                bool saved = WfHandler.AddImplTaskMode
+                    ? await WfHandler.AddImplTask()
+                    : await WfHandler.ChangeImplTask();
+                if (saved)
                 {
-                    await WfHandler.AddImplTask();
+                    await Close();
                 }
-                else
-                {
-                    await WfHandler.ChangeImplTask();
-                }
-                await Close();
             } 
         }
         catch (Exception exception)

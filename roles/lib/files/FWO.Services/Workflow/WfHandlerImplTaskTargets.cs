@@ -185,6 +185,10 @@ namespace FWO.Services.Workflow
             {
                 newImplTask.Title += ": " + target.Name;
             }
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
@@ -390,6 +394,69 @@ namespace FWO.Services.Workflow
             return WfImplTaskTargetManagementResolver.TryResolveManagementId(reqTask, implTask, gateway, out int managementId)
                 ? managementId
                 : null;
+        }
+
+        /// <summary>
+        /// Returns the target management of an implementation task if it lies outside the management of its request task
+        /// and that management's hierarchy, see <see cref="WfRequestManagementScope"/>. A request task without management
+        /// is not limited. A target that cannot be resolved, or whose hierarchy is not known, e.g. as the managements are
+        /// not visible to the user, is not judged here: the provisioning checks it with the rights of the middleware.
+        /// </summary>
+        /// <param name="reqTask">Request task of the implementation task.</param>
+        /// <param name="implTask">The implementation task.</param>
+        /// <returns>The target management outside the request management; null if the task stays within it.</returns>
+        private async Task<int?> TargetOutsideRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return null;
+            }
+            await EnsureDevicesLoaded();
+            await EnsureManagementHierarchyLoaded();
+            int? targetManagementId = ImplTaskManagementId(reqTask, implTask);
+            return targetManagementId is int targetId && WfRequestManagementScope.IsWithin(reqTask.ManagementId, targetId, Managements) == false
+                ? targetId
+                : null;
+        }
+
+        /// <summary>
+        /// Checks an implementation task created automatically: one outside the management of its request task is not
+        /// created and is reported with an alert, as its request task orders the change on another management.
+        /// </summary>
+        /// <returns>True if the task may be created.</returns>
+        private async Task<bool> IsCreatedWithinRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (await TargetOutsideRequestManagement(reqTask, implTask) is not int targetId)
+            {
+                return true;
+            }
+            await ReportUnimplementedTarget(reqTask, targetId, implTask.DeviceId, OutsideRequestManagementReason(reqTask, implTask, targetId));
+            return false;
+        }
+
+        /// <summary>
+        /// Checks an implementation task a person adds or changes: one outside the management of its request task is not
+        /// saved, and the person is told to select a gateway or management of the request management.
+        /// </summary>
+        /// <returns>True if the task may be saved.</returns>
+        private async Task<bool> IsSavedWithinRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (await TargetOutsideRequestManagement(reqTask, implTask) is not int targetId)
+            {
+                return true;
+            }
+            Log.WriteWarning(kImplTaskTargetsLogTitle, $"Implementation task of request task {reqTask.Id} not saved: " +
+                OutsideRequestManagementReason(reqTask, implTask, targetId));
+            DisplayMessageInUi(null, userConfig.GetText("implementation"), userConfig.GetText("E8020"), true);
+            return false;
+        }
+
+        /// <summary>The reason an implementation task outside the management of its request task is refused.</summary>
+        internal static string OutsideRequestManagementReason(WfReqTask reqTask, WfImplTask implTask, int targetManagementId)
+        {
+            string gateway = implTask.DeviceId is > 0 ? $"gateway {implTask.DeviceId} of " : "";
+            return $"its target {gateway}management {targetManagementId} lies outside management {reqTask.ManagementId} of the " +
+                "request task and its super- and sub-managements.";
         }
 
         /// <summary>

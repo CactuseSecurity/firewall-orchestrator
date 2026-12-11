@@ -31,9 +31,8 @@ namespace FWO.Test
         private static readonly List<int?> kSuperManagementOnly = [kSuperManagementId];
         private static readonly List<int?> kNoManagement = [null];
         private static readonly List<int?> kExistingAndSecondSubManagement = [kFirstSubManagementId, kSecondSubManagementId];
-        private static readonly List<int?> kAllGateways = [1, 2, 3];
-        private static readonly List<int?> kRemainingGateways = [2, 3];
-        private static readonly List<int?> kAllGatewayTasks = [1, 2, 3];
+        private static readonly List<int?> kRemainingGateways = [2];
+        private static readonly List<int?> kSubManagementGatewayTasks = [1, 2];
         private static readonly List<int> kOffsetsOfTwoSinglePages = [0, 1];
         private static readonly List<int> kGatewayIds = [1, 2, 3];
 
@@ -484,8 +483,12 @@ namespace FWO.Test
             Assert.That(DeviceIds(reqTask).Skip(1), Is.EqualTo(kRemainingGateways));
         }
 
+        /// <summary>
+        /// The path analysis finds the gateways of both sub-managements and one of an unrelated management: an access task
+        /// of the super-management gets implementation tasks on the gateways of its sub-managements only.
+        /// </summary>
         [Test]
-        public async Task AccessTask_OfCheckPointSuperManagement_KeepsAllGatewaysOfThePathAnalysis()
+        public async Task AccessTask_OfCheckPointSuperManagement_KeepsGatewaysOfItsSubManagementsOnly()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi(ProvisioningObjectCreationMode.Supermanager);
             api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
@@ -498,8 +501,8 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(DeviceIds(reqTask), Is.EqualTo(kAllGatewayTasks), "only Guardicore tasks leave out gateways of other managements");
-                Assert.That(handler.Managements, Is.Not.Empty, "the middleware loads the management hierarchy to tell the vendor");
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "gateways of other managements are left out");
+                Assert.That(handler.Managements, Is.Not.Empty, "the middleware loads the management hierarchy to find the sub-managements");
             });
         }
 
@@ -589,12 +592,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task AccessTask_PathAnalysisToolCreatesTaskForEveryFoundGateway()
+        public async Task AccessTask_PathAnalysisToolCreatesTaskForEveryFoundGatewayOfTheRequestManagement()
         {
             PathAnalysisApiConnection api = new(CreateDevices());
+            List<Device> devices = CreateDevices();
             WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null)
             {
-                Devices = CreateDevices()
+                Devices = devices,
+                Managements = [new Management { Id = kSuperManagementId }, .. devices.Select(device => device.Management)]
             };
             WfReqTask reqTask = CreateAccessTask(kSuperManagementId);
             reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") });
@@ -604,7 +609,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(DeviceIds(reqTask), Is.EqualTo(kAllGateways));
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "the gateway of another management is refused");
                 Assert.That(reqTask.ImplementationTasks[0].Title, Is.EqualTo("Access: gw-a"));
             });
         }

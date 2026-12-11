@@ -89,6 +89,7 @@ namespace FWO.Services.Workflow
         {
             ResetAutoPlanCache();
             await EnsureDevicesLoaded();
+            await EnsureManagementHierarchyForScope(ticket, reqTasks);
             await LoadRuleEnforcingGateways(ticket, reqTasks);
             await LoadPlaceholderReasons(reqTasks);
             await LoadSharedRuleWriters(ticket, reqTasks);
@@ -99,6 +100,24 @@ namespace FWO.Services.Workflow
                 throw new InvalidOperationException($"The device specific settings could not be resolved; nothing of ticket {ticket.Id} is provisioned.");
             }
             return ProvisioningWorkList.Build(reqTasks, new ResolvedProvisioningModes(this), releasedImplTaskIds);
+        }
+
+        /// <summary>
+        /// Loads the managements with their hierarchy, which tell whether an implementation task stays within the
+        /// management of its request task. Without them a task on a sub-management would be held back, or one on another
+        /// management written, so the work list is not built if they cannot be loaded while a request task has a management.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The managements could not be loaded.</exception>
+        private async Task EnsureManagementHierarchyForScope(WfTicket ticket, List<WfReqTask> reqTasks)
+        {
+            if (!reqTasks.Any(task => task.ManagementId is > 0))
+            {
+                return;
+            }
+            if (!await EnsureManagementHierarchyLoaded())
+            {
+                throw new InvalidOperationException($"The managements could not be loaded; nothing of ticket {ticket.Id} is provisioned.");
+            }
         }
 
         /// <summary>
@@ -308,6 +327,13 @@ namespace FWO.Services.Workflow
             public int? GetTargetManagement(WfReqTask reqTask, WfImplTask implTask)
             {
                 return handler.ImplTaskManagementId(reqTask, implTask);
+            }
+
+            /// <inheritdoc/>
+            /// <remarks>A target whose hierarchy is not known counts as outside, so that nothing unchecked is written.</remarks>
+            public bool IsWithinRequestManagement(WfReqTask reqTask, int targetManagementId)
+            {
+                return WfRequestManagementScope.IsWithin(reqTask.ManagementId, targetManagementId, handler.Managements) == true;
             }
 
             /// <inheritdoc/>

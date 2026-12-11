@@ -178,11 +178,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
-        public async Task AddImplTask()
+        /// <summary>
+        /// Saves the implementation task a person added to the active request task. A task outside the management of
+        /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
+        public async Task<bool> AddImplTask()
         {
-            if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask))
+            if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask)
+                || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
-                return;
+                return false;
             }
             if (dbAcc != null)
             {
@@ -190,15 +196,22 @@ namespace FWO.Services.Workflow
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
             await RecordWorkOnReqTask(ActReqTask);
+            return true;
         }
 
-        public async Task ChangeImplTask()
+        /// <summary>
+        /// Saves the implementation task a person changed. A task moved outside the management of its request task is
+        /// not saved, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <returns>True if the task was saved; false if it may not be changed, e.g. outside the request management.</returns>
+        public async Task<bool> ChangeImplTask()
         {
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
-                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
-                return;
+                return false;
             }
             if (dbAcc != null)
             {
@@ -206,6 +219,7 @@ namespace FWO.Services.Workflow
             }
             ActReqTask.ImplementationTasks[ActReqTask.ImplementationTasks.FindIndex(x => x.TaskNumber == ActImplTask.TaskNumber)] = ActImplTask;
             await RecordWorkOnReqTask(ActReqTask);
+            return true;
         }
 
         public async Task ConfAddCommentToImplTask(string commentText)
@@ -625,6 +639,10 @@ namespace FWO.Services.Workflow
         {
             WfImplTask newImplTask = new(reqTask) { TaskNumber = reqTask.HighestImplTaskNumber() + 1, StateId = reqTask.StateId };
             await SetManagementOfGateway(newImplTask);
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
@@ -667,6 +685,10 @@ namespace FWO.Services.Workflow
                 }
             }
             await SetManagementOfGateway(newImplTask);
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);

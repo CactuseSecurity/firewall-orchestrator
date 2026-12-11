@@ -94,7 +94,10 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Returns the gateways of an access task: entered devices take precedence; an access task of a management that
         /// writes labels (Guardicore) gets the gateway of its management; otherwise the path analysis algorithm decides.
-        /// A null entry stands for one implementation task without gateway.
+        /// The gateways the algorithm finds for an access task with management are limited to that management and its
+        /// hierarchy (<see cref="WfRequestManagementScope"/>), as the request task orders the rule there only. Entered
+        /// gateways outside of it are reported when the implementation tasks are created. A null entry stands for one
+        /// implementation task without gateway.
         /// </summary>
         private async Task<List<int?>> DetermineAccessTargets(WfReqTask reqTask)
         {
@@ -111,8 +114,50 @@ namespace FWO.Services.Workflow
             {
                 return [.. labelWriterGateway.Select(deviceId => (int?)deviceId)];
             }
-            List<int> algorithmDeviceIds = await GetAlgorithmDeviceIds(reqTask);
-            return [.. algorithmDeviceIds.Select(deviceId => (int?)deviceId)];
+            IReadOnlySet<int>? managementIds = await GetManagementsOfRequestTask(reqTask);
+            List<int> algorithmDeviceIds = await GetAlgorithmDeviceIds(reqTask, managementIds);
+            List<int> gatewayIds = KeepGatewaysOfManagements(reqTask, algorithmDeviceIds, managementIds);
+            return [.. gatewayIds.Select(deviceId => (int?)deviceId)];
+        }
+
+        /// <summary>
+        /// Returns the managements the implementation tasks of a request task may be implemented on, see
+        /// <see cref="WfRequestManagementScope"/>: its management with its super- and sub-managements.
+        /// </summary>
+        /// <returns>Null for a request task without management, whose gateways may belong to any management.</returns>
+        private async Task<IReadOnlySet<int>?> GetManagementsOfRequestTask(WfReqTask reqTask)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return null;
+            }
+            await EnsureManagementHierarchyLoaded();
+            return WfRequestManagementScope.ManagementsOf(reqTask.ManagementId, Managements);
+        }
+
+        /// <summary>
+        /// Keeps the gateways found by the path analysis that belong to one of the given managements; a gateway that is
+        /// not loaded cannot be assigned and is left out as well. If none is left, the fallback task without gateway
+        /// applies, which is implemented on the management of the request task.
+        /// </summary>
+        /// <param name="reqTask">Access task the gateways were found for.</param>
+        /// <param name="deviceIds">Gateways found by the path analysis.</param>
+        /// <param name="managementIds">Managements of the request task; null keeps every gateway.</param>
+        private List<int> KeepGatewaysOfManagements(WfReqTask reqTask, List<int> deviceIds, IReadOnlySet<int>? managementIds)
+        {
+            if (managementIds == null)
+            {
+                return deviceIds;
+            }
+            List<int> keptDeviceIds = [.. deviceIds.Where(deviceId => GetManagementIdOfDevice(deviceId) is int managementId
+                && managementIds.Contains(managementId))];
+            List<int> droppedDeviceIds = [.. deviceIds.Except(keptDeviceIds)];
+            if (droppedDeviceIds.Count > 0)
+            {
+                Log.WriteInfo(kAutoPlanLogTitle, $"Request task {reqTask.Id} of management {reqTask.ManagementId}: no implementation task " +
+                    $"on gateways {string.Join(", ", droppedDeviceIds)} found by the path analysis, as they belong to other managements.");
+            }
+            return keptDeviceIds;
         }
 
         /// <summary>
@@ -149,19 +194,22 @@ namespace FWO.Services.Workflow
         /// Loads the managements unless they are already loaded, e.g. by the UI initialization; the middleware server does
         /// not load them at initialization.
         /// </summary>
-        private async Task EnsureManagementHierarchyLoaded()
+        /// <returns>False if loading them failed; true if they are loaded, or there is no api connection to load them.</returns>
+        private async Task<bool> EnsureManagementHierarchyLoaded()
         {
             if (Managements.Count > 0 || apiConnection == null)
             {
-                return;
+                return true;
             }
             try
             {
                 Managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementHierarchy) ?? [];
+                return true;
             }
             catch (Exception exception)
             {
-                Log.WriteError(kAutoPlanLogTitle, "Could not load the managements to find the device type of an access task.", exception);
+                Log.WriteError(kAutoPlanLogTitle, "Could not load the managements with their hierarchy.", exception);
+                return false;
             }
         }
 
@@ -169,7 +217,10 @@ namespace FWO.Services.Workflow
         /// Runs the configured path analysis algorithm on the sources and destinations of the request task. A failing
         /// analysis is logged and finds no gateway, so the fallback applies instead of aborting the state change.
         /// </summary>
-        private async Task<List<int>> GetAlgorithmDeviceIds(WfReqTask reqTask)
+        /// <param name="reqTask">The access task.</param>
+        /// <param name="managementIds">Managements of the request task, which the algorithms selecting gateways without
+        /// a path select from; null for all managements.</param>
+        private async Task<List<int>> GetAlgorithmDeviceIds(WfReqTask reqTask, IReadOnlySet<int>? managementIds)
         {
             IPathAnalyzer? analyzer = CreatePathAnalyzer();
             if (analyzer == null)
@@ -182,7 +233,8 @@ namespace FWO.Services.Workflow
                 PathAnalysisRequest request = new()
                 {
                     Sources = WfReqElement.GetIpRanges(reqTask.Elements, ElemFieldType.source),
-                    Destinations = WfReqElement.GetIpRanges(reqTask.Elements, ElemFieldType.destination)
+                    Destinations = WfReqElement.GetIpRanges(reqTask.Elements, ElemFieldType.destination),
+                    ManagementIds = managementIds
                 };
                 PathAnalysisResult result = await analyzer.AnalyzeAsync(request);
                 return [.. result.Devices.Select(device => device.Id).Distinct()];

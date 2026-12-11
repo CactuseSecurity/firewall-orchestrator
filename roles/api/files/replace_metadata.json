@@ -10806,6 +10806,60 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "display_name",
+                      "id",
+                      "node_type",
+                      "object_key",
+                      "parent_id",
+                      "sort_order"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "node_type": {
+                            "_in": [
+                              "global",
+                              "device_type"
+                            ]
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "management"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "gateway"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -10817,6 +10871,60 @@
                       "sort_order"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "display_name",
+                      "id",
+                      "node_type",
+                      "object_key",
+                      "parent_id",
+                      "sort_order"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "node_type": {
+                            "_in": [
+                              "global",
+                              "device_type"
+                            ]
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "management"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "gateway"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 },
@@ -10901,6 +11009,60 @@
                   "comment": ""
                 },
                 {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "display_name",
+                      "id",
+                      "node_type",
+                      "object_key",
+                      "parent_id",
+                      "sort_order"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "node_type": {
+                            "_in": [
+                              "global",
+                              "device_type"
+                            ]
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "management"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "gateway"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "recertifier",
                   "permission": {
                     "columns": [
@@ -11020,6 +11182,114 @@
                       "sort_order"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "display_name",
+                      "id",
+                      "node_type",
+                      "object_key",
+                      "parent_id",
+                      "sort_order"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "node_type": {
+                            "_in": [
+                              "global",
+                              "device_type"
+                            ]
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "management"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "gateway"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "display_name",
+                      "id",
+                      "node_type",
+                      "object_key",
+                      "parent_id",
+                      "sort_order"
+                    ],
+                    "filter": {
+                      "_or": [
+                        {
+                          "node_type": {
+                            "_in": [
+                              "global",
+                              "device_type"
+                            ]
+                          }
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "management"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-managements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "_and": [
+                            {
+                              "node_type": {
+                                "_eq": "gateway"
+                              }
+                            },
+                            {
+                              "object_key": {
+                                "_in": "x-hasura-visible-devices"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
                   },
                   "comment": ""
                 }
@@ -11082,6 +11352,64 @@
               ],
               "select_permissions": [
                 {
+                  "role": "approver",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value",
+                      "node_id"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "comment": ""
+                },
+                {
                   "role": "auditor",
                   "permission": {
                     "columns": [
@@ -11090,6 +11418,64 @@
                       "node_id"
                     ],
                     "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "implementer",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value",
+                      "node_id"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
                   },
                   "comment": ""
                 },
@@ -11137,12 +11523,71 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
+                          "ignoreInWorkflows",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
                           "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
                           "resolveServiceGroups",
                           "rulesetNameFormat"
+                        ]
+                      }
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "planner",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value",
+                      "node_id"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
                         ]
                       }
                     }
@@ -11162,6 +11607,7 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
+                          "ignoreInWorkflows",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
                           "positioningAlgorithm",
@@ -11187,6 +11633,7 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
+                          "ignoreInWorkflows",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
                           "positioningAlgorithm",
@@ -11212,12 +11659,129 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "fwWriteDeleteObjects",
+                          "ignoreInWorkflows",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
                           "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
                           "resolveServiceGroups",
                           "rulesetNameFormat"
+                        ]
+                      }
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "requester",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value",
+                      "node_id"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "reviewer",
+                  "permission": {
+                    "columns": [
+                      "config_key",
+                      "config_value",
+                      "node_id"
+                    ],
+                    "filter": {
+                      "config_key": {
+                        "_in": [
+                          "ignoreInWorkflows"
+                        ]
+                      },
+                      "node": {
+                        "_or": [
+                          {
+                            "node_type": {
+                              "_in": [
+                                "global",
+                                "device_type"
+                              ]
+                            }
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "management"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-managements"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "_and": [
+                              {
+                                "node_type": {
+                                  "_eq": "gateway"
+                                }
+                              },
+                              {
+                                "object_key": {
+                                  "_in": "x-hasura-visible-devices"
+                                }
+                              }
+                            ]
+                          }
                         ]
                       }
                     }

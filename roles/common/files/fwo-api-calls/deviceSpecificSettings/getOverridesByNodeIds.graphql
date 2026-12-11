@@ -1,0 +1,7 @@
+query getOverridesByNodeIds($nodeIds: [bigint!]!) {
+  device_specific_config_value(where: {node_id: {_in: $nodeIds}}) {
+    node_id
+    config_key
+    config_value
+  }
+}

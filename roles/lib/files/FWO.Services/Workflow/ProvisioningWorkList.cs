@@ -79,6 +79,9 @@ namespace FWO.Services.Workflow
     /// </summary>
     public interface IProvisioningModeSource
     {
+        /// <summary>Whether a management receives no new workflow requests.</summary>
+        bool IsManagementIgnoredInWorkflows(int managementId);
+
         /// <summary>Implementation mode of a management for rules or for objects.</summary>
         ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask);
 
@@ -246,6 +249,11 @@ namespace FWO.Services.Workflow
             }
             if (reqTask.ImplementationTasks.Count == 0)
             {
+                if (reqTask.ManagementId is int managementId && modes.IsManagementIgnoredInWorkflows(managementId))
+                {
+                    Log.WriteDebug(kLogTitle, $"Request task {reqTask.Id} has no implementation tasks and its management is ignored in workflows.");
+                    return;
+                }
                 Log.WriteDebug(kLogTitle, $"Request task {reqTask.Id} has no implementation tasks; it is implemented by a person.");
                 AddWaitForPerson(reqTask, null, modes);
                 return;
@@ -290,6 +298,7 @@ namespace FWO.Services.Workflow
         private bool TryAddExternalTicketSystemEntry(WfReqTask reqTask, bool isRuleTask, IProvisioningModeSource modes)
         {
             if (reqTask.ManagementId is not int managementId || managementId <= 0
+                || modes.IsManagementIgnoredInWorkflows(managementId)
                 || modes.GetImplementationMode(managementId, isRuleTask) != ProvisioningImplementationMode.RerouteToExternalTicketSystem)
             {
                 return false;
@@ -344,8 +353,7 @@ namespace FWO.Services.Workflow
                 case ProvisioningImplementationMode.RerouteToExternalTicketSystem:
                     if (!isFinished)
                     {
-                        Gaps.Add(new(reqTask, implTask, managementId, $"target management {managementId} is set to external ticket system, " +
-                            "but the implementation task can only be written to the firewall or implemented manually."));
+                        Gaps.Add(new(reqTask, implTask, managementId, ExternalTicketSystemReason(reqTask, false, $"target management {managementId}", modes)));
                     }
                     AddWaitForPerson(reqTask, implTask, modes);
                     break;
@@ -410,8 +418,7 @@ namespace FWO.Services.Workflow
             (ProvisioningImplementationMode mode, int decidingGatewayId) = StrictestRuleMode(gatewayId, implTask, modes);
             if (mode == ProvisioningImplementationMode.RerouteToExternalTicketSystem)
             {
-                return new(false, false, $"gateway {decidingGatewayId} is set to external ticket system, " +
-                    "but the implementation task can only be written to the firewall or implemented manually.");
+                return new(false, false, ExternalTicketSystemReason(reqTask, true, $"gateway {decidingGatewayId}", modes));
             }
             bool released = mode == ProvisioningImplementationMode.Manual && releasedImplTaskIds.Contains(implTask.Id);
             if (mode == ProvisioningImplementationMode.Automatic || released)
@@ -506,6 +513,26 @@ namespace FWO.Services.Workflow
         {
             int? planningEndState = modes.GetPlanningEndState(reqTask.TaskType);
             return planningEndState != null && reqTask.StateId < planningEndState;
+        }
+
+        /// <summary>
+        /// The reason of a gap for an implementation task on a target set to external ticket system. If the management of
+        /// the request task is set to external ticket system but ignored in workflows, the request task is not handed over
+        /// as a whole, so that is named as the reason.
+        /// </summary>
+        /// <param name="reqTask">Request task of the implementation task.</param>
+        /// <param name="isRuleTask">Whether the request task is a rule task.</param>
+        /// <param name="target">The target set to external ticket system, e.g. "gateway 3".</param>
+        /// <param name="modes">Settings the work list is built from.</param>
+        private static string ExternalTicketSystemReason(WfReqTask reqTask, bool isRuleTask, string target, IProvisioningModeSource modes)
+        {
+            if (reqTask.ManagementId is int managementId && modes.IsManagementIgnoredInWorkflows(managementId)
+                && modes.GetImplementationMode(managementId, isRuleTask) == ProvisioningImplementationMode.RerouteToExternalTicketSystem)
+            {
+                return $"management {managementId} of the request task is ignored in workflows, so the request task is not handed over " +
+                    "to its external ticket system and the implementation task is implemented by a person.";
+            }
+            return $"{target} is set to external ticket system, but the implementation task can only be written to the firewall or implemented manually.";
         }
 
         /// <summary>The reason of a gap for a management set to external ticket system without a selected system.</summary>

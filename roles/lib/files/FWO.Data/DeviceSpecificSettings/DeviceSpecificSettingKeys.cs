@@ -125,6 +125,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> AutoCompletePlanning =
         new("autoCompletePlanning", AllScopeTypes);
 
+    /// <summary>
+    /// Whether a management or gateway is left out of all workflows: no device selection, path analysis result,
+    /// implementation task, rerouting or modelling request targets it. It is still imported and shown in reports.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> IgnoreInWorkflows =
+        new("ignoreInWorkflows", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<bool> ModellingCreateAppZones =
         new("modellingCreateAppZones", ManagerScopeTypes);
 
@@ -196,6 +203,7 @@ public static class DeviceSpecificSettingKeys
         AutoPlanImplementation,
         AutoPlanImplementationForRules,
         AutoCompletePlanning,
+        IgnoreInWorkflows,
         ModellingCreateAppZones,
         ModellingImplementNetworkAreaObjects,
         ModellingDynIpLabelsVisibleAsGroups,

@@ -1,4 +1,5 @@
 @using FWO.Services.PathAnalysis
+@using FWO.Services.Workflow
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")]
 
@@ -22,6 +23,10 @@
                     </Table>
                 </div>
             }
+            @if(ignoredDeviceNames.Count > 0)
+            {
+                <p class="m-2">@(userConfig.GetText("gws_ignored_in_workflows") + ": " + string.Join(", ", ignoredDeviceNames))</p>
+            }
         }
     </Body>
     <Footer>
@@ -44,7 +49,12 @@
     [Parameter]
     public WfReqTask ReqTask { get; set; } = new ();
 
+    /// <summary>Gateways ignored in workflows, which are left out of the result.</summary>
+    [Parameter]
+    public WorkflowIgnoreList IgnoredInWorkflows { get; set; } = WorkflowIgnoreList.None;
+
     private List<Device> deviceList = new ();
+    private List<string> ignoredDeviceNames = [];
 
 
     protected override async Task OnParametersSetAsync()
@@ -53,7 +63,9 @@
         {
             if (Display)
             {
-                deviceList = await RoutingBasedPathAnalyzer.GetAllDevices(ReqTask.Elements, apiConnection);
+                List<Device> foundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(ReqTask.Elements, apiConnection);
+                deviceList = IgnoredInWorkflows.WithoutIgnoredGateways(foundDevices);
+                ignoredDeviceNames = [.. foundDevices.Except(deviceList).Select(device => device.Name ?? device.Id.ToString())];
             }
         }
         catch (Exception exception)

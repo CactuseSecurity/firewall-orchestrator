@@ -131,6 +131,72 @@ internal sealed class UiPlanningImplementationTaskCreationTest
         });
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public static async Task PlanningImplementationTaskCreationView_ReportsRefusedTargetAndStaysOpen(bool targetIgnored)
+    {
+        const int kRequestManagementId = 21;
+        WfReqTask requestTask = new() { Id = 11, TaskType = WfTaskType.generic.ToString(), ManagementId = kRequestManagementId };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            requestTask.TaskType,
+            new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.IgnoredInWorkflows = new WorkflowIgnoreList(targetIgnored ? [kRequestManagementId] : [], []);
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        handler.SelectImplTask(new WfImplTask(requestTask, false) { TaskNumber = 1 }, ObjAction.add);
+        bool? displayChanged = null;
+        bool parentReset = false;
+        Exception? reportedException = null;
+
+        await using BunitContext context = CreateContext();
+        string saveTitle = context.Services.GetRequiredService<UserConfig>().GetText("save_task");
+        // the task details below report their own loading errors through the same callback; only saving is checked
+        Action<Exception?, string, string, bool> displayMessage = (exception, title, _, _) =>
+        {
+            if (title == saveTitle)
+            {
+                reportedException = exception;
+            }
+        };
+        IRenderedComponent<PlanningImplementationTaskCreationView> cut = context.Render<PlanningImplementationTaskCreationView>(parameters => parameters
+            .AddCascadingValue(displayMessage)
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.DisplayChanged, value =>
+            {
+                displayChanged = value;
+                return Task.CompletedTask;
+            })
+            .Add(parameter => parameter.ResetParent, () =>
+            {
+                parentReset = true;
+                return Task.CompletedTask;
+            }));
+
+        await cut.Find("button.btn-primary").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            if (targetIgnored)
+            {
+                Assert.That(reportedException, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(reportedException?.Message, Is.EqualTo(handler.userConfig.GetText("E8020")));
+                Assert.That(requestTask.ImplementationTasks, Is.Empty);
+                Assert.That(displayChanged, Is.Null, "the dialog stays open to choose another target");
+                Assert.That(parentReset, Is.False);
+                Assert.That(cut.Find("button.btn-primary").HasAttribute("disabled"), Is.False);
+            }
+            else
+            {
+                Assert.That(reportedException, Is.Null);
+                Assert.That(requestTask.ImplementationTasks, Has.Count.EqualTo(1));
+                Assert.That(displayChanged, Is.False);
+                Assert.That(parentReset, Is.True);
+            }
+        }
+    }
+
     [Test]
     public static async Task PlanningImplementationTaskCreationView_IgnoresConcurrentSave()
     {

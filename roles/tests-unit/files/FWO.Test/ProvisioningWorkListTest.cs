@@ -48,6 +48,11 @@ namespace FWO.Test
         /// </summary>
         private sealed class FixedModes(int? planningEndState = null) : IProvisioningModeSource
         {
+            /// <summary>Managements ignored in workflows.</summary>
+            public HashSet<int> IgnoredManagements { get; } = [];
+
+            public bool IsManagementIgnoredInWorkflows(int managementId) => IgnoredManagements.Contains(managementId);
+
             private static readonly List<int> kNoGateways = [];
 
             /// <summary>Gateways the rules of an implementation task take effect on, by implementation task id.</summary>
@@ -817,6 +822,49 @@ namespace FWO.Test
             {
                 AssertOnlyWaitsFor(workList, 11);
                 Assert.That(workList.Gaps.Single().Reason, Does.StartWith($"gateway {kExternalManagementId} is set to external ticket system"));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Build_OpenTaskOfAnIgnoredExternalManagement_IsAGapNamingTheIgnoreSetting(bool isRuleTask)
+        {
+            FixedModes modes = new();
+            modes.IgnoredManagements.Add(kExternalManagementId);
+            WfReqTask reqTask = ReqTask(1, 1, kExternalManagementId, isRuleTask ? nameof(WfTaskType.access) : nameof(WfTaskType.group_create));
+            if (isRuleTask)
+            {
+                AddRuleImplTask(reqTask, 11, kExternalManagementId);
+            }
+            else
+            {
+                AddImplTask(reqTask, 11, 1, kExternalManagementId);
+            }
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                AssertOnlyWaitsFor(workList, 11);
+                Assert.That(workList.Gaps.Single().Reason, Does.StartWith($"management {kExternalManagementId} of the request task is ignored in workflows"));
+                Assert.That(workList.Gaps.Single().Reason, Does.Not.Contain("can only be written to the firewall"));
+            }
+        }
+
+        [Test]
+        public void Build_IgnoredExternalTargetOfAnotherManagement_KeepsTheExternalTicketSystemReason()
+        {
+            FixedModes modes = new();
+            modes.IgnoredManagements.Add(kExternalManagementId);
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(reqTask, 11, 1, kExternalManagementId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                AssertOnlyWaitsFor(workList, 11);
+                Assert.That(workList.Gaps.Single().Reason, Does.StartWith($"target management {kExternalManagementId} is set to external ticket system"));
             }
         }
 

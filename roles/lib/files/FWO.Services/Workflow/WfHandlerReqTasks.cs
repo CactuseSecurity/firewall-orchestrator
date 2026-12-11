@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Services.PathAnalysis;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -480,6 +481,17 @@ namespace FWO.Services.Workflow
 
         public async Task ConfAddCommentToReqTask(string commentText)
         {
+            await AddCommentToReqTask(ActReqTask, commentText);
+            DisplayReqTaskCommentMode = false;
+        }
+
+        /// <summary>
+        /// Adds a comment of the current user to a request task and stores it.
+        /// </summary>
+        /// <param name="reqTask">Request task to comment.</param>
+        /// <param name="commentText">Text of the comment.</param>
+        private async Task AddCommentToReqTask(WfReqTask reqTask, string commentText)
+        {
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.RequestTask.ToString(),
@@ -492,11 +504,10 @@ namespace FWO.Services.Workflow
                 long commentId = await dbAcc.AddCommentToDb(comment);
                 if (commentId != 0)
                 {
-                    await dbAcc.AssignCommentToReqTaskInDb(ActReqTask.Id, commentId);
+                    await dbAcc.AssignCommentToReqTaskInDb(reqTask.Id, commentId);
                 }
             }
-            ActReqTask.Comments.Add(new WfCommentDataHelper(comment) { });
-            DisplayReqTaskCommentMode = false;
+            reqTask.Comments.Add(new WfCommentDataHelper(comment) { });
         }
 
         public string GetRequestingOwner()
@@ -586,7 +597,8 @@ namespace FWO.Services.Workflow
                     case PathAnalysisOptions.WriteToDeviceList:
                         if (apiConnection != null)
                         {
-                            ActReqTask.SetDeviceList(await RoutingBasedPathAnalyzer.GetAllDevices(ActReqTask.Elements, apiConnection));
+                            List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(ActReqTask.Elements, apiConnection);
+                            ActReqTask.SetDeviceList(await DropIgnoredGateways(ActReqTask, foundGateways));
                         }
                         break;
                     case PathAnalysisOptions.DisplayFoundDevices:

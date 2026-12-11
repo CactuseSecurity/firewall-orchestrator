@@ -288,6 +288,12 @@ namespace FWO.Services.Workflow
         private sealed class ResolvedProvisioningModes(WfHandler handler) : IProvisioningModeSource
         {
             /// <inheritdoc/>
+            public bool IsManagementIgnoredInWorkflows(int managementId)
+            {
+                return handler.GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).IgnoreInWorkflows;
+            }
+
+            /// <inheritdoc/>
             public ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask)
             {
                 return handler.GetResolvedSettings(DeviceSpecificScopeType.Management, managementId).GetImplementationMode(isRuleTask);

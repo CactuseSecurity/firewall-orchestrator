@@ -183,12 +183,17 @@ namespace FWO.Services.Workflow
         /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
         /// </summary>
         /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
+        /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task<bool> AddImplTask()
         {
             if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask)
                 || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
                 return false;
+            }
+            if (IsNewImplTaskTargetIgnored(ActReqTask, ActImplTask))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
             }
             if (dbAcc != null)
             {
@@ -297,9 +302,11 @@ namespace FWO.Services.Workflow
         {
             if (apiConnection != null)
             {
-                List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
-                List<int> foundDeviceIds = [.. devices.Select(device => device.Id).Distinct()];
-                List<int> deviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
+                List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<int> foundDeviceIds = [.. foundGateways.Select(device => device.Id).Distinct()];
+                List<int> managementDeviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
+                List<int?> keptDeviceIds = await DropIgnoredGateways(reqTask, [.. managementDeviceIds.Select(deviceId => (int?)deviceId)]);
+                List<int> deviceIds = [.. keptDeviceIds.OfType<int>()];
                 WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, deviceIds.Count);
                 foreach (int deviceId in deviceIds)
                 {

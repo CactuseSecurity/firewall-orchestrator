@@ -35,7 +35,7 @@
                                 <div class="col-sm-8">
                                     @if (WfHandler.EditImplTaskMode)
                                     {
-                                        <Dropdown ElementType="Device" @bind-SelectedElement="actDevice" ElementToString="@(d => d.Name ?? string.Empty)" Elements="WfHandler.Devices" Nullable="true">
+                                        <Dropdown ElementType="Device" @bind-SelectedElement="actDevice" ElementToString="@(d => d.Name ?? string.Empty)" Elements="SelectableDevices" Nullable="true">
                                             <ElementTemplate Context="device">
                                                 @device.Name
                                             </ElementTemplate>
@@ -324,6 +324,10 @@
 
     [Parameter]
     public WfHandler WfHandler { get; set; } = new ();
+
+    // gateways ignored in workflows are not offered; the one already stored in the task stays selectable
+    private List<Device> SelectableDevices => WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices,
+        WfHandler.ActImplTask.DeviceId is int deviceId ? [deviceId] : []);
     
     [Parameter]
     public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;

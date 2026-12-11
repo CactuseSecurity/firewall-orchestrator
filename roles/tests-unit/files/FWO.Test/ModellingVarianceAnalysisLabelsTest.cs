@@ -263,6 +263,30 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Request_LeavesOutManagementsIgnoredInWorkflows()
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            api.Settings.SetValue(3, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
+
+            Assert.That(tasks, Is.Empty);
+        }
+
+        [Test]
+        public async Task Report_LeavesOutManagementsIgnoredInWorkflows()
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            api.Settings.SetValue(3, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            ModellingVarianceResult result = await Analysis(api).AnalyseRulesVsModelledConnections(Connections, new ModellingFilter());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Managements, Is.Empty);
+                Assert.That(result.MissingAppRoles, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task Report_ShowsMissingAndDifferingLabels()
         {
             ModellingVarianceResult result = await Analysis(Api()).AnalyseRulesVsModelledConnections(Connections, new ModellingFilter());

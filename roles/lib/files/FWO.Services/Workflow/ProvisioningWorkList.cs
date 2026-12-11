@@ -94,6 +94,9 @@ namespace FWO.Services.Workflow
         /// <summary>Whether a new rule for a gateway is only written with a calculated position, see FirewallVendorProfile.NewRulesNeedPosition.</summary>
         bool NewRulesNeedPosition(int gatewayId);
 
+        /// <summary>Whether new rules of a gateway are provisioned disabled, see GlobalDeviceSpecificSettings.ProvisionNewRulesDisabled.</summary>
+        bool ProvisionsNewRulesDisabled(int gatewayId);
+
         /// <summary>
         /// Gateways the existing rules of a rule_modify or rule_delete task take effect on according to the import; empty
         /// for other tasks or rules not found.
@@ -184,15 +187,17 @@ namespace FWO.Services.Workflow
         /// same management be written once, see <see cref="SharedRule"/>. Only tasks the work list writes take part; a
         /// task left to a person keeps its own rule. A finished task only takes part if it wrote the shared rule, so the
         /// others take over its result; one finished by hand drops out, and the open tasks share a rule of their own
-        /// instead of each writing one.
+        /// instead of each writing one. Only gateways whose new rules are provisioned disabled alike share a rule, as the
+        /// rule is written with the settings of the writer's gateway.
         /// </summary>
         private void ShareNewRulesOfTheSameRulebase(IProvisioningModeSource modes)
         {
-            List<IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int>> groups = [.. Enumerable.Range(0, Items.Count)
+            List<IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey, bool NewRulesDisabled), int>> groups = [.. Enumerable.Range(0, Items.Count)
                 .Where(index => SharesNewRule(Items[index], modes))
-                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])!))
+                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])!,
+                    modes.ProvisionsNewRulesDisabled(Items[index].ImplTask!.DeviceId.GetValueOrDefault())))
                 .Where(group => group.Count() > 1)];
-            foreach (IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey), int> group in groups)
+            foreach (IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey, bool NewRulesDisabled), int> group in groups)
             {
                 List<int> indexes = [.. group.OrderBy(index => Items[index].ImplTask!.TaskNumber)];
                 int writerTaskNumber = Items[indexes[0]].ImplTask!.TaskNumber;

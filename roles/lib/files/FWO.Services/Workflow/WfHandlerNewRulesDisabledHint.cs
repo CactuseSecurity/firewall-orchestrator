@@ -21,7 +21,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Comments on an access task that the gateways among the given targets whose implementation mode for new rules is
         /// manual and whose new rules are provisioned disabled need the rule created disabled. One task without gateway (a
-        /// null entry) is left out, as it names no target.
+        /// null entry) is left out, as it names no target. Called before the auto plan filter, so that the hint is also
+        /// given when the rules of a gateway are not auto planned and a planner creates its implementation tasks by hand.
         /// </summary>
         /// <param name="reqTask">Rule task the gateways were determined for.</param>
         /// <param name="targets">Gateways determined for the rule task.</param>
@@ -39,18 +40,46 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Comments on an access task handed to an external ticket system that its management needs the rule created
-        /// disabled, if new rules are provisioned disabled there.
+        /// Comments on an access task handed to an external ticket system where the rule is to be created disabled: the
+        /// management, if new rules are provisioned disabled there, otherwise those of its gateways for which the setting is
+        /// on at gateway level, as the request task does not say which of them the rule is for. Gateways ignored in
+        /// workflows are left out.
         /// </summary>
         /// <param name="reqTask">Request task handed to the external ticket system.</param>
         /// <param name="settings">Effective settings of the management of the request task.</param>
         /// <param name="managementId">Management of the request task.</param>
         private async Task AddNewRulesDisabledHintForExternalTicketSystem(WfReqTask reqTask, GlobalDeviceSpecificSettings settings, int managementId)
         {
-            if (IsNewRuleTaskType(reqTask.TaskType) && settings.ProvisionNewRulesDisabled)
+            if (!IsNewRuleTaskType(reqTask.TaskType))
+            {
+                return;
+            }
+            if (settings.ProvisionNewRulesDisabled)
             {
                 await AddNewRulesDisabledHint(reqTask, [ManagementName(managementId)]);
+                return;
             }
+            await AddNewRulesDisabledHint(reqTask, await GatewayNamesWithNewRulesDisabled(managementId));
+        }
+
+        /// <summary>
+        /// The names of the gateways of a management, not ignored in workflows, whose new rules are provisioned disabled.
+        /// </summary>
+        /// <param name="managementId">Management whose gateways are checked.</param>
+        private async Task<List<string>> GatewayNamesWithNewRulesDisabled(int managementId)
+        {
+            await EnsureDevicesLoaded();
+            List<int> gatewayIds = [.. Devices
+                .Where(device => device.Management.Id == managementId && !IgnoredInWorkflows.IsGatewayIgnored(device.Id))
+                .Select(device => device.Id)];
+            if (gatewayIds.Count == 0)
+            {
+                return [];
+            }
+            await EnsureAutoPlanSettings(gatewayIds, kNoIds);
+            return [.. gatewayIds
+                .Where(gatewayId => GetResolvedSettings(DeviceSpecificScopeType.Gateway, gatewayId).ProvisionNewRulesDisabled)
+                .Select(GatewayName)];
         }
 
         /// <summary>

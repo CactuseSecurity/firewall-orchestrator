@@ -134,7 +134,6 @@ namespace FWO.Services.Workflow
                         "implement the rule on it by hand.");
                 }
             }
-            await AddNewRulesDisabledHintForManualGateways(reqTask, targets);
             return automaticTargets;
         }
 

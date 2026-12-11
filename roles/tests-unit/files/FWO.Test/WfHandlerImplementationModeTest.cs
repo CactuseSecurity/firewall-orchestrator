@@ -659,6 +659,53 @@ namespace FWO.Test
             Assert.That(accessTask.Comments, Is.Empty);
         }
 
+        /// <summary>
+        /// A manual gateway gets the hint also when rules are not auto planned (the default), as a planner then creates its
+        /// implementation task by hand and someone implements the rule by hand.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_ManualGatewayNotAutoPlannedWithNewRulesDisabled_GetsTheHint()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, false);
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ImplementationModeForNewRules, ProvisioningNewRuleImplementationMode.Manual);
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = CreateAccessTask(8, kManagementId, kInternalGateways);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty, "rules are not auto planned");
+                Assert.That(CommentTexts(reqTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-1" }));
+            });
+        }
+
+        /// <summary>
+        /// An access task handed to an external ticket system names the gateways of its management for which new rules are
+        /// provisioned disabled at gateway level, when the management itself does not provision them disabled.
+        /// </summary>
+        [Test]
+        public async Task AccessTaskHandedToExternalTicketSystem_GatewayWithNewRulesDisabled_GetsTheHintNamingTheGateway()
+        {
+            const long kExternalGatewayNodeId = 11;
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kExternalManagementNodeId);
+            api.AddNode(kExternalGatewayNodeId, DeviceSpecificScopeType.Gateway, kExternalGatewayId.ToString(), kExternalManagementNodeId);
+            api.SetValue(kExternalGatewayNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask accessTask = CreateAccessTask(8, kExternalManagementId, kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, accessTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(accessTask.ImplementationTasks, Is.Empty);
+                Assert.That(CommentTexts(accessTask), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-tufin" }));
+            });
+        }
+
         [Test]
         public async Task RuleDeleteTask_GatewayWithManualRuleMode_GetsNoTask()
         {

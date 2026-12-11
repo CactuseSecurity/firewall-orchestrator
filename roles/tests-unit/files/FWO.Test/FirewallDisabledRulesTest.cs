@@ -111,6 +111,36 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// While new rules are provisioned disabled, a customized modify template cannot change the enabled state of an
+        /// existing rule; without the setting the template decides as before.
+        /// </summary>
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public async Task CheckPoint_CustomizedModifyTemplateChangesTheEnabledStateOnlyWithoutTheSetting(bool templateEnabled, bool settingOn)
+        {
+            GatewayDeviceSpecificSettings settings = settingOn ? DisabledSettings() : new GatewayDeviceSpecificSettings { FwWriteDeleteObjects = true };
+            settings.FwWriteTemplates[FirewallWriteOperation.RuleModify] =
+                $"{{\"uid\":\"@@RULE_UID@@\",\"layer\":\"@@LAYER_NAME@@\",\"enabled\":{(templateEnabled ? "true" : "false")},\"source\":@@RULE_SOURCES@@}}";
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x, settings) with { RuleLayerUids = kImportedRuleLayers };
+            (FirewallWriter writer, FirewallSimulation simulation) = Writer(context);
+            WfImplTask task = Task(WfTaskType.rule_modify, Rule("uid-1"), Network("add", null),
+                Network("keep", null, field: ElemFieldType.destination, action: RequestAction.unchanged), Service("https", 6, 443, action: RequestAction.unchanged));
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(task);
+
+            JsonObject rule = JsonNode.Parse(simulation.Requests.Single(request => request.Resource == "set-access-rule").Body!)!.AsObject();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(rule.ContainsKey(kEnabled), Is.EqualTo(!settingOn));
+                Assert.That(rule["uid"]!.GetValue<string>(), Is.EqualTo("uid-1"));
+                Assert.That(rule.ContainsKey("source"), Is.True);
+            }
+        }
+
         [Test]
         public async Task Azure_NewRuleFailsBeforeAnythingIsSent()
         {
@@ -203,6 +233,28 @@ namespace FWO.Test
             string result = FirewallDisabledRules.SetTopLevelProperty(body, kEnabled, "false", FirewallWriteOperation.RuleCreate);
 
             Assert.That(result, Is.EqualTo($"{{\"id\":{FirewallWritePlaceholders.RuleId},\"enabled\":false}}"));
+        }
+
+        [TestCase("{\"a\":1,\"enabled\":true}", "{\"a\":1}")]
+        [TestCase("{\"enabled\":true,\"a\":1}", "{\"a\":1}")]
+        [TestCase("{\"enabled\":true}", "{}")]
+        [TestCase("{ \"enabled\" : true }", "{ }")]
+        [TestCase("{\"a\":1, \"enabled\":true , \"b\":\"x\"}", "{\"a\":1,\"b\":\"x\"}")]
+        [TestCase("{\"a\":1,\"enabled\":true,\"enabled\":false}", "{\"a\":1}")]
+        [TestCase("{\"track\":{\"enabled\":true}}", "{\"track\":{\"enabled\":true}}")]
+        [TestCase("{\"id\":@@RULE_ID@@,\"enabled\":true}", "{\"id\":@@RULE_ID@@}")]
+        public void RemoveTopLevelProperty_RemovesOnlyTheTopLevelField(string body, string expected)
+        {
+            string result = FirewallDisabledRules.RemoveTopLevelProperty(body, kEnabled, FirewallWriteOperation.RuleModify);
+
+            Assert.That(result, Is.EqualTo(expected));
+        }
+
+        [TestCase(null)]
+        [TestCase("[{\"enabled\":true}]")]
+        public void RemoveTopLevelProperty_FailsForBodiesThatAreNoJsonObject(string? body)
+        {
+            Assert.Throws<ConfigException>(() => FirewallDisabledRules.RemoveTopLevelProperty(body, kEnabled, FirewallWriteOperation.RuleModify));
         }
 
         [TestCase(null)]

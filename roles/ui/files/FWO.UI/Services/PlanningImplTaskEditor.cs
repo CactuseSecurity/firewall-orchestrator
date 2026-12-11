@@ -54,10 +54,16 @@ namespace FWO.Ui.Services
         /// <summary>Shows the name editor.</summary>
         public bool DisplayNameEditor { get; set; }
 
-        /// <summary>The selectable managements.</summary>
-        public List<Management> Managements => callbacks.WfHandler().Managements;
+        /// <summary>
+        /// The managements selectable for the edited implementation task: those not ignored in workflows, and its effective
+        /// management.
+        /// </summary>
+        public List<Management> Managements => callbacks.DisplayLogic().AvailableManagements(callbacks.WfHandler().ActImplTask, RequestTask);
 
-        /// <summary>The devices selectable for the edited implementation task: those of its effective management, or all devices.</summary>
+        /// <summary>
+        /// The devices selectable for the edited implementation task: those of its effective management, or all devices,
+        /// without the gateways ignored in workflows except its own device.
+        /// </summary>
         public List<Device> AvailableDevices() => callbacks.DisplayLogic().AvailableDevices(callbacks.WfHandler().ActImplTask, RequestTask);
 
         /// <summary>Opens the management editor, preselecting the effective management of the task.</summary>

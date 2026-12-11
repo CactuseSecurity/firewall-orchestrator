@@ -35,7 +35,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "scUrl", "scCredential", "scLookupRequesterId",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "modellingCreateAppZones",
+        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
         "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),

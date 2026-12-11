@@ -178,11 +178,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
+        /// <summary>Adds a new implementation task on a target participating in workflows.</summary>
+        /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task AddImplTask()
         {
             if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask))
             {
                 return;
+            }
+            if (IsNewImplTaskTargetIgnored(ActReqTask, ActImplTask))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
             }
             if (dbAcc != null)
             {
@@ -277,7 +283,8 @@ namespace FWO.Services.Workflow
         {
             if (apiConnection != null)
             {
-                List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<Device> devices = await DropIgnoredGateways(reqTask, foundGateways);
                 WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, devices.Count);
                 foreach (var device in devices)
                 {

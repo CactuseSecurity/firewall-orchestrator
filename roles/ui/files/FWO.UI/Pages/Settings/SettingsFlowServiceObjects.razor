@@ -166,6 +166,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" ProtocolFilter="@createProtocolFilter" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -188,6 +189,10 @@ else
                                     @if (selection.IsSuggested)
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
                                     }
                                 </div>
                             </div>
@@ -216,7 +221,7 @@ else
                                 </Column>
                                 <Column TableItem="NetworkService" Title="@(userConfig.GetText("actions"))" Field="@(service => service.Id)" Sortable="false" Filterable="false" Context="service">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedService?.Id == service.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomService(selection, service)">
+                                        <button type="button" class="btn btn-sm @(selection.SelectedService?.Id == service.Id ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => SelectCustomService(selection, service)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -293,6 +298,8 @@ else
     private List<Management> namingServiceManagements = [];
     private List<FlowSvcObjectDuplicateGroup> duplicateGroups = [];
     private List<CustomObjectManagementSelection> customServiceObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
+    private string? createProtocolFilter;
     private FlowSyncSkipCauseList? skipCauseList;
     private List<FlowCustomObjectRow> customObjectRows = [];
     private FlowCustomObjectRow? catalogMappingsRow;
@@ -350,6 +357,8 @@ else
         try
         {
             await LoadServiceManagements();
+            createSourceEntry = null;
+            createProtocolFilter = null;
             NewCustomFlowSvcObject = new FlowSvcObject
             {
                 ShowInRequestModule = false
@@ -383,7 +392,8 @@ else
     /// Opens the custom object dialog for a service that keeps rules out of the flow data: the service is selected for
     /// its management and gives the name, and services of other managements with the same name and protocol are
     /// selected as suggestions. Only services with its protocol are listed, as services of different protocols cannot
-    /// be mapped to the same custom object.
+    /// be mapped to the same custom object. The dialog names the service and the protocol filter, and the service
+    /// stays selected for its management.
     /// </summary>
     private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
@@ -393,6 +403,10 @@ else
             .SelectMany(selection => selection.Candidates)
             .FirstOrDefault(service => service.Id == entry.ObjectId);
         int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
+        createSourceEntry = entry;
+        createProtocolFilter = protoId.HasValue
+            ? mappedService?.Protocol?.Name ?? entry.Service?.Protocol?.Name ?? protoId.Value.ToString()
+            : null;
         foreach (CustomObjectManagementSelection selection in customServiceObjectSelections)
         {
             if (protoId.HasValue)
@@ -403,6 +417,7 @@ else
             if (ownService != null)
             {
                 selection.SelectedService = ownService;
+                selection.IsSource = true;
             }
             else
             {
@@ -927,8 +942,12 @@ else
         selection.SearchText = "";
     }
 
-    private void SelectCustomService(CustomObjectManagementSelection selection, NetworkService service)
+    private static void SelectCustomService(CustomObjectManagementSelection selection, NetworkService service)
     {
+        if (selection.IsSource)
+        {
+            return;
+        }
         selection.SelectedService = selection.SelectedService?.Id == service.Id ? null : service;
         selection.IsSuggested = false;
     }
@@ -976,6 +995,10 @@ else
         public List<NetworkService> Candidates { get; set; } = [];
         public NetworkService? SelectedService { get; set; }
         public bool IsSuggested { get; set; }
+        /// <summary>
+        /// True for the management of the object the dialog was opened for: that object stays selected.
+        /// </summary>
+        public bool IsSource { get; set; }
         public string SearchText { get; set; } = "";
         /// <summary>
         /// Returns the candidates matching the search text, or all of them without a search text.

@@ -1,0 +1,29 @@
+@using FWO.Data.Flow
+
+@inject UserConfig userConfig
+
+@if (Entry != null)
+{
+    <div class="alert alert-info py-2 small mb-3">
+        <div>@(userConfig.GetText("U5038").Replace("@@OBJECT@@", Entry.ObjectName).Replace("@@MANAGEMENT@@", Entry.ManagementName))</div>
+        @if (!string.IsNullOrWhiteSpace(ProtocolFilter))
+        {
+            <div class="mt-1">@(userConfig.GetText("U5039").Replace("@@PROTOCOL@@", ProtocolFilter))</div>
+        }
+    </div>
+}
+
+@code
+{
+    /// <summary>
+    /// The object of the list "... without flow object" the dialog was opened for, or null if it was opened without one.
+    /// </summary>
+    [Parameter]
+    public FlowSyncSkipCauseEntry? Entry { get; set; }
+
+    /// <summary>
+    /// Name of the protocol the offered services are restricted to, or null if the candidates are not filtered.
+    /// </summary>
+    [Parameter]
+    public string? ProtocolFilter { get; set; }
+}

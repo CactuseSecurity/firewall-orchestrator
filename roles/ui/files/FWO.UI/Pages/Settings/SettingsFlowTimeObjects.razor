@@ -201,6 +201,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -224,6 +225,10 @@ else
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
                                     }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
+                                    }
                                 </div>
                             </div>
                             <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
@@ -236,7 +241,7 @@ else
                                 <Column TableItem="TimeObject" Title="@(userConfig.GetText("uid"))" Field="@(timeObject => timeObject.Uid)" Sortable="true" Filterable="true" />
                                 <Column TableItem="TimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == timeObject.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, timeObject)">
+                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == timeObject.Id ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, timeObject)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -280,6 +285,7 @@ else
     private FlowCustomObjectRow? catalogMappingsRow;
     private FlowSyncSkipCauseEntry? assignEntry;
     private List<CustomTimeObjectSelection> customObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
     private bool CreateCustomObjectMode = false;
     private string newCustomObjectName = "";
     private bool newCustomObjectShowInRequestModule = false;
@@ -556,6 +562,7 @@ else
     {
         newCustomObjectName = "";
         newCustomObjectShowInRequestModule = false;
+        createSourceEntry = null;
         customObjectSelections = [.. customTimeManagements.Select(management => new CustomTimeObjectSelection
         {
             Management = management,
@@ -568,18 +575,20 @@ else
     /// <summary>
     /// Opens the custom time object dialog for a time object that keeps rules out of the flow data: the time object is
     /// selected for its management and gives the name, and time objects of other managements with the same name are
-    /// selected as suggestions.
+    /// selected as suggestions. The dialog names the time object, and the time object stays selected for its management.
     /// </summary>
     private void CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
         OpenCreateCustomObject();
         newCustomObjectName = entry.ObjectName;
+        createSourceEntry = entry;
         foreach (CustomTimeObjectSelection selection in customObjectSelections)
         {
             TimeObject? ownObject = selection.Candidates.FirstOrDefault(timeObject => timeObject.Id == entry.ObjectId);
             selection.SelectedObject = ownObject ??
                 FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName, timeObject => timeObject.Name, _ => true);
             selection.IsSuggested = ownObject == null && selection.SelectedObject != null;
+            selection.IsSource = ownObject != null;
             selection.Candidates = FlowSyncSkipCauseDisplay.WithSelectedFirst(selection.Candidates, selection.SelectedObject);
         }
     }
@@ -710,6 +719,10 @@ else
 
     private static void SelectCustomObject(CustomTimeObjectSelection selection, TimeObject timeObject)
     {
+        if (selection.IsSource)
+        {
+            return;
+        }
         selection.SelectedObject = selection.SelectedObject?.Id == timeObject.Id ? null : timeObject;
         selection.IsSuggested = false;
     }
@@ -805,5 +818,9 @@ else
         public List<TimeObject> Candidates { get; set; } = [];
         public TimeObject? SelectedObject { get; set; }
         public bool IsSuggested { get; set; }
+        /// <summary>
+        /// True for the management of the time object the dialog was opened for: that time object stays selected.
+        /// </summary>
+        public bool IsSource { get; set; }
     }
 }

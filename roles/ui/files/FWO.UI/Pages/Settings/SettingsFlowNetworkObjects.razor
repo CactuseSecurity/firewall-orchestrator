@@ -201,6 +201,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -223,6 +224,10 @@ else
                                     @if (selection.IsSuggested)
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
                                     }
                                 </div>
                             </div>
@@ -256,7 +261,7 @@ else
                                 </Column>
                                 <Column TableItem="NetworkObject" Title="@(userConfig.GetText("actions"))" Field="@(nwObject => nwObject.Id)" Sortable="false" Filterable="false" Context="nwObject">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == nwObject.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, nwObject)">
+                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == nwObject.Id ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, nwObject)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -298,6 +303,7 @@ else
     private List<Management> namingObjectManagements = [];
     private List<FlowNwObjectDuplicateGroup> duplicateGroups = [];
     private List<CustomObjectManagementSelection> customObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
     private FlowSyncSkipCauseList? skipCauseList;
     private List<FlowCustomObjectRow> customObjectRows = [];
     private FlowCustomObjectRow? catalogMappingsRow;
@@ -444,6 +450,7 @@ else
         try
         {
             await LoadObjectManagements();
+            createSourceEntry = null;
             NewCustomFlowNwObject = new FlowNwObject
             {
                 ShowInRequestModule = false
@@ -476,12 +483,13 @@ else
     /// <summary>
     /// Opens the custom object dialog for a network object that keeps rules out of the flow data: the object is
     /// selected for its management and gives the name, and objects of other managements with the same name and type
-    /// are selected as suggestions.
+    /// are selected as suggestions. The dialog names the object, and the object stays selected for its management.
     /// </summary>
     private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
         await OpenCreateCustomObject();
         NewCustomFlowNwObject.Name = entry.ObjectName;
+        createSourceEntry = entry;
         string typeName = entry.NetworkObject?.Type.Name ?? "";
         foreach (CustomObjectManagementSelection selection in customObjectSelections)
         {
@@ -489,6 +497,7 @@ else
             if (ownObject != null)
             {
                 selection.SelectedObject = ownObject;
+                selection.IsSource = true;
             }
             else
             {
@@ -885,8 +894,12 @@ else
         selection.SearchText = "";
     }
 
-    private void SelectCustomObject(CustomObjectManagementSelection selection, NetworkObject nwObject)
+    private static void SelectCustomObject(CustomObjectManagementSelection selection, NetworkObject nwObject)
     {
+        if (selection.IsSource)
+        {
+            return;
+        }
         selection.SelectedObject = selection.SelectedObject?.Id == nwObject.Id ? null : nwObject;
         selection.IsSuggested = false;
     }
@@ -909,6 +922,10 @@ else
         public List<NetworkObject> Candidates { get; set; } = [];
         public NetworkObject? SelectedObject { get; set; }
         public bool IsSuggested { get; set; }
+        /// <summary>
+        /// True for the management of the object the dialog was opened for: that object stays selected.
+        /// </summary>
+        public bool IsSource { get; set; }
         public string SearchText { get; set; } = "";
         /// <summary>
         /// Returns the candidates matching the search text, or all of them without a search text.

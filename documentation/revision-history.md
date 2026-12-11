@@ -29,7 +29,7 @@
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
 - flow sync fix: a network or service group whose members changed (e.g. a member got another IP address) is mapped to the flow group of its current members; before, it kept its old flow group, every new rule using it stayed out of the flow data, and Settings > Flow listed it as "Group without flow group although all members resolve" (#5989)
   - mapped groups whose flow group still matches are not written again; flow accesses of rules that are already in the flow data keep the old flow group
-- Settings > Flow, "Create new" for an object without flow object: the selected objects come first in the table of their management, and for a service only services with its protocol are listed (#5989)
+- Settings > Flow, "Create new" for an object without flow object: the selected objects come first in the table of their management, and for a service only services with its protocol are listed. The top of the dialog names the object it was opened for and, for a service, the protocol filter; that object is marked "source object" and stays selected (#5989)
 
 ## 10.2.0 - 09.12.2026
 

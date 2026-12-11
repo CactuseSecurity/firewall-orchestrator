@@ -41,6 +41,8 @@ query getRulebasesAtImport(
       mgm_id
       rulebase_id
       rule_num_numeric
+      rule_action
+      rule_disabled
       rule_create
       removed
     }

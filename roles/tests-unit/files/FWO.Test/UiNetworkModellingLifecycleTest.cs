@@ -22,8 +22,9 @@ using System.Security.Claims;
 namespace FWO.Test
 {
     /// <summary>
-    /// Covers leaving the Network Modelling page while its initial data load is still pending, and the lifetime
-    /// of the ticket state subscription of the selected app (issue #5846).
+    /// Covers leaving the Network Modelling page while its initial data load is still pending, the lifetime
+    /// of the ticket state subscription of the selected app (issue #5846), and ticket updates that arrive
+    /// after the page was left (issue #5968).
     /// </summary>
     [TestFixture]
     [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
@@ -302,13 +303,106 @@ namespace FWO.Test
             Assert.That(apiConn.Subscriptions, Is.Empty);
         }
 
+        private async Task DeliverTicketUpdate(WfTicket ticket)
+        {
+            await context.Renderer.Dispatcher.InvokeAsync(() => apiConn.Subscriptions[0].DeliverInFlightUpdate([ticket]));
+            await FlushDispatcher();
+        }
+
+        private string GetText(string key)
+        {
+            return context.Services.GetRequiredService<UserConfig>().GetText(key);
+        }
+
+        [Test]
+        public async Task TicketUpdateOnActivePage_SetsStatusFromLastResponse()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+
+            // no external states are defined in this setup, so a low state id counts as in process
+            await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.SentQueries, Does.Contain(ExtRequestQueries.getLastRequest));
+                Assert.That(GetPrivateField<string>(page.Instance, "ChangeStatus"), Is.EqualTo(GetText("in_process")));
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task TicketUpdateAfterLeavingPage_SendsNoQueryAndShowsNoMessage()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+
+            await DisposePage(page);
+            await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.SentQueries, Does.Not.Contain(ExtRequestQueries.getLastRequest));
+                Assert.That(GetPrivateField<string>(page.Instance, "ChangeStatus"), Is.Empty);
+                Assert.That(messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task LeavingPageWhileLastResponseLoads_ShowsNoImplementationError()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+            apiConn.HoldQuery(ExtRequestQueries.getLastRequest);
+
+            // without external states, a state id from 999 on counts as an implementation error
+            await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1000 });
+            await DisposePage(page);
+            apiConn.FailQuery(ExtRequestQueries.getLastRequest, new InvalidOperationException("field 'ext_request' not found"));
+            await FlushDispatcher();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetPrivateField<string>(page.Instance, "ChangeStatus"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ImplementationErrorOnActivePage_ShowsMessageOnce()
+        {
+            IRenderedComponent<NetworkModelling> page = await RenderPageWithoutApps();
+            await SubscribeToTicket(page);
+
+            await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1000 });
+            await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1000 });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<string>(page.Instance, "ChangeStatus"), Is.EqualTo(GetText("implementation_error")));
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0].Title, Is.EqualTo(GetText("implementation_error")));
+            });
+        }
+
         private sealed class TrackedTicketSubscription(ApiConnection apiConnection, GraphQLRequest request,
             Action<Exception> exceptionHandler, GraphQlApiSubscription<List<WfTicket>>.SubscriptionUpdate onUpdate)
             : SimulatedApiSubscription<List<WfTicket>>(apiConnection,
                 new GraphQLHttpClient(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new HttpClient()),
                 request, exceptionHandler, onUpdate)
         {
+            private readonly GraphQlApiSubscription<List<WfTicket>>.SubscriptionUpdate updateHandler = onUpdate;
+
             public bool Disposed => IsDisposed;
+
+            /// <summary>
+            /// Calls the page's update handler directly, as a callback that was already running when the
+            /// subscription was disposed (disposing removes the handler from the subscription itself).
+            /// </summary>
+            public void DeliverInFlightUpdate(List<WfTicket> tickets)
+            {
+                updateHandler(tickets);
+            }
         }
 
         private sealed class NetworkModellingLifecycleApiConn : SimulatedApiConnection

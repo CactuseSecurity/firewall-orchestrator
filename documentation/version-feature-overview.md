@@ -14,9 +14,19 @@ For a feature-centric, thematically grouped view see
 
 ---
 
-### 10.1.0 - 04.12.2026
+### 10.2.1 - Unreleased
+- Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
+- Settings > Flow lists the network, service and time objects that keep rules out of the flow data, per management with the number of blocked rules. Admins map them to an existing or a new custom flow object, choose the leading object of a management or remove a wrong mapping; the affected managements are then synchronized again.
+- The flow sync raises an alert per management with the blocked rules and objects, and logs each run with its duration.
+
+### 10.2.0 - 09.12.2026
+- The read-only AI MCP tools `list_help_pages` and `get_help_page` list online help pages and return localized help as Markdown.
+- AI chat uses the current page to understand references such as "this page" and defaults to answering in the language selected in the UI.
+
+### 10.1.0 - 08.12.2026
 - The AI MCP server and harness give AI clients access to Firewall Orchestrator tools and prompts with the calling user's permissions.
 - Administrators can configure the AI provider and enable the chat and modelling reason check for selected roles. The chat asks for approval before changing data.
+- Flow integration: the new setting **Time object bounds** lets flow time objects be defined by their end date only, for firewalls without start time support. Existing time objects with a start date stay selectable with their end date only; a start date without an end date is refused when the flow is created.
 
 ### 10.0.0 — 30.11.2026
 - New **labelling** schema for generic key/value labels (e.g. Guardicore labels, app roles, stages) with a full change history; labels can be assigned to rules, connections, owner networks and access flows.

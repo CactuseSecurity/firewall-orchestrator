@@ -11,8 +11,7 @@
     }
     <Table SelectedItems="SelectedRules"
         RowClickAction="@(async rule => await OnRowSelected(rule))"
-        style="font-size:small" 
-        TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" 
+        TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small" 
         TableItem="RuleViewData" 
         Items="_reportRules" 
         ShowSearchBar="false"

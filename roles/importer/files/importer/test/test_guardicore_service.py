@@ -40,8 +40,12 @@ class TestServices:
         assert get_protocol_number("47") == 47
         assert get_protocol_number("GRE") is None
 
-    def test_rule_without_protocol_is_any(self) -> None:
+    def test_rule_without_protocol_field_has_tcp_and_udp(self) -> None:
         services = build_rule_services(build_rule())
+        assert [svc.svc_uid for svc in services] == ["tcp", "udp"]
+
+    def test_rule_with_empty_protocol_list_is_any(self) -> None:
+        services = build_rule_services(build_rule(ip_protocols=[]))
         assert [svc.svc_uid for svc in services] == [gc_const.GC_ANY_SERVICE_UID]
         assert services[0].ip_proto == fwo_const.ANY_IP_PROTOCOL_ID
         assert services[0].svc_port is None

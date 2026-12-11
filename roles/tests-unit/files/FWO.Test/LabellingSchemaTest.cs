@@ -390,6 +390,22 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// The importer may delete only change events that belong to an import, so that the rollback of a failed
+        /// import removes its label changes. Change events of UI or middleware changes stay undeletable.
+        /// </summary>
+        [Test]
+        public void Metadata_LetsTheImporterDeleteOnlyImportChangeEvents()
+        {
+            JsonNode changeEvents = LabellingTables().First(table => table["table"]?["name"]?.GetValue<string>() == kChangeEventTable);
+            Assert.Multiple(() =>
+            {
+                Assert.That(Roles(changeEvents, "delete_permissions"), Is.EqualTo(new List<string> { kImporterRole }));
+                JsonNode? filter = Permission(changeEvents, "delete_permissions", kImporterRole)?["permission"]?["filter"];
+                Assert.That(filter?.ToJsonString(), Is.EqualTo("{\"import_control_id\":{\"_is_null\":false}}"));
+            });
+        }
+
         private static JsonNode? Permission(JsonNode table, string kind, string role)
         {
             return Permissions(table, kind).FirstOrDefault(permission => permission["role"]?.GetValue<string>() == role);
@@ -406,7 +422,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Label assignments and change events are history, so no role may delete them. The auditor only reads,
+        /// Label assignments and change events are history, so no role may delete them. The only exception is the
+        /// rollback of a failed import, which removes the change events of that import. The auditor only reads,
         /// and only the importer and the middleware write.
         /// </summary>
         [Test]
@@ -417,7 +434,10 @@ namespace FWO.Test
                 foreach (JsonNode table in LabellingTables())
                 {
                     string name = table["table"]?["name"]?.GetValue<string>() ?? "";
-                    Assert.That(table["delete_permissions"], Is.Null, name);
+                    if (name != kChangeEventTable)
+                    {
+                        Assert.That(table["delete_permissions"], Is.Null, name);
+                    }
                     Assert.That(Roles(table, "select_permissions"), Does.Contain(kAuditorRole), name);
                     foreach (string kind in kWriteKinds)
                     {

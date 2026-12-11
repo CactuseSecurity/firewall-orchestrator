@@ -2,6 +2,7 @@
 
 
 ## 10.2.1 - Unreleased
+- README: the build status badge works again; it pointed to the workflow by its former name "Build" and showed nothing since the workflow was renamed; it now refers to the workflow file `test-install.yml` and links to its runs (#5872)
 - modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
@@ -50,6 +51,12 @@
 - AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- post-quantum cryptography, phase 1 (#5896), see `documentation/cryptography.md`
+  - the FWO web endpoints (UI, API, middleware) prefer the hybrid post-quantum TLS key exchange `X25519MLKEM768` on hosts whose OpenSSL offers it (OpenSSL >= 3.5, e.g. Debian 13); clients without it and hosts with older OpenSSL keep the classical key exchange. Switch: `apache_tls_hybrid_pq_key_exchange` (default true), group list: `tls_hybrid_pq_groups`; on Red Hat / Rocky the list replaces the groups of the crypto policy for Apache
+  - LDAPS: slapd built with OpenSSL (Red Hat / Rocky) gets the same group list as `olcTLSECName` where OpenSSL >= 3.5, set and checked on every installer run (switch: `openldap_tls_hybrid_pq_key_exchange`, default true); a changed `tls_hybrid_pq_groups` is applied with the next run (FWO remembers the value it applied last); an `olcTLSECName` set by an administrator is left alone; slapd built with GnuTLS (Debian / Ubuntu) is unchanged
+  - new opt-in `tls_crypto_policy_pq` (default false, Red Hat / Rocky only): adds the module `PQ` to the system wide crypto policy, so that the FWO clients (importer, middleware, UI, AI servers) offer the hybrid key exchange as well; never removed again by the installer, FIPS policies are left alone
+  - the JWT signing key is an RSA key of at least `jwt_rsa_key_size` (3072) bits; the upgrade replaces a smaller key (all installations before 10.2 have RSA-2048) and its public key, so all users log in again after the upgrade. In distributed installations the API and UI hosts now copy the JWT public key from the middleware host on every installer run
+  - the public JWT key is now derived again whenever it does not belong to the private key
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
 
 ## 10.1.0 - 08.12.2026

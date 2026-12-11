@@ -113,6 +113,23 @@ public class PositioningServiceSemanticsTest
     }
 
     [Test]
+    public void GuardCovers_UsesUnionOfContainingPortRanges()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(PositioningServiceSemantics.GuardCovers(
+                [Service(6, 8080, 8080)],
+                [Service(6, 8000, 8100)]), Is.True);
+            Assert.That(PositioningServiceSemantics.GuardCovers(
+                [Service(6, 100, 300)],
+                [Service(6, 80, 200), Service(6, 201, 443)]), Is.True);
+            Assert.That(PositioningServiceSemantics.GuardCovers(
+                [Service(6, 7999, 8080)],
+                [Service(6, 8000, 8100)]), Is.False);
+        });
+    }
+
+    [Test]
     public void GuardCovers_RequestedAnyRequiresGuardAny()
     {
         List<NetworkService> requested = [Service(GlobalConst.kAnyIpProtocolId, null, null)];

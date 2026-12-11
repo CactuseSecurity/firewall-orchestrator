@@ -325,6 +325,7 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
             reachable.Count == servicesByUid.Count;
     }
 
+    /// <summary>Collects the complete acyclic service-group closure from the flattened import rows.</summary>
     private static bool TryCollectServiceClosure(
         string uid,
         IReadOnlyDictionary<string, ServiceWire> servicesByUid,
@@ -350,11 +351,13 @@ public sealed class CheckPointLayerGuardSnapshotReader(ApiConnection apiConnecti
         return true;
     }
 
+    /// <summary>Checks whether two serialized member-reference lists have the same normalized order.</summary>
     private static bool EquivalentMemberReferences(string? left, string? right) =>
         TryParseMemberReferences(left, out List<string> leftMembers) &&
         TryParseMemberReferences(right, out List<string> rightMembers) &&
         leftMembers.SequenceEqual(rightMembers, StringComparer.Ordinal);
 
+    /// <summary>Parses a pipe-delimited member-reference list and rejects empty references.</summary>
     private static bool TryParseMemberReferences(string? value, out List<string> members)
     {
         members = [];

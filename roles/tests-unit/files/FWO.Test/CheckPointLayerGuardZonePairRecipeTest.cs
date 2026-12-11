@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Compliance.RulePositioning;
 using FWO.Compliance.RulePositioning.CheckPoint;
 using FWO.Data;
@@ -136,6 +137,66 @@ public class CheckPointLayerGuardZonePairRecipeTest
         CheckPointScopeValue selected = (CheckPointScopeValue)
             ((PositioningBlockSuccess<CheckPointBlockValue>)result).Value;
         Assert.That(selected.Layer.Id, Is.EqualTo(4));
+    }
+
+    [Test]
+    public async Task GuardBlock_ContainingServiceRangeSelectsMatchingLayer()
+    {
+        RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
+        CheckPointLayerGuard guard = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 8000, 8100));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 8080, 8080)], guard);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockSuccess<CheckPointBlockValue>>());
+        CheckPointScopeValue selected = (CheckPointScopeValue)
+            ((PositioningBlockSuccess<CheckPointBlockValue>)result).Value;
+        Assert.That(selected.Layer.Id, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task GuardBlock_ContainingServiceRangeDoesNotHideEarlierMatchingGuard()
+    {
+        RulebaseGraphSnapshot graph = GraphWithTwoInlineLayers();
+        CheckPointLayerGuard ranged = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 8000, 8100));
+        CheckPointLayerGuard any = GuardWithServices(
+            11, 1, 4, "10.0.0.0/24", "20.0.0.0/24",
+            Service(GlobalConst.kAnyIpProtocolId, null, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 8080, 8080)], ranged, any);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockFailure<CheckPointBlockValue>>());
+        PositioningBlockFailure<CheckPointBlockValue> failure =
+            (PositioningBlockFailure<CheckPointBlockValue>)result;
+        Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeAmbiguous));
+    }
+
+    [Test]
+    public async Task GuardBlock_PortlessServiceMatchIsIndeterminate()
+    {
+        RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
+        CheckPointLayerGuard guard = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(1, null, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(1, null, null)], guard);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockFailure<CheckPointBlockValue>>());
+        PositioningBlockFailure<CheckPointBlockValue> failure =
+            (PositioningBlockFailure<CheckPointBlockValue>)result;
+        Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeIndeterminate));
     }
 
     [Test]

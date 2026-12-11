@@ -8,6 +8,7 @@ internal sealed class TicketServiceReferenceIndex
     private readonly WfReqTask accessTask;
     private readonly IReadOnlyDictionary<long, List<WfReqTask>> candidatesById;
 
+    /// <summary>Initializes a validated ticket-local service-reference lookup.</summary>
     private TicketServiceReferenceIndex(
         WfReqTask accessTask,
         IReadOnlyDictionary<long, List<WfReqTask>> candidatesById)

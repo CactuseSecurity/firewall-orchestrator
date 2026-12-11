@@ -205,6 +205,45 @@ namespace FWO.Test
             Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task BuildProvisioningWorkList_IgnoredManagementIsNotRerouted(bool isRuleTask)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules,
+                ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem);
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            WfHandler handler = CreateRuleHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kExternalManagementId);
+            reqTask.TaskType = isRuleTask ? nameof(WfTaskType.access) : nameof(WfTaskType.group_create);
+            reqTask.ImplementationTasks.Clear();
+            WfTicket ticket = Ticket(reqTask);
+
+            ProvisioningWorkList ignored = await handler.BuildProvisioningWorkList(ticket);
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, false);
+            ProvisioningWorkList allowed = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ignored.Items, Is.Empty);
+                Assert.That(ignored.Gaps, Is.Empty);
+                Assert.That(allowed.Items.Single().Way, Is.EqualTo(ProvisioningWay.ExternalTicketSystem));
+            });
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_IgnoredManagementKeepsExistingImplementationTasks()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kAutomaticManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+
+            ProvisioningWorkList result = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+
+            Assert.That(result.Items.Single().Way, Is.EqualTo(ProvisioningWay.FirewallWrite));
+        }
+
         [Test]
         public async Task BuildProvisioningWorkList_ImplementationTaskOnAnExternalTarget_RaisesAnAlert()
         {

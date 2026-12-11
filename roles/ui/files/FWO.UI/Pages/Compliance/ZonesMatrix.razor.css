@@ -5,7 +5,7 @@
 
 .communication-matrix th,
 .communication-matrix td {
-    border: 1px solid #000;
+    border: 1px solid var(--fwo-text);
 }
 
 .zone-header {
@@ -58,22 +58,22 @@
 }
 
 .allowed {
-    background-color: green;
+    background-color: var(--fwo-success);
 }
 
 .disallowed {
-    background-color: red;
+    background-color: var(--fwo-danger);
 }
 
 .allowed-in-edit {
-    background-color: lightgreen;
+    background-color: color-mix(in srgb, var(--fwo-success) 45%, var(--fwo-surface));
 }
 
 .disallowed-in-edit {
-    background-color: lightcoral;
+    background-color: color-mix(in srgb, var(--fwo-danger) 55%, var(--fwo-surface));
 }
 
 .readonly{
-    background-color: #ff00007f;
+    background-color: color-mix(in srgb, var(--fwo-danger) 50%, transparent);
 }
 

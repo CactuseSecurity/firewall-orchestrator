@@ -182,8 +182,8 @@ namespace FWO.Test
                 Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
                 // the UDP service of the second management cannot be mapped together with a TCP service
                 Assert.That(component.Markup, Does.Not.Contain("svc-b"));
-                Assert.That(component.Markup, Does.Contain("Protocol filter active"));
-                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("source object"));
+                Assert.That(component.Markup, Does.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
             });
         }
 
@@ -353,9 +353,9 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("time-recurring")));
             Assert.Multiple(() =>
             {
-                Assert.That(component.Markup, Does.Contain("(management Management) into a new custom flow object"));
-                Assert.That(component.Markup, Does.Not.Contain("Protocol filter active"));
-                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("source object"));
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
                 Assert.That(component.FindAll("tr.table-warning button")[0].HasAttribute("disabled"), Is.True);
             });
             component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();

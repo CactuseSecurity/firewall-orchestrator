@@ -4,13 +4,24 @@
 
 @if (Entry != null)
 {
-    <div class="alert alert-info py-2 small mb-3">
-        <div>@(userConfig.GetText("U5038").Replace("@@OBJECT@@", Entry.ObjectName).Replace("@@MANAGEMENT@@", Entry.ManagementName))</div>
-        @if (!string.IsNullOrWhiteSpace(ProtocolFilter))
-        {
-            <div class="mt-1">@(userConfig.GetText("U5039").Replace("@@PROTOCOL@@", ProtocolFilter))</div>
-        }
+    <div class="form-group row">
+        <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("source_object")):</label>
+        <div class="col-sm-8 col-form-label col-form-label-sm">
+            <span class="fw-bold text-primary">@Entry.ObjectName</span>
+            <span class="fw-bold">(@Entry.ManagementName)</span>
+            <span class="text-muted small ms-1">@(userConfig.GetText("U5038"))</span>
+        </div>
     </div>
+    @if (!string.IsNullOrWhiteSpace(ProtocolFilter))
+    {
+        <div class="form-group row">
+            <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("protocol_filter")):</label>
+            <div class="col-sm-8 col-form-label col-form-label-sm">
+                <span class="fw-bold text-primary">@ProtocolFilter</span>
+                <span class="text-muted small ms-1">@(userConfig.GetText("U5039"))</span>
+            </div>
+        </div>
+    }
 }
 
 @code

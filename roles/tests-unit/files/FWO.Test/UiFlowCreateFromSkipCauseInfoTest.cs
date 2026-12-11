@@ -39,10 +39,14 @@ namespace FWO.Test
                 .Add(p => p.Entry, CreateEntry("icmp-time-exceeded", "Flow-Gaps-HAM"))
                 .Add(p => p.ProtocolFilter, "ICMP"));
 
+            List<string> highlighted = [.. cut.FindAll("span.fw-bold").Select(span => span.TextContent)];
             Assert.Multiple(() =>
             {
-                Assert.That(cut.Markup, Does.Contain("Resolving \"icmp-time-exceeded\" (management Flow-Gaps-HAM)"));
-                Assert.That(cut.Markup, Does.Contain("only services with the protocol ICMP are offered"));
+                Assert.That(highlighted, Is.EqualTo(new List<string> { "icmp-time-exceeded", "(Flow-Gaps-HAM)", "ICMP" }));
+                Assert.That(cut.Markup, Does.Contain("Source object:"));
+                Assert.That(cut.Markup, Does.Contain("Protocol filter:"));
+                Assert.That(cut.Markup, Does.Contain("only services with this protocol can be mapped together"));
+                Assert.That(cut.FindAll(".alert"), Is.Empty);
             });
         }
 

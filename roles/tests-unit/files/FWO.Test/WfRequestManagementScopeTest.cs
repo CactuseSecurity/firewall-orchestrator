@@ -159,7 +159,7 @@ namespace FWO.Test
             {
                 Assert.That(saved, Is.False);
                 Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
-                Assert.That(messages, Is.EqualTo(new List<string> { handler.userConfig.GetText("E8020") }));
+                Assert.That(messages, Is.EqualTo(new List<string> { handler.userConfig.GetText("E8021") }));
             });
         }
 

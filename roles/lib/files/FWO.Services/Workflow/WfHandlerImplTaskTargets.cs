@@ -483,7 +483,7 @@ namespace FWO.Services.Workflow
             }
             Log.WriteWarning(kImplTaskTargetsLogTitle, $"Implementation task of request task {reqTask.Id} not saved: " +
                 OutsideRequestManagementReason(reqTask, implTask, targetId));
-            DisplayMessageInUi(null, userConfig.GetText("implementation"), userConfig.GetText("E8020"), true);
+            DisplayMessageInUi(null, userConfig.GetText("implementation"), userConfig.GetText("E8021"), true);
             return false;
         }
 

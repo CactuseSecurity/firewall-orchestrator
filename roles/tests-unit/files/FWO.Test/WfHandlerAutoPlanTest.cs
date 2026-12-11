@@ -42,6 +42,7 @@ namespace FWO.Test
         private static readonly List<int?> kTaskWithoutGateway = [null];
         private static readonly List<int> kOtherManagementGateway = [kOtherManagementGatewayId];
         private static readonly List<int?> kOtherManagementGatewayTask = [kOtherManagementGatewayId];
+        private static readonly List<int?> kBothAndOtherManagementGatewayTasks = [kFirstGatewayId, kSecondGatewayId, kOtherManagementGatewayId];
         private static readonly List<int> kFirstAndOtherManagementGateway = [kFirstGatewayId, kOtherManagementGatewayId];
         private static readonly List<int?> kFirstAndOtherManagementGatewayTasks = [kFirstGatewayId, kOtherManagementGatewayId];
         private static readonly List<int> kRequestedManagements = [kManagementId, kUnknownManagementId];
@@ -163,9 +164,12 @@ namespace FWO.Test
         /// <summary>
         /// Handler whose loaded gateways include one of another management, with rules planned automatically everywhere.
         /// </summary>
-        private static WfHandler CreateHandlerWithOtherManagementGateway(int taskManagementDeviceTypeId = DeviceTypeIds.kGuardicoreManagement)
+        /// <param name="taskManagementDeviceTypeId">Device type of the management of the access task.</param>
+        /// <param name="api">Api connection to record the calls on, e.g. the alerts; a new one if omitted.</param>
+        private static WfHandler CreateHandlerWithOtherManagementGateway(int taskManagementDeviceTypeId = DeviceTypeIds.kGuardicoreManagement,
+            InMemoryDeviceSpecificSettingsApiConnection? api = null)
         {
-            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api ??= CreateApi();
             api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
             WfHandler handler = CreateHandler(api);
             Management taskManagement = api.Managements.Single(management => management.Id == kManagementId);
@@ -185,6 +189,11 @@ namespace FWO.Test
         private static List<int?> DeviceIds(WfReqTask reqTask)
         {
             return [.. reqTask.ImplementationTasks.Select(implTask => implTask.DeviceId)];
+        }
+
+        private static int AlertCount(InMemoryDeviceSpecificSettingsApiConnection api)
+        {
+            return api.Calls.Count(call => call.Query == MonitorQueries.addAlert);
         }
 
         [Test]
@@ -416,12 +425,70 @@ namespace FWO.Test
         [Test]
         public async Task AccessTask_EnteredGatewayOfOtherManagement_IsNotCreated()
         {
-            WfHandler handler = CreateHandlerWithOtherManagementGateway();
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(api: api);
             WfReqTask reqTask = CreateAccessTask(kOtherManagementGateway);
 
             await InvokeAutoCreateImplTasks(handler, reqTask);
 
-            Assert.That(reqTask.ImplementationTasks, Is.Empty);
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(AlertCount(api), Is.EqualTo(1), "a gateway entered individually is reported");
+            });
+        }
+
+        /// <summary>
+        /// "All devices" of an access task of a management stands for the gateways of that management: the gateways of
+        /// other managements are left out without alert, as nobody asked for them individually.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_AllDevicesOfManagementTask_KeepsGatewaysOfItsManagementWithoutAlert()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId, api);
+            WfReqTask reqTask = CreateAccessTask(kAllDevicesMarker);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kBothGatewayTasks));
+                Assert.That(AlertCount(api), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task AccessTask_AllDevicesWithoutRequestManagement_KeepsGatewaysOfAllManagements()
+        {
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId);
+            WfReqTask reqTask = CreateAccessTask(kAllDevicesMarker);
+            reqTask.ManagementId = null;
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(DeviceIds(reqTask), Is.EqualTo(kBothAndOtherManagementGatewayTasks));
+        }
+
+        /// <summary>
+        /// Without a gateway of its management among "all devices", an access task of a management gets the fallback
+        /// task without gateway, which is implemented on its management.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_AllDevicesWithoutGatewayOfItsManagement_CreatesFallbackTaskWithoutGateway()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateHandlerWithOtherManagementGateway(kDeviceTypeId, api);
+            handler.Devices.RemoveAll(device => device.Id != kOtherManagementGatewayId);
+            WfReqTask reqTask = CreateAccessTask(kAllDevicesMarker);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kTaskWithoutGateway));
+                Assert.That(AlertCount(api), Is.Zero);
+            });
         }
 
         [Test]

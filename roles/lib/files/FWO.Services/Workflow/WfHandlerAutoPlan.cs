@@ -95,9 +95,9 @@ namespace FWO.Services.Workflow
         /// Returns the gateways of an access task: entered devices take precedence; an access task of a management that
         /// writes labels (Guardicore) gets the gateway of its management; otherwise the path analysis algorithm decides.
         /// The gateways the algorithm finds for an access task with management are limited to that management and its
-        /// hierarchy (<see cref="WfRequestManagementScope"/>), as the request task orders the rule there only. Entered
-        /// gateways outside of it are reported when the implementation tasks are created. A null entry stands for one
-        /// implementation task without gateway.
+        /// hierarchy (<see cref="WfRequestManagementScope"/>), as the request task orders the rule there only; so are the
+        /// gateways "all devices" stands for. Gateways entered one by one outside of it are reported when the
+        /// implementation tasks are created. A null entry stands for one implementation task without gateway.
         /// </summary>
         private async Task<List<int?>> DetermineAccessTargets(WfReqTask reqTask)
         {
@@ -107,7 +107,12 @@ namespace FWO.Services.Workflow
             }
             if (reqTask.GetDeviceList().Count > 0)
             {
-                return [.. reqTask.GetResolvedDeviceList(Devices).Distinct().Select(deviceId => (int?)deviceId)];
+                List<int> enteredDeviceIds = [.. reqTask.GetResolvedDeviceList(Devices).Distinct()];
+                if (reqTask.HasAllDevicesSelected())
+                {
+                    enteredDeviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, enteredDeviceIds, "selected as all devices");
+                }
+                return [.. enteredDeviceIds.Select(deviceId => (int?)deviceId)];
             }
             List<int>? labelWriterGateway = await GetLabelWriterGateway(reqTask);
             if (labelWriterGateway != null)

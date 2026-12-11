@@ -210,6 +210,32 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A target management outside the management of the request task and its hierarchy, e.g. as resolved with
+        /// outdated settings, gets no object implementation task; the super-management of the request management does.
+        /// </summary>
+        [Test]
+        public async Task ObjectTask_TargetOutsideRequestManagement_IsNotCreated()
+        {
+            ImplTaskTargetMiddlewareClient middlewareClient = new(CreateApi(ProvisioningObjectCreationMode.Supermanager))
+            {
+                FixedTargets = [new Management { Id = kSuperManagementId, Name = "mds" }, new Management { Id = kOtherManagementId, Name = "other" }]
+            };
+            WfHandler handler = CreateUiHandler(middlewareClient);
+            handler.Devices = CreateDevices();
+            handler.Managements =
+            [
+                new Management { Id = kSuperManagementId },
+                new Management { Id = kFirstSubManagementId, SuperManagerId = kSuperManagementId },
+                new Management { Id = kOtherManagementId }
+            ];
+            WfReqTask reqTask = CreateGroupTask(kFirstSubManagementId);
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.That(ManagementIds(reqTask), Is.EqualTo(kSuperManagementOnly));
+        }
+
         [Test]
         public async Task ObjectTask_WithoutRequestManagementFallsBackToSingleTaskWhenResolutionFails()
         {
@@ -609,8 +635,10 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "the gateway of another management is refused");
+                Assert.That(DeviceIds(reqTask), Is.EqualTo(kSubManagementGatewayTasks), "the gateway of another management is left out");
                 Assert.That(reqTask.ImplementationTasks[0].Title, Is.EqualTo("Access: gw-a"));
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.addAlert)
+                    .And.None.EqualTo(FWO.Api.Client.Queries.MonitorQueries.getOpenAlerts), "nobody asked for it, so no alert");
             });
         }
 
@@ -624,6 +652,8 @@ namespace FWO.Test
             public bool Fail { get; init; }
             public int PageSize { get; init; } = int.MaxValue;
             public bool AlwaysHasMore { get; init; }
+            /// <summary>Targets to return instead of those resolved from the settings, e.g. one outside the request management.</summary>
+            public List<Management>? FixedTargets { get; init; }
 
             public override async Task<RestResponse<ImplTaskTargetResult>> GetImplTaskTargets(ImplTaskTargetParameters parameters)
             {
@@ -638,9 +668,9 @@ namespace FWO.Test
                     };
                 }
                 ImplTaskManagementResolver resolver = new(middlewareApi);
-                List<Management> targets = parameters.ManagementId is int managementId
+                List<Management> targets = FixedTargets ?? (parameters.ManagementId is int managementId
                     ? await resolver.ResolveObjectTargets(managementId, ToKind(parameters))
-                    : await resolver.ResolveObjectTargetsOfAllManagements(ToKind(parameters));
+                    : await resolver.ResolveObjectTargetsOfAllManagements(ToKind(parameters)));
                 List<Management> page = [.. targets.Skip(parameters.Options.Offset).Take(PageSize)];
                 bool hasMore = AlwaysHasMore || parameters.Options.Offset + page.Count < targets.Count;
                 List<HeaderParameter> headers = [new HeaderParameter(ImplTaskTargetPaging.kHasMoreHeader, hasMore ? "true" : "false")];
@@ -669,9 +699,13 @@ namespace FWO.Test
 
         private sealed class PathAnalysisApiConnection(List<Device> foundDevices) : SimulatedApiConnection
         {
+            /// <summary>Every query sent, e.g. to tell whether an alert was written.</summary>
+            public List<string> Queries { get; } = [];
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
+                Queries.Add(query);
                 if (query == FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis)
                 {
                     return Task.FromResult((QueryResponseType)(object)foundDevices);

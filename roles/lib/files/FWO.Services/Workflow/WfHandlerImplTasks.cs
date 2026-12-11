@@ -287,17 +287,25 @@ namespace FWO.Services.Workflow
             await RecordPlanner(reqTask);
         }
 
+        /// <summary>
+        /// Creates an implementation task for every gateway the routing based path analysis finds on the path of an
+        /// access task that has none yet. Gateways of other managements than that of the request task and its hierarchy
+        /// are left out without alert, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <param name="reqTask">The access task.</param>
         public async Task CreateAccessImplTasksFromPathAnalysis(WfReqTask reqTask)
         {
             if (apiConnection != null)
             {
                 List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
-                WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, devices.Count);
-                foreach (var device in devices)
+                List<int> foundDeviceIds = [.. devices.Select(device => device.Id).Distinct()];
+                List<int> deviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
+                WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, deviceIds.Count);
+                foreach (int deviceId in deviceIds)
                 {
-                    if (reqTask.ImplementationTasks.FirstOrDefault(x => x.DeviceId == device.Id) == null)
+                    if (reqTask.ImplementationTasks.FirstOrDefault(x => x.DeviceId == deviceId) == null)
                     {
-                        await CreateAccessImplTask(reqTask, device.Id, true, storedTicket);
+                        await CreateAccessImplTask(reqTask, deviceId, true, storedTicket);
                     }
                 }
                 await RecordWorkOnReqTask(reqTask);

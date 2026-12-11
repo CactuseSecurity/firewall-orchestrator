@@ -420,6 +420,41 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Keeps the gateways FWO derived itself, i.e. not entered one by one, that may lie within the management of the
+        /// request task: the expansion of "all devices" and the gateways the path analysis button finds. The others are
+        /// left out with an info log and no alert, as nobody asked for them; like at saving, a gateway whose management or
+        /// hierarchy is not known, e.g. as it is not visible to the user, is kept and checked by the provisioning.
+        /// </summary>
+        /// <param name="reqTask">Request task the gateways were derived for; without management every gateway is kept.</param>
+        /// <param name="deviceIds">The derived gateways.</param>
+        /// <param name="origin">How the gateways were derived, for the log.</param>
+        /// <returns>The gateways that do not lie outside the management of the request task.</returns>
+        private async Task<List<int>> KeepDerivedGatewaysWithinRequestManagement(WfReqTask reqTask, List<int> deviceIds, string origin)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return deviceIds;
+            }
+            await EnsureDevicesLoaded();
+            await EnsureManagementHierarchyLoaded();
+            List<int> keptDeviceIds = [.. deviceIds.Where(deviceId => !IsGatewayOutsideRequestManagement(reqTask, deviceId))];
+            List<int> droppedDeviceIds = [.. deviceIds.Except(keptDeviceIds)];
+            if (droppedDeviceIds.Count > 0)
+            {
+                Log.WriteInfo(kImplTaskTargetsLogTitle, $"Request task {reqTask.Id} of management {reqTask.ManagementId}: no implementation task " +
+                    $"on gateways {string.Join(", ", droppedDeviceIds)} {origin}, as they belong to other managements.");
+            }
+            return keptDeviceIds;
+        }
+
+        /// <summary>Whether a gateway is known to lie outside the management of the request task and its hierarchy.</summary>
+        private bool IsGatewayOutsideRequestManagement(WfReqTask reqTask, int deviceId)
+        {
+            return GetManagementIdOfDevice(deviceId) is int managementId
+                && WfRequestManagementScope.IsWithin(reqTask.ManagementId, managementId, Managements) == false;
+        }
+
+        /// <summary>
         /// Checks an implementation task created automatically: one outside the management of its request task is not
         /// created and is reported with an alert, as its request task orders the change on another management.
         /// </summary>

@@ -44,7 +44,8 @@
   - a planner cannot add an implementation task outside of it or move one there (error E8021); without visibility of the
     managements the check is left to the provisioning
   - the provisioning writes no implementation task outside of it, also of tickets created before the upgrade, but reports
-    it with an alert and waits for a person
+    it with an alert and waits for a person; this is checked again right before each firewall write, so a request queued
+    before the upgrade, a retried request or a task changed since is not written either
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once

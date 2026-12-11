@@ -121,6 +121,35 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Checks an implementation task right before it is written to the firewall, as the work list did when its request
+        /// was created: a request may have been queued before the upgrade, be retried, or its task may have changed since.
+        /// A task that cannot be shown to stay within the management of its request task and its hierarchy is not written:
+        /// if the managements cannot be loaded, its target cannot be resolved, or the target lies outside.
+        /// </summary>
+        /// <param name="reqTask">Request task of the implementation task.</param>
+        /// <param name="implTask">The implementation task to write.</param>
+        /// <returns>Null if the task may be written; otherwise the reason it must not be written.</returns>
+        public async Task<string?> GetReasonNotWithinRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return null;
+            }
+            await EnsureDevicesLoaded();
+            if (!await EnsureManagementHierarchyLoaded())
+            {
+                return $"the managements could not be loaded to check that its target lies within management {reqTask.ManagementId} of the request task.";
+            }
+            if (ImplTaskManagementId(reqTask, implTask) is not int targetManagementId)
+            {
+                return $"its target management cannot be resolved to check that it lies within management {reqTask.ManagementId} of the request task.";
+            }
+            return WfRequestManagementScope.IsWithin(reqTask.ManagementId, targetManagementId, Managements) == true
+                ? null
+                : OutsideRequestManagementReason(reqTask, implTask, targetManagementId);
+        }
+
+        /// <summary>
         /// Device specific settings in effect for a management, e.g. the response timeout and retries of its external
         /// requests. Without management, or if the settings cannot be resolved, the global settings or the defaults apply.
         /// </summary>

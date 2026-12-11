@@ -10,6 +10,7 @@ namespace FWO.Services.Workflow
     /// implementationModeForNewRules (access tasks) to the creation of implementation tasks: only targets with
     /// implementation mode Automatic get one.
     /// Manual gets none. External ticket system gets none either, the request task is handed to that system instead.
+    /// Where new rules are provisioned disabled, both get a hint on the request task, see <see cref="AddNewRulesDisabledHint"/>.
     /// </summary>
     public partial class WfHandler
     {
@@ -39,6 +40,7 @@ namespace FWO.Services.Workflow
             else
             {
                 Log.WriteInfo(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id}: it is handed to an external ticket system.");
+                await AddNewRulesDisabledHintForExternalTicketSystem(reqTask, settings, managementId);
             }
             return true;
         }
@@ -132,6 +134,7 @@ namespace FWO.Services.Workflow
                         "implement the rule on it by hand.");
                 }
             }
+            await AddNewRulesDisabledHintForManualGateways(reqTask, targets);
             return automaticTargets;
         }
 

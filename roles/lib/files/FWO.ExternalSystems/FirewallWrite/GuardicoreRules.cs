@@ -20,6 +20,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kScope = "scope";
         private const string kDeletedState = "DELETED";
 
+        /// <summary>Field telling whether a rule is enabled; a rule without it is enabled.</summary>
+        public const string kEnabled = "enabled";
+
         /// <summary>State of a rule that is as published.</summary>
         private const string kUnchangedState = "UNCHANGED";
 
@@ -193,6 +196,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static JsonArray Ids(JsonNode? references) =>
             [.. Items(references).Select(ReferenceId).Select(id => (JsonNode?)JsonValue.Create(id))];
 
+        /// <summary>Whether a rule is enabled: its enabled field, true if it has none.</summary>
+        public static bool IsEnabled(JsonNode? rule)
+        {
+            return rule?[kEnabled] is not JsonValue enabled || !enabled.TryGetValue(out bool isEnabled) || isEnabled;
+        }
+
         /// <summary>
         /// Whether an existing rule already is as the target rule: same section, action, state, ruleset, comment, protocols,
         /// ports and sides, and the same fields a replace resets when the target does not name them: excluded ports and
@@ -214,7 +223,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 canonical[key] = GuardicoreLabelCriteria.Text(rule[key]).ToUpperInvariant();
             }
-            canonical["enabled"] = rule["enabled"] is JsonValue enabled && enabled.TryGetValue(out bool isEnabled) ? isEnabled : true;
+            canonical[kEnabled] = IsEnabled(rule);
             canonical["ip_protocols"] = Sorted(Texts(rule["ip_protocols"]).Select(protocol => protocol.ToUpperInvariant()));
             canonical["ports"] = Sorted(Texts(rule["ports"]));
             canonical["port_ranges"] = PortRanges(rule["port_ranges"]);

@@ -10,6 +10,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// first one is sent, and they run in one vendor session including publish, optional install, discard on error and logout.
     /// Deletions of objects, services and groups are only sent if the device specific setting <c>fwWriteDeleteObjects</c>
     /// allows them, because these may still be used elsewhere on the firewall; rule deletions are always sent.
+    /// New rules are written disabled if the device specific setting <c>provisionNewRulesDisabled</c> asks for it, see
+    /// <see cref="FirewallDisabledRules"/>.
     /// </summary>
     public sealed class FirewallWriter
     {
@@ -24,10 +26,10 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// The calls to send, the object deletions left out because deleting objects is switched off, and the steps left
-        /// out because their object type is excluded from provisioning.
+        /// out because their object type is excluded from provisioning, and whether new rules are written disabled.
         /// </summary>
         private sealed record RenderedTask(List<RenderedFirewallRequest> Requests, List<string> SkippedDeletions, List<string> Excluded,
-            List<string> ServiceGroups);
+            List<string> ServiceGroups, bool RulesCreatedDisabled = false);
 
         private readonly IFirewallWriteDataSource dataSource;
         private readonly IFirewallWriteClientFactory clientFactory;
@@ -119,7 +121,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 AddSessionStep(steps, FirewallWriteOperation.InstallPolicy, context, contextValues);
             }
             List<RenderedFirewallRequest> requests = [.. steps.Select(step => Render(step, context))];
-            return new RenderedTask(requests, skippedDeletions, excludedSteps, serviceGroups);
+            bool rulesCreatedDisabled = FirewallDisabledRules.Apply(requests, implTask, context);
+            return new RenderedTask(requests, skippedDeletions, excludedSteps, serviceGroups, rulesCreatedDisabled);
         }
 
         private static string SkippedNote(List<string> skippedDeletions) => skippedDeletions.Count == 0
@@ -129,6 +132,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static string ExcludedNote(List<string> excluded) => excluded.Count == 0
             ? ""
             : $" Not written, because the device specific settings exclude their object type from provisioning: {string.Join(", ", excluded)}.";
+
+        private static string DisabledNote(bool rulesCreatedDisabled) => rulesCreatedDisabled
+            ? " New rules are written disabled (device specific setting provisionNewRulesDisabled); enable them on the firewall."
+            : "";
 
         private static string ServiceGroupNote(List<string> serviceGroups) => serviceGroups.Count == 0
             ? ""
@@ -176,7 +183,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     }
                 }
                 completed = true;
-                return ModifyFirewallResult.Succeeded($"{results.Count} call(s) written to '{context.Management.Name}'.{SkippedNote(skipped)}{ExcludedNote(rendered.Excluded)}",
+                return ModifyFirewallResult.Succeeded($"{results.Count} call(s) written to '{context.Management.Name}'.{SkippedNote(skipped)}{ExcludedNote(rendered.Excluded)}{DisabledNote(rendered.RulesCreatedDisabled)}",
                     results, skipped);
             }
             catch (Exception exception)

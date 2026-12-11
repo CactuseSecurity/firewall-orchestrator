@@ -56,6 +56,8 @@ public sealed class CheckPointLayerGuard
     public CheckPointGuardSide Source { get; }
     /// <summary>Gets normalized destination-side guard semantics.</summary>
     public CheckPointGuardSide Destination { get; }
+    /// <summary>Gets the flattened semantic service leaves of the guard rule.</summary>
+    public IReadOnlyList<NetworkService> Services { get; }
 
     /// <summary>Creates one guard from positive identities and immutable sides.</summary>
     public CheckPointLayerGuard(
@@ -63,7 +65,8 @@ public sealed class CheckPointLayerGuard
         long sourceRulebaseId,
         long targetLayerId,
         CheckPointGuardSide source,
-        CheckPointGuardSide destination)
+        CheckPointGuardSide destination,
+        IReadOnlyCollection<NetworkService> services)
     {
         if (sourceRuleId <= 0 || sourceRulebaseId <= 0 || targetLayerId <= 0)
         {
@@ -74,7 +77,15 @@ public sealed class CheckPointLayerGuard
         TargetLayerId = targetLayerId;
         Source = source ?? throw new ArgumentNullException(nameof(source));
         Destination = destination ?? throw new ArgumentNullException(nameof(destination));
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.Any(service => service == null))
+        {
+            throw new ArgumentException("Guard services must contain semantic leaves.", nameof(services));
+        }
+        Services = new ReadOnlyCollection<NetworkService>(
+            services.Select(service => new NetworkService(service)).ToList());
     }
+
 }
 
 /// <summary>One guard rule side and its top-level address terms.</summary>

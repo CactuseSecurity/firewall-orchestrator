@@ -20,12 +20,23 @@ public class CheckPointLayerGuardSnapshotReaderTest
     private const int kManagementId = 10;
     private const int kGatewayId = 20;
     private const long kImportId = 100;
+    private static readonly int?[] TcpAndUdpProtocols = [6, 17];
 
     private const string kValidGuardJson = """
         [{
           "rule_id": 10, "mgm_id": 10, "rulebase_id": 1,
           "rule_create": 90, "removed": null,
           "rule_src_neg": false, "rule_dst_neg": false,
+          "rule_services": [{
+            "rule_id": 10, "svc_id": 301, "negated": false,
+            "rs_create": 90, "removed": null,
+            "service": {
+              "svc_id": 301, "svc_uid": "any", "svc_name": "Any",
+              "svc_port": null, "svc_port_end": null, "ip_proto_id": -1,
+              "svc_create": 90, "removed": null, "service_type": { "name": "simple" },
+              "svcgrp_flats": []
+            }
+          }],
           "rule_froms": [{
             "rule_id": 10, "obj_id": 101, "negated": false,
             "rf_create": 90, "removed": null,
@@ -68,8 +79,148 @@ public class CheckPointLayerGuardSnapshotReaderTest
             Assert.That(api.OperationName, Is.EqualTo("getCheckPointLayerGuardsAtImport"));
             Assert.That(snapshot.ImportId, Is.EqualTo(kImportId));
             Assert.That(guard.SourceRuleId, Is.EqualTo(10));
+            Assert.That(guard.Services.Single().ProtoId, Is.EqualTo(-1));
             Assert.That(guard.Source.Terms.Single().IncludedRanges.Single().Begin.ToString(), Is.EqualTo("10.0.0.0"));
             Assert.That(guard.Destination.Terms.Single().IncludedRanges.Single().End.ToString(), Is.EqualTo("20.0.0.255"));
+        });
+    }
+
+    [Test]
+    public async Task ServiceGroup_MapsValidatedSemanticLeavesAndSkipsStructuralRows()
+    {
+        JArray json = JArray.Parse(kValidGuardJson);
+        json[0]!["rule_services"] = JArray.Parse("""
+            [{
+              "rule_id": 10, "svc_id": 400, "negated": false,
+              "rs_create": 90, "removed": null,
+              "service": {
+                "svc_id": 400, "svc_uid": "web-dns", "svc_name": "web-dns",
+                "svc_port": null, "svc_port_end": null, "ip_proto_id": null,
+                "svc_member_refs": "https|dns",
+                "svc_create": 90, "removed": null, "service_type": { "name": "group" },
+                "svcgrp_flats": [
+                  { "svcgrp_flat_id": 400, "svcgrp_flat_member_id": 400, "negated": false,
+                    "import_created": 90, "removed": null,
+                    "object": { "svc_id": 400, "svc_uid": "web-dns",
+                                "svc_member_refs": "https|dns", "svc_create": 90, "removed": null,
+                                "service_type": { "name": "group" } } },
+                  { "svcgrp_flat_id": 400, "svcgrp_flat_member_id": 401, "negated": false,
+                    "import_created": 90, "removed": null,
+                    "object": { "svc_id": 401, "svc_uid": "https", "svc_name": "HTTPS", "svc_port": 443,
+                                "svc_port_end": null, "ip_proto_id": 6,
+                                "svc_create": 90, "removed": null,
+                                "service_type": { "name": "simple" } } },
+                  { "svcgrp_flat_id": 400, "svcgrp_flat_member_id": 402, "negated": false,
+                    "import_created": 90, "removed": null,
+                    "object": { "svc_id": 402, "svc_uid": "dns", "svc_name": "DNS", "svc_port": 53,
+                                "svc_port_end": 53, "ip_proto_id": 17,
+                                "svc_create": 90, "removed": null,
+                                "service_type": { "name": "simple" } } }
+                ]
+              }
+            }]
+            """);
+
+        CheckPointLayerGuardSnapshot snapshot = AssertSuccess(
+            await new CheckPointLayerGuardSnapshotReader(new RecordingApi(json.ToString(Formatting.None)))
+                .ReadAsync(Graph(), kImportId, CancellationToken.None));
+
+        IReadOnlyList<NetworkService> services = snapshot.GuardsByTargetLayerId[2].Services;
+        Assert.Multiple(() =>
+        {
+            Assert.That(services, Has.Count.EqualTo(2));
+            Assert.That(services.Select(service => service.ProtoId), Is.EquivalentTo(TcpAndUdpProtocols));
+            Assert.That(services.Single(service => service.ProtoId == 6).DestinationPortEnd, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task EmptyServiceGroup_IsResolvedAsAnEmptyServiceSet()
+    {
+        JArray json = JArray.Parse(kValidGuardJson);
+        JObject service = (JObject)json[0]!["rule_services"]![0]!["service"]!;
+        service["service_type"] = JObject.Parse("""{ "name": "group" }""");
+        service["ip_proto_id"] = null;
+        service["svc_member_refs"] = "";
+        service["svcgrp_flats"] = JArray.Parse("""
+            [{
+              "svcgrp_flat_id": 301, "svcgrp_flat_member_id": 301, "negated": false,
+              "import_created": 90, "removed": null,
+              "object": {
+                "svc_id": 301, "svc_uid": "any", "svc_member_refs": "",
+                "svc_create": 90, "removed": null, "service_type": { "name": "group" }
+              }
+            }]
+            """);
+
+        CheckPointLayerGuardSnapshot snapshot = AssertSuccess(
+            await new CheckPointLayerGuardSnapshotReader(new RecordingApi(json.ToString(Formatting.None)))
+                .ReadAsync(Graph(), kImportId, CancellationToken.None));
+
+        Assert.That(snapshot.GuardsByTargetLayerId[2].Services, Is.Empty);
+    }
+
+    [Test]
+    public async Task PartiallyFlattenedServiceGroup_FailsWithSafeServiceDiagnostic()
+    {
+        JArray json = JArray.Parse(kValidGuardJson);
+        JObject service = (JObject)json[0]!["rule_services"]![0]!["service"]!;
+        service["service_type"] = JObject.Parse("""{ "name": "group" }""");
+        service["ip_proto_id"] = null;
+        service["svc_member_refs"] = "missing-leaf";
+        service["svcgrp_flats"] = JArray.Parse("""
+            [{
+              "svcgrp_flat_id": 301, "svcgrp_flat_member_id": 301, "negated": false,
+              "import_created": 90, "removed": null,
+              "object": {
+                "svc_id": 301, "svc_uid": "any", "svc_member_refs": "missing-leaf",
+                "svc_create": 90, "removed": null, "service_type": { "name": "group" }
+              }
+            }]
+            """);
+
+        CheckPointLayerGuardReadFailureCategory failure = AssertFailure(
+            await new CheckPointLayerGuardSnapshotReader(new RecordingApi(json.ToString(Formatting.None)))
+                .ReadAsync(Graph(), kImportId, CancellationToken.None));
+
+        Assert.That(failure, Is.EqualTo(CheckPointLayerGuardReadFailureCategory.ServiceResolutionFailed));
+    }
+
+    [Test]
+    public async Task NullFlattenedServiceRow_FailsWithSafeServiceDiagnostic()
+    {
+        JArray json = JArray.Parse(kValidGuardJson);
+        JObject service = (JObject)json[0]!["rule_services"]![0]!["service"]!;
+        service["service_type"] = JObject.Parse("""{ "name": "group" }""");
+        service["ip_proto_id"] = null;
+        service["svc_member_refs"] = "";
+        service["svcgrp_flats"] = new JArray(JValue.CreateNull());
+
+        CheckPointLayerGuardReadFailureCategory failure = AssertFailure(
+            await new CheckPointLayerGuardSnapshotReader(new RecordingApi(json.ToString(Formatting.None)))
+                .ReadAsync(Graph(), kImportId, CancellationToken.None));
+
+        Assert.That(failure, Is.EqualTo(CheckPointLayerGuardReadFailureCategory.ServiceResolutionFailed));
+    }
+
+    [Test]
+    public async Task MalformedServiceGroup_FailsWithSafeServiceDiagnostic()
+    {
+        JArray json = JArray.Parse(kValidGuardJson);
+        JObject service = (JObject)json[0]!["rule_services"]![0]!["service"]!;
+        service["service_type"] = JObject.Parse("""{ "name": "group" }""");
+        service["ip_proto_id"] = null;
+        service.Remove("svcgrp_flats");
+
+        CheckPointLayerGuardReadFailureCategory failure = AssertFailure(
+            await new CheckPointLayerGuardSnapshotReader(new RecordingApi(json.ToString(Formatting.None)))
+                .ReadAsync(Graph(), kImportId, CancellationToken.None));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure, Is.EqualTo(CheckPointLayerGuardReadFailureCategory.ServiceResolutionFailed));
+            Assert.That(failure.GetDiagnostic(), Does.Contain("services").IgnoreCase);
+            Assert.That(failure.GetDiagnostic(), Does.Not.Contain("301"));
         });
     }
 

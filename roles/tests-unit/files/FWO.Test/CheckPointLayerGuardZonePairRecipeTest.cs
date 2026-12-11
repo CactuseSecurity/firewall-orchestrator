@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Compliance.RulePositioning;
 using FWO.Compliance.RulePositioning.CheckPoint;
 using FWO.Data;
@@ -108,13 +109,111 @@ public class CheckPointLayerGuardZonePairRecipeTest
         CheckPointLayerGuard indeterminate = new(
             11, 1, 4,
             new CheckPointGuardSide(false, [new CheckPointGuardAddressTerm([], [], true, false)]),
-            KnownSide("20.0.0.0/24"));
+            KnownSide("20.0.0.0/24"),
+            [Service(-1, null, null)]);
         CheckPointLayerGuardZonePairPositioningInput input = Input(graph, definite, indeterminate);
 
         PositioningBlockFailure<CheckPointBlockValue> failure = (PositioningBlockFailure<CheckPointBlockValue>)
             await new CheckPointLayerGuardScopeBlock().EvaluateAsync(Context(graph, input), [], CancellationToken.None);
 
         Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeIndeterminate));
+    }
+
+    [Test]
+    public async Task GuardBlock_UsesSemanticServicesToDisambiguateEqualAddressGuards()
+    {
+        RulebaseGraphSnapshot graph = GraphWithTwoInlineLayers();
+        CheckPointLayerGuard http = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 80, 80));
+        CheckPointLayerGuard https = GuardWithServices(
+            11, 1, 4, "10.0.0.0/24", "20.0.0.0/24", Service(6, 443, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 443, 443)], http, https);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        CheckPointScopeValue selected = (CheckPointScopeValue)
+            ((PositioningBlockSuccess<CheckPointBlockValue>)result).Value;
+        Assert.That(selected.Layer.Id, Is.EqualTo(4));
+    }
+
+    [Test]
+    public async Task GuardBlock_ContainingServiceRangeSelectsMatchingLayer()
+    {
+        RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
+        CheckPointLayerGuard guard = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 8000, 8100));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 8080, 8080)], guard);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockSuccess<CheckPointBlockValue>>());
+        CheckPointScopeValue selected = (CheckPointScopeValue)
+            ((PositioningBlockSuccess<CheckPointBlockValue>)result).Value;
+        Assert.That(selected.Layer.Id, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task GuardBlock_ContainingServiceRangeDoesNotHideEarlierMatchingGuard()
+    {
+        RulebaseGraphSnapshot graph = GraphWithTwoInlineLayers();
+        CheckPointLayerGuard ranged = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 8000, 8100));
+        CheckPointLayerGuard any = GuardWithServices(
+            11, 1, 4, "10.0.0.0/24", "20.0.0.0/24",
+            Service(GlobalConst.kAnyIpProtocolId, null, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 8080, 8080)], ranged, any);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockFailure<CheckPointBlockValue>>());
+        PositioningBlockFailure<CheckPointBlockValue> failure =
+            (PositioningBlockFailure<CheckPointBlockValue>)result;
+        Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeAmbiguous));
+    }
+
+    [Test]
+    public async Task GuardBlock_PortlessServiceMatchIsIndeterminate()
+    {
+        RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
+        CheckPointLayerGuard guard = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(1, null, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(1, null, null)], guard);
+
+        PositioningBlockResult<CheckPointBlockValue> result =
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result, Is.InstanceOf<PositioningBlockFailure<CheckPointBlockValue>>());
+        PositioningBlockFailure<CheckPointBlockValue> failure =
+            (PositioningBlockFailure<CheckPointBlockValue>)result;
+        Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeIndeterminate));
+    }
+
+    [Test]
+    public async Task GuardBlock_RejectsGuardMissingOneRequestedService()
+    {
+        RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
+        CheckPointLayerGuard guard = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 443, 443));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 443, 443), Service(17, 53, 53)], guard);
+
+        PositioningBlockFailure<CheckPointBlockValue> result =
+            (PositioningBlockFailure<CheckPointBlockValue>)
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeNotFound));
     }
 
     private static PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue> Success(
@@ -134,8 +233,15 @@ public class CheckPointLayerGuardZonePairRecipeTest
 
     private static CheckPointLayerGuardZonePairPositioningInput Input(
         RulebaseGraphSnapshot graph,
+        params CheckPointLayerGuard[] guards) => InputWithServices(
+            graph, [Service(6, 443, 443)], guards);
+
+    private static CheckPointLayerGuardZonePairPositioningInput InputWithServices(
+        RulebaseGraphSnapshot graph,
+        IReadOnlyCollection<NetworkService> requestedServices,
         params CheckPointLayerGuard[] guards) => new(
             new CreationRuleNetworkInput([Range("10.0.0.10")], [Range("20.0.0.10")]),
+            requestedServices,
             new CheckPointLayerGuardSnapshot(graph.ManagementId, graph.GatewayId, kImportId, guards));
 
     private static CheckPointLayerGuard Guard(
@@ -148,7 +254,29 @@ public class CheckPointLayerGuardZonePairRecipeTest
             sourceRulebaseId,
             targetLayerId,
             KnownSide(source),
-            KnownSide(destination));
+            KnownSide(destination),
+            [Service(-1, null, null)]);
+
+    private static CheckPointLayerGuard GuardWithServices(
+        long sourceRuleId,
+        long sourceRulebaseId,
+        long targetLayerId,
+        string source,
+        string destination,
+        params NetworkService[] services) => new(
+            sourceRuleId,
+            sourceRulebaseId,
+            targetLayerId,
+            KnownSide(source),
+            KnownSide(destination),
+            services);
+
+    private static NetworkService Service(int protocol, int? port, int? portEnd) => new()
+    {
+        ProtoId = protocol,
+        DestinationPort = port,
+        DestinationPortEnd = portEnd
+    };
 
     private static CheckPointGuardSide KnownSide(string range) => new(false,
         [new CheckPointGuardAddressTerm([Range(range)], [], false, false)]);

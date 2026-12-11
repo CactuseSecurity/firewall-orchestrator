@@ -89,11 +89,14 @@ public class RulePositioningQueriesTest
             Assert.That(query, Does.Contain("rule_create: { _lte: $importId }"));
             Assert.That(query, Does.Contain("rf_create: { _lte: $importId }"));
             Assert.That(query, Does.Contain("rt_create: { _lte: $importId }"));
+            Assert.That(query, Does.Contain("rs_create: { _lte: $importId }"));
             Assert.That(query, Does.Contain("import_created: { _lte: $importId }"));
             Assert.That(query, Does.Contain("order_by: { rule_id: asc }"));
             Assert.That(query, Does.Contain("rule_src_neg"));
             Assert.That(query, Does.Contain("rule_dst_neg"));
             Assert.That(query, Does.Contain("objgrp_flats"));
+            Assert.That(query, Does.Contain("rule_services"));
+            Assert.That(query, Does.Contain("svcgrp_flats"));
         });
     }
 

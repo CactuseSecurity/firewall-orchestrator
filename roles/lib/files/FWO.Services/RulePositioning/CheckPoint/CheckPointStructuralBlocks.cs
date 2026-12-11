@@ -237,17 +237,29 @@ public sealed class CheckPointLayerGuardScopeBlock : IPositioningBlock<CheckPoin
         foreach (GuardCandidate candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            PositioningServiceContainmentResult service = PositioningServiceSemantics.EvaluateGuardCoverage(
+                positioningInput.RequestedServices, candidate.Guard.Services);
+            if (service == PositioningServiceContainmentResult.NotContained)
+            {
+                continue;
+            }
             CheckPointGuardContainmentResult source = CheckPointGuardContainmentEvaluator.Evaluate(
                 candidate.Guard.Source, positioningInput.NetworkInput.SourceRanges, cancellationToken);
             CheckPointGuardContainmentResult destination = CheckPointGuardContainmentEvaluator.Evaluate(
                 candidate.Guard.Destination, positioningInput.NetworkInput.DestinationRanges, cancellationToken);
-            if (source == CheckPointGuardContainmentResult.Contained && destination == CheckPointGuardContainmentResult.Contained)
+            if (source == CheckPointGuardContainmentResult.NotContained ||
+                destination == CheckPointGuardContainmentResult.NotContained)
+            {
+                continue;
+            }
+            if (service == PositioningServiceContainmentResult.Contained &&
+                source == CheckPointGuardContainmentResult.Contained &&
+                destination == CheckPointGuardContainmentResult.Contained)
             {
                 definiteMatches++;
                 selectedLayer = candidate.Layer;
             }
-            else if (source != CheckPointGuardContainmentResult.NotContained &&
-                destination != CheckPointGuardContainmentResult.NotContained)
+            else
             {
                 indeterminateCandidates++;
             }

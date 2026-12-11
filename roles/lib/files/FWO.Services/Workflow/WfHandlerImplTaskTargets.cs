@@ -151,11 +151,12 @@ namespace FWO.Services.Workflow
                 await AutoCreateSingleImplTask(reqTask);
                 return;
             }
+            targets = IgnoredInWorkflows.WithoutIgnoredManagements(targets);
             if (targets.Count == 0)
             {
                 // ignore is an explicit setting, so no fallback task is created
                 Log.WriteWarning(kImplTaskTargetsLogTitle, $"No implementation task created for request task {reqTask.Id}: " +
-                    $"every target management of {DescribeRequestManagement(managementId)} is set to ignore objects of this kind.");
+                    $"every target management of {DescribeRequestManagement(managementId)} is set to ignore objects of this kind or ignored in workflows.");
                 return;
             }
             targets = await FilterAutoPlannedManagements(targets);

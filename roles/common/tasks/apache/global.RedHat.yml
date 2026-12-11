@@ -48,6 +48,9 @@
         create: true
         mode: "0644"
 
+    - name: configure the hybrid post-quantum TLS key exchange
+      include_tasks: tls-key-exchange.yml
+
     - name: validate Apache TLS private key for unattended startup
       include_tasks: validate-unencrypted-tls-key.yml
 

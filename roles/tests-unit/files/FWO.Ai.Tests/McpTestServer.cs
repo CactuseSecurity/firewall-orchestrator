@@ -1,4 +1,5 @@
 using FWO.Ai.Mcp;
+using FWO.Api.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -25,6 +26,7 @@ internal static class McpTestServer
 {
     internal const string kUserName = "mcp-user";
     internal const string kToolsListRequest = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""";
+    internal const string kMiddlewareServerUri = "https://middleware.test:8888/";
     private const string kUserDnClaimType = "x-hasura-uuid";
     private const string kLoopbackUrlWithFreePort = "http://127.0.0.1:0";
     private const int kTokenLifetimeMinutes = 5;
@@ -43,6 +45,27 @@ internal static class McpTestServer
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         return await BuildAndStart(builder, rateLimitSettings ?? new McpRateLimitSettings());
+    }
+
+    /// <summary>
+    /// Starts the MCP server pipeline on a test server whose tools connect to the API with the given function.
+    /// </summary>
+    /// <param name="connectToApi">Creates the connection to the API for the JWT of the caller</param>
+    internal static async Task<WebApplication> StartWithApi(Func<string, ApiConnection> connectToApi)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        return await BuildAndStart(builder, new McpRateLimitSettings(), toolSettings: CreateToolSettings(connectToApi));
+    }
+
+    /// <summary>
+    /// Returns the settings of the tools of the test server: the given connections to the API, or connections that fail
+    /// if a test does not give any, and the test address of the middleware server.
+    /// </summary>
+    internal static McpToolSettings CreateToolSettings(Func<string, ApiConnection>? connectToApi = null)
+    {
+        return new McpToolSettings(connectToApi ?? (_ => throw new NotSupportedException("The test does not connect the tools to the API.")),
+            kMiddlewareServerUri);
     }
 
     /// <summary>
@@ -81,10 +104,10 @@ internal static class McpTestServer
     /// Adds the services of the MCP server pipeline, with optional test-only configuration of its MCP server, and starts it.
     /// </summary>
     private static async Task<WebApplication> BuildAndStart(WebApplicationBuilder builder, McpRateLimitSettings rateLimitSettings,
-        Action<IMcpServerBuilder>? configureMcpServer = null)
+        Action<IMcpServerBuilder>? configureMcpServer = null, McpToolSettings? toolSettings = null)
     {
         builder.Services.AddFwoJwtAuthentication(PublicKey);
-        builder.Services.AddFwoMcpServer(rateLimitSettings);
+        builder.Services.AddFwoMcpServer(rateLimitSettings, toolSettings ?? CreateToolSettings());
         IMcpServerBuilder mcpServer = builder.Services.AddMcpServer().WithTools<McpTestRoleRestrictedTools>();
         configureMcpServer?.Invoke(mcpServer);
 
@@ -131,13 +154,21 @@ internal static class McpTestServer
     /// </summary>
     internal static async Task<McpClient> ConnectAsync(HttpClient httpClient, params string[] roles)
     {
+        return await ConnectWithTokenAsync(httpClient, CreateMiddlewareToken(roles));
+    }
+
+    /// <summary>
+    /// Connects an MCP client sending the given access token.
+    /// </summary>
+    internal static async Task<McpClient> ConnectWithTokenAsync(HttpClient httpClient, string accessToken)
+    {
         HttpClientTransport transport = new(new HttpClientTransportOptions
         {
             Endpoint = new Uri(httpClient.BaseAddress!, McpServerSetup.kMcpPath),
             TransportMode = HttpTransportMode.StreamableHttp,
             AdditionalHeaders = new Dictionary<string, string>
             {
-                ["Authorization"] = $"Bearer {CreateMiddlewareToken(roles)}"
+                ["Authorization"] = $"Bearer {accessToken}"
             }
         }, httpClient);
         return await McpClient.CreateAsync(transport);

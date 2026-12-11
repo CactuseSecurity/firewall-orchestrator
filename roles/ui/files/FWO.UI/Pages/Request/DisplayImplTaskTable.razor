@@ -363,15 +363,16 @@
     private void AddImplTask()
     {
         WfReqTask requestTask = RequestTaskForCreation ?? WfHandler.ActReqTask;
+        List<Device> workflowDevices = WfHandler.WorkflowDevices;
         WfImplTask newTask = new (requestTask, false)
         {
             TaskNumber = WfHandler.ActReqTask.HighestImplTaskNumber() + 1,
-            DeviceId = (WfHandler.Devices.Count > 0 ? WfHandler.Devices[0].Id : 0),
+            DeviceId = (workflowDevices.Count > 0 ? workflowDevices[0].Id : 0),
             ManagementId = requestTask.ManagementId
         };
-        if(WfHandler.Devices.Count > 0)
+        if(workflowDevices.Count > 0)
         {
-            newTask.Title += ": "+ WfHandler.Devices[WfHandler.Devices.FindIndex(x => x.Id == WfHandler.Devices[0].Id)].Name;
+            newTask.Title += ": "+ workflowDevices[0].Name;
         }
         WfHandler.SelectImplTask(newTask, ObjAction.add);
     }
@@ -411,7 +412,8 @@
 
     private async Task CheckImplTasks()
     {
-        List<Device> foundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
+        List<Device> allFoundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
+        List<Device> foundDevices = WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(allFoundDevices);
         deviceCheck = [];
         foreach(var dev in foundDevices)
         {

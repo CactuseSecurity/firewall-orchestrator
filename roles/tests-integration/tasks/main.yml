@@ -185,6 +185,10 @@
   import_tasks: test-apache-endpoint-names.yml
   when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
 
+- name: Apache hybrid post-quantum TLS key exchange testing
+  import_tasks: test-apache-tls-key-exchange.yml
+  when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
+
 - name: Retained certificate endpoint name preflight testing
   import_tasks: test-retained-certificate-preflight.yml
   when: "['frontends', 'middlewareserver', 'apiserver'] | intersect(group_names) | length > 0"
@@ -193,6 +197,31 @@
 - name: LDAP client TLS policy and retained chain preflight testing
   import_tasks: test-ldap-client-tls.yml
   when: "'middlewareserver' in group_names"
+
+# On the middleware host because that is where slapd runs.
+- name: LDAPS hybrid post-quantum TLS key exchange testing
+  import_tasks: test-ldap-tls-key-exchange.yml
+  when:
+    - "'middlewareserver' in group_names"
+    - openldap_server_enable_ssl | bool
+
+- name: Post-quantum crypto policy testing
+  import_tasks: test-crypto-policy-pq.yml
+  when:
+    - tls_crypto_policy_pq | bool
+    - ansible_facts['os_family'] == 'RedHat'
+
+# On the middleware host because that is where the middleware creates its signing key.
+- name: JWT signing key testing
+  import_tasks: test-jwt-signing-key.yml
+  when: "'middlewareserver' in group_names"
+
+# On API and UI hosts without the middleware, which copy its public key.
+- name: JWT public key copy testing
+  import_tasks: test-jwt-public-key-copy.yml
+  when:
+    - "['frontends', 'apiserver'] | intersect(group_names) | length > 0"
+    - "'middlewareserver' not in group_names"
 
 # On the middleware host because that is where slapd runs.
 - name: LDAP password access testing

@@ -249,7 +249,7 @@ namespace FWO.Test
                 Roles.Add("<switch>");
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             { }
 
             public override void DisposeSubscriptions<T>()

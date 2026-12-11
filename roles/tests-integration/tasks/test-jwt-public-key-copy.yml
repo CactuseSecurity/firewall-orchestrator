@@ -1,0 +1,25 @@
+# Hasura and the UI on a host without the middleware verify JWTs with a copy of the middleware's public key
+# (roles/common/tasks/fetch-jwt-public-key.yml, #5896). The copy must be the current one, also right
+# after the middleware host replaced its key pair, otherwise every login fails.
+- name: Read the JWT public key of this host
+  slurp:
+    src: "{{ jwt_public_key_file }}"
+  register: test_jwt_public_key_local
+  become: true
+
+- name: Read the JWT public key of the middleware host
+  slurp:
+    src: "{{ jwt_public_key_file }}"
+  register: test_jwt_public_key_middleware
+  delegate_to: "{{ groups['middlewareserver'] | first }}"
+  become: true
+
+- name: Assert this host verifies JWTs with the public key of the middleware host
+  assert:
+    that:
+      - >-
+        (test_jwt_public_key_local.content | b64decode | trim)
+        == (test_jwt_public_key_middleware.content | b64decode | trim)
+    fail_msg: >-
+      {{ jwt_public_key_file }} on {{ inventory_hostname }} differs from the one on
+      {{ groups['middlewareserver'] | first }}, so Hasura and the UI here reject every JWT the middleware signs.

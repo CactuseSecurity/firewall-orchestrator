@@ -1,5 +1,5 @@
 ### general settings
-product_version: "10.1.0"
+product_version: "10.2.1"
 # The oldest product version an upgrade may start from, enforced by
 # roles/common/tasks/validate-upgrade-source-version.yml before anything touches the
 # installation. A source below it needs upgrade steps this repository no longer carries:
@@ -510,6 +510,10 @@ server_admin: "root@{{ api_network_listening_ip_address }}"
 ### middleware server 
 jwt_private_key_file: "{{ fworch_secrets_dir }}/jwt_private_key.pem"
 jwt_public_key_file: "{{ fworch_secrets_dir }}/jwt_public_key.pem"
+# Minimum size of the RSA key the middleware signs JWTs with (RS256). A smaller existing key is
+# replaced by the installer, a larger one is kept. 3072 bit follows current classical guidance
+# (e.g. BSI TR-02102); the move to a post-quantum signature (ML-DSA) is tracked in #5896.
+jwt_rsa_key_size: 3072
 ldap_manager_pwd_file: "{{ fworch_secrets_dir }}/ldap_manager_pwd"
 
 # The public name of the middleware Apache endpoint: what middleware_uri is addressed
@@ -556,6 +560,14 @@ openldap_tls_listener_port: 636
 # that role's vars. The openldap-server role still loads the same value from its
 # OS specific vars, which resolves to the identical name.
 openldap_server_user: "{{ 'ldap' if ansible_facts['os_family'] == 'RedHat' else 'openldap' }}"
+openldap_slapd_binary: /usr/sbin/slapd
+# Hybrid post-quantum TLS key exchange of LDAPS (#5896): olcTLSECName is set to tls_hybrid_pq_groups
+# where slapd is built with OpenSSL (Red Hat / Rocky) and that OpenSSL offers X25519MLKEM768. slapd built
+# with GnuTLS (Debian / Ubuntu) keeps its default. Global because tests-integration checks it as well.
+openldap_tls_hybrid_pq_key_exchange: true
+# The olcTLSECName value FWO applied last. A value equal to it still counts as FWO's own after
+# tls_hybrid_pq_groups was changed; any other non-empty value is the administrator's and left alone.
+openldap_tls_ecname_state_file: "{{ fworch_conf_dir }}/openldap-tls-ecname"
 
 # TLS options for the ldapsearch/ldapmodify command line calls made by the
 # middleware, sample-data, sample-auth-data, openldap-server and tests-integration
@@ -781,6 +793,31 @@ wsgi_package_name: "{{ 'python3-mod_wsgi' if ansible_facts['os_family'] == 'RedH
 apache_packages: "{{ [webserver_package_name, wsgi_package_name] + (['mod_ssl'] if ansible_facts['os_family'] == 'RedHat' else []) }}"
 apache_ports_config_file: "{{ '/etc/httpd/conf.d/fworch-ports.conf' if ansible_facts['os_family'] == 'RedHat' else '/etc/apache2/ports.conf' }}"
 apache_ssl_dir: "/etc/{{ webserver_package_name }}/ssl"
+# Hybrid post-quantum TLS key exchange (#5896), see documentation/cryptography.md. Only applied where
+# the host's OpenSSL offers X25519MLKEM768 (OpenSSL >= 3.5), every other host keeps the library
+# default. In the group list "/" separates preference tuples: the server picks X25519MLKEM768 whenever
+# the client supports it, even if it sent its key share for a classical group, and falls back to the
+# classical groups otherwise. "?" skips a group the library does not offer, e.g. X25519 in FIPS mode.
+# Used for Apache and for slapd built with OpenSSL; on Red Hat it replaces the groups of the system
+# wide crypto policy for both.
+tls_hybrid_pq_groups: "?X25519MLKEM768/?X25519:?secp256r1:?secp384r1:?X448:?secp521r1"
+# Apache endpoints (ui, api, middleware and the maintenance page); false keeps the crypto policy
+# (or library default) for Apache.
+apache_tls_hybrid_pq_key_exchange: true
+# Red Hat / Rocky only: adds the module PQ to the system wide crypto policy (e.g. DEFAULT becomes
+# DEFAULT:PQ), so that every TLS client on the host - the FWO importer, middleware, UI and AI servers
+# among them - offers the hybrid groups and slapd accepts them. Off by default as it changes every
+# application on the host. Only added, never removed: setting it back to false leaves the policy as it
+# is (remove it with update-crypto-policies --set DEFAULT). A FIPS policy is left alone.
+tls_crypto_policy_pq: false
+apache_tls_key_exchange_conf_file: >-
+  {{
+    '/etc/httpd/conf.d/' ~ product_name ~ '-tls-key-exchange.conf'
+    if ansible_facts['os_family'] == 'RedHat'
+    else '/etc/apache2/conf-available/' ~ product_name ~ '-tls-key-exchange.conf'
+  }}
+# Debian only: conf-available files take effect through their link in conf-enabled
+apache_tls_key_exchange_conf_link: "/etc/apache2/conf-enabled/{{ product_name }}-tls-key-exchange.conf"
 apache_selinux_ports:
   - "{{ api_web_port }}"
   - "{{ middleware_web_listener_port }}"

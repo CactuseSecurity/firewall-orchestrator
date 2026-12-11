@@ -2,10 +2,12 @@ using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Enums;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Data.Extensions;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -68,12 +70,12 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.FindComponents<Dropdown<Language>>(), Has.Count.EqualTo(1));
-                Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null);
-                Assert.That(wrapper.Find("#elementsPerFetch"), Is.Not.Null);
-                Assert.That(wrapper.Find("#recertificationDisplayPeriod"), Is.Not.Null);
-                Assert.That(wrapper.Find("#overviewDisplayLines"), Is.Not.Null);
-                Assert.That(wrapper.Find("label[for='dropdown-input-defaultRulesView']"), Is.Not.Null);
-                Assert.That(wrapper.Find("#dropdown-input-defaultRulesView"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#cbx_personal_iconify"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#elementsPerFetch"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#overviewDisplayLines"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("label[for='dropdown-input-defaultRulesView']"), Is.Not.Empty);
+                Assert.That(wrapper.FindAll("#dropdown-input-defaultRulesView"), Has.Count.EqualTo(1));
             });
         }
 
@@ -86,7 +88,7 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.FindComponents<Dropdown<Language>>(), Has.Count.EqualTo(1));
-                Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null);
+                Assert.That(wrapper.FindAll("#cbx_personal_iconify"), Has.Count.EqualTo(1));
                 Assert.That(wrapper.FindAll("#elementsPerFetch"), Is.Empty);
                 Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Is.Empty);
                 Assert.That(wrapper.FindAll("#overviewDisplayLines"), Is.Empty);
@@ -99,7 +101,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(PrivilegedRoles, out RecordingSettingsApiConn apiConnection, out UserConfig userConfig);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             SetPrivateField(component, "selectedLanguage", new Language { Name = "German", CultureInfo = "de-DE" });
@@ -124,7 +126,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(ModellerRoles, out RecordingSettingsApiConn apiConnection, out _);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
@@ -149,7 +151,7 @@ namespace FWO.Test
             await using BunitContext context = CreateSavingContext(PrivilegedRoles, out RecordingSettingsApiConn apiConnection, out UserConfig userConfig);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
 
-            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#cbx_personal_iconify"), Is.Not.Null));
+            wrapper.WaitForElement("#cbx_personal_iconify");
 
             SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
             ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
@@ -167,6 +169,87 @@ namespace FWO.Test
                 Assert.That(apiConnection.LastUpsertConfigItems.Select(item => item.Key), Is.EqualTo(kSecondSaveKeys));
                 Assert.That(userConfig.UnusedTolerance, Is.EqualTo(kChangedGlobalUnusedTolerance));
                 Assert.That(userConfig.WelcomeMessage, Is.EqualTo(kChangedGlobalWelcomeMessage));
+            });
+        }
+
+        [Test]
+        public async Task SettingsPersonal_OpenedDropdownsListLanguagesAndCollapseStates()
+        {
+            await using BunitContext context = CreateContext(PrivilegedRoles);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            wrapper.WaitForElement("#cbx_personal_iconify");
+
+            List<string> openedMarkups = [];
+            foreach (string inputId in wrapper.FindAll("input[id^='dropdown-input-']").Select(input => input.Id ?? "").ToList())
+            {
+                await wrapper.InvokeAsync(() => wrapper.Find($"#{inputId}").Focus());
+                openedMarkups.Add(wrapper.Markup);
+            }
+            string collapsedText = PreferredCollapseState.Collapsed.ToString(context.Services.GetRequiredService<UserConfig>());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(openedMarkups.Any(markup => markup.Contains("German")), Is.True);
+                Assert.That(openedMarkups.Any(markup => markup.Contains(collapsedText)), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task SettingsPersonal_HidesRecertificationSection_WhenRecertifyingOwners()
+        {
+            await using BunitContext context = CreateContext(PrivilegedRoles);
+            context.Services.GetRequiredService<UserConfig>().RecertificationMode = RecertificationMode.OwnersAndRules;
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() =>
+            {
+                Assert.That(wrapper.FindAll("#elementsPerFetch"), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#recertificationDisplayPeriod"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SettingsPersonal_ShowsLoadingAndReportsError_WhenConfigCannotBeRead()
+        {
+            List<string> messages = [];
+            await using BunitContext context = CreateContext(PrivilegedRoles);
+            // the help link reads the language of the user, which a disposed config refuses
+            context.ComponentFactories.AddStub<HelpLink>();
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            userConfig.Dispose();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+
+            wrapper.WaitForAssertion(() => Assert.That(messages, Has.Count.EqualTo(1)));
+            await InvokePrivateAsync(wrapper.FindComponent<SettingsPersonal>().Instance, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(wrapper.FindComponents<Loading>(), Has.Count.EqualTo(1));
+                Assert.That(wrapper.FindAll("#cbx_personal_iconify"), Is.Empty);
+                Assert.That(messages[0], Is.EqualTo($"{userConfig.GetText("read_config")}|{userConfig.GetText("E5301")}|False"));
+                Assert.That(messages[1], Is.EqualTo($"{userConfig.GetText("personal_settings")}||True"));
+            });
+        }
+
+        [Test]
+        public async Task SettingsPersonal_SaveReportsError_WhenLanguageCannotBeChanged()
+        {
+            List<string> messages = [];
+            await using BunitContext context = CreateContext(PrivilegedRoles);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            wrapper.WaitForElement("#cbx_personal_iconify");
+            SettingsPersonal component = wrapper.FindComponent<SettingsPersonal>().Instance;
+            SetPrivateField(component, "selectedLanguage", new Language { Name = "German", CultureInfo = "de-DE" });
+
+            // a disposed user config refuses to change the language
+            userConfig.Dispose();
+            await InvokePrivateAsync(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.EqualTo(new List<string> { $"{userConfig.GetText("change_language")}||True" }));
+                Assert.That(userConfig.User.Language, Is.EqualTo("English"));
             });
         }
 
@@ -249,11 +332,11 @@ namespace FWO.Test
             return (T)field.GetValue(component)!;
         }
 
-        private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context)
+        private static IRenderedComponent<CascadingAuthenticationState> RenderComponent(BunitContext context, List<string>? messages = null)
         {
             return context.Render<CascadingAuthenticationState>(parameters => parameters
                 .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
-                    .Add(p => p.Value, (_, _, _, _) => { })
+                    .Add(p => p.Value, (_, title, text, isError) => messages?.Add($"{title}|{text}|{isError}"))
                     .AddChildContent<SettingsPersonal>()));
         }
 

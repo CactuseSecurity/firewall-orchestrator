@@ -75,5 +75,5 @@ read config to know where the auth server is listening!
 
 ## roles/api - needs some work
 
-- "read jwt_secret_key from file" has to work both on ui, auth, api hosts
-- need to generate it once and than copy to "all" hosts in etc_secrets dir
+- done: the middleware host generates the JWT key pair; the api and ui roles copy its public key to their
+  hosts on every run (`roles/common/tasks/fetch-jwt-public-key.yml`)

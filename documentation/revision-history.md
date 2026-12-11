@@ -1,6 +1,8 @@
 # Firewall Orchestrator Revision History
 
+
 ## 10.2.1 - Unreleased
+- modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
 - UI: themes with corporate design colours replace the colour scheme of the navigation bar

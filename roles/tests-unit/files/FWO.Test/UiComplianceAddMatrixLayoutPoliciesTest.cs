@@ -81,7 +81,7 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
 
         await InvokePrivateTask(rendered.Instance, "Save");
 
-        Assert.That(rendered.Find(".popup-outer button.btn-danger").HasAttribute("disabled"), Is.True);
+        Assert.That(rendered.Find(".popup-outer button.btn-success").HasAttribute("disabled"), Is.True);
         Assert.That(api.AddCriterionCalls, Is.Zero);
         Assert.That(messages, Is.Not.Empty);
     }

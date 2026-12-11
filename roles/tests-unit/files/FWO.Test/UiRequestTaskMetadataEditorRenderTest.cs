@@ -46,7 +46,7 @@ internal sealed class UiRequestTaskMetadataEditorRenderTest
     }
 
     private static IRenderedComponent<RequestTaskMetadataEditor> RenderEditor(BunitContext context, UserConfig userConfig, WfHandler handler,
-        WfTaskType taskType, bool canEdit, IEnumerable<WfTaskType>? availableTaskTypes = null)
+        WfTaskType taskType, bool canEdit, IEnumerable<WfTaskType>? availableTaskTypes = null, List<Management>? managements = null)
     {
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(userConfig);
@@ -56,7 +56,7 @@ internal sealed class UiRequestTaskMetadataEditorRenderTest
             .Add(parameter => parameter.WfHandler, handler)
             .Add(parameter => parameter.TaskType, taskType)
             .Add(parameter => parameter.AvailableTaskTypes, availableTaskTypes ?? [])
-            .Add(parameter => parameter.Managements, [new Management { Id = 5, Name = "Management A" }])
+            .Add(parameter => parameter.Managements, managements ?? [new Management { Id = 5, Name = "Management A" }])
             .Add(parameter => parameter.CanEditField, _ => canEdit));
     }
 
@@ -121,6 +121,79 @@ internal sealed class UiRequestTaskMetadataEditorRenderTest
         List<string> gateways = await Choices<Device>(editor);
 
         Assert.That(gateways, Does.Contain("gw-a").And.Contain("gw-b"));
+    }
+
+    private static readonly Management kManagementA = new() { Id = 5, Name = "Management A" };
+    private static readonly Management kManagementB = new() { Id = 6, Name = "Management B" };
+
+    /// <summary>Management B and gateway B are ignored in workflows.</summary>
+    private static WorkflowIgnoreList IgnoringManagementBAndGatewayB() => new([kManagementB.Id], [kGatewayB.Id]);
+
+    [Test]
+    public async Task AccessTask_DoesNotOfferWhatIsIgnoredInWorkflows()
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(ReqDeviceInputOptions.enterInReqTask);
+        await using BunitContext context = new();
+        WfHandler handler = CreateHandler(WfTaskType.access);
+        handler.IgnoredInWorkflows = IgnoringManagementBAndGatewayB();
+        IRenderedComponent<RequestTaskMetadataEditor> editor = RenderEditor(context, userConfig, handler, WfTaskType.access, true,
+            managements: [kManagementA, kManagementB]);
+
+        List<string> managements = await Choices<Management>(editor);
+        List<string> gateways = await Choices<Device>(editor);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(managements, Does.Contain("Management A").And.Not.Contain("Management B"));
+            Assert.That(gateways, Does.Contain("gw-a").And.Not.Contain("gw-b"));
+        });
+    }
+
+    [Test]
+    public async Task AccessTask_KeepsTheStoredManagementAndGatewayIgnoredInWorkflows()
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(ReqDeviceInputOptions.enterInReqTask);
+        await using BunitContext context = new();
+        WfHandler handler = CreateHandler(WfTaskType.access, task =>
+        {
+            task.ManagementId = kManagementB.Id;
+            task.SetDeviceList([kGatewayB.Id]);
+        });
+        handler.IgnoredInWorkflows = IgnoringManagementBAndGatewayB();
+        IRenderedComponent<RequestTaskMetadataEditor> editor = RenderEditor(context, userConfig, handler, WfTaskType.access, true,
+            managements: [kManagementA, kManagementB]);
+
+        List<string> managements = await Choices<Management>(editor);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(managements, Does.Contain("Management A").And.Contain("Management B"));
+            Assert.That(editor.Instance.SelectableDevices.Select(device => device.Name), Does.Contain("gw-a").And.Contain("gw-b"));
+        });
+    }
+
+    [Test]
+    public async Task RuleTask_OffersAGatewayIgnoredInWorkflowsOnlyWhenItIsTheGatewayOfTheRule()
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig();
+        await using BunitContext context = new();
+        WfHandler newTask = CreateHandler(WfTaskType.rule_delete);
+        newTask.IgnoredInWorkflows = IgnoringManagementBAndGatewayB();
+        WfHandler storedTask = CreateHandler(WfTaskType.rule_delete, task => task.Elements =
+            [new WfReqElement { Field = ElemFieldType.rule.ToString(), DeviceId = kGatewayB.Id, RuleUid = "uid-1" }]);
+        storedTask.IgnoredInWorkflows = IgnoringManagementBAndGatewayB();
+
+        List<string> newTaskGateways = await Choices<Device>(RenderEditor(context, userConfig, newTask, WfTaskType.rule_delete, true));
+        List<string> storedTaskGateways = await Choices<Device>(context.Render<RequestTaskMetadataEditor>(parameters => parameters
+            .Add(parameter => parameter.WfHandler, storedTask)
+            .Add(parameter => parameter.TaskType, WfTaskType.rule_delete)
+            .Add(parameter => parameter.CanEditField, _ => true)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(newTaskGateways, Does.Contain("gw-a").And.Not.Contain("gw-b"));
+            Assert.That(storedTaskGateways, Does.Contain("gw-a").And.Contain("gw-b"));
+        });
     }
 
     [Test]

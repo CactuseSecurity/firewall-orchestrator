@@ -309,5 +309,77 @@ namespace FWO.Test
                 Assert.That(otherVendorWithLabelsIgnored, Is.EqualTo(kStandaloneOnly));
             });
         }
+
+
+        private static Management ManagementOf(InMemoryDeviceSpecificSettingsApiConnection api, int managementId)
+        {
+            return api.Managements.Single(management => management.Id == managementId);
+        }
+
+        [Test]
+        public async Task ResolveObjectTargets_RequestOnManagementIgnoredInWorkflowsHasNoTarget()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection superIgnored = CreateApi();
+            IgnoreInWorkflowsTestData.SetIgnored(superIgnored, ManagementOf(superIgnored, kSuperManagementId), true);
+            InMemoryDeviceSpecificSettingsApiConnection subIgnored = CreateApi();
+            IgnoreInWorkflowsTestData.SetIgnored(subIgnored, ManagementOf(subIgnored, kFirstSubManagementId), true);
+            subIgnored.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AddressObjectCreation, ProvisioningObjectCreationMode.Submanager);
+
+            List<int> fromIgnoredSuper = await Resolve(superIgnored, kSuperManagementId);
+            List<int> fromIgnoredSub = await Resolve(subIgnored, kFirstSubManagementId);
+            List<int> fromSibling = await Resolve(subIgnored, kSecondSubManagementId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(fromIgnoredSuper, Is.EqualTo(kNoTarget));
+                Assert.That(fromIgnoredSub, Is.EqualTo(kNoTarget));
+                Assert.That(fromSibling, Is.EqualTo(kSecondSubOnly), "the sibling is not ignored");
+            });
+        }
+
+        [Test]
+        public async Task ResolveObjectTargets_SubmanagerSettingLeavesSubManagementsIgnoredInWorkflowsOut()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AddressObjectCreation, ProvisioningObjectCreationMode.Submanager);
+            IgnoreInWorkflowsTestData.SetIgnored(api, ManagementOf(api, kFirstSubManagementId), true);
+
+            Assert.That(await Resolve(api, kSuperManagementId), Is.EqualTo(kSecondSubOnly));
+        }
+
+        [Test]
+        public async Task ResolveObjectTargets_SupermanagerTargetIgnoredInWorkflowsGivesNoTarget()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            IgnoreInWorkflowsTestData.SetIgnored(api, ManagementOf(api, kSuperManagementId), true);
+
+            Assert.That(await Resolve(api, kFirstSubManagementId), Is.EqualTo(kNoTarget),
+                "a request on a sub-management set to Supermanager has no target when the super-management is ignored");
+        }
+
+        [Test]
+        public async Task ResolveObjectTargetsOfAllManagements_LeavesManagementsIgnoredInWorkflowsOut()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            IgnoreInWorkflowsTestData.SetIgnored(api, ManagementOf(api, kStandaloneManagementId), true);
+
+            List<Management> targets = await new ImplTaskManagementResolver(api).ResolveObjectTargetsOfAllManagements(ObjectTaskKind.Network);
+
+            Assert.That(targets.Select(target => target.Id), Is.EqualTo(kSuperOnly));
+        }
+
+        [Test]
+        public void IsIgnoredInWorkflows_MissingSettingsAreNotIgnored()
+        {
+            Management management = new() { Id = kStandaloneManagementId };
+            Dictionary<int, GlobalDeviceSpecificSettings> ignored = new() { { kStandaloneManagementId, new() { IgnoreInWorkflows = true } } };
+            Dictionary<int, GlobalDeviceSpecificSettings> missing = [];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ImplTaskManagementResolver.IsIgnoredInWorkflows(management, ignored), Is.True);
+                Assert.That(ImplTaskManagementResolver.IsIgnoredInWorkflows(management, missing), Is.False);
+            });
+        }
     }
 }

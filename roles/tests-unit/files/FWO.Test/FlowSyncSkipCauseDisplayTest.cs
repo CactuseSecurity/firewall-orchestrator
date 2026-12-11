@@ -75,6 +75,27 @@ namespace FWO.Test
             Assert.That(FlowSyncSkipCauseDisplay.FindSuggestion(candidates, " ", service => service.Name, _ => true), Is.Null);
         }
 
+        [Test]
+        public void WithSelectedFirst_MovesTheSelectedCandidateToTheFrontAndKeepsTheOtherOrder()
+        {
+            NetworkService first = new() { Id = 1 };
+            NetworkService second = new() { Id = 2 };
+            NetworkService selected = new() { Id = 3 };
+            NetworkService last = new() { Id = 4 };
+
+            List<NetworkService> reordered = FlowSyncSkipCauseDisplay.WithSelectedFirst([first, second, selected, last], selected);
+
+            Assert.That(reordered.Select(service => service.Id), Is.EqualTo(new List<long> { 3, 1, 2, 4 }));
+        }
+
+        [Test]
+        public void WithSelectedFirst_KeepsTheCandidatesWithoutSelection()
+        {
+            List<NetworkService> candidates = [new() { Id = 1 }, new() { Id = 2 }];
+
+            Assert.That(FlowSyncSkipCauseDisplay.WithSelectedFirst(candidates, null), Is.SameAs(candidates));
+        }
+
         private static FlowSyncSkipCauseEntry CreateServiceEntry(string reason, long? flowSvcObjectId)
         {
             return new FlowSyncSkipCauseEntry

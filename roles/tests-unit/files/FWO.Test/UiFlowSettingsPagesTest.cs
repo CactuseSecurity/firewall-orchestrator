@@ -159,6 +159,53 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_ShowsSelectedServiceFirstAndOnlyItsProtocol()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            // more services than fit on the first page of the table come before the service of the skip cause
+            apiConnection.AddServicesBeforeFirstManagementServices(Enumerable.Range(1, 6).Select(index => new NetworkService
+            {
+                Id = 40 + index,
+                Name = $"Other {index}",
+                Uid = $"svc-other-{index}",
+                ProtoId = 6,
+                Type = new NetworkServiceType { Name = ServiceType.SimpleService }
+            }));
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+                // the UDP service of the second management cannot be mapped together with a TCP service
+                Assert.That(component.Markup, Does.Not.Contain("svc-b"));
+                Assert.That(component.Markup, Does.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_KeepsTheSourceServiceSelected()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            IElement sourceButton = component.FindAll("tr.table-warning button")[0];
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+        }
+
+        [Test]
         public async Task FlowServiceObjectsPage_UpdateFlowDataNow_RequestsSyncWithoutWaiting()
         {
             await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
@@ -304,6 +351,13 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
             FindButtons(component, kCreateNewButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("time-recurring")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
+                Assert.That(component.FindAll("tr.table-warning button")[0].HasAttribute("disabled"), Is.True);
+            });
             component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();
 
             component.WaitForAssertion(() =>
@@ -2142,6 +2196,14 @@ namespace FWO.Test
             {
                 managementOne.Services[0] = customServiceCandidate;
             }
+        }
+
+        /// <summary>
+        /// Puts further services in front of the services of the first management.
+        /// </summary>
+        public void AddServicesBeforeFirstManagementServices(IEnumerable<NetworkService> services)
+        {
+            managementOne.Services = [.. services, .. managementOne.Services];
         }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)

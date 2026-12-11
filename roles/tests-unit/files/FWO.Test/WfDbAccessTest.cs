@@ -71,6 +71,8 @@ namespace FWO.Test
             public int UpdateReqElementCallCount { get; private set; }
             public int UpdateReqElementObjectTaskIdCallCount { get; private set; }
             public object? LastUpdateReqElementObjectTaskIdVariables { get; private set; }
+            public bool ThrowOnUpdateReqElementObjectTaskId { get; set; }
+            public bool ReturnWrongUpdateReqElementObjectTaskId { get; set; }
             public int DeleteReqElementCallCount { get; private set; }
             public int NewImplTaskCallCount { get; private set; }
             public int UpdateImplTaskCallCount { get; private set; }
@@ -306,7 +308,15 @@ namespace FWO.Test
                 {
                     UpdateReqElementObjectTaskIdCallCount++;
                     LastUpdateReqElementObjectTaskIdVariables = variables;
+                    if (ThrowOnUpdateReqElementObjectTaskId)
+                    {
+                        throw new InvalidOperationException("object task reference update failed");
+                    }
                     long updatedId = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    if (ReturnWrongUpdateReqElementObjectTaskId)
+                    {
+                        updatedId++;
+                    }
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = updatedId });
                 }
                 if (query == RequestQueries.deleteRequestElement)
@@ -789,6 +799,32 @@ namespace FWO.Test
             {
                 Assert.That(savedGroupTask.Elements.Single().ObjectTaskId, Is.Null);
                 Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(0));
+            });
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AddTicketToDb_ReportsReferencePersistenceFailure(bool mutationThrows)
+        {
+            WfDbAccessTestApiConn apiConnection = new()
+            {
+                NewTicketId = 101,
+                Ticket = CreateSavedTicketWithGroupMemberCorrelation(),
+                ThrowOnUpdateReqElementObjectTaskId = mutationThrows,
+                ReturnWrongUpdateReqElementObjectTaskId = !mutationThrows
+            };
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+
+            WfTicketCreationResult creation = await dbAccess.AddTicketToDb(CreateSourceTicketWithGroupMemberCorrelation());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(creation.Ticket.Id, Is.EqualTo(101));
+                Assert.That(creation.InitialActionsFailed, Is.True);
+                Assert.That(creation.ReloadFailed, Is.False);
+                Assert.That(creation.ActionsStatus, Is.EqualTo(WfTicketCreationResult.kActionsFailed));
+                Assert.That(apiConnection.AlertVariables, Has.Count.EqualTo(1));
+                Assert.That(apiConnection.HistoryVariables, Has.Count.EqualTo(1));
             });
         }
 
@@ -3544,6 +3580,58 @@ namespace FWO.Test
             ActionHandler actionHandler = new(apiConnection, wfHandler);
             await actionHandler.Init([]);
             return new WfDbAccess(DefaultInit.DoNothing, userConfig, apiConnection, actionHandler, false, phase, isUiContext) { ChangerId = changerId };
+        }
+
+        private static WfTicket CreateSourceTicketWithGroupMemberCorrelation()
+        {
+            return new WfTicket
+            {
+                StateId = 1,
+                Requester = new UiUser { DbId = 42 },
+                Tasks =
+                [
+                    new WfReqTask
+                    {
+                        WorkflowEntityId = -8,
+                        TaskNumber = 1,
+                        TaskType = WfTaskType.object_create.ToString()
+                    },
+                    new WfReqTask
+                    {
+                        TaskNumber = 2,
+                        TaskType = WfTaskType.group_create.ToString(),
+                        Elements =
+                        [
+                            new WfReqElement
+                            {
+                                Field = ElemFieldType.source.ToString(),
+                                ObjectTaskEntityId = -8
+                            }
+                        ]
+                    }
+                ]
+            };
+        }
+
+        private static WfTicket CreateSavedTicketWithGroupMemberCorrelation()
+        {
+            return new WfTicket
+            {
+                Id = 101,
+                StateId = 1,
+                Requester = new UiUser { DbId = 42 },
+                Tasks =
+                [
+                    new WfReqTask { Id = 210, TaskNumber = 1, TaskType = WfTaskType.object_create.ToString() },
+                    new WfReqTask
+                    {
+                        Id = 110,
+                        TaskNumber = 2,
+                        TaskType = WfTaskType.group_create.ToString(),
+                        Elements = [new WfReqElement { Id = 112, Field = ElemFieldType.source.ToString() }]
+                    }
+                ]
+            };
         }
 
         private static async Task<WfDbAccess> CreatePositioningDbAccess(

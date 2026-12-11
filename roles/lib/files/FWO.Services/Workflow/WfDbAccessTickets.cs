@@ -197,19 +197,13 @@ namespace FWO.Services.Workflow
 
         private async Task UpdateTicketTaskReferenceInDb(WfReqElement element, long objectTaskId)
         {
-            try
+            ReturnId result = await ApiConnection.SendQueryAsync<ReturnId>(
+                RequestQueries.updateRequestElementObjectTaskId,
+                new { id = element.Id, objectTaskId });
+            if (result.UpdatedIdLong != element.Id)
             {
-                ReturnId result = await ApiConnection.SendQueryAsync<ReturnId>(
-                    RequestQueries.updateRequestElementObjectTaskId,
-                    new { id = element.Id, objectTaskId });
-                if (result.UpdatedIdLong != element.Id)
-                {
-                    DisplayMessageInUi(null, UserConfig.GetText("save_element"), UserConfig.GetText("E8007"), true);
-                }
-            }
-            catch (Exception exception)
-            {
-                DisplayMessageInUi(exception, UserConfig.GetText("save_element"), "", true);
+                throw new InvalidOperationException(
+                    $"Updating the object-task reference for request element {element.Id} returned id {result.UpdatedIdLong}.");
             }
         }
 

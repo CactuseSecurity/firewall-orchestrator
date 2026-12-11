@@ -2,6 +2,8 @@ query getManagementsForRulebaseReporting {
   management(
     where: {
       hide_in_gui: { _eq: false }
+      # firewall managements only: generic (non-firewall) device types have ids above 1000
+      dev_typ_id: { _lte: 1000 }
       stm_dev_typ: {
         dev_typ_is_multi_mgmt: { _eq: false }
         is_pure_routing_device: { _eq: false }

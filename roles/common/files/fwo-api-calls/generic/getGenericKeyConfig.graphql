@@ -1,0 +1,8 @@
+query getGenericKeyConfig($devTypName: String!, $devTypVersion: String!) {
+  generic_device_type_key_config(
+    where: { device_type: { dev_typ_name: { _eq: $devTypName }, dev_typ_version: { _eq: $devTypVersion } } }
+  ) {
+    dev_typ_id
+    owner_match
+  }
+}

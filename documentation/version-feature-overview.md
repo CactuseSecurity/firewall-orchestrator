@@ -14,6 +14,9 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.5.0 - unreleased
+- Recertification of generic (non-firewall) config items such as proxy rules: items are imported with versions, reported (items, recertification, unused items) and recertified one by one or per owner, limited to the device types assigned to the owner responsible type. Generic device types use ids above 1000; the first one is Skyhigh Web Gateway.
+
 ### 10.2.1 - Unreleased
 - Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
 - Settings > Flow lists the network, service and time objects that keep rules out of the flow data, per management with the number of blocked rules. Admins map them to an existing or a new custom flow object, choose the leading object of a management or remove a wrong mapping; the affected managements are then synchronized again.

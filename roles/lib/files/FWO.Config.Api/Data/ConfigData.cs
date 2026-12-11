@@ -16,7 +16,7 @@ namespace FWO.Config.Api.Data
     [AttributeUsage(AttributeTargets.Property)]
     public class UserConfigDataAttribute : Attribute { }
 
-    public class ConfigData : ICloneable
+    public partial class ConfigData : ICloneable
     {
         /// <summary>Config key of the certificate checking switch for firewall connections.</summary>
         public const string kImportCheckCertificatesKey = "importCheckCertificates";

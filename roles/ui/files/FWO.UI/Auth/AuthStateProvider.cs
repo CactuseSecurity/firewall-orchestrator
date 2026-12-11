@@ -333,12 +333,14 @@ namespace FWO.Ui.Auth
             userConfig.User.Roles = await GetAllowedRoles(jwtString);
             userConfig.User.Ownerships = await GetAssignedOwners(jwtString);
             userConfig.User.RecertOwnerships = await GetRecertifiableOwners(jwtString);
+            userConfig.User.GenericRecertResponsibleIds = await GetIntClaimList(jwtString, "x-hasura-generic-recert-responsibles");
             userConfig.User.WorkflowVisibilityGroupIds = await GetWorkflowVisibilityGroupIds(jwtString);
             userConfig.User.Groups = await GetOwnGroupsOfSession(middlewareClient, userConfig);
 
             Log.WriteDebug("Auth Claims", $"Parsed allowed roles: [{string.Join(", ", userConfig.User.Roles)}]");
             Log.WriteDebug("Auth Claims", $"Parsed editable owners: [{string.Join(", ", userConfig.User.Ownerships)}]");
             Log.WriteDebug("Auth Claims", $"Parsed recertifiable owners: [{string.Join(", ", userConfig.User.RecertOwnerships)}]");
+            Log.WriteDebug("Auth Claims", $"Parsed generic recertification responsibles: [{string.Join(", ", userConfig.User.GenericRecertResponsibleIds)}]");
             Log.WriteDebug("Auth Claims", $"Parsed workflow visibility groups: [{string.Join(", ", userConfig.User.WorkflowVisibilityGroupIds)}]");
 
             await RestoreExecutionMode(apiConnection, userConfig);

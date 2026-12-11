@@ -1,5 +1,19 @@
 # Firewall Orchestrator Revision History
 
+## 10.5.0 - 08.12.2026
+- recertification of generic (non-firewall) config items such as proxy rules (#5786)
+  - new database schema `generic`: per device type key configuration, versioned config items, item and owner recertification
+  - config items have the same core fields for all device types (uid, name, scope, enabled, match, action, description, owner, last use), vendor-specific values in `attributes` and the original object in `raw`
+  - generic device types are kept apart from firewall device types: their ids start above 1000 (`stm_dev_typ.dev_typ_id > 1000`, enforced for the key configuration and the responsible type assignment), firewall device types stay below
+  - the importer picks the module by this id range (generic modules only for generic device types, firewall modules only for firewall device types); management lists of firewall functions (rule reports, rule recertification, compliance, modelling, workflow, rule hit import, Flow settings) no longer offer generic managements, monitoring and tenant settings still list all managements
+  - new importer module for Skyhigh Web Gateway (device type 1001); the owner of a rule is taken from an `owner:` tag in the rule description
+  - new report types: generic items (61), generic recertification (62) and unused generic items (63)
+  - recertification page: recertify single generic items or all generic items of an owner
+  - the daily recertification check includes due generic items in the rule recertification notification
+  - generic items can only be recertified through a responsible of the item's owner whose responsible type is assigned the item's device type (settings, #5788), so the device types apply per owner; new JWT claim `x-hasura-generic-recert-responsibles` (the user's owner responsibles that may recertify generic items); without assignment no generic items can be recertified
+  - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction
+  - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
+
 ## 10.2.1 - Unreleased
 
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)

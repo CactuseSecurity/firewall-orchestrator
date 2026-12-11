@@ -115,6 +115,11 @@
     <RulesReport Recertification="true" ReadonlyMode="@( !CanWriteSelectedOwner() )" Managements="managementsReport"
                  RulesPerPage="rulesPerPage" @bind-SelectedRules="selectedRules"
                  SelectedReportType="ReportType.Recertification" />
+    @if (showGenericRecert)
+    {
+        <GenericRecertSection @ref="genericRecertSection" SelectedOwner="selectedOwner" RecertifiableOwnerIds="recertifiableOwnerIds"
+                              ReadableOwnerIds="@([.. collectedOwnerships.Select(owner => owner.Id)])" />
+    }
 </div>
 
 <PopUp Title="@(userConfig.GetText("add_comment"))" Show="@AddCommentMode" Size=PopupSize.Large
@@ -176,6 +181,8 @@
     private List<Rule> selectedRules = [];
 
     private ReportBase? currentReport;
+    private GenericRecertSection? genericRecertSection;
+    private bool showGenericRecert = false;
 
     private bool AddCommentMode = false;
     private string actComment = "";
@@ -191,6 +198,7 @@
         try
         {
             rulesFound = false;
+            showGenericRecert = userConfig.IsModuleAvailable(Module.GenericRecertification);
 
             ownerList = await apiConnection.SendQueryAsync<List<FwoOwner>>(FWO.Api.Client.Queries.OwnerQueries.getOwners);
             await CollectOwnerships();
@@ -247,9 +255,17 @@
 
         try
         {
-            if (!deviceFilter.IsAnyDeviceFilterSet()) // display pop-up with warning
+            if (genericRecertSection != null)
             {
-                DisplayMessageInUi(null, userConfig.GetText("no_device_selected"), userConfig.GetText("E1001"), true);
+                await genericRecertSection.Load(recertLookAheadDays);
+            }
+            if (!deviceFilter.IsAnyDeviceFilterSet())
+            {
+                // without firewall device selection only the generic items are loaded
+                if (genericRecertSection?.HasGenericManagements != true)
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("no_device_selected"), userConfig.GetText("E1001"), true);
+                }
                 processing = false;
                 return;
             }

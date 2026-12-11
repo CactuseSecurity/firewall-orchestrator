@@ -1,0 +1,7 @@
+query getGenericRecertResponsiblesForDns($dns: [String!]!) {
+  generic_recert_responsible_dev_type(where: { dn: { _in: $dns } }) {
+    owner_responsible_id
+    owner_id
+    dev_typ_id
+  }
+}

@@ -260,3 +260,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_owner_network_label_active_uniqu
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_label_id ON labelling.owner_network_label (label_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_created_event ON labelling.owner_network_label (created_event_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_removed_event ON labelling.owner_network_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+-- generic schema: one active version per item, active items per management, owner and due-date lookups
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_generic_config_item_active_uid ON generic.config_item (mgm_id, item_uid) WHERE removed IS NULL;
+CREATE INDEX IF NOT EXISTS idx_generic_config_item_mgm_id_removed ON generic.config_item (mgm_id, removed);
+CREATE INDEX IF NOT EXISTS idx_generic_config_item_owner_id ON generic.config_item (owner_id);
+CREATE INDEX IF NOT EXISTS idx_generic_config_item_created ON generic.config_item (created);
+CREATE INDEX IF NOT EXISTS idx_generic_config_item_removed ON generic.config_item (removed) WHERE removed IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_generic_recertification_owner_id ON generic.recertification (owner_id);
+CREATE INDEX IF NOT EXISTS idx_generic_recertification_config_item_id ON generic.recertification (config_item_id);
+CREATE INDEX IF NOT EXISTS idx_generic_owner_recertification_owner_id ON generic.owner_recertification (owner_id);
+CREATE INDEX IF NOT EXISTS idx_generic_responsible_type_dev_type_dev_typ_id ON generic.responsible_type_dev_type (dev_typ_id);

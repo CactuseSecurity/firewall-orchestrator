@@ -176,6 +176,16 @@ WITH
         FROM labelling.label_change_event
         WHERE
             import_control_id IS NOT NULL
+        -- generic (non-firewall) imports write no changelog rows: their import controls are referenced by the
+        -- config items only; deleting them would delete the items and their recertification decisions (on delete cascade)
+        UNION
+        SELECT created AS id
+        FROM generic.config_item
+        UNION
+        SELECT removed AS id
+        FROM generic.config_item
+        WHERE
+            removed IS NOT NULL
     )
 DELETE FROM import_control ic
 WHERE

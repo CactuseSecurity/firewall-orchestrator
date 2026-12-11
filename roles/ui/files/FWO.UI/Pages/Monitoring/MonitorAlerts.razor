@@ -61,7 +61,7 @@ else
         {
             alertEntrys = await apiConnection.SendQueryAsync<List<Alert>>(MonitorQueries.getAlerts);
             uiUsers = await apiConnection.SendQueryAsync<List<UiUser>>(AuthQueries.getUsers);
-            managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
+            managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getAllManagementNames);
             InitComplete = true;
         }
         catch (Exception exception)

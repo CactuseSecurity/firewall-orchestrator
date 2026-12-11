@@ -249,6 +249,12 @@ INSERT INTO txt VALUES ('OwnerRecertification', 'German', 	'Zert: Eigent&uuml;me
 INSERT INTO txt VALUES ('OwnerRecertification', 'English', 	'Cert: Owner Overview');
 INSERT INTO txt VALUES ('Owners', 'German', 	'Eigent&uuml;mer');
 INSERT INTO txt VALUES ('Owners', 'English', 	'Owners');
+INSERT INTO txt VALUES ('GenericItems',         'German', 	'Generisch: Konfigurationselemente');
+INSERT INTO txt VALUES ('GenericItems',         'English', 	'Generic: Config Items');
+INSERT INTO txt VALUES ('GenericRecertification','German', 	'Generisch: Rezertifizierung');
+INSERT INTO txt VALUES ('GenericRecertification','English', 	'Generic: Recertification');
+INSERT INTO txt VALUES ('GenericUnusedItems',   'German', 	'Generisch: Unbenutzt');
+INSERT INTO txt VALUES ('GenericUnusedItems',   'English', 	'Generic: Unused');
 INSERT INTO txt VALUES ('RecertificationEvent', 'German', 	'Zert: Zertifikat');
 INSERT INTO txt VALUES ('RecertificationEvent', 'English', 	'Cert: Certificate');
 INSERT INTO txt VALUES ('RecertEventReport',    'German', 	'Zert: Zert-Regel-Details');
@@ -694,6 +700,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Die neue Ticket-Aktion &quot;Antrags-Snapshots aktualisieren&quot; aktualisiert ticketlokale Kopien von referenzierten Objekt-Auftr&auml;gen ausdr&uuml;cklich. Laufen diese Aktion und &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; als Ticket-Aktionen beim selben automatischen Ereignis, muss die Aktualisierung im selben Status die kleinere Reihenfolge haben. L&auml;uft die Erzeugung am Antrags-Auftrag, muss die Ticket-Aktualisierung in einem fr&uuml;heren Status stattfinden; als Schaltfl&auml;chen muss die Aktualisierung zuerst ausgel&ouml;st werden. Installation und Upgrade stellen die Aktion bereit, h&auml;ngen sie aber nicht an einen Status.</li>
     <li>Flow-Daten: Unter Einstellungen &gt; Flow (Netzwerk-, Service- und Zeitobjekte) listet eine Tabelle die Objekte, die der Flow-Sync nicht automatisch zuordnen kann, sortiert nach der Zahl blockierter Regeln, auch zuordenbare, die noch keine Regel verwendet. Sie lassen sich einem vorhandenen benutzerdefinierten Objekt zuordnen oder in ein neues &uuml;bernehmen, mit gleichnamigen Objekten anderer Managements vorausgew&auml;hlt. Eine Liste der benutzerdefinierten Objekte zeigt die zugeordneten Objekte je Management; dort l&auml;sst sich das f&uuml;hrende Objekt w&auml;hlen und eine Zuordnung entfernen; im Katalog aller Flow-Objekte und Flow-Gruppen l&auml;sst sich das f&uuml;hrende Objekt bzw. die f&uuml;hrende Gruppe ebenfalls w&auml;hlen, und er zeigt, in welchen Managements ein Flow-Objekt fehlt. Nach Zuordnungen werden die betroffenen Managements kurz darauf neu synchronisiert, ohne auf die n&auml;chste Firewall-&Auml;nderung zu warten; die Seite zeigt, wann die Aktualisierung l&auml;uft und fertig ist. Je Management meldet ein Alarm, wie viele Regeln blockiert sind.</li>
     <li>Flow Integration: Zeitobjekte k&ouml;nnen &uuml;ber die neue Einstellung &quot;Zeitobjekt-Grenzen&quot; nur &uuml;ber ihr Enddatum definiert werden, f&uuml;r Firewalls, die keine Startzeit kennen. Das Startdatum wird dann weder abgefragt noch in die Flow DB &uuml;bernommen; Antr&auml;ge mit Startdatum ohne Enddatum werden beim Anlegen des Flows abgelehnt.</li>
+    <li>Rezertifizierung generischer Konfigurationselemente: Regel&auml;hnliche Elemente von Ger&auml;ten, die keine Firewalls sind, werden importiert, versioniert gespeichert und k&ouml;nnen einzeln oder je Eigent&uuml;mer rezertifiziert werden. Erster Ger&auml;tetyp ist Skyhigh Web Gateway; der Eigent&uuml;mer einer Regel wird aus einer Zeile &quot;owner: &lt;externe App-ID&gt;&quot; in der Regelbeschreibung &uuml;bernommen. Neue Report-Typen &quot;Generisch: Konfigurationselemente&quot;, &quot;Generisch: Rezertifizierung&quot; und &quot;Generisch: Unbenutzt&quot;; f&auml;llige Elemente erscheinen in der Benachrichtigung zur Regel-Rezertifizierung. Welche generischen Ger&auml;tetypen rezertifiziert werden d&uuml;rfen, wird je Verantwortlichen-Typ in den Einstellungen festgelegt. Die Funktion ist das Modul &quot;GenericRecertification&quot; (Einstellungen &gt; Weitere Einstellungen &gt; Verf&uuml;gbare Module); bei einem Upgrade ist es zun&auml;chst ausgeschaltet.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -708,6 +715,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>The new ticket action &quot;Refresh request snapshots&quot; explicitly refreshes ticket-local copies of referenced object tasks. When it and &quot;Create implementation tasks&quot; are ticket actions on the same automatic event, the refresh must have the lower sort order in the same state. For request-task-scoped creation, refresh the ticket in an earlier state; when offered as buttons, trigger refresh first. Installation and upgrade provide the action but do not attach it to a state.</li>
     <li>Flow data: under Settings &gt; Flow (network, service and time objects) a table lists the objects the flow sync cannot map automatically, ordered by the number of blocked rules, also those that can be mapped and that no rule uses yet. They can be assigned to an existing custom object or taken into a new one, with objects of the same name in other managements preselected. A list of the custom objects shows their mapped objects per management, where the leading object can be chosen and a mapping removed; the leading object or group can also be chosen in the catalog of all flow objects and flow groups, which also shows in which managements a flow object is missing. After mappings, the affected managements are synchronized again shortly, without waiting for the next firewall change; the page shows when the update runs and when it finished. Per management, an alert says how many rules are blocked.</li>
     <li>Flow integration: the new setting &quot;Time object bounds&quot; lets time objects be defined by their end date only, for firewalls that do not support a start time. A start date is then neither asked for nor taken over into the Flow DB; requests with a start date but no end date are refused when the flow is created.</li>
+    <li>Recertification of generic config items: rule-like items of devices which are not firewalls are imported, stored with versions and can be recertified one by one or per owner. The first device type is Skyhigh Web Gateway; the owner of a rule is taken from a line &quot;owner: &lt;external app id&gt;&quot; in the rule description. New report types &quot;Generic: Config Items&quot;, &quot;Generic: Recertification&quot; and &quot;Generic: Unused&quot;; due items appear in the rule recertification notification. Which generic device types may be recertified is set per responsible type in the settings. The feature is the module &quot;GenericRecertification&quot; (Settings &gt; Further settings &gt; Available Modules); after an upgrade it is switched off at first.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -1598,6 +1606,22 @@ INSERT INTO txt VALUES ('recertify',		    'German', 	'Rezertifizieren');
 INSERT INTO txt VALUES ('recertify',		    'English', 	'Recertify');
 INSERT INTO txt VALUES ('decertify',		    'German', 	'Dezertifizieren');
 INSERT INTO txt VALUES ('decertify',		    'English', 	'Decertify');
+INSERT INTO txt VALUES ('decertified',		    'German', 	'Dezertifiziert');
+INSERT INTO txt VALUES ('decertified',		    'English', 	'Decertified');
+INSERT INTO txt VALUES ('generic_items',		'German', 	'Generische Konfigurationselemente');
+INSERT INTO txt VALUES ('generic_items',		'English', 	'Generic config items');
+INSERT INTO txt VALUES ('generic_no_items',		'German', 	'Keine generischen Konfigurationselemente gefunden');
+INSERT INTO txt VALUES ('generic_no_items',		'English', 	'No generic config items found');
+INSERT INTO txt VALUES ('generic_match',		'German', 	'Bedingung');
+INSERT INTO txt VALUES ('generic_match',		'English', 	'Match');
+INSERT INTO txt VALUES ('recertify_owner_generic','German', 	'Alle Elemente des Eigent&uuml;mers rezertifizieren');
+INSERT INTO txt VALUES ('recertify_owner_generic','English', 	'Recertify all items of owner');
+INSERT INTO txt VALUES ('last_used',		    'German', 	'Zuletzt benutzt');
+INSERT INTO txt VALUES ('last_used',		    'English', 	'Last used');
+INSERT INTO txt VALUES ('first_seen',		    'German', 	'Zuerst gesehen');
+INSERT INTO txt VALUES ('first_seen',		    'English', 	'First seen');
+INSERT INTO txt VALUES ('generic_recert_dev_types','German', 	'Generische Ger&auml;tetypen');
+INSERT INTO txt VALUES ('generic_recert_dev_types','English', 	'Generic device types');
 INSERT INTO txt VALUES ('later',		        'German', 	'Sp&auml;ter');
 INSERT INTO txt VALUES ('later',		        'English', 	'None');
 INSERT INTO txt VALUES ('due_within',		    'German', 	'F&auml;llig in (Tagen)');
@@ -5009,6 +5033,8 @@ INSERT INTO txt VALUES ('U4008', 'German',  'Weitere Apps');
 INSERT INTO txt VALUES ('U4008', 'English', 'Further apps');
 INSERT INTO txt VALUES ('U4009', 'German',  'Apps ohne aktive Rezertifizierung');
 INSERT INTO txt VALUES ('U4009', 'English', 'Apps without active recertification');
+INSERT INTO txt VALUES ('U4010', 'German',  'Alle generischen Konfigurationselemente rezertifizieren f&uuml;r den Eigent&uuml;mer');
+INSERT INTO txt VALUES ('U4010', 'English', 'Recertify all generic config items of owner');
 INSERT INTO txt VALUES ('owner_recert_overview', 'German', 'Rezertifizierungs&uuml;bersicht');
 INSERT INTO txt VALUES ('owner_recert_overview', 'English', 'Recertification overview');
 INSERT INTO txt VALUES ('U4501', 'German',  'Sind sie sicher, dass sie folgende Policy l&ouml;schen wollen: ');
@@ -6353,6 +6379,8 @@ INSERT INTO txt VALUES ('H1111', 'English', '<li>gateway (gw, firewall, fw, devi
     <li>phase: restrict workflow ticket reports to the state range of an active workflow phase</li>
     <li>reference_date (reference-date, referencedate): use a specific reference date or event for workflow ticket change reports</li>
 ');
+INSERT INTO txt VALUES ('H1113', 'German',  'Managements generischer Ger&auml;te (z.B. Proxies), &uuml;ber die berichtet wird. Ohne Auswahl werden alle sichtbaren generischen Managements einbezogen.');
+INSERT INTO txt VALUES ('H1113', 'English', 'Managements of generic devices (e.g. proxies) to report on. Without selection all visible generic managements are included.');
 INSERT INTO txt VALUES ('H1131', 'German',  '<li>and (&)</li><li>or (|)</li><li>not (!)</li><li>eq (=, :)</li><li>neq</li><li>(</li><li>)</li>');
 INSERT INTO txt VALUES ('H1131', 'English', '<li>and (&)</li><li>or (|)</li><li>not (!)</li><li>eq (=, :)</li><li>neq</li><li>(</li><li>)</li>');
 INSERT INTO txt VALUES ('H1141', 'German',  '<li> Volltextsuche</li>
@@ -6479,6 +6507,12 @@ INSERT INTO txt VALUES ('H1167a', 'German',  'Workflow: Tickets - Darstellung vo
 INSERT INTO txt VALUES ('H1167a', 'English', 'Workflow: Tickets - display workflow tickets with their current state and related tasks.');
 INSERT INTO txt VALUES ('H1168', 'German',  'Eigent&uuml;mer - Darstellung aller Eigent&uuml;mer mit Kritikalit&auml;t, Lebenszyklusstatus und zus&auml;tzlichen Informationen.');
 INSERT INTO txt VALUES ('H1168', 'English', 'Owners - display all owners with criticality, lifecycle status and additional information.');
+INSERT INTO txt VALUES ('H1169', 'German',  'Generisch: Konfigurationselemente - Darstellung der aktuellen regel&auml;hnlichen Konfigurationselemente generischer Ger&auml;te wie Proxies, je Management mit den f&uuml;r alle Ger&auml;tetypen gleichen Spalten Bereich, Aktiviert, Bedingung und Aktion sowie zus&auml;tzlichen Spalten je Ger&auml;tetyp. Eine Zeile kann aufgeklappt werden, um das vollst&auml;ndige Element mit Beschreibung und Originalobjekt des Ger&auml;ts anzuzeigen.');
+INSERT INTO txt VALUES ('H1169', 'English', 'Generic: Config Items - display the current rule-like config items of generic devices such as proxies, per management with the columns scope, enabled, match and action, which are the same for all device types, and additional columns per device type. A row can be expanded to show the complete item with its description and the original object of the device.');
+INSERT INTO txt VALUES ('H1170', 'German',  'Generisch: Rezertifizierung - Darstellung der generischen Konfigurationselemente, die innerhalb der angegebenen Anzahl von Tagen zur Rezertifizierung f&auml;llig sind, mit letzter Entscheidung und Rezertifizierer. Kann auf einen Eigent&uuml;mer eingeschr&auml;nkt werden.');
+INSERT INTO txt VALUES ('H1170', 'English', 'Generic: Recertification - display the generic config items due for recertification within the given number of days, with the latest decision and recertifier. Can be restricted to one owner.');
+INSERT INTO txt VALUES ('H1171', 'German',  'Generisch: Unbenutzt - Darstellung der generischen Konfigurationselemente, die seit der angegebenen Anzahl von Tagen nicht benutzt wurden. Nur f&uuml;r Ger&auml;tetypen, die eine letzte Benutzung liefern.');
+INSERT INTO txt VALUES ('H1171', 'English', 'Generic: Unused - display the generic config items not used for the given number of days. Only for device types which deliver a last use.');
 INSERT INTO txt VALUES ('H1201', 'German',  'Vorlagen k&ouml;nnen genutzt werden, um wiederkehrende Reports zu definieren. Diese werden f&uuml;r das Scheduling ben&ouml;tigt.
     Jeder Nutzer kann seine eigenen Vorlagen definieren und sie mit anderen teilen.<br>
     Beim Anlegen einer neuen Vorlage &uuml;ber die Schaltfl&auml;che "Als Vorlage speichern" wird ein Pop-Up-Fenster ge&ouml;ffnet, in dem Name und ein Kommentar vergeben werden k&ouml;nnen.
@@ -7214,6 +7248,24 @@ mutation addSingleOwner {
 }
 </pre>
 ');
+INSERT INTO txt VALUES ('H4036', 'German',  'Generische Konfigurationselemente: Regel&auml;hnliche Elemente von Ger&auml;ten, die keine Firewalls sind (z.B. Proxy-Regeln), werden unterhalb der Firewall-Regeln angezeigt, wenn sie innerhalb des Vorausschau-Zeitraums f&auml;llig sind.<br>
+    Die Spalten Bereich, Aktiviert, Bedingung und Aktion zeigen, wo das Element liegt, ob es wirksam ist, worauf es zutrifft und was es bewirkt. Eine aufgeklappte Zeile zeigt Beschreibung und Originalobjekt des Ger&auml;ts.<br>
+    Einzelne Elemente werden &uuml;ber "Rezertifizieren" oder "Dezertifizieren" ausgew&auml;hlt und mit "Auswahl ausf&uuml;hren" gespeichert.<br>
+    "Alle Elemente des Eigent&uuml;mers rezertifizieren" rezertifiziert den ausgew&auml;hlten Eigent&uuml;mer zusammen mit allen seinen generischen Elementen, die der Benutzer rezertifizieren darf, in einem Schritt: entweder wird alles gespeichert oder nichts.<br>
+    Die n&auml;chste F&auml;lligkeit ergibt sich aus dem Rezertifizierungsintervall des Eigent&uuml;mers bzw. dem allgemeinen Rezertifizierungsintervall.<br>
+    Elemente ohne Entscheidung sind das initiale Rezertifizierungsintervall nach ihrem ersten Import f&auml;llig. Dezertifizierte Elemente bleiben ab der Dezertifizierung f&auml;llig, bis sie vom Ger&auml;t entfernt oder rezertifiziert werden.<br>
+    Ein Element kann nur rezertifiziert werden, wenn der Benutzer f&uuml;r den Eigent&uuml;mer des Elements &uuml;ber einen Verantwortlichen-Typ verantwortlich ist, dem in den Einstellungen der generische Ger&auml;tetyp des Elements zugeordnet ist. Die Zuordnung gilt nur f&uuml;r die Eigent&uuml;mer, f&uuml;r die der Benutzer diesen Verantwortlichen-Typ hat.<br>
+    Generische Ger&auml;tetypen haben IDs &uuml;ber 1000. Ihre Managements werden in den Funktionen f&uuml;r Firewalls (z.B. Regel-Reports, Regel-Rezertifizierung, Compliance, Modellierung, Workflow) nicht angeboten.<br>
+    Der Abschnitt wird nur angezeigt, wenn das Modul &quot;GenericRecertification&quot; in den Einstellungen verf&uuml;gbar ist.');
+INSERT INTO txt VALUES ('H4036', 'English', 'Generic config items: rule-like items of devices which are not firewalls (e.g. proxy rules) are shown below the firewall rules when they are due within the lookahead period.<br>
+    The columns scope, enabled, match and action show where the item lives, whether it is in effect, what it applies to and what it does. An expanded row shows the description and the original object of the device.<br>
+    Single items are selected with "Recertify" or "Decertify" and saved with "Execute Selected".<br>
+    "Recertify all items of owner" recertifies the selected owner together with all of its generic items the user may recertify, in one step: either everything is saved or nothing.<br>
+    The next due date results from the recertification interval of the owner or the general recertification interval.<br>
+    Items without decision are due the initial recertification interval after their first import. Decertified items stay due from their decertification on until they are removed from the device or recertified.<br>
+    An item can only be recertified if the user is responsible for the item&apos;s owner through a responsible type that is assigned the generic device type of the item in the settings. The assignment only applies to the owners for which the user holds this responsible type.<br>
+    Generic device types have ids above 1000. Their managements are not offered in the functions for firewalls (e.g. rule reports, rule recertification, compliance, modelling, workflow).<br>
+    The section is only shown when the module &quot;GenericRecertification&quot; is available in the settings.');
 
 INSERT INTO txt VALUES ('H4101', 'German',  'Kanal: Legt fest, auf welchem Weg die Nachrichten geschickt werden (z.Zt. nur Email).');
 INSERT INTO txt VALUES ('H4101', 'English', 'Channel: Defines on which way the notificastions are delivered (currently onl email).');
@@ -8270,8 +8322,8 @@ INSERT INTO txt VALUES ('H5455', 'German',  'Verf&uuml;gbare Reporttypen: Es kan
 INSERT INTO txt VALUES ('H5455', 'English', 'Available Report Types: It can be selected, which of the technically available report types should be offered for use in the UI. The List of offered report types to the user can be shorter depending on the respective role.');
 INSERT INTO txt VALUES ('H5456', 'German',  'Netzbereiche aufl&ouml;sen: Darstellung aller Elemente eines Netzbereichs in Verbindungs-orientierten Reports');
 INSERT INTO txt VALUES ('H5456', 'English', 'Resolve Network Areas: Display of all elements of a network area in connection related reports.');
-INSERT INTO txt VALUES ('H5457', 'German',  'Verf&uuml;gbare Module: Es kann ausgew&auml;hlt werden, welche der technisch vorhandenen Module zur Verwendung in der Oberfl&auml;che angeboten werden sollen. Die Anzahl der angebotenen Module beim Nutzer kann je nach Rolle geringer sein.');
-INSERT INTO txt VALUES ('H5457', 'English', 'Available Modules: It can be selected, which of the technically available modules should be offered for use in the UI. The number of offered modules to the user can be smaller depending on the respective role.');
+INSERT INTO txt VALUES ('H5457', 'German',  'Verf&uuml;gbare Module: Es kann ausgew&auml;hlt werden, welche der technisch vorhandenen Module zur Verwendung in der Oberfl&auml;che angeboten werden sollen. Die Anzahl der angebotenen Module beim Nutzer kann je nach Rolle geringer sein. GenericRecertification steuert die generischen Konfigurationselemente auf der Rezertifizierungsseite, ihre Reports, ihren Teil der t&auml;glichen Rezertifizierungspr&uuml;fung und die Zuordnung generischer Ger&auml;tetypen zu Verantwortlichen-Typen.');
+INSERT INTO txt VALUES ('H5457', 'English', 'Available Modules: It can be selected, which of the technically available modules should be offered for use in the UI. The number of offered modules to the user can be smaller depending on the respective role. GenericRecertification controls the generic config items on the recertification page, their reports, their part of the daily recertification check and the assignment of generic device types to responsible types.');
 INSERT INTO txt VALUES ('H5458', 'German',  'Rezertifizierungsmodus: Methode der Rezertifizierung.');
 INSERT INTO txt VALUES ('H5458', 'English', 'Recertification Mode: Type of recertification.');
 INSERT INTO txt VALUES ('H5459', 'German',  'Rezert Check - Benachrichtigungen: Legt Empf&auml;nger und Zeitplan der Benachrichtigungen fest. Der Text aus den Einstellungen f&uuml;r anstehende bzw. &uuml;berf&auml;llige Rezertifizierungen wird als @@CONTENT@@ in den Benachrichtigungstext eingesetzt. Die Eigent&uuml;mer-Rezertifizierungstabelle wird unabh&auml;ngig davon erzeugt: Bei HtmlInBody wird sie an den Emailtext angeh&auml;ngt, bei einem Anhang-Layout als Datei angeh&auml;ngt.');
@@ -9365,6 +9417,8 @@ INSERT INTO txt VALUES ('H5916', 'German', 'Legt fest, wie ausf&uuml;hrlich einz
 INSERT INTO txt VALUES ('H5916', 'English', 'Controls how much detail about single unmappable rules and invalid owner networks is written to the middleware log. With many legacy rules that can never be mapped, every run would otherwise produce one message per rule. The per-run summary and failed imports are always logged.');
 INSERT INTO txt VALUES ('H5917', 'German', '<b>Protokollierung Zuordnungsprobleme</b>: bestimmt, wie ausf&uuml;hrlich einzelne Regeln und Objekte im Middleware-Log auftauchen, die nicht zugeordnet werden konnten. Die Zusammenfassung jedes Laufs, fehlgeschlagene Importe und Alarme werden unabh&auml;ngig davon immer protokolliert. Die Einstellung gilt nur f&uuml;r die Eigent&uuml;merzuordnung und &auml;ndert die Protokollierung anderer Komponenten nicht. Die Stufen bauen aufeinander auf:<ul><li><i>Keine(r/s)</i>: keine Meldungen zu einzelnen Regeln oder Objekten.</li><li><i>Fehler</i>: die Konfiguration selbst ist unbrauchbar, z. B. ein Eigent&uuml;mer-Netz mit ung&uuml;ltigem IP-Bereich oder eine fehlende Markierung. Wenige Meldungen, immer zu pr&uuml;fen.</li><li><i>Warnung</i>: zus&auml;tzlich Regeln, die trotz Modellierung ohne Eigent&uuml;mer bleiben, z. B. wenn die Markierung auf eine Verbindung ohne aktiven Eigent&uuml;mer zeigt. Voreinstellung.</li><li><i>Info</i>: zus&auml;tzlich im Normalbetrieb erwartbare F&auml;lle, z. B. Regeln ganz ohne Netzwerkobjekt.</li><li><i>Debug</i>: zus&auml;tzlich alle nie modellierten Altregeln. Mit Abstand die gr&ouml;&szlig;te Menge.</li></ul>');
 INSERT INTO txt VALUES ('H5917', 'English', '<b>Logging of mapping issues</b>: sets how much detail about single rules and objects that could not be mapped appears in the middleware log. The summary of every run, failed imports and alerts are always logged regardless. The setting applies to the owner mapping only and does not change the logging of any other component. The levels build on each other:<ul><li><i>None</i>: no messages about single rules or objects.</li><li><i>Error</i>: the configuration itself is unusable, for instance an owner network with an invalid IP range or a missing marker. Few messages, always worth checking.</li><li><i>Warning</i>: additionally rules that stay without an owner although they were modelled, for instance when the marker points to a connection without an active owner. Default.</li><li><i>Info</i>: additionally cases that are plausible in normal operation, such as rules without any network object.</li><li><i>Debug</i>: additionally every rule that was never modelled. By far the largest volume.</li></ul>');
+INSERT INTO txt VALUES ('H5918', 'German',  'Generische Ger&auml;tetypen: Ger&auml;tetypen, deren generische Konfigurationselemente (z.B. Proxy-Regeln) Verantwortliche dieses Typs rezertifizieren d&uuml;rfen. Ohne Auswahl d&uuml;rfen sie keine generischen Elemente rezertifizieren. Die Berechtigung gilt nur f&uuml;r die Eigent&uuml;mer, f&uuml;r die ein Benutzer Verantwortlicher dieses Typs ist, und wird bei der n&auml;chsten Anmeldung wirksam.');
+INSERT INTO txt VALUES ('H5918', 'English', 'Generic device types: device types whose generic config items (e.g. proxy rules) responsibles of this type may recertify. Without selection they may not recertify any generic items. The permission only applies to the owners for which a user is a responsible of this type and takes effect at the next login.');
 
 INSERT INTO txt VALUES ('H6001', 'German',  'Firewall Orchestrator verf&uuml;gt &uuml;ber zwei APIs:
     <ul>

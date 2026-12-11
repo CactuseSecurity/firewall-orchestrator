@@ -25,6 +25,7 @@ SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY: str = "sshLegacyKeyExchange"
 @dataclass
 class DeviceInfo:
     name: str = ""
+    type_id: int = 0
     type_name: str = ""
     type_version: str = ""
 
@@ -76,6 +77,7 @@ class ManagementController(Management):
             devices=devices,
             import_disabled=import_disabled,
             name=device_info.name,
+            device_type_id=device_info.type_id,
             device_type_name=device_info.type_name,
             device_type_version=device_info.type_version,
             hostname=connection_info.hostname,
@@ -98,6 +100,7 @@ class ManagementController(Management):
     def from_json(cls, json_dict: dict[str, Any]) -> ManagementController:
         device_info = DeviceInfo(
             name=json_dict["name"],
+            type_id=json_dict["deviceType"]["id"],
             type_name=json_dict["deviceType"]["name"],
             type_version=json_dict["deviceType"]["version"],
         )

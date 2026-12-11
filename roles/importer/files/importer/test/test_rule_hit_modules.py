@@ -72,6 +72,7 @@ def test_device_types_flagged_for_rule_hits_match_the_modules(mocker: MockerFixt
     supporting_ids: set[int] = set()
     for dev_typ_id, name, version in device_types:
         state = mocker.MagicMock()
+        state.mgm_details.device_type_id = int(dev_typ_id)
         state.mgm_details.device_type_name = name
         state.mgm_details.device_type_version = version
         try:

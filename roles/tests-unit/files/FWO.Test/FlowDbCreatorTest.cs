@@ -2988,6 +2988,7 @@ namespace FWO.Test
         [TestCase("other-ticket")]
         [TestCase("other-target")]
         [TestCase("other-name")]
+        [TestCase("mixed-kinds")]
         [TestCase("partial")]
         [TestCase("different-members")]
         [TestCase("hidden")]
@@ -3013,6 +3014,7 @@ namespace FWO.Test
                 case "other-ticket": sibling.TicketId++; break;
                 case "other-target": sibling.SetAddInfo(AdditionalInfoKeys.GroupId, "57"); break;
                 case "other-name": replacement.Name = "other"; break;
+                case "mixed-kinds": sibling.Elements[1].Field = ElemFieldType.service.ToString(); break;
                 case "partial": sibling.Elements[1].FlowNetworkGroupId = null; break;
                 case "different-members": sibling.Elements[1].FlowNetworkObjectId = 12; break;
                 case "hidden": replacement.ShowInRequestModule = false; break;
@@ -3020,6 +3022,28 @@ namespace FWO.Test
                 case "conflicting-links": sibling.Elements[1].FlowNetworkGroupId = 57; break;
                 case "different-result": task.Elements[1].FlowNetworkObjectId = 12; break;
             }
+
+            Assert.That(await RunRequestTask(api, task), Is.False);
+            AssertNoGroupWrites(api);
+        }
+
+        /// <summary>Two valid but different replacements must be rejected regardless of task order.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SplitGroupChangeRejectsAmbiguousReplacements(bool reverseOrder)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            FlowNwGroup original = api.ExistingNetworkGroups.Single();
+            original.ShowInRequestModule = false;
+            api.ExistingNetworkGroups.Add(CreateNetworkGroup(56, original.Name, FlowState.Requested, null, true, 10, 11));
+            api.ExistingNetworkGroups.Add(CreateNetworkGroup(57, original.Name, FlowState.Requested, null, true, 11));
+            WfReqTask first = CreateNetworkGroupModifyTask(30, original.Id, (10, RequestAction.unchanged), (11, RequestAction.create));
+            first.Elements[0].FlowNetworkGroupId = 56;
+            first.Elements[1].FlowNetworkGroupId = 56;
+            WfReqTask second = CreateNetworkGroupModifyTask(31, original.Id, (11, RequestAction.create));
+            second.Elements[0].FlowNetworkGroupId = 57;
+            WfReqTask task = CreateNetworkGroupModifyTask(32, original.Id, (10, RequestAction.unchanged), (11, RequestAction.unchanged));
+            api.SavedTicket = new WfTicket { Id = 7, Tasks = reverseOrder ? [second, first, task] : [first, second, task] };
 
             Assert.That(await RunRequestTask(api, task), Is.False);
             AssertNoGroupWrites(api);

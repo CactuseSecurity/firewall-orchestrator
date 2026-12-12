@@ -189,39 +189,52 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Require one unambiguous live replacement of the same kind and name. Each active sibling element
-        /// must link its own object and the replacement group, together covering the entire membership.
+        /// Require all verified sibling tasks for the original group to agree on one replacement.
         /// </summary>
         private static FlowGroup? FindCompletedReplacement(FlowGroup original, List<WfReqTask> siblings, FlowSyncFlowData context)
         {
-            bool service = original is FlowSvcGroup;
             FlowGroup? result = null;
             foreach (WfReqTask task in siblings.Where(task => GetReplacedGroupId(task) == original.Id
                 && SameGroupName(original, task.GetAddInfoValue(AdditionalInfoKeys.GrpName))))
             {
-                List<WfReqElement> members = [.. task.Elements.Where(element => !element.IsMemberToRemove())];
-                if (members.Count == 0 || members.Any(element => (element.Field == ElemFieldType.service.ToString()) != service))
+                FlowGroup? group = GetVerifiedSiblingReplacement(original, task, context);
+                if (group == null)
                 {
                     continue;
                 }
-                List<long?> groupIds = [.. members.Select(element => service ? element.FlowServiceGroupId : element.FlowNetworkGroupId).Distinct()];
-                if (groupIds.Count != 1 || groupIds[0] is not long id)
-                {
-                    continue;
-                }
-                FlowGroup? group = service ? context.SvcGroupsById.GetValueOrDefault(id) : context.NwGroupsById.GetValueOrDefault(id);
-                IEnumerable<long?> objectIds = members.Select(element => service ? element.FlowServiceObjectId : element.FlowNetworkObjectId);
-                if (!FlowObjectEligibility.IsLive(group) || !SameGroupName(group!, original.Name) || !MatchesMembers(group!, objectIds))
-                {
-                    continue;
-                }
-                if (result != null && result.Id != id)
+                if (result != null && result.Id != group.Id)
                 {
                     return null;
                 }
                 result = group;
             }
             return result;
+        }
+
+        /// <summary>
+        /// Each active element must link its own object to the same live group of the original kind and name.
+        /// The linked objects must cover the entire replacement membership.
+        /// </summary>
+        private static FlowGroup? GetVerifiedSiblingReplacement(FlowGroup original, WfReqTask task, FlowSyncFlowData context)
+        {
+            bool service = original is FlowSvcGroup;
+            List<WfReqElement> members = [.. task.Elements.Where(element => !element.IsMemberToRemove())];
+            if (members.Count == 0 || members.Any(element => (element.Field == ElemFieldType.service.ToString()) != service))
+            {
+                return null;
+            }
+            List<long?> groupIds = [.. members.Select(element => service ? element.FlowServiceGroupId : element.FlowNetworkGroupId).Distinct()];
+            if (groupIds.Count != 1 || groupIds[0] is not long id)
+            {
+                return null;
+            }
+            FlowGroup? group = service ? context.SvcGroupsById.GetValueOrDefault(id) : context.NwGroupsById.GetValueOrDefault(id);
+            IEnumerable<long?> objectIds = members.Select(element => service ? element.FlowServiceObjectId : element.FlowNetworkObjectId);
+            if (!FlowObjectEligibility.IsLive(group) || !SameGroupName(group!, original.Name) || !MatchesMembers(group!, objectIds))
+            {
+                return null;
+            }
+            return group;
         }
 
         /// <summary>Reject unresolved objects as well as missing or extra members.</summary>

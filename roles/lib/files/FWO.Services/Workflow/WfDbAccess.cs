@@ -22,8 +22,19 @@ namespace FWO.Services.Workflow
         /// </remarks>
         public int? ChangerId { get; set; }
 
+        /// <summary>
+        /// Fetches the tickets in the state range of the phase, filtered by the owners of the user if the workflow is owner based.
+        /// </summary>
+        /// <param name="stateMatrix">The master state matrix of the phase.</param>
+        /// <param name="ownerIds">The owners of the user, used if the workflow is owner based.</param>
+        /// <param name="allStates">True to load tickets of all states.</param>
+        /// <param name="fullTickets">True to load the full ticket details.</param>
+        /// <param name="ticketFilter">Returns whether the ticket may be shown.</param>
+        /// <param name="ownerTicketIds">
+        /// The tickets registered for <paramref name="ownerIds"/>, if the caller has just loaded them; null to load them here.
+        /// </param>
         public async Task<List<WfTicket>> FetchTickets(StateMatrix stateMatrix, List<int>? ownerIds = null, bool allStates = false, bool fullTickets = false,
-            Func<WfTicket, bool>? ticketFilter = null)
+            Func<WfTicket, bool>? ticketFilter = null, List<long>? ownerTicketIds = null)
         {
             List<WfTicket> tickets = [];
             try
@@ -60,7 +71,7 @@ namespace FWO.Services.Workflow
                     new { fromState, toState });
                 if (UserConfig.ReqOwnerBased && !AsAdmin)
                 {
-                    tickets = await FilterWrongOwnersOut(tickets, ownerIds);
+                    tickets = await FilterWrongOwnersOut(tickets, ownerIds, ownerTicketIds);
                 }
                 tickets = ApplyTicketFilter(tickets, ticketFilter);
                 FinalizeTickets(tickets, fullTickets);
@@ -118,13 +129,14 @@ namespace FWO.Services.Workflow
             return ticket;
         }
 
-        private async Task<List<WfTicket>> FilterWrongOwnersOut(List<WfTicket> ticketsIn, List<int>? ownerIds)
+        private async Task<List<WfTicket>> FilterWrongOwnersOut(List<WfTicket> ticketsIn, List<int>? ownerIds, List<long>? ownerTicketIds = null)
         {
             if (ownerIds == null || ownerIds.Count == 0)
             {
                 return [];
             }
-            List<long> registeredTickets = (await ApiConnection.SendQueryAsync<List<TicketId>>(RequestQueries.getOwnerTicketIds, new { ownerIds })).ConvertAll(t => t.Id);
+            List<long> registeredTickets = ownerTicketIds
+                ?? (await ApiConnection.SendQueryAsync<List<TicketId>>(RequestQueries.getOwnerTicketIds, new { ownerIds })).ConvertAll(t => t.Id);
             bool requestingOwnerMayEdit = WorkflowPhase == WorkflowPhases.request;
             foreach (var ticket in ticketsIn.Where(ti => !ti.IsEditableForOwner(registeredTickets, ownerIds, UserConfig.UserId, requestingOwnerMayEdit)))
             {

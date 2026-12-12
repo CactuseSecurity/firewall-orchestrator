@@ -77,8 +77,8 @@ internal class CreateRequestTaskSorterTest
             Assert.That(orderedTasks[2].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
             Assert.That(orderedTasks[3].Title, Is.EqualTo("group-modify"));
             Assert.That(orderedTasks[3].TaskType, Is.EqualTo(WfTaskType.group_modify.ToString()));
-            Assert.That(orderedTasks[3].Elements, Has.Count.EqualTo(1));
-            Assert.That(orderedTasks[3].Elements[0].RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
+            Assert.That(orderedTasks[3].Elements.Select(element => element.RequestAction),
+                Is.EqualTo([RequestAction.unchanged.ToString(), RequestAction.delete.ToString()]));
             Assert.That(orderedTasks[4].Title, Is.EqualTo("group-delete"));
             Assert.That(orderedTasks[4].TaskType, Is.EqualTo(WfTaskType.group_delete.ToString()));
             Assert.That(orderedTasks.Select(task => task.TaskNumber), Is.EqualTo([1, 2, 3, 4, 5]));
@@ -103,8 +103,10 @@ internal class CreateRequestTaskSorterTest
             Assert.That(orderedTasks[0].Elements[0].RequestAction, Is.EqualTo(RequestAction.create.ToString()));
             Assert.That(orderedTasks[1].Title, Is.EqualTo("group-modify"));
             Assert.That(orderedTasks[1].TaskType, Is.EqualTo(WfTaskType.group_modify.ToString()));
-            Assert.That(orderedTasks[1].Elements, Has.Count.EqualTo(1));
-            Assert.That(orderedTasks[1].Elements[0].RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
+            // the remove half keeps the added member as unchanged, so that it lists the complete member list
+            Assert.That(orderedTasks[1].Elements.Select(element => element.RequestAction),
+                Is.EqualTo([RequestAction.unchanged.ToString(), RequestAction.delete.ToString()]));
+            Assert.That(groupModifyMixed.Elements[0].RequestAction, Is.EqualTo(RequestAction.create.ToString()));
             Assert.That(orderedTasks.Select(task => task.TaskNumber), Is.EqualTo([1, 2]));
         });
     }
@@ -136,8 +138,10 @@ internal class CreateRequestTaskSorterTest
             Assert.That(orderedTasks[0].TicketId, Is.EqualTo(0));
             Assert.That(orderedTasks[0].FlowAccessId, Is.Null);
             Assert.That(orderedTasks[0].Elements.Select(element => element.RequestAction), Is.EqualTo([RequestAction.create.ToString(), RequestAction.unchanged.ToString(), RequestAction.modify.ToString()]));
-            Assert.That(orderedTasks[1].Elements.Select(element => element.RequestAction), Is.EqualTo([RequestAction.unchanged.ToString(), RequestAction.modify.ToString(), RequestAction.delete.ToString()]));
-            Assert.That(object.ReferenceEquals(orderedTasks[0].Elements[1], orderedTasks[1].Elements[0]), Is.False);
+            Assert.That(orderedTasks[1].Elements.Select(element => element.RequestAction), Is.EqualTo([RequestAction.unchanged.ToString(), RequestAction.unchanged.ToString(), RequestAction.modify.ToString(), RequestAction.delete.ToString()]));
+            Assert.That(orderedTasks[1].Elements.Select(element => element.Name), Is.EqualTo(["added", "current-unchanged", "current-modify", "removed"]));
+            Assert.That(orderedTasks[0].Elements[0].RequestAction, Is.EqualTo(RequestAction.create.ToString()));
+            Assert.That(object.ReferenceEquals(orderedTasks[0].Elements[1], orderedTasks[1].Elements[1]), Is.False);
             Assert.That(object.ReferenceEquals(orderedTasks[0].Approvals[0], orderedTasks[1].Approvals[0]), Is.False);
             Assert.That(object.ReferenceEquals(orderedTasks[0].Approvals[0].Comments[0], orderedTasks[1].Approvals[0].Comments[0]), Is.False);
             Assert.That(object.ReferenceEquals(orderedTasks[0].RemovedElements[0], orderedTasks[1].RemovedElements[0]), Is.False);
@@ -166,7 +170,7 @@ internal class CreateRequestTaskSorterTest
             Assert.That(orderedTasks[1].Elements[0].RequestAction, Is.EqualTo(RequestAction.create.ToString()));
             Assert.That(orderedTasks[2].TaskType, Is.EqualTo(WfTaskType.access.ToString()));
             Assert.That(orderedTasks[3].TaskType, Is.EqualTo(WfTaskType.group_modify.ToString()));
-            Assert.That(orderedTasks[3].Elements[0].RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
+            Assert.That(orderedTasks[3].Elements[1].RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
             Assert.That(orderedTasks[4].TaskType, Is.EqualTo(WfTaskType.group_delete.ToString()));
         });
     }

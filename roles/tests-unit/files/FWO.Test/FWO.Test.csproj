@@ -23,6 +23,9 @@
 		<PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
 		<PackageReference Include="Moq" Version="4.21.0" />
 		<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+		<!-- bunit and the Blazor packages pull in Microsoft.Extensions.Validation 10.0.13, vulnerable to CVE-2026-136568
+		     (GHSA-rqwp-67g9-2w53); remove this reference once they require 10.0.16 or later. -->
+		<PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
 	</ItemGroup>
 
 	<!-- Stylesheets checked by UiPopUpStyleTest. They are embedded at build time, so the test does

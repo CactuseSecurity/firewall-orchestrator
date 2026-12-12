@@ -12,13 +12,20 @@ namespace FWO.Report
 {
     public static class NormalizedConfigGenerator
     {
-        public static async Task<NormalizedConfig> Generate(List<int> managementIds, string? configTime, ApiConnection apiConnection)
+        /// <summary>
+        /// Builds the normalized config of one management. Only this management is queried, as its config grows with it.
+        /// </summary>
+        /// <param name="managementId">The management whose config is built.</param>
+        /// <param name="configTime">Point in time of the config; null or empty for the latest config.</param>
+        /// <param name="apiConnection">The api connection, in the caller's user context.</param>
+        /// <returns>The normalized config.</returns>
+        public static async Task<NormalizedConfig> Generate(int managementId, string? configTime, ApiConnection apiConnection)
         {
             if (string.IsNullOrEmpty(configTime))
             {
                 Dictionary<string, object> queryVars = new()
                 {
-                    { "mgm_ids", managementIds }
+                    { "mgm_ids", new List<int> { managementId } }
                 };
                 List<Management> managementData = await apiConnection.SendQueryAsync<List<Management>>(ReportQueries.getManagementForLatestNormalizedConfig, queryVars);
                 if (managementData.Count == 0)

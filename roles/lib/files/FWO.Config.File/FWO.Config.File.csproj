@@ -12,8 +12,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
-    <!-- Microsoft.IdentityModel.Tokens 8.25.0 pulls in Microsoft.Bcl.Cryptography 10.0.2, vulnerable to CVE-2026-128145
-         (GHSA-jhxf-6qff-p2jg); remove this reference once a version of Microsoft.IdentityModel.Tokens requires 10.0.16 or later. -->
+    <!-- transitive pin for CVE-2026-128145 (Microsoft.IdentityModel.Tokens pulls 10.0.2); remove once it pulls >= 10.0.16 -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <ProjectReference Include="..\FWO.Basics\FWO.Basics.csproj" />
     <ProjectReference Include="..\FWO.Logging\FWO.Logging.csproj" />

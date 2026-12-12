@@ -186,6 +186,8 @@ namespace FWO.Services.Workflow
                             dbAcc = new WfDbAccess(DisplayMessageInUi, userConfig, apiConnection, ActionHandler, true, Phase, false) { ChangerId = ChangerId };
                             await stateMatrixDict.Init(Phase, apiConnection, states);
                             MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];
+                            await EnsureDevicesLoaded();
+                            await LoadIgnoredInWorkflows(apiConnection);
                         });
                     }
                     else
@@ -317,6 +319,7 @@ namespace FWO.Services.Workflow
             {
                 await LoadVisibleManagements(activeApiConnection);
             }
+            await LoadIgnoredInWorkflows(activeApiConnection);
             AllOwners = await activeApiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwners);
             await stateMatrixDict.Init(Phase, activeApiConnection, states);
             MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];

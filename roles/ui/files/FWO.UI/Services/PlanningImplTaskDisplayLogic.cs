@@ -360,15 +360,32 @@ namespace FWO.Ui.Services
             return requestTask.ManagementId;
         }
 
-        /// <summary>Returns the devices selectable for the task: those of its effective management, or all devices.</summary>
+        /// <summary>
+        /// Returns the managements selectable for the task: those not ignored in workflows. The effective management of
+        /// the task stays selectable even if it is ignored, so that editing an open task does not drop it.
+        /// </summary>
+        /// <param name="implementationTask">The implementation task.</param>
+        /// <param name="requestTask">The request task of the implementation task.</param>
+        public List<Management> AvailableManagements(WfImplTask implementationTask, WfReqTask requestTask)
+        {
+            List<int> keptIds = EffectiveManagementId(implementationTask, requestTask) is int managementId ? [managementId] : [];
+            return wfHandler.IgnoredInWorkflows.WithoutIgnoredManagements(wfHandler.Managements, keptIds);
+        }
+
+        /// <summary>
+        /// Returns the devices selectable for the task: those of its effective management, or all devices, without the
+        /// gateways ignored in workflows. The device of the task stays selectable even if it is ignored.
+        /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="requestTask">The request task of the implementation task.</param>
         public List<Device> AvailableDevices(WfImplTask implementationTask, WfReqTask requestTask)
         {
             int? managementId = EffectiveManagementId(implementationTask, requestTask);
-            return managementId is int id && id > 0
+            List<Device> managementDevices = managementId is int id && id > 0
                 ? [.. wfHandler.Devices.Where(device => device.Management?.Id == id)]
                 : wfHandler.Devices;
+            List<int> keptIds = implementationTask.DeviceId is int deviceId ? [deviceId] : [];
+            return wfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(managementDevices, keptIds);
         }
 
         /// <summary>Returns the device with the given id, or null if there is none.</summary>

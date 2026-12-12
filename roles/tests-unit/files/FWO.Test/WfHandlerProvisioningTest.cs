@@ -36,6 +36,9 @@ namespace FWO.Test
         private const int kAutomaticManagementId = 20;
         private const int kExternalManagementId = 30;
         private const int kManualManagementId = 40;
+        private const int kSubManagementId = 21;
+        private const long kSubManagementNodeId = 7;
+        private const int kManagementOfUnknownHierarchyId = 77;
         private const long kTicketId = 5;
         private const int kOpenStateId = 210;
         private const int kEndStateId = 249;
@@ -205,6 +208,45 @@ namespace FWO.Test
             Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task BuildProvisioningWorkList_IgnoredManagementIsNotRerouted(bool isRuleTask)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.ImplementationModeForRules,
+                ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem);
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            WfHandler handler = CreateRuleHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kExternalManagementId);
+            reqTask.TaskType = isRuleTask ? nameof(WfTaskType.access) : nameof(WfTaskType.group_create);
+            reqTask.ImplementationTasks.Clear();
+            WfTicket ticket = Ticket(reqTask);
+
+            ProvisioningWorkList ignored = await handler.BuildProvisioningWorkList(ticket);
+            api.SetValue(kExternalManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, false);
+            ProvisioningWorkList allowed = await handler.BuildProvisioningWorkList(ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ignored.Items, Is.Empty);
+                Assert.That(ignored.Gaps, Is.Empty);
+                Assert.That(allowed.Items.Single().Way, Is.EqualTo(ProvisioningWay.ExternalTicketSystem));
+            });
+        }
+
+        [Test]
+        public async Task BuildProvisioningWorkList_IgnoredManagementKeepsExistingImplementationTasks()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kAutomaticManagementNodeId, DeviceSpecificSettingKeys.IgnoreInWorkflows, true);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+
+            ProvisioningWorkList result = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+
+            Assert.That(result.Items.Single().Way, Is.EqualTo(ProvisioningWay.FirewallWrite));
+        }
+
         [Test]
         public async Task BuildProvisioningWorkList_ImplementationTaskOnAnExternalTarget_RaisesAnAlert()
         {
@@ -222,6 +264,70 @@ namespace FWO.Test
                 Assert.That(descriptions, Has.Count.EqualTo(1));
                 Assert.That(descriptions[0], Does.Contain($"Ticket {kTicketId}, request task 1, implementation task 10: not provisioned"));
             });
+        }
+
+        /// <summary>
+        /// The provisioning decides with the managements it loads itself: a target whose hierarchy it does not know counts
+        /// as outside the request management, so it is not written but reported.
+        /// </summary>
+        [Test]
+        public async Task BuildProvisioningWorkList_TargetOfUnknownHierarchy_IsNotWrittenButReported()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            reqTask.ImplementationTasks[0].ManagementId = kManagementOfUnknownHierarchyId;
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(WrittenEntries(workList), Is.Empty);
+                Assert.That(workList.Items.Single().Way, Is.EqualTo(ProvisioningWay.WaitForPerson));
+                Assert.That(AlertDescriptions(api), Has.Some.Contains($"management {kManagementOfUnknownHierarchyId} lies outside management {kAutomaticManagementId}"));
+            });
+        }
+
+        /// <summary>
+        /// An object task of a sub-management whose objects are created on its super-management stays within the
+        /// request management and is written.
+        /// </summary>
+        [Test]
+        public async Task BuildProvisioningWorkList_TargetOnSuperManagementOfRequestManagement_IsWritten()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.Managements.Add(new Management
+            {
+                Id = kSubManagementId,
+                Name = "cp1-domain",
+                SuperManagerId = kAutomaticManagementId,
+                DeviceType = api.Managements[0].DeviceType
+            });
+            api.AddNode(kSubManagementNodeId, DeviceSpecificScopeType.Management, kSubManagementId.ToString(), kDeviceTypeNodeId);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask reqTask = ReqTask(1, 1, kSubManagementId);
+            reqTask.ImplementationTasks[0].ManagementId = kAutomaticManagementId;
+
+            ProvisioningWorkList workList = await handler.BuildProvisioningWorkList(Ticket(reqTask));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(WrittenEntries(workList).Single().ImplTask?.Id, Is.EqualTo(10));
+                Assert.That(workList.Gaps, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void BuildProvisioningWorkList_ManagementsCannotBeLoaded_ProvisionsNothing()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.FailingQuery = DeviceQueries.getManagementHierarchy;
+            WfHandler handler = CreateHandler(api);
+
+            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+                () => handler.BuildProvisioningWorkList(Ticket(ReqTask(1, 1, kAutomaticManagementId))));
+
+            Assert.That(exception?.Message, Is.EqualTo($"The managements could not be loaded; nothing of ticket {kTicketId} is provisioned."));
         }
 
         [Test]

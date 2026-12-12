@@ -151,11 +151,12 @@ namespace FWO.Services.Workflow
                 await AutoCreateSingleImplTask(reqTask);
                 return;
             }
+            targets = IgnoredInWorkflows.WithoutIgnoredManagements(targets);
             if (targets.Count == 0)
             {
                 // ignore is an explicit setting, so no fallback task is created
                 Log.WriteWarning(kImplTaskTargetsLogTitle, $"No implementation task created for request task {reqTask.Id}: " +
-                    $"every target management of {DescribeRequestManagement(managementId)} is set to ignore objects of this kind.");
+                    $"every target management of {DescribeRequestManagement(managementId)} is set to ignore objects of this kind or ignored in workflows.");
                 return;
             }
             targets = await FilterAutoPlannedManagements(targets);
@@ -184,6 +185,10 @@ namespace FWO.Services.Workflow
             if (adaptTitle && !string.IsNullOrWhiteSpace(target.Name))
             {
                 newImplTask.Title += ": " + target.Name;
+            }
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
             }
             if (dbAcc != null)
             {
@@ -390,6 +395,119 @@ namespace FWO.Services.Workflow
             return WfImplTaskTargetManagementResolver.TryResolveManagementId(reqTask, implTask, gateway, out int managementId)
                 ? managementId
                 : null;
+        }
+
+        /// <summary>
+        /// Returns the target management of an implementation task if it lies outside the management of its request task
+        /// and that management's hierarchy, see <see cref="WfRequestManagementScope"/>. A request task without management
+        /// is not limited. A target that cannot be resolved, or whose hierarchy is not known, e.g. as the managements are
+        /// not visible to the user, is not judged here: the provisioning checks it with the rights of the middleware.
+        /// </summary>
+        /// <param name="reqTask">Request task of the implementation task.</param>
+        /// <param name="implTask">The implementation task.</param>
+        /// <returns>The target management outside the request management; null if the task stays within it.</returns>
+        private async Task<int?> TargetOutsideRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return null;
+            }
+            await EnsureDevicesLoaded();
+            await EnsureManagementHierarchyLoaded();
+            int? targetManagementId = ImplTaskManagementId(reqTask, implTask);
+            return targetManagementId is int targetId && WfRequestManagementScope.IsWithin(reqTask.ManagementId, targetId, Managements) == false
+                ? targetId
+                : null;
+        }
+
+        /// <summary>
+        /// Keeps the gateways FWO derived itself, i.e. not entered one by one, that may lie within the management of the
+        /// request task: the expansion of "all devices" and the gateways the path analysis button finds. The others are
+        /// left out with an info log and no alert, as nobody asked for them; like at saving, a gateway whose management or
+        /// hierarchy is not known, e.g. as it is not visible to the user, is kept and checked by the provisioning.
+        /// </summary>
+        /// <param name="reqTask">Request task the gateways were derived for; without management every gateway is kept.</param>
+        /// <param name="deviceIds">The derived gateways.</param>
+        /// <param name="origin">How the gateways were derived, for the log.</param>
+        /// <returns>The gateways that do not lie outside the management of the request task.</returns>
+        private async Task<List<int>> KeepDerivedGatewaysWithinRequestManagement(WfReqTask reqTask, List<int> deviceIds, string origin)
+        {
+            if (reqTask.ManagementId is not > 0)
+            {
+                return deviceIds;
+            }
+            await EnsureDevicesLoaded();
+            await EnsureManagementHierarchyLoaded();
+            List<int> keptDeviceIds = [.. deviceIds.Where(deviceId => !IsGatewayOutsideRequestManagement(reqTask, deviceId))];
+            List<int> droppedDeviceIds = [.. deviceIds.Except(keptDeviceIds)];
+            if (droppedDeviceIds.Count > 0)
+            {
+                Log.WriteInfo(kImplTaskTargetsLogTitle, $"Request task {reqTask.Id} of management {reqTask.ManagementId}: no implementation task " +
+                    $"on gateways {string.Join(", ", droppedDeviceIds)} {origin}, as they belong to other managements.");
+            }
+            return keptDeviceIds;
+        }
+
+        /// <summary>
+        /// Keeps the gateways found by a path analysis that may lie within the management of the request task, see
+        /// <see cref="KeepDerivedGatewaysWithinRequestManagement(WfReqTask, List{int}, string)"/>.
+        /// </summary>
+        /// <param name="reqTask">Request task the gateways were found for; without management every gateway is kept.</param>
+        /// <param name="gateways">The gateways found.</param>
+        /// <param name="origin">How the gateways were found, for the log.</param>
+        /// <returns>The gateways that do not lie outside the management of the request task, in their found order.</returns>
+        private async Task<List<Device>> KeepDerivedGatewaysWithinRequestManagement(WfReqTask reqTask, List<Device> gateways, string origin)
+        {
+            List<int> foundIds = [.. gateways.Select(gateway => gateway.Id).Distinct()];
+            List<int> keptIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundIds, origin);
+            return [.. gateways.Where(gateway => keptIds.Contains(gateway.Id))];
+        }
+
+        /// <summary>Whether a gateway is known to lie outside the management of the request task and its hierarchy.</summary>
+        private bool IsGatewayOutsideRequestManagement(WfReqTask reqTask, int deviceId)
+        {
+            return GetManagementIdOfDevice(deviceId) is int managementId
+                && WfRequestManagementScope.IsWithin(reqTask.ManagementId, managementId, Managements) == false;
+        }
+
+        /// <summary>
+        /// Checks an implementation task created automatically: one outside the management of its request task is not
+        /// created and is reported with an alert, as its request task orders the change on another management.
+        /// </summary>
+        /// <returns>True if the task may be created.</returns>
+        private async Task<bool> IsCreatedWithinRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (await TargetOutsideRequestManagement(reqTask, implTask) is not int targetId)
+            {
+                return true;
+            }
+            await ReportUnimplementedTarget(reqTask, targetId, implTask.DeviceId, OutsideRequestManagementReason(reqTask, implTask, targetId));
+            return false;
+        }
+
+        /// <summary>
+        /// Checks an implementation task a person adds or changes: one outside the management of its request task is not
+        /// saved, and the person is told to select a gateway or management of the request management.
+        /// </summary>
+        /// <returns>True if the task may be saved.</returns>
+        private async Task<bool> IsSavedWithinRequestManagement(WfReqTask reqTask, WfImplTask implTask)
+        {
+            if (await TargetOutsideRequestManagement(reqTask, implTask) is not int targetId)
+            {
+                return true;
+            }
+            Log.WriteWarning(kImplTaskTargetsLogTitle, $"Implementation task of request task {reqTask.Id} not saved: " +
+                OutsideRequestManagementReason(reqTask, implTask, targetId));
+            DisplayMessageInUi(null, userConfig.GetText("implementation"), userConfig.GetText("E8021"), true);
+            return false;
+        }
+
+        /// <summary>The reason an implementation task outside the management of its request task is refused.</summary>
+        internal static string OutsideRequestManagementReason(WfReqTask reqTask, WfImplTask implTask, int targetManagementId)
+        {
+            string gateway = implTask.DeviceId is > 0 ? $"gateway {implTask.DeviceId} of " : "";
+            return $"its target {gateway}management {targetManagementId} lies outside management {reqTask.ManagementId} of the " +
+                "request task and its super- and sub-managements.";
         }
 
         /// <summary>

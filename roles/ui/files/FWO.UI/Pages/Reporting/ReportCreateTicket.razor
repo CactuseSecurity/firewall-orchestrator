@@ -2,6 +2,7 @@
 @using FWO.Middleware.Client
 @using FWO.Compliance
 @using FWO.Report
+@using FWO.Services.Workflow
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Requester}")]
 
@@ -19,6 +20,10 @@
             @if (rulesWithoutGateway.Count > 0)
             {
                 <div class="alert alert-warning" role="alert">@(userConfig.GetText("E4005") + string.Join(", ", rulesWithoutGateway))</div>
+            }
+            @if (rulesOnIgnoredGateways.Count > 0)
+            {
+                <div class="alert alert-warning" role="alert">@(userConfig.GetText("E4006") + string.Join(", ", rulesOnIgnoredGateways))</div>
             }
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("reason")):</label>
@@ -74,14 +79,16 @@
     private string commentText = "";
     private readonly Dictionary<int, List<string>> ruleUidsPerGateway = [];
     private List<string> rulesWithoutGateway = [];
+    private List<string> rulesOnIgnoredGateways = [];
 
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if(Display)
         {
             commentText = "";
-            AnalyseSelected();
+            WorkflowIgnoreList ignoredInWorkflows = await WorkflowIgnoreList.LoadAll(apiConnection);
+            AnalyseSelected(ignoredInWorkflows);
             MessageHeader = userConfig.GetText("rules_to_delete")+ ":";
             Message = string.Join("<br>", ruleUidsPerGateway.Values.SelectMany(ruleUids => ruleUids).Distinct().Select(HtmlOutputEncoder.EncodeText));
         }
@@ -95,17 +102,20 @@
 
     /// <summary>
     /// Groups the selected rules by the gateways they are active on. A ticket is created per gateway, so that its
-    /// request elements point to that gateway; rules active on no gateway of the report get no ticket.
+    /// request elements point to that gateway; rules active on no gateway of the report get no ticket, and neither do
+    /// gateways ignored in workflows.
     /// </summary>
-    private void AnalyseSelected()
+    private void AnalyseSelected(WorkflowIgnoreList ignoredInWorkflows)
     {
         ruleUidsPerGateway.Clear();
-        RuleGatewayGroups groups = RuleGatewayGrouping.GroupByGateway(SelectedRules, Managements);
-        foreach ((int gatewayId, List<Rule> rules) in groups.RulesPerGateway)
+        RuleGatewayGroups allGroups = RuleGatewayGrouping.GroupByGateway(SelectedRules, Managements);
+        RuleGatewayExclusion exclusion = RuleGatewayGrouping.ExcludeGateways(allGroups, ignoredInWorkflows.IgnoredGatewayIds);
+        foreach ((int gatewayId, List<Rule> rules) in exclusion.Groups.RulesPerGateway)
         {
             ruleUidsPerGateway.Add(gatewayId, [.. rules.Select(GetRuleIdentifier)]);
         }
-        rulesWithoutGateway = [.. groups.RulesWithoutGateway.Select(GetRuleIdentifier)];
+        rulesWithoutGateway = [.. exclusion.Groups.RulesWithoutGateway.Select(GetRuleIdentifier)];
+        rulesOnIgnoredGateways = [.. exclusion.RulesOnExcludedGatewaysOnly.Select(GetRuleIdentifier)];
     }
 
     private static string GetRuleIdentifier(Rule rule)

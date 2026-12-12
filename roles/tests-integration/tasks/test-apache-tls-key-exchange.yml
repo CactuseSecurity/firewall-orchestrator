@@ -1,0 +1,115 @@
+# Hybrid post-quantum TLS key exchange of the FWO Apache endpoints (#5896): where the OpenSSL of the
+# host offers X25519MLKEM768 every endpoint must negotiate it, also with a client that sends its key
+# share for X25519 first (the server asks for the hybrid share instead). Every endpoint must still
+# accept a client that only knows the classical X25519, on every supported platform. Detected here
+# again instead of reusing the fact of roles/common, which does not run under --tags test.
+- name: List the TLS groups the OpenSSL of this host offers
+  command: openssl list -tls-groups
+  register: test_tls_openssl_groups
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether this host must negotiate the hybrid key exchange
+  set_fact:
+    test_tls_hybrid_pq_expected: >-
+      {{
+        apache_tls_hybrid_pq_key_exchange | bool
+        and test_tls_openssl_groups.rc == 0
+        and 'X25519MLKEM768' in (test_tls_openssl_groups.stdout | regex_findall('[A-Za-z0-9_]+'))
+      }}
+    test_tls_endpoints: >-
+      {{
+        ([{'name': 'ui', 'address': ui_hostname ~ ':' ~ ui_web_port, 'client_identity': false}]
+          if 'frontends' in group_names else [])
+        + ([{'name': 'middleware', 'address': middleware_hostname ~ ':' ~ middleware_web_listener_port,
+             'client_identity': false}]
+          if 'middlewareserver' in group_names else [])
+        + ([{'name': 'api', 'address': api_network_listening_ip_address ~ ':' ~ api_web_port,
+             'client_identity': graphql_api_requires_client_certificate | bool}]
+          if 'apiserver' in group_names else [])
+      }}
+
+- name: Read the hybrid key exchange configuration of Apache
+  stat:
+    path: "{{ apache_tls_key_exchange_conf_file }}"
+  register: test_tls_key_exchange_conf
+  become: true
+
+- name: Assert the hybrid key exchange configuration exists exactly where it applies
+  assert:
+    that:
+      - test_tls_key_exchange_conf.stat.exists == (test_tls_hybrid_pq_expected | bool)
+    fail_msg: >-
+      {{ apache_tls_key_exchange_conf_file }} exists={{ test_tls_key_exchange_conf.stat.exists }},
+      but the hybrid post-quantum key exchange is {{ 'expected' if test_tls_hybrid_pq_expected | bool
+      else 'not expected' }} on {{ inventory_hostname }}.
+
+- name: Connect to the FWO endpoints with a classical-first client
+  command:
+    argv: >-
+      {{
+        ['openssl', 's_client', '-connect', item.address, '-groups', test_tls_client_groups]
+        + (['-cert', internalca_client_certificate, '-key', internalca_client_private_key]
+           if item.client_identity | bool else [])
+      }}
+    stdin: ""
+  vars:
+    test_tls_client_groups: "{{ 'X25519:X25519MLKEM768' if test_tls_hybrid_pq_expected | bool else 'X25519' }}"
+  loop: "{{ test_tls_endpoints }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.address }}"
+  register: test_tls_hybrid_handshakes
+  changed_when: false
+  failed_when: false
+  timeout: 60
+  become: true
+
+- name: Assert the FWO endpoints negotiate the expected key exchange
+  assert:
+    that:
+      - item.rc == 0
+      - item.stdout is search('New, TLSv1')
+      - >-
+        not test_tls_hybrid_pq_expected | bool
+        or item.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
+    fail_msg: >-
+      The {{ item.item.name }} endpoint {{ item.item.address }} did not negotiate
+      {{ 'the hybrid X25519MLKEM768' if test_tls_hybrid_pq_expected | bool else 'a classical' }}
+      key exchange (rc {{ item.rc }}):
+      {{ item.stdout | regex_findall('(?m)^(?:Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key|New, ).*$') }}
+      {{ item.stderr | default('') | truncate(500) }}
+  loop: "{{ test_tls_hybrid_handshakes.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# a client without post-quantum support, e.g. an importer or browser on an older platform
+- name: Connect to the FWO endpoints with a classical-only client
+  command:
+    argv: >-
+      {{
+        ['openssl', 's_client', '-connect', item.address, '-groups', 'X25519:secp256r1']
+        + (['-cert', internalca_client_certificate, '-key', internalca_client_private_key]
+           if item.client_identity | bool else [])
+      }}
+    stdin: ""
+  loop: "{{ test_tls_endpoints }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.address }}"
+  register: test_tls_classical_handshakes
+  changed_when: false
+  failed_when: false
+  timeout: 60
+  become: true
+
+- name: Assert the FWO endpoints still accept a classical-only client
+  assert:
+    that:
+      - item.rc == 0
+      - item.stdout is search('New, TLSv1')
+      - item.stdout is not search('MLKEM')
+    fail_msg: >-
+      The {{ item.item.name }} endpoint {{ item.item.address }} refused or mis-negotiated a
+      classical-only client (rc {{ item.rc }}): {{ item.stderr | default('') | truncate(500) }}
+  loop: "{{ test_tls_classical_handshakes.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

@@ -298,8 +298,26 @@ namespace FWO.Config.Api.Data
         [JsonProperty("ruleExpiryInitiatorKeys"), JsonPropertyName("ruleExpiryInitiatorKeys")]
         public string RuleExpiryInitiatorKeys { get; set; } = "";
 
-        [JsonProperty("colorScheme"), JsonPropertyName("colorScheme")]
-        public string ColorScheme { get; set; } = FWO.Config.Api.Data.ColorScheme.AvailableSchemes.First(s => s.IsDefault).Name;
+        [JsonProperty("uiTheme"), JsonPropertyName("uiTheme")]
+        public string UiTheme { get; set; } = "fwo";
+
+        [JsonProperty("uiThemeBrand"), JsonPropertyName("uiThemeBrand")]
+        public string UiThemeBrand { get; set; } = "#054b8c";
+
+        [JsonProperty("uiThemeNav"), JsonPropertyName("uiThemeNav")]
+        public string UiThemeNav { get; set; } = "#054b8c";
+
+        [JsonProperty("uiThemeHeading"), JsonPropertyName("uiThemeHeading")]
+        public string UiThemeHeading { get; set; } = "#2684be";
+
+        [JsonProperty("uiThemePageBg"), JsonPropertyName("uiThemePageBg")]
+        public string UiThemePageBg { get; set; } = "#eef2f6";
+
+        [JsonProperty("uiThemeTableHead"), JsonPropertyName("uiThemeTableHead")]
+        public string UiThemeTableHead { get; set; } = "#e3e9f0";
+
+        [JsonProperty("uiThemeSoftColors"), JsonPropertyName("uiThemeSoftColors")]
+        public bool UiThemeSoftColors { get; set; } = false;
 
         /// <summary>
         /// Collects the certificate checking switches needed by external ticket system connections.

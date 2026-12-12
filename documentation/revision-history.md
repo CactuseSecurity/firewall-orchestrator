@@ -8,6 +8,8 @@
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
+- workflow task list views: implementation tasks show their groups and objects like request tasks (groups resolved into one row per member, one IP per row)
+  - the column order of the list views is configurable: an admin default per phase in Settings > Customizing (button next to the display mode of each phase with the list view selected; all phases stored in the new setting `reqTaskListColumns`; popup per table offering only the columns the table can show in the phase, also defining the columns hidden in the implementation task only view); users can still move the columns by drag and drop, but this order is not saved
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks

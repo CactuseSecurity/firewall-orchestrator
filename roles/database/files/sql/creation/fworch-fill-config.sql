@@ -225,7 +225,7 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelValu
 INSERT INTO config (config_key, config_value, config_user) VALUES ('groupLabelValueFormat', '{id}', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('labelModellingMode', 'Standard', 0);
 
--- keys of personal settings (properties marked [UserConfigData] in ConfigData.cs)
+-- keys of personal settings (properties marked [UserConfigData] in the partial class ConfigData (ConfigData*.cs))
 INSERT INTO config_user_key (config_key) VALUES ('maxMessages');
 INSERT INTO config_user_key (config_key) VALUES ('elementsPerFetch');
 INSERT INTO config_user_key (config_key) VALUES ('defaultManagementRulebaseView');

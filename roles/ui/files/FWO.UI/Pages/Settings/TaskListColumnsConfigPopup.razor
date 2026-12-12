@@ -1,0 +1,237 @@
+@using FWO.Config.Api
+@using FWO.Config.Api.Data
+@using FWO.Data.Workflow
+@using FWO.Ui.Services
+
+@inject ApiConnection apiConnection
+@inject GlobalConfig globalConfig
+@inject UserConfig userConfig
+
+<PopUp Title="@PopupTitle" Show="@Display" Size=PopupSize.Large OnClose="() => _ = Close()">
+    <Body>
+        @if (Display)
+        {
+            <div class="form-group row mb-3 align-items-center">
+                <label class="col-form-label col-sm-3">@(userConfig.GetText("table")):</label>
+                <div class="col-sm-6">
+                    <Dropdown ElementType="TaskListTable" @bind-SelectedElement="selectedTable"
+                              ElementToString="TableName" Elements="Enum.GetValues<TaskListTable>()">
+                        <ElementTemplate Context="table">
+                            @(TableName(table))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+            </div>
+            <div class="form-group row fw-bold border-bottom pb-1">
+                <div class="col-sm-1">@(userConfig.GetText("number"))</div>
+                <div class="col-sm-4">@(userConfig.GetText("column"))</div>
+                <div class="col-sm-3"></div>
+                @if (hasImplementationView)
+                {
+                    <div class="col-sm-4" data-toggle="tooltip" title="@(userConfig.PureLine("H5576h"))">@(userConfig.GetText("hide_in_impl_view"))</div>
+                }
+            </div>
+            List<ColumnItem> items = itemsByTable[selectedTable];
+            @for (int index = 0; index < items.Count; index++)
+            {
+                int currentIndex = index;
+                ColumnItem item = items[index];
+                <div class="form-group row mt-1 align-items-center task-list-columns-config-row">
+                    <div class="col-sm-1">@(index + 1)</div>
+                    <div class="col-sm-4">@item.Label</div>
+                    <div class="col-sm-3">
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-secondary" disabled="@(currentIndex == 0)" @onclick="() => Move(items, currentIndex, -1)">
+                                @(DisplayService.DisplayButton(userConfig, "move_up", Icons.CollapseUp))
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary" disabled="@(currentIndex == items.Count - 1)" @onclick="() => Move(items, currentIndex, 1)">
+                                @(DisplayService.DisplayButton(userConfig, "move_down", Icons.CollapseDown))
+                            </button>
+                        </div>
+                    </div>
+                    @if (hasImplementationView)
+                    {
+                        <div class="col-sm-4">
+                            @if (item.AlwaysHidden)
+                            {
+                                @* implementation tasks have no values for these columns *@
+                                <input type="checkbox" checked disabled />
+                            }
+                            else
+                            {
+                                <input type="checkbox" @bind="item.HiddenInImplementationView" />
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </Body>
+    <Footer>
+        <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-secondary" disabled="@(!CanEdit)" @onclick="ResetSelectedTable">@(DisplayService.DisplayButton(userConfig, "use_default", Icons.Undo))</button>
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(!CanEdit)" @onclick="Confirm">@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="Close">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>
+        </div>
+    </Footer>
+</PopUp>
+
+@code
+{
+    /// <summary>Whether the popup is shown.</summary>
+    [Parameter]
+    public bool Display { get; set; } = false;
+
+    /// <summary>Raised when the popup closes itself, with false.</summary>
+    [Parameter]
+    public EventCallback<bool> DisplayChanged { get; set; }
+
+    /// <summary>The phase whose list view layout is edited; set while the popup is closed.</summary>
+    [Parameter]
+    public WorkflowPhases Phase { get; set; } = WorkflowPhases.planning;
+
+    /// <summary>The serialized column layout of all phases (see <see cref="TaskListColumnConfig"/>).</summary>
+    [Parameter]
+    public string ConfigValue { get; set; } = "";
+
+    /// <summary>Raised with the new serialized layout of all phases after the layout of the phase was saved.</summary>
+    [Parameter]
+    public EventCallback<string> ConfigValueChanged { get; set; }
+
+    /// <summary>Shows the result of a save, or its error.</summary>
+    [Parameter]
+    public Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    private Dictionary<TaskListTable, List<ColumnItem>> itemsByTable = [];
+    private TaskListTable selectedTable = TaskListTable.Access;
+    private bool initialized;
+    private bool hasImplementationView;
+    private bool CanEdit => userConfig.CanUseAnyRole(Roles.Admin);
+    private string PopupTitle => $"{userConfig.GetText("reqTaskListColumns")}: {userConfig.GetText(Phase.ToString())}";
+
+    /// <summary>Loads the configured layout of all tables of the phase when the popup is opened.</summary>
+    protected override void OnParametersSet()
+    {
+        if (!Display)
+        {
+            initialized = false;
+            return;
+        }
+        if (initialized)
+        {
+            return;
+        }
+        TaskListColumnConfig config = TaskListColumnConfig.Parse(ConfigValue);
+        hasImplementationView = TaskListColumnLayout.HasImplementationView(Phase);
+        itemsByTable = Enum.GetValues<TaskListTable>().ToDictionary(table => table, table => Items(table, config));
+        selectedTable = TaskListTable.Access;
+        initialized = true;
+    }
+
+    /// <summary>
+    /// Returns the columns the table can show in the list view of the phase, in the configured order, with their hidden
+    /// state in the implementation task view.
+    /// </summary>
+    /// <param name="table">The table.</param>
+    /// <param name="config">The configured layout; an empty one for the default layout.</param>
+    private List<ColumnItem> Items(TaskListTable table, TaskListColumnConfig config)
+    {
+        HashSet<string> alwaysHidden = TaskListColumnLayout.AlwaysHiddenInImplementationView(Phase, table);
+        IReadOnlyCollection<string> hidden = TaskListColumnLayout.HiddenInImplementationView(Phase, table, config);
+        List<TaskListColumn> columns = TaskListColumnLayout.ApplyOrder(TaskListColumnLayout.AllColumns(Phase, table), column => column.Key,
+            config.ForPhase(Phase).ForTable(table.ToString()).Order);
+        return [.. columns.Select(column => new ColumnItem(column.Key, userConfig.GetText(column.TextKey), alwaysHidden.Contains(column.Key))
+        {
+            HiddenInImplementationView = hidden.Contains(column.Key)
+        })];
+    }
+
+    /// <summary>Returns the localized name of a table, its title in the list views.</summary>
+    /// <param name="table">The table.</param>
+    private string TableName(TaskListTable table) => userConfig.GetText(TaskListHelper.TitleKey(table));
+
+    /// <summary>Moves a column up (-1) or down (+1).</summary>
+    /// <param name="items">The columns of the edited table.</param>
+    /// <param name="index">The position of the moved column.</param>
+    /// <param name="direction">-1 to move it up, +1 to move it down.</param>
+    private static void Move(List<ColumnItem> items, int index, int direction)
+    {
+        int target = index + direction;
+        if (target < 0 || target >= items.Count)
+        {
+            return;
+        }
+        (items[index], items[target]) = (items[target], items[index]);
+    }
+
+    /// <summary>Restores the default order of the selected table, without hidden columns in the implementation task view.</summary>
+    private void ResetSelectedTable()
+    {
+        itemsByTable[selectedTable] = Items(selectedTable, new TaskListColumnConfig());
+    }
+
+    /// <summary>
+    /// Saves the layout of all tables of the phase as default of all users; the layouts of the other phases are taken from
+    /// the stored config value and kept.
+    /// </summary>
+    private async Task Confirm()
+    {
+        if (!CanEdit)
+        {
+            return;
+        }
+
+        try
+        {
+            TaskListPhaseColumnConfig phaseConfig = new()
+            {
+                Tables = itemsByTable.ToDictionary(entry => entry.Key.ToString(), entry => new TaskListTableColumnConfig
+                {
+                    Order = [.. entry.Value.Select(item => item.Key)],
+                    HiddenInImplementationView = hasImplementationView
+                        ? [.. entry.Value.Where(item => item.HiddenInImplementationView && !item.AlwaysHidden).Select(item => item.Key)]
+                        : null
+                })
+            };
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            TaskListColumnConfig config = TaskListColumnConfig.Parse(editableConfig.ReqTaskListColumns);
+            config.Phases[Phase.ToString()] = phaseConfig;
+            editableConfig.ReqTaskListColumns = config.ToConfigValue();
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await ConfigValueChanged.InvokeAsync(editableConfig.ReqTaskListColumns);
+            DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
+            await Close();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("change_default"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Closes the popup without saving; the changes made are discarded when it is opened again. A failure of the parent is
+    /// shown, so the returned task never fails.
+    /// </summary>
+    private async Task Close()
+    {
+        Display = false;
+        try
+        {
+            await DisplayChanged.InvokeAsync(Display);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("reqTaskListColumns"), "", true);
+        }
+    }
+
+    /// <summary>A column of the edited table.</summary>
+    /// <param name="Key">The column key.</param>
+    /// <param name="Label">The localized column title.</param>
+    /// <param name="AlwaysHidden">Whether the column is never shown in the implementation task view, as implementation tasks have no values for it.</param>
+    private sealed record ColumnItem(string Key, string Label, bool AlwaysHidden)
+    {
+        /// <summary>Whether the admin hid the column in the view of the implementation tasks only.</summary>
+        public bool HiddenInImplementationView { get; set; }
+    }
+}

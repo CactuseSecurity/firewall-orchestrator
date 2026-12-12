@@ -4,11 +4,13 @@
 @inject UserConfig userConfig
 
 <div class="task-list @CssClass mt-3" data-table="@Table">
-    @* FancyTable appends columns added later at the end; a new key recreates it with the columns in their defined order. *@
-    <FancyTable @key="ColumnSignature" TItem="TItem"
+    @* FancyTable keeps its own column order and appends columns added later at the end; a new key recreates it with the
+       columns in their defined order. *@
+    <FancyTable @key="tableGeneration" TItem="TItem"
                 Items="Items"
                 Columns="Columns"
                 EnableColumnResizing="true"
+                EnableColumnReordering="true"
                 PaginationEnabled="true"
                 PageSize="kSinglePageSize"
                 ShowPaginationSummary="false"
@@ -32,19 +34,36 @@
     [Parameter] public IReadOnlyList<TItem> Items { get; set; } = [];
     /// <summary>The columns in display order.</summary>
     [Parameter] public IReadOnlyList<FancyColumn<TItem>> Columns { get; set; } = [];
-    /// <summary>Identifies the visible columns; a changed signature recreates the table with the columns in their order.</summary>
-    [Parameter] public string ColumnSignature { get; set; } = "";
     /// <summary>Buttons shown in the top bar, right-aligned just before the search field.</summary>
     [Parameter] public RenderFragment? HeaderButtons { get; set; }
     /// <summary>Returns the css class of a row, or null for none.</summary>
     [Parameter] public Func<TItem, string?> RowClassSelector { get; set; } = _ => null;
 
     private FancyTableTexts tableTexts = FancyTableTexts.Default;
+    /// <summary>Key of the FancyTable; incremented to recreate it.</summary>
+    private int tableGeneration;
+    /// <summary>The column keys in the order the parent passed them when the FancyTable was created.</summary>
+    private List<string> tableOrder = [];
 
     /// <summary>Initializes the localized table texts.</summary>
     protected override void OnInitialized()
     {
         tableTexts = FancyTableTextFactory.Create(userConfig);
+    }
+
+    /// <summary>
+    /// Recreates the table if the parent passes other columns or another order, e.g. after a changed admin layout or
+    /// mode. A column the user moved by drag and drop is not saved: the table keeps the moved order, with its widths,
+    /// hidden columns, search, filters and sorting, until it is recreated.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        List<string> columnOrder = [.. Columns.Select(column => column.Key)];
+        if (!columnOrder.SequenceEqual(tableOrder))
+        {
+            tableOrder = columnOrder;
+            tableGeneration++;
+        }
     }
 
     /// <summary>Shows the table title and the header buttons in the top bar, on the same line as the search field.</summary>

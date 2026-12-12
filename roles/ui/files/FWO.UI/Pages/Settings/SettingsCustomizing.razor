@@ -234,15 +234,21 @@
             <textarea id="txt_implicit_approval_comment" class="form-control form-control-sm settings-input-lg" rows="2" @bind="configData!.ReqImplicitApprovalComment"></textarea>
         </SettingsRow>
         <SettingsRow LabelKey="approval_edit_mode" TooltipKey="H5576a" LabelFor="dropdown-input-sel_approval_edit_mode">
-            <div class="settings-input-md">
-                <Dropdown Id="sel_approval_edit_mode" ElementType="ApprovalEditMode"
-                          @bind-SelectedElement="configData!.ReqApprovalEditMode"
-                          ElementToString="ApprovalEditModeText"
-                          Elements="Enum.GetValues<ApprovalEditMode>()">
-                    <ElementTemplate Context="mode">
-                        @(ApprovalEditModeText(mode))
-                    </ElementTemplate>
-                </Dropdown>
+            <div class="d-flex align-items-center gap-3">
+                <div class="settings-input-md">
+                    <Dropdown Id="sel_approval_edit_mode" ElementType="ApprovalEditMode"
+                              @bind-SelectedElement="configData!.ReqApprovalEditMode"
+                              ElementToString="ApprovalEditModeText"
+                              Elements="Enum.GetValues<ApprovalEditMode>()">
+                        <ElementTemplate Context="mode">
+                            @(ApprovalEditModeText(mode))
+                        </ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (configData!.ReqApprovalEditMode == ApprovalEditMode.ListView)
+                {
+                    @(TaskListColumnsButton(WorkflowPhases.approval))
+                }
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="planning_edit_mode" TooltipKey="H5576c" LabelFor="dropdown-input-sel_planning_edit_mode">
@@ -264,6 +270,7 @@
                         <input id="cbx_planning_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqPlannerListWithRequestTasks" />
                         <label for="cbx_planning_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
                     </div>
+                    @(TaskListColumnsButton(WorkflowPhases.planning))
                 }
             </div>
         </SettingsRow>
@@ -286,6 +293,7 @@
                         <input id="cbx_implementation_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqImplementerListWithRequestTasks" />
                         <label for="cbx_implementation_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
                     </div>
+                    @(TaskListColumnsButton(WorkflowPhases.implementation))
                 }
             </div>
         </SettingsRow>
@@ -308,6 +316,7 @@
                         <input id="cbx_review_list_with_request_tasks" type="checkbox" class="form-check-input" @bind="configData!.ReqReviewerListWithRequestTasks" />
                         <label for="cbx_review_list_with_request_tasks" class="form-check-label">@(userConfig.GetText("list_with_request_tasks"))</label>
                     </div>
+                    @(TaskListColumnsButton(WorkflowPhases.review))
                 }
             </div>
         </SettingsRow>
@@ -400,6 +409,7 @@ else
     <FlowIntegration @bind-Display="editFlowIntegrationMode" ConfigValue="@configData.ReqFlowIntegration" ConfigValueChanged="HandleFlowIntegrationChanged" />
     <TimeObjectOriginSuffixes @bind-Display="editTimeObjectOriginSuffixesMode" ConfigValue="@configData.ReqTimeObjectOriginSuffixes" ConfigValueChanged="HandleTimeObjectOriginSuffixesChanged" />
     <CreateRequestTaskSortConfigPopup @bind-Display="editCreateRequestTaskSortConfigMode" ConfigValue="@configData.ReqCreateRequestTaskSortConfig" ConfigValueChanged="HandleCreateRequestTaskSortConfigChanged" DisplayMessageInUi="DisplayMessageInUi" />
+    <TaskListColumnsConfigPopup @bind-Display="editTaskListColumnsMode" Phase="taskListColumnsPhase" ConfigValue="@configData.ReqTaskListColumns" ConfigValueChanged="HandleTaskListColumnsChanged" DisplayMessageInUi="DisplayMessageInUi" />
 }
 
 
@@ -415,6 +425,8 @@ else
     private bool editFlowIntegrationMode = false;
     private bool editTimeObjectOriginSuffixesMode = false;
     private bool editCreateRequestTaskSortConfigMode = false;
+    private bool editTaskListColumnsMode = false;
+    private WorkflowPhases taskListColumnsPhase = WorkflowPhases.planning;
 
     private List<WfState> states = [];
     private List<int> stateIds = [];
@@ -687,6 +699,34 @@ else
         {
             DisplayMessageInUi(exception, userConfig.GetText("change_default"), "", true);
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// The button opening the column layout of the list view of a phase, shown next to its display mode while the list
+    /// view is selected.
+    /// </summary>
+    /// <param name="phase">The phase.</param>
+    private RenderFragment TaskListColumnsButton(WorkflowPhases phase) =>
+        @<button type="button" class="btn btn-sm btn-warning task-list-columns-edit" data-phase="@phase"
+                 @onclick="() => OpenTaskListColumns(phase)">
+            @(DisplayService.DisplayButtonWithTooltip(userConfig, "reqTaskListColumns", Icons.Edit, userConfig.PureLine("H5576h")))
+        </button>;
+
+    /// <summary>Opens the column layout of the list view of a phase.</summary>
+    /// <param name="phase">The phase.</param>
+    private void OpenTaskListColumns(WorkflowPhases phase)
+    {
+        taskListColumnsPhase = phase;
+        editTaskListColumnsMode = true;
+    }
+
+    /// <summary>Takes over the column layout of the task list views saved by its popup, so that saving the page keeps it.</summary>
+    private void HandleTaskListColumnsChanged(string configValue)
+    {
+        if (configData != null)
+        {
+            configData.ReqTaskListColumns = configValue;
         }
     }
 }

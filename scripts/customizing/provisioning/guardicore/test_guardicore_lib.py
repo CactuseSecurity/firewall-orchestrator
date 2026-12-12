@@ -18,6 +18,7 @@ from scripts.customizing.provisioning.guardicore import guardicore_lib
 from scripts.customizing.provisioning.guardicore.guardicore_lib import (
     FwoConfig,
     apply_fwo_ssl_settings,
+    build_policy_label_value,
     extract_label_items,
     load_fwo_ca_certificate,
     load_fwo_client_identity,
@@ -300,3 +301,22 @@ def test_read_fwo_tls_config_raises_on_a_corrupt_file(tmp_path: Any) -> None:
     # degrading to "no client identity" would surface as an opaque TLS failure instead
     with pytest.raises(json.JSONDecodeError):
         read_fwo_tls_config(str(corrupt))
+
+
+@pytest.mark.parametrize(
+    ("owner", "nwgroup", "expected"),
+    [
+        (
+            {"name": "Payments", "app_id_external": "APP-1001"},
+            {"name": "DB", "id_string": "AR1001-001"},
+            "Payments (APP-1001) - DB (AR1001-001)",
+        ),
+        (None, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": " ", "app_id_external": "APP-1"}, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": "Payments", "app_id_external": None}, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": "Payments", "app_id_external": "APP-1"}, {"name": "", "id_string": "AR-1"}, None),
+        ({"name": "Payments", "app_id_external": "APP-1"}, {"name": "DB", "id_string": None}, None),
+    ],
+)
+def test_build_policy_label_value(owner: Any, nwgroup: dict[str, Any], expected: str | None):
+    assert build_policy_label_value(owner, nwgroup) == expected

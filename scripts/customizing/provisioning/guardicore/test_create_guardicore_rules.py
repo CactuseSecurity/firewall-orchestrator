@@ -109,13 +109,15 @@ def assert_single_label_map_result(
     stats: Any,
     approle_map: dict[str, list[str]],
     *,
+    full_value: str,
     role_id: str,
     role_name: str,
     label_id: str,
     include_full_value_key: bool = False,
 ) -> None:
-    assert approle_map[role_id] == [label_id]
-    assert approle_map[role_name] == [label_id]
+    assert approle_map == {full_value: [label_id]}
+    assert role_id not in approle_map
+    assert role_name not in approle_map
     assert stats.total_approle_labels == 1
     assert stats.unique_role_name_keys == 1
     assert stats.unique_role_id_keys == 1
@@ -146,19 +148,89 @@ def fetch_approle_map_for_payload(
 def test_resolve_approle_labels_returns_ids_and_missing_labels():
     module = load_module()
     connection_approles = [
-        {"nwgroup": {"name": "Role-A", "id_string": "AR-001"}},
-        {"nwgroup": {"name": "Role-B", "id_string": "AR-002"}},
+        {"nwgroup": {"name": "Role-A", "id_string": "AR-001", "owner": {"name": "App", "app_id_external": "APP-1"}}},
+        {"nwgroup": {"name": "Role-B", "id_string": "AR-002", "owner": None}},
         {"nwgroup": {"name": "Role-Missing", "id_string": "AR-404"}},
+        {"nwgroup": {"name": "", "id_string": "AR-405"}},
     ]
     approle_map = {
-        "AR-001": ["id-a1"],
-        "AR-002": ["id-b1", "id-b2"],
+        "App (APP-1) - Role-A (AR-001)": ["id-a1"],
+        "Role-B (AR-002)": ["id-b1", "id-b1"],
+        "AR-404": ["id-by-id-string"],
+        "Role-Missing": ["id-by-name"],
     }
 
     result = module.resolve_approle_labels(connection_approles, approle_map)
 
-    assert result.label_ids == ["id-a1", "id-b1", "id-b2"]
-    assert result.missing_labels == ["Role-Missing (AR-404)"]
+    assert result.label_ids == ["id-a1", "id-b1"]
+    assert result.missing_labels == ["(id: AR-405)", "Role-Missing (AR-404)"]
+    assert result.ambiguous_labels == []
+
+
+def build_payments_and_attacker_label_map() -> dict[str, list[str]]:
+    return {
+        "Payments (APP-1001) - DB (AR1001-001)": ["gc-B"],
+        "Attacker (APP-2002) - AR1001-001 (AR2002-001)": ["gc-A"],
+        "Attacker (APP-2002) - NA1001-001 (AR2002-002)": ["gc-A2"],
+        "Attacker (APP-2002) - Payments only (AR2002-003)": ["gc-A3"],
+        "Common Area (NA1001-001)": ["gc-area"],
+    }
+
+
+PAYMENTS_OWNER = {"name": "Payments", "app_id_external": "APP-1001"}
+
+
+@pytest.mark.parametrize(
+    ("nwgroup", "expected_label_ids"),
+    [
+        ({"name": "DB", "id_string": "AR1001-001", "owner": PAYMENTS_OWNER}, ["gc-B"]),
+        ({"name": "Common Area", "id_string": "NA1001-001", "owner": None}, ["gc-area"]),
+    ],
+)
+def test_resolve_approle_labels_ignores_labels_of_other_owners_named_like_the_group(
+    nwgroup: dict[str, Any], expected_label_ids: list[str]
+):
+    module = load_module()
+
+    result = module.resolve_approle_labels([{"nwgroup": nwgroup}], build_payments_and_attacker_label_map())
+
+    assert result.label_ids == expected_label_ids
+    assert result.missing_labels == []
+
+
+def test_resolve_approle_labels_does_not_fall_back_to_a_name_of_another_owner():
+    module = load_module()
+    nwgroup = {"name": "Payments only", "id_string": "AR1001-999", "owner": PAYMENTS_OWNER}
+
+    result = module.resolve_approle_labels([{"nwgroup": nwgroup}], build_payments_and_attacker_label_map())
+
+    assert result.label_ids == []
+    assert result.missing_labels == ["Payments (APP-1001) - Payments only (AR1001-999)"]
+
+
+def test_build_rule_payload_skips_a_connection_with_an_ambiguous_label():
+    module = load_module()
+    connection = {
+        "id": 160,
+        "source_approles": [{"nwgroup": {"name": "SrcRole", "id_string": "AR-SRC"}}],
+        "destination_approles": [{"nwgroup": {"name": "DstRole", "id_string": "AR-DST"}}],
+        "services": [{"service": {"port": 443, "port_end": 443, "protocol": {"name": "tcp"}}}],
+        "service_groups": [],
+    }
+    approle_map = {"SrcRole (AR-SRC)": ["src-id"], "DstRole (AR-DST)": ["dst-id-1", "dst-id-2"]}
+
+    result = module.build_rule_payload(
+        connection=connection,
+        approle_id_map=approle_map,
+        default_ip_protocol="TCP",
+        action="ALLOW",
+        section_position="ALLOW",
+    )
+
+    assert result.payloads == []
+    assert result.skip_reason is not None
+    assert "ambiguous" in result.skip_reason
+    assert "DstRole (AR-DST)" in result.skip_reason
 
 
 def test_build_rule_payload_collects_ports_ranges_and_protocols():
@@ -201,8 +273,8 @@ def test_build_rule_payload_collects_ports_ranges_and_protocols():
         ],
     }
     approle_map = {
-        "AR-SRC": ["src-id"],
-        "AR-DST": ["dst-id"],
+        "SrcRole (AR-SRC)": ["src-id"],
+        "DstRole (AR-DST)": ["dst-id"],
     }
 
     result = module.build_rule_payload(
@@ -248,8 +320,8 @@ def test_build_rule_payload_omits_ports_for_icmp():
         "service_groups": [],
     }
     approle_map = {
-        "AR-SRC": ["src-id"],
-        "AR-DST": ["dst-id"],
+        "SrcRole (AR-SRC)": ["src-id"],
+        "DstRole (AR-DST)": ["dst-id"],
     }
 
     result = module.build_rule_payload(
@@ -299,8 +371,8 @@ def test_build_rule_payload_uses_used_interface_for_empty_connection_objects():
         },
     }
     approle_map = {
-        "AR-SRC": ["src-id"],
-        "AR-DST": ["dst-id"],
+        "SrcRole (AR-SRC)": ["src-id"],
+        "DstRole (AR-DST)": ["dst-id"],
     }
 
     result = module.build_rule_payload(
@@ -332,8 +404,8 @@ def test_build_rule_payload_uses_source_areas_for_networkarea_labels():
         "service_groups": [],
     }
     approle_map = {
-        "NA-SRC": ["src-na-id"],
-        "AR-DST": ["dst-id"],
+        "Area Src (NA-SRC)": ["src-na-id"],
+        "DstRole (AR-DST)": ["dst-id"],
     }
 
     result = module.build_rule_payload(
@@ -369,8 +441,8 @@ def test_build_rule_payload_skips_esp_protocol():
         "service_groups": [],
     }
     approle_map = {
-        "AR-SRC": ["src-id"],
-        "AR-DST": ["dst-id"],
+        "SrcRole (AR-SRC)": ["src-id"],
+        "DstRole (AR-DST)": ["dst-id"],
     }
 
     result = module.build_rule_payload(
@@ -395,7 +467,7 @@ def test_build_rule_payload_skips_when_approle_label_is_missing():
         "service_groups": [],
     }
     approle_map = {
-        "AR-SRC": ["src-id"],
+        "SrcRole (AR-SRC)": ["src-id"],
     }
 
     result = module.build_rule_payload(
@@ -461,7 +533,7 @@ def test_build_missing_approle_warning_details_contains_all_approles_and_connect
     assert '"name": "DEV - Admin Zugriff to NeMo Entwicklungsumgebung"' in details
 
 
-def test_fetch_guardicore_approle_map_adds_name_and_id_aliases(monkeypatch: MonkeyPatch):
+def test_fetch_guardicore_approle_map_maps_only_the_full_value(monkeypatch: MonkeyPatch):
     module = load_module()
     approle_map, stats = fetch_approle_map_for_payload(
         monkeypatch,
@@ -476,6 +548,7 @@ def test_fetch_guardicore_approle_map_adds_name_and_id_aliases(monkeypatch: Monk
     assert_single_label_map_result(
         stats,
         approle_map,
+        full_value="My App (APP-1) - NeMo-All_Nemo_Servers (AR-1234)",
         role_id="AR-1234",
         role_name="NeMo-All_Nemo_Servers",
         label_id="label-1",
@@ -500,6 +573,7 @@ def test_fetch_guardicore_approle_map_reads_nested_label_shape(monkeypatch: Monk
     assert_single_label_map_result(
         stats,
         approle_map,
+        full_value="NeMo (APP-5630) - NeMo Entwicklung (AR5005630-006)",
         role_id="AR5005630-006",
         role_name="NeMo Entwicklung",
         label_id="label-2",
@@ -521,6 +595,7 @@ def test_fetch_guardicore_approle_map_accepts_spaced_approle_key(monkeypatch: Mo
     assert_single_label_map_result(
         stats,
         approle_map,
+        full_value="NeMo (APP-5630) - NeMo Entwicklung (AR5005630-006)",
         role_id="AR5005630-006",
         role_name="NeMo Entwicklung",
         label_id="label-3",
@@ -542,6 +617,7 @@ def test_fetch_guardicore_approle_map_accepts_networkarea_key(monkeypatch: Monke
     assert_single_label_map_result(
         stats,
         approle_map,
+        full_value="NeMo (APP-5630) - NeMo Entwicklung (NA5005630-006)",
         role_id="NA5005630-006",
         role_name="NeMo Entwicklung",
         label_id="label-na-1",
@@ -589,10 +665,11 @@ def test_fetch_guardicore_approle_map_paginates_without_total_count(monkeypatch:
         build_guardicore_config(module), module.GuardicoreRuleProvisioningError
     )
 
-    assert approle_map["AR-1"] == ["label-1"]
-    assert approle_map["AR-2"] == ["label-2"]
-    assert approle_map["AR-3"] == ["label-3"]
-    assert approle_map["Role C"] == ["label-3"]
+    assert approle_map == {
+        "App A (APP-1) - Role A (AR-1)": ["label-1"],
+        "App B (APP-2) - Role B (AR-2)": ["label-2"],
+        "App C (APP-3) - Role C (AR-3)": ["label-3"],
+    }
     assert stats.total_approle_labels == EXPECTED_PAGINATED_LABEL_COUNT
     assert stats.unique_role_name_keys == EXPECTED_PAGINATED_LABEL_COUNT
     assert stats.unique_role_id_keys == EXPECTED_PAGINATED_LABEL_COUNT
@@ -798,7 +875,7 @@ def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch)
             connection,
             {"id": 2, "source_approles": [], "destination_approles": [], "services": [], "service_groups": []},
         ],
-        {"AR-SRC": ["src"], "AR-DST": ["dst"]},
+        {"Src (AR-SRC)": ["src"], "Dst (AR-DST)": ["dst"]},
         guardicore_config,
     )
 

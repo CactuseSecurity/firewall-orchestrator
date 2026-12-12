@@ -130,42 +130,22 @@ namespace FWO.Data
         }
 
         /// <summary>
-        /// Normalizes a distinguished name for safe membership comparisons across equivalent escaped forms.
+        /// Marks the comparison form of a dn that cannot be decoded. A canonical form never contains an unescaped NUL,
+        /// so such a dn never compares equal to a valid one.
+        /// </summary>
+        private const char kUndecodableMarker = '\0';
+
+        /// <summary>
+        /// Normalizes a distinguished name for membership comparisons, see <see cref="DnCanonicalizer.Canonicalize"/>.
+        /// Equivalent escaped forms normalize alike, while an escaped separator inside a value stays distinct from a
+        /// separator between two relative distinguished names.
         /// </summary>
         /// <param name="dn">Distinguished name to normalize.</param>
-        /// <returns>Normalized distinguished name.</returns>
+        /// <returns>Normalized distinguished name; empty for an empty dn. A dn that cannot be decoded gets a form that
+        /// matches no valid dn.</returns>
         public static string NormalizeDnForComparison(string? dn)
         {
-            if (string.IsNullOrWhiteSpace(dn))
-            {
-                return "";
-            }
-
-            dn = dn.Trim();
-            StringBuilder normalizedDn = new();
-            int index = 0;
-
-            while (index < dn.Length)
-            {
-                if (TryReadHexEscapedValue(dn, index, out string decodedValue, out int nextIndex))
-                {
-                    normalizedDn.Append(decodedValue);
-                    index = nextIndex;
-                    continue;
-                }
-
-                if (dn[index] == '\\' && index + 1 < dn.Length)
-                {
-                    normalizedDn.Append(dn[index + 1]);
-                    index += 2;
-                    continue;
-                }
-
-                normalizedDn.Append(dn[index]);
-                index++;
-            }
-
-            return normalizedDn.ToString().ToLowerInvariant();
+            return DnCanonicalizer.Canonicalize(dn) ?? kUndecodableMarker + dn!.Trim().ToLowerInvariant();
         }
 
         /// <summary>
@@ -173,7 +153,8 @@ namespace FWO.Data
         /// </summary>
         /// <param name="leftDn">First distinguished name.</param>
         /// <param name="rightDn">Second distinguished name.</param>
-        /// <returns>True when both distinguished names normalize to the same value.</returns>
+        /// <returns>True when both distinguished names have the same canonical form; false if one of them is empty or
+        /// cannot be decoded.</returns>
         public static bool DnEquals(string? leftDn, string? rightDn)
         {
             if (string.IsNullOrWhiteSpace(leftDn) || string.IsNullOrWhiteSpace(rightDn))
@@ -181,10 +162,9 @@ namespace FWO.Data
                 return false;
             }
 
-            return string.Equals(
-                NormalizeDnForComparison(leftDn),
-                NormalizeDnForComparison(rightDn),
-                StringComparison.Ordinal);
+            string? canonicalLeft = DnCanonicalizer.Canonicalize(leftDn);
+            string? canonicalRight = DnCanonicalizer.Canonicalize(rightDn);
+            return canonicalLeft != null && canonicalRight != null && string.Equals(canonicalLeft, canonicalRight, StringComparison.Ordinal);
         }
 
         private static bool TryReadHexEscapedValue(string dn, int currentIndex, out string decodedValue, out int nextIndex)

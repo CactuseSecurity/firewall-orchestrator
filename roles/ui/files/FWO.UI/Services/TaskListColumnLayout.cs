@@ -28,8 +28,8 @@ namespace FWO.Ui.Services
 
         /// <summary>The immutable layout of one table.</summary>
         /// <param name="Order">The column keys in the configured order.</param>
-        /// <param name="HiddenInImplementationView">The column keys hidden in the view of the implementation tasks only.</param>
-        private sealed record TableLayout(IReadOnlyList<string> Order, FrozenSet<string> HiddenInImplementationView);
+        /// <param name="HiddenKeys">The column keys hidden in the view of the implementation tasks only.</param>
+        private sealed record TableLayout(IReadOnlyList<string> Order, FrozenSet<string> HiddenKeys);
 
         /// <summary>
         /// Returns whether the list view of a phase can show the implementation tasks only: in planning, implementation and
@@ -148,7 +148,7 @@ namespace FWO.Ui.Services
         private static List<TaskListColumn> ArrangeBy(IEnumerable<TaskListColumn> columns, bool implementationView, TableLayout layout)
         {
             List<TaskListColumn> shownColumns = [.. columns.Where(column => column.Key == ApprovalTaskListRowBuilder.kId
-                || !implementationView || !layout.HiddenInImplementationView.Contains(column.Key))];
+                || !implementationView || !layout.HiddenKeys.Contains(column.Key))];
             return ApplyOrder(shownColumns, column => column.Key, layout.Order);
         }
 

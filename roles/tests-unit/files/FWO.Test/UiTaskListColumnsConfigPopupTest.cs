@@ -10,6 +10,8 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Collections;
+using System.Reflection;
 
 namespace FWO.Test;
 
@@ -35,12 +37,22 @@ internal sealed class UiTaskListColumnsConfigPopupTest
         savedValue = null;
     }
 
-    private BunitContext CreateContext()
+    /// <summary>Fails every query, e.g. the save of the layout.</summary>
+    private sealed class FailingApiConn : SimulatedApiConnection
+    {
+        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
+            QueryChunkingOptions? chunkingOptions = null)
+        {
+            throw new InvalidOperationException("api not available");
+        }
+    }
+
+    private BunitContext CreateContext(ApiConnection? api = null)
     {
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton<UserConfig>(userConfig);
-        context.Services.AddSingleton<ApiConnection>(apiConnection);
+        context.Services.AddSingleton<ApiConnection>(api ?? apiConnection);
         context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
         context.Services.AddSingleton<DomEventService>();
         return context;
@@ -275,6 +287,109 @@ internal sealed class UiTaskListColumnsConfigPopupTest
             Assert.That(markup, Does.Contain($"{userConfig.GetText("reqTaskListColumns")}: {userConfig.GetText("approval")}"));
             Assert.That(saved.Order, Does.Contain(ApprovalTaskListRowBuilder.kCompliance).And.Not.Contain(PlanningTaskListRowBuilder.kDevice));
             Assert.That(saved.HiddenInImplementationView, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task Popup_ShowsTheColumnsOfTheTableSelectedInTheDropdown()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
+        string addressTableName = userConfig.GetText(TaskListHelper.TitleKey(TaskListTable.Address));
+
+        popup.Find("input.form-control").Focus();
+        popup.FindAll("button.dropdown-item").First(button => button.TextContent.Trim() == addressTableName).Click();
+
+        List<string> labels = [.. Rows(popup).Select(row => row.Children[1].TextContent.Trim())];
+        List<string> expectedLabels = [.. TaskListColumnLayout.AllColumns(kPhase, TaskListTable.Address).Select(column => userConfig.GetText(column.TextKey))];
+        Assert.That(labels, Is.EqualTo(expectedLabels));
+    }
+
+    [Test]
+    public async Task Popup_CloseButtonOfThePopupClosesWithoutSaving()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
+
+        popup.Find("button.popup-close").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(display, Is.False);
+            Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public async Task Popup_KeepsTheEditedLayoutWhileOpenWhenTheParentRendersAgain()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
+        List<string> defaultKeys = DefaultAccessKeys();
+        TaskListColumnConfig otherConfig = new()
+        {
+            Phases =
+            {
+                [kPhase.ToString()] = new TaskListPhaseColumnConfig
+                {
+                    Tables = { [kAccess] = new TaskListTableColumnConfig { Order = [.. Enumerable.Reverse(defaultKeys)] } }
+                }
+            }
+        };
+
+        Rows(popup)[0].QuerySelectorAll("button")[1].Click();
+        popup.Render(parameters => parameters.Add(p => p.ConfigValue, otherConfig.ToConfigValue()));
+        popup.Find("button.btn.btn-primary").Click();
+
+        List<string> order = SavedPhase(savedValue).ForTable(kAccess).Order;
+        Assert.That(order.Take(2), Is.EqualTo(new List<string> { defaultKeys[1], defaultKeys[0] }));
+    }
+
+    [Test]
+    public async Task Popup_DoesNotMoveTheFirstColumnUpOrTheLastColumnDown()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
+        Type popupType = typeof(TaskListColumnsConfigPopup);
+        IDictionary itemsByTable = (IDictionary)popupType.GetField("itemsByTable", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(popup.Instance)!;
+        IList items = (IList)itemsByTable[TaskListTable.Access]!;
+        MethodInfo move = popupType.GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        // the buttons for these moves are disabled; this checks the guard behind them
+        move.Invoke(null, [items, 0, -1]);
+        move.Invoke(null, [items, items.Count - 1, 1]);
+        popup.Find("button.btn.btn-primary").Click();
+
+        Assert.That(SavedPhase(savedValue).ForTable(kAccess).Order, Is.EqualTo(DefaultAccessKeys()));
+    }
+
+    [Test]
+    public async Task Popup_ShowsAFailedSaveAndStaysOpen()
+    {
+        await using BunitContext context = CreateContext(new FailingApiConn());
+        List<string> errors = [];
+        Action<Exception?, string, string, bool> displayMessage = (exception, title, _, isError) =>
+        {
+            if (isError)
+            {
+                errors.Add($"{title}: {exception?.Message}");
+            }
+        };
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = context.Render<TaskListColumnsConfigPopup>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.Phase, kPhase)
+            .Add(p => p.DisplayChanged, EventCallback.Factory.Create<bool>(this, value => display = value))
+            .Add(p => p.ConfigValue, "")
+            .Add(p => p.ConfigValueChanged, EventCallback.Factory.Create<string>(this, value => savedValue = value))
+            .Add(p => p.DisplayMessageInUi, displayMessage));
+
+        popup.Find("button.btn.btn-primary").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors, Is.EqualTo(new List<string> { $"{userConfig.GetText("change_default")}: api not available" }));
+            Assert.That(display, Is.True);
+            Assert.That(savedValue, Is.Null);
         });
     }
 }

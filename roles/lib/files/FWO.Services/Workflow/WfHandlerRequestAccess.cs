@@ -111,8 +111,12 @@ namespace FWO.Services.Workflow
         /// <param name="fullTickets">True to load the full ticket details.</param>
         internal async Task<List<WfTicket>> FetchTicketList(bool allStates, bool fullTickets)
         {
-            return dbAcc == null ? [] : await dbAcc.FetchTickets(MasterStateMatrix, scopedOwnerIds, allStates, fullTickets, GetTicketFilter(),
-                ownerTicketRegistrationsLoaded ? responsibleOwnerTicketIds : null);
+            if (dbAcc == null)
+            {
+                return [];
+            }
+            List<long>? ownerTicketIds = ownerTicketRegistrationsLoaded ? responsibleOwnerTicketIds : null;
+            return await dbAcc.FetchTickets(MasterStateMatrix, scopedOwnerIds, allStates, fullTickets, GetTicketFilter(), ownerTicketIds);
         }
 
         /// <summary>

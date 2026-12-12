@@ -861,12 +861,13 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task SettingsCustomizing_OffersTheTaskListColumnsOfThePhasesWithListView()
+        /// <summary>
+        /// Renders the customizing settings with the list view selected for planning and review, the card view for the
+        /// implementation and the classic mode for the approval.
+        /// </summary>
+        private static IRenderedComponent<CascadingAuthenticationState> RenderCustomizingWithListViews(BunitContext context,
+            WorkflowCustomizingApiConn apiConnection, SimulatedUserConfig userConfig)
         {
-            await using BunitContext context = new();
-            WorkflowCustomizingApiConn apiConnection = new();
-            SimulatedUserConfig userConfig = new();
             SimulatedGlobalConfig globalConfig = new()
             {
                 ReqAvailableTaskTypes = "[]",
@@ -886,8 +887,15 @@ namespace FWO.Test
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<AuthenticationStateProvider>(new WorkflowCustomizingAuthStateProvider(Roles.Admin));
 
-            IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters =>
-                parameters.AddChildContent<SettingsCustomizing>());
+            return context.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<SettingsCustomizing>());
+        }
+
+        [Test]
+        public async Task SettingsCustomizing_OffersTheTaskListColumnsOfThePhasesWithListView()
+        {
+            await using BunitContext context = new();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderCustomizingWithListViews(context, new WorkflowCustomizingApiConn(),
+                new SimulatedUserConfig());
 
             List<string?> phases = [];
             wrapper.WaitForAssertion(() =>
@@ -906,6 +914,34 @@ namespace FWO.Test
                 Assert.That(popup.Instance.Display, Is.True);
                 Assert.That(popup.Instance.Phase, Is.EqualTo(WorkflowPhases.review));
                 Assert.That(popup.FindAll(".task-list-columns-config-row"), Is.Not.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SettingsCustomizing_TakesOverTheTaskListColumnsSavedInThePopup()
+        {
+            await using BunitContext context = new();
+            WorkflowCustomizingApiConn apiConnection = new();
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles = [Roles.Admin];
+            // admins also see the authorized parts of the page, which check the roles with the authorization service
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderCustomizingWithListViews(context, apiConnection, userConfig);
+            wrapper.WaitForAssertion(() =>
+                Assert.That(wrapper.FindAll($"button.task-list-columns-edit[data-phase={nameof(WorkflowPhases.planning)}]"), Has.Count.EqualTo(1)));
+
+            wrapper.Find($"button.task-list-columns-edit[data-phase={nameof(WorkflowPhases.planning)}]").Click();
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.FindComponent<TaskListColumnsConfigPopup>().Instance.Display, Is.True));
+            wrapper.FindComponent<TaskListColumnsConfigPopup>().Find("button.btn.btn-primary").Click();
+
+            wrapper.WaitForAssertion(() =>
+            {
+                string? savedValue = apiConnection.LastConfigItems.Single(item => item.Key == "reqTaskListColumns").Value;
+                ConfigData? configData = UiRequestWorkflowTest.GetMember<ConfigData?>(wrapper.FindComponent<SettingsCustomizing>().Instance, "configData");
+                Assert.That(configData, Is.Not.Null);
+                Assert.That(configData!.ReqTaskListColumns, Is.EqualTo(savedValue));
+                Assert.That(TaskListColumnConfig.Parse(savedValue).Phases.Keys, Is.EquivalentTo(new[] { nameof(WorkflowPhases.planning) }));
+                Assert.That(wrapper.FindComponent<TaskListColumnsConfigPopup>().Instance.Display, Is.False);
             });
         }
 

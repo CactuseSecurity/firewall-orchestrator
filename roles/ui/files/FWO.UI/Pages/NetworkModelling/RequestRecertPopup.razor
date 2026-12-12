@@ -255,11 +255,16 @@
         {
             RulesFromDeletedConns.AddRange(VarianceResult.DeletedModelsRules[mgt]);
         }
-        UnmodelledRules = [];
+        List<Rule> allUnmodelledRules = [];
         foreach(var mgt in VarianceResult.UnModelledRules.Keys)
         {
-            UnmodelledRules.AddRange(VarianceResult.UnModelledRules[mgt]);
+            allUnmodelledRules.AddRange(VarianceResult.UnModelledRules[mgt]);
         }
+        // the analysis looks at every rule of the managements; only those touching the app's servers concern
+        // this app, the others are none of its business and must not be shown
+        UnmodelledRules = allUnmodelledRules.Count > 0
+            ? await ReportAppRules.SelectRulesTouchingOwner(allUnmodelledRules, modellingFilter, apiConnection, AppHandler!.Application.Id)
+            : [];
 
         return MissingAppRoles.Count == 0 && DifferingAppRoles.Count == 0 && RulesFromDeletedConns.Count == 0 && UnmodelledRules.Count == 0
             && VarianceResult.ConnsNotImplemented.Count == 0 && VarianceResult.RuleDifferences.Count == 0

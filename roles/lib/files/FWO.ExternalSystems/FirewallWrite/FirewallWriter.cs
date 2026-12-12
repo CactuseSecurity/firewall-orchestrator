@@ -54,7 +54,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <param name="implTask">Implementation task to write.</param>
         /// <param name="installOnGatewayIds">Gateways of the management a new rule is installed on, if it is shared by the
         /// tasks of several gateways; null for the gateway of the task.</param>
-        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null)
+        /// <param name="restrictToGateways">Whether the rule must stay on the listed gateways due to different pilot settings.</param>
+        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null,
+            bool restrictToGateways = false)
         {
             ArgumentNullException.ThrowIfNull(implTask);
             RenderedTask rendered;
@@ -62,7 +64,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallWriteClient client;
             try
             {
-                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds);
+                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds, restrictToGateways);
                 if (context.Vendor == FirewallVendor.Unsupported)
                 {
                     string message = $"Device type {context.DeviceTypeId} of management '{context.Management.Name}' is not supported for firewall writes.";

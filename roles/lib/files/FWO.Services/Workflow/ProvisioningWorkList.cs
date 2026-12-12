@@ -40,7 +40,7 @@ namespace FWO.Services.Workflow
     /// it by a button: the button of this implementation task, or one of its ticket or request task that writes manual
     /// targets.</param>
     /// <param name="Rule">For a new rule shared by several implementation tasks: whether this task writes it for all of
-    /// them or is covered by the task writing it; null if the task writes its rule alone.</param>
+    /// them or is covered by the task writing it; null for an individual rule without a gateway restriction.</param>
     public sealed record ProvisioningWorkItem(ProvisioningWay Way, WfReqTask ReqTask, WfImplTask? ImplTask, ExternalTicketSystemKind? ExternalTicketSystem, bool IsFinished,
         bool WaitsForPlanning = false, bool ReleasedByButton = false, SharedRule? Rule = null);
 
@@ -52,7 +52,10 @@ namespace FWO.Services.Workflow
     /// <param name="WriterTaskNumber">Number of the implementation task writing the rule.</param>
     /// <param name="InstallOnGatewayIds">Gateways of all tasks sharing the rule.</param>
     /// <param name="CoveredTaskNumbers">Numbers of the implementation tasks covered by the rule.</param>
-    public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers);
+    /// <param name="RestrictToGateways">Whether different pilot settings in the same rulebase require explicit targets,
+    /// even for a writer covering only its own gateway.</param>
+    public sealed record SharedRule(int WriterTaskNumber, IReadOnlyList<int> InstallOnGatewayIds, IReadOnlyList<int> CoveredTaskNumbers,
+        bool RestrictToGateways = false);
 
     /// <summary>
     /// Release of a scope by a person pressing a button of the action "Create external requests" whose setting writes
@@ -197,33 +200,46 @@ namespace FWO.Services.Workflow
         /// </summary>
         private void ShareNewRulesOfTheSameRulebase(IProvisioningModeSource modes)
         {
-            List<IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey, bool NewRulesDisabled), int>> groups = [.. Enumerable.Range(0, Items.Count)
-                .Where(index => SharesNewRule(Items[index], modes))
-                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])!,
-                    modes.ProvisionsNewRulesDisabled(Items[index].ImplTask!.DeviceId.GetValueOrDefault())))
-                .Where(group => group.Count() > 1)];
-            foreach (IGrouping<(long ReqTaskId, int ManagementId, string RulebaseKey, bool NewRulesDisabled), int> group in groups)
+            var rulebases = Enumerable.Range(0, Items.Count)
+                .Where(index => RulebaseKeyOf(Items[index]) != null)
+                .GroupBy(index => (Items[index].ReqTask.Id, ManagementOf(Items[index], modes), RulebaseKeyOf(Items[index])));
+            foreach (var rulebase in rulebases)
             {
-                List<int> indexes = [.. group.OrderBy(index => Items[index].ImplTask!.TaskNumber)];
-                int writerTaskNumber = Items[indexes[0]].ImplTask!.TaskNumber;
-                List<int> gatewayIds = [.. indexes.Select(index => Items[index].ImplTask!.DeviceId).OfType<int>().Distinct()];
-                List<int> coveredTaskNumbers = [.. indexes.Skip(1).Select(index => Items[index].ImplTask!.TaskNumber)];
-                SharedRule sharedRule = new(writerTaskNumber, gatewayIds, coveredTaskNumbers);
-                foreach (int index in indexes)
+                // Manual and finished tasks still limit the other rule's targets when provisioning resumes.
+                List<IGrouping<bool, int>> groups = [.. rulebase.GroupBy(index =>
+                    modes.ProvisionsNewRulesDisabled(Items[index].ImplTask!.DeviceId.GetValueOrDefault()))];
+                foreach (IGrouping<bool, int> group in groups)
                 {
-                    Items[index] = Items[index] with { Rule = sharedRule };
+                    AssignRule(group, modes, groups.Count > 1);
                 }
             }
         }
 
-        /// <summary>Whether an entry takes part in sharing a new rule: an open firewall write of a new rule, or a finished one that wrote the shared rule.</summary>
-        private static bool SharesNewRule(ProvisioningWorkItem item, IProvisioningModeSource modes) =>
-            RulebaseKeyOf(item) != null && (!item.IsFinished || modes.WroteSharedRule(item.ImplTask!));
+        /// <summary>Assigns a writer and its target gateways to tasks with the same pilot setting.</summary>
+        private void AssignRule(IEnumerable<int> group, IProvisioningModeSource modes, bool restrictToGateways)
+        {
+            List<int> indexes = [.. group
+                .Where(index => Items[index].Way == ProvisioningWay.FirewallWrite)
+                .Where(index => !Items[index].IsFinished || modes.WroteSharedRule(Items[index].ImplTask!))
+                .OrderBy(index => Items[index].ImplTask!.TaskNumber)];
+            if (indexes.Count == 0 || (indexes.Count == 1 && !restrictToGateways))
+            {
+                return;
+            }
+            int writerTaskNumber = Items[indexes[0]].ImplTask!.TaskNumber;
+            List<int> gatewayIds = [.. indexes.Select(index => Items[index].ImplTask!.DeviceId).OfType<int>().Distinct()];
+            List<int> coveredTaskNumbers = [.. indexes.Skip(1).Select(index => Items[index].ImplTask!.TaskNumber)];
+            SharedRule sharedRule = new(writerTaskNumber, gatewayIds, coveredTaskNumbers, restrictToGateways);
+            foreach (int index in indexes)
+            {
+                Items[index] = Items[index] with { Rule = sharedRule };
+            }
+        }
 
-        /// <summary>The rulebase a new rule of a firewall write goes to; null for other entries or without position.</summary>
+        /// <summary>The rulebase of a positioned new rule, including one left to a person.</summary>
         private static string? RulebaseKeyOf(ProvisioningWorkItem item)
         {
-            if (item.Way != ProvisioningWay.FirewallWrite || item.ImplTask is not WfImplTask implTask
+            if (item.ImplTask is not WfImplTask implTask
                 || implTask.TaskType != nameof(WfTaskType.access) || implTask.DeviceId is not > 0)
             {
                 return null;

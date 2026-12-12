@@ -706,6 +706,47 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>Only the selected gateway's effective setting determines the external handoff hint.</summary>
+        [TestCase(true, false, kFirstGatewayId, null)]
+        [TestCase(false, true, kSecondGatewayId, null)]
+        [TestCase(false, true, kFirstGatewayId, "gw-1")]
+        [TestCase(true, false, kSecondGatewayId, "gw-2")]
+        [TestCase(true, true, kFirstGatewayId, "gw-1")]
+        [TestCase(true, false, WfReqTaskBase.kAllDevicesId, "gw-2")]
+        [TestCase(true, true, kExternalGatewayId, null)]
+        public async Task ExternalTicketHint_RespectsGatewaySelectionAndOverrides(bool managementDisabled, bool firstDisabled,
+            int selectedGateway, string? expectedTarget)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kManagementNodeId);
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, managementDisabled);
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, firstDisabled);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask task = CreateAccessTask(8, kManagementId, [selectedGateway]);
+
+            await InvokeAutoCreateImplTasks(handler, task);
+            await InvokeAutoCreateImplTasks(handler, task);
+
+            List<string> expected = expectedTarget == null ? [] : [$"Please create the new rule disabled on: {expectedTarget}"];
+            Assert.That(CommentTexts(task), Is.EqualTo(expected));
+        }
+
+        /// <summary>Without explicit targets the management-wide fallback still respects gateway opt-outs.</summary>
+        [Test]
+        public async Task ExternalTicketHint_NoSelectionNamesOnlyParticipatingGateways()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            SetExternalTicketSystem(api, kManagementNodeId);
+            api.SetValue(kManagementNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, true);
+            api.SetValue(kGatewayNodeId, DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, false);
+            WfHandler handler = CreateHandler(api);
+            WfReqTask task = CreateAccessTask(8, kManagementId, kNoGateway);
+
+            await InvokeAutoCreateImplTasks(handler, task);
+
+            Assert.That(CommentTexts(task), Is.EqualTo(new List<string> { "Please create the new rule disabled on: gw-2" }));
+        }
+
         [Test]
         public async Task RuleDeleteTask_GatewayWithManualRuleMode_GetsNoTask()
         {

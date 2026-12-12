@@ -40,46 +40,32 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Comments on an access task handed to an external ticket system where the rule is to be created disabled: the
-        /// management, if new rules are provisioned disabled there, otherwise those of its gateways for which the setting is
-        /// on at gateway level, as the request task does not say which of them the rule is for. Gateways ignored in
-        /// workflows are left out.
+        /// Names only selected workflow gateways whose effective setting calls for a disabled rule. Without a selection,
+        /// consider the whole management and use its name when the setting applies everywhere or no gateways are known.
         /// </summary>
-        /// <param name="reqTask">Request task handed to the external ticket system.</param>
-        /// <param name="settings">Effective settings of the management of the request task.</param>
-        /// <param name="managementId">Management of the request task.</param>
         private async Task AddNewRulesDisabledHintForExternalTicketSystem(WfReqTask reqTask, GlobalDeviceSpecificSettings settings, int managementId)
         {
             if (!IsNewRuleTaskType(reqTask.TaskType))
             {
                 return;
             }
-            if (settings.ProvisionNewRulesDisabled)
-            {
-                await AddNewRulesDisabledHint(reqTask, [ManagementName(managementId)]);
-                return;
-            }
-            await AddNewRulesDisabledHint(reqTask, await GatewayNamesWithNewRulesDisabled(managementId));
-        }
-
-        /// <summary>
-        /// The names of the gateways of a management, not ignored in workflows, whose new rules are provisioned disabled.
-        /// </summary>
-        /// <param name="managementId">Management whose gateways are checked.</param>
-        private async Task<List<string>> GatewayNamesWithNewRulesDisabled(int managementId)
-        {
             await EnsureDevicesLoaded();
-            List<int> gatewayIds = [.. Devices
-                .Where(device => device.Management.Id == managementId && !IgnoredInWorkflows.IsGatewayIgnored(device.Id))
+            IReadOnlySet<int>? managementIds = await GetManagementsOfRequestTask(reqTask);
+            HashSet<int> selected = [.. reqTask.GetResolvedDeviceList(WorkflowDevices)];
+            bool managementWide = reqTask.GetDeviceList().Count == 0;
+            List<int> targets = [.. Devices
+                .Where(device => managementIds?.Contains(device.Management.Id) == true && (managementWide || selected.Contains(device.Id)))
                 .Select(device => device.Id)];
-            if (gatewayIds.Count == 0)
-            {
-                return [];
-            }
+            List<int> gatewayIds = [.. targets.Where(id => !IgnoredInWorkflows.IsGatewayIgnored(id))];
             await EnsureAutoPlanSettings(gatewayIds, kNoIds);
-            return [.. gatewayIds
-                .Where(gatewayId => GetResolvedSettings(DeviceSpecificScopeType.Gateway, gatewayId).ProvisionNewRulesDisabled)
+            List<string> names = [.. gatewayIds
+                .Where(id => GetResolvedSettings(DeviceSpecificScopeType.Gateway, id).ProvisionNewRulesDisabled)
                 .Select(GatewayName)];
+            if (managementWide && settings.ProvisionNewRulesDisabled && names.Count == targets.Count)
+            {
+                names = [ManagementName(managementId)];
+            }
+            await AddNewRulesDisabledHint(reqTask, names);
         }
 
         /// <summary>

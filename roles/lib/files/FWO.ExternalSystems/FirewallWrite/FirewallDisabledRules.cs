@@ -12,7 +12,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// rendered body of every rule create call gets the vendor's enabled field (<see cref="FirewallVendorProfile.RuleEnabledField"/>)
     /// set to false, whatever the shipped or a customized template says. While the setting is on, the enabled field is
     /// removed from the body of every rule modify call, so that a customized template does not change the enabled state of
-    /// an existing rule either. Only that field is changed in place, so all other content keeps its exact rendering,
+    /// an existing rule either. Rules split by pilot setting also get explicit Check Point install-on targets.
+    /// Only those fields are changed in place, so all other content keeps its exact rendering,
     /// including the escaping of data that keeps it from forming a placeholder. A vendor whose rules cannot be created
     /// disabled fails the task before anything is sent, so no new rule goes live unintentionally.
     /// </summary>
@@ -35,7 +36,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// While new rules are provisioned disabled: sets the rule create calls of the task to disabled, if
+        /// Restricts split rules to their own gateways. While new rules are provisioned disabled, sets create calls to disabled if
         /// <see cref="Applies"/>, and removes the enabled field from the rule modify calls of any task.
         /// </summary>
         /// <returns>Whether at least one rule create call was set to disabled.</returns>
@@ -46,12 +47,30 @@ namespace FWO.ExternalSystems.FirewallWrite
             ArgumentNullException.ThrowIfNull(requests);
             ArgumentNullException.ThrowIfNull(implTask);
             ArgumentNullException.ThrowIfNull(context);
+            if (context.RestrictToGateways && context.Vendor == FirewallVendor.CheckPoint)
+            {
+                RestrictRuleTargets(requests);
+            }
             if (!context.Settings.ProvisionNewRulesDisabled)
             {
                 return false;
             }
             KeepEnabledStateOfModifiedRules(requests, context);
             return Applies(implTask, context) && DisableCreatedRules(requests, implTask, context);
+        }
+
+        /// <summary>
+        /// Enforces the planned gateway list on both sides of a split, even if a custom template omits install-on
+        /// or hard-codes Policy Targets. Keep the renderer's escaping of gateway data.
+        /// </summary>
+        private static void RestrictRuleTargets(IReadOnlyList<RenderedFirewallRequest> requests)
+        {
+            foreach (RenderedFirewallRequest request in requests.Where(request => request.Operation == FirewallWriteOperation.RuleCreate))
+            {
+                FirewallPlaceholderValue targets = request.Step.Values[FirewallWritePlaceholders.InstallOn];
+                string installOn = FirewallTemplateRenderer.EncodeForJson(targets);
+                request.Body = SetTopLevelProperty(request.Body, "install-on", installOn, request.Operation);
+            }
         }
 
         /// <summary>Sets the enabled field of every rule create call to false.</summary>

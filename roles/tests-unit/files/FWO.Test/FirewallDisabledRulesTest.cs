@@ -21,6 +21,7 @@ namespace FWO.Test
         private const string kAddAccessRule = "add-access-rule";
         private const string kEnabled = "enabled";
         private static readonly Dictionary<string, string> kImportedRuleLayers = new() { { "uid-1", "imported-layer" } };
+        internal static readonly string[] expected = new[] { "uid-1", "gw-@@RULE_ID@@" };
 
         private static GatewayDeviceSpecificSettings DisabledSettings() => new() { FwWriteDeleteObjects = true, ProvisionNewRulesDisabled = true };
 
@@ -90,6 +91,45 @@ namespace FWO.Test
                 Assert.That(rule[kEnabled]!.GetValue<bool>(), Is.False);
                 Assert.That(rule["action"]!.GetValue<string>(), Is.EqualTo("Accept"));
             }
+        }
+
+        /// <summary>Both pilot groups stay isolated even when the template overrides or omits install-on.</summary>
+        [TestCase(true, """{"install-on":["Policy Targets"],"enabled":true}""")]
+        [TestCase(false, """{"install-on":["Policy Targets"],"enabled":true}""")]
+        [TestCase(false, """{"enabled":true}""")]
+        public async Task CheckPoint_SplitRuleEnforcesTargetsAfterRendering(bool disabled, string template)
+        {
+            const int secondId = 300;
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x);
+            context.Settings.ProvisionNewRulesDisabled = disabled;
+            context.Settings.FwWriteTemplates[FirewallWriteOperation.RuleCreate] = template;
+            context.Gateway!.Uid = "uid-1";
+            context.Management.Devices = [context.Gateway, new() { Id = secondId, Name = "gw-@@RULE_ID@@" }];
+            (FirewallWriter writer, FirewallSimulation simulation) = Writer(context);
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(AccessTask(), [kGatewayId, secondId], restrictToGateways: true);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            JsonNode rule = NewRule(simulation);
+            Assert.That(rule["install-on"]!.AsArray().Select(node => node!.GetValue<string>()), Is.EqualTo(expected));
+            Assert.That(rule[kEnabled]!.GetValue<bool>(), Is.EqualTo(!disabled));
+        }
+
+        /// <summary>Unusable targets must fail before a split rule can reach the firewall.</summary>
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("Policy Targets")]
+        public async Task CheckPoint_SplitRuleRequiresExplicitTargets(string? gatewayName)
+        {
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x);
+            context.Gateway!.Name = gatewayName ?? "";
+            (FirewallWriter writer, FirewallSimulation simulation) = Writer(context);
+            List<int> targets = gatewayName == null ? [] : [kGatewayId];
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(AccessTask(), targets, restrictToGateways: true);
+
+            Assert.That(result.Success, Is.False);
+            Assert.That(simulation.Requests, Is.Empty);
         }
 
         [Test]

@@ -316,7 +316,9 @@ namespace FWO.Services.Workflow
                 ShowInRequestModule = true
             };
             List<FlowNwObjectInsert> objects = [insert];
-            FlowNwObject inserted = (await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowQueries.insertFlowNwObjects, new { objects })).Returning.First();
+            FlowNwObject inserted = context is FlowPreview preview
+                ? new FlowNwObject { Id = preview.NextId() }
+                : (await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowQueries.insertFlowNwObjects, new { objects })).Returning.First();
             inserted.Name = name;
             inserted.IpStart = ipStart;
             inserted.IpEnd = ipEnd;
@@ -549,7 +551,9 @@ namespace FWO.Services.Workflow
                 ShowInRequestModule = true
             };
             List<FlowSvcObjectInsert> objects = [insert];
-            FlowSvcObject inserted = (await apiConnection.SendQueryAsync<FlowSvcObjectInsertResult>(FlowQueries.insertFlowSvcObjects, new { objects })).Returning.First();
+            FlowSvcObject inserted = context is FlowPreview preview
+                ? new FlowSvcObject { Id = preview.NextId() }
+                : (await apiConnection.SendQueryAsync<FlowSvcObjectInsertResult>(FlowQueries.insertFlowSvcObjects, new { objects })).Returning.First();
             inserted.Name = name;
             inserted.PortStart = portStart;
             inserted.PortEnd = portEnd;

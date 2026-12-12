@@ -2928,6 +2928,224 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>Recheck the original group at execution, even if the request was valid when saved.</summary>
+        [TestCase(false, "hidden")]
+        [TestCase(true, "hidden")]
+        [TestCase(false, "removed")]
+        [TestCase(true, "removed")]
+        [TestCase(false, "denied")]
+        [TestCase(true, "renamed")]
+        [TestCase(false, "unnamed")]
+        [TestCase(true, "missing")]
+        [TestCase(false, "missing")]
+        public async Task GroupModifyRefusesStaleTargetBeforeWrites(bool service, string change)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            FlowGroup target = service ? api.ExistingServiceGroups.Single() : api.ExistingNetworkGroups.Single();
+            WfReqTask task = service
+                ? CreateServiceGroupModifyTask(31, target.Id, (20, RequestAction.unchanged), (21, RequestAction.create))
+                : CreateNetworkGroupModifyTask(30, target.Id, (10, RequestAction.unchanged), (11, RequestAction.create));
+            switch (change)
+            {
+                case "hidden": target.ShowInRequestModule = false; break;
+                case "removed": target.RemovedDate = DateTime.UtcNow; break;
+                case "denied": target.State = FlowState.Denied; break;
+                case "renamed": target.Name = "changed"; break;
+                case "unnamed": target.Name = null!; break;
+                case "missing": target.Id++; break;
+            }
+            FlowDbCreator creator = new(api);
+            bool? result = await creator.CreateFlowInFlowDb(new WfStateAction(), task, WfObjectScopes.RequestTask, null, task.TicketId);
+
+            Assert.That(result, Is.False);
+            Assert.That(creator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_ineligible_flow_object"));
+            AssertNoGroupWrites(api);
+        }
+
+        /// <summary>Only the final combination of all replacements must be representable.</summary>
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public async Task GroupModifyChecksFinalVersionBeforeWritingEitherGroup(bool serviceFirst, bool finalCollision)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            FlowAccess access = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.ServiceGroups = [new FlowAccessServiceGroup { AccessId = 70, SvcGroupId = kReplacedServiceGroupId }];
+            FlowAccess conflict = CreateAccessWithNetworkVersionContent(80, FlowState.Removed, DateTime.UtcNow);
+            if (finalCollision)
+            {
+                conflict.Services!.Add(new FlowAccessService { AccessId = 80, SvcObjectId = 21 });
+                conflict.Hash = FlowHashGenerator.GenerateAccessHash(
+                    [NwHash("10.0.0.9"), NwHash("10.0.0.1"), NwHash("10.0.0.2")], [NwHash("10.0.1.1")], [SvcHash(443), SvcHash(8443)], [], true);
+            }
+            api.ExistingAccesses.AddRange([access, conflict]);
+            WfReqTask network = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+            WfReqTask service = CreateServiceGroupModifyTask(31, kReplacedServiceGroupId, (20, RequestAction.unchanged), (21, RequestAction.create));
+            WfTicket ticket = new() { Id = 7, Tasks = serviceFirst ? [service, network] : [network, service] };
+            FlowDbCreator creator = new(api);
+
+            bool? result = await creator.CreateFlowInFlowDb(new WfStateAction(), ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.That(result, Is.EqualTo(!finalCollision));
+            if (finalCollision)
+            {
+                Assert.That(creator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_access_version_refused"));
+                AssertNoGroupWrites(api);
+                return;
+            }
+            FlowAccessInsert version = api.InsertedAccesses.Single();
+            Assert.That(version.AccessSourceGroups!.Data.Cast<NwGroupRef>().Single().NwGroupId, Is.EqualTo(api.InsertedNetworkGroups.Single().Id));
+            Assert.That(version.AccessServiceGroups!.Data.Cast<SvcGroupRef>().Single().SvcGroupId, Is.EqualTo(api.InsertedServiceGroups.Single().Id));
+            Assert.That(api.HiddenNetworkGroupIds.Single(), Is.EqualTo(kReplacedNetworkGroupId));
+            Assert.That(api.HiddenServiceGroupIds.Single(), Is.EqualTo(kReplacedServiceGroupId));
+        }
+
+        /// <summary>A same-ticket rule must match the replacement's owner, lifecycle and exact group links.</summary>
+        [TestCase(FlowState.Removed, 5, true, false)]
+        [TestCase(FlowState.Denied, 5, true, false)]
+        [TestCase(FlowState.Implemented, 6, true, false)]
+        [TestCase(FlowState.Implemented, 5, false, false)]
+        [TestCase(FlowState.Implemented, 5, true, true)]
+        public async Task GroupModifyChecksSameTicketRuleBeforeRestoringGroup(string state, int ownerId, bool linked, bool accepted)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            api.ExistingNetworkGroups.Add(CreateNetworkGroup(kEarlierNetworkGroupId, "AR-Test", FlowState.Implemented, null, false, 10, 11));
+            FlowAccess matching = CreateAccessWithNetworkVersionContent(80, state, state == FlowState.Removed ? DateTime.UtcNow : null);
+            matching.OwnerId = ownerId;
+            if (linked)
+            {
+                matching.SourceGroups = [new FlowAccessSourceGroup { AccessId = 80, NwGroupId = kEarlierNetworkGroupId }];
+            }
+            api.ExistingAccesses.Add(matching);
+            WfTicket ticket = CreateGroupChangeWithRule();
+            FlowDbCreator creator = new(api);
+
+            bool? result = await creator.CreateFlowInFlowDb(new WfStateAction(), ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.That(result, Is.EqualTo(accepted));
+            if (!accepted)
+            {
+                Assert.That(creator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_access_version_refused"));
+                AssertNoGroupWrites(api);
+                return;
+            }
+            Assert.That(api.InsertedAccesses, Is.Empty);
+            Assert.That(api.UpdatedRequestTaskIds.Single(), Is.EqualTo(40));
+            Assert.That(api.RestoredNetworkGroups.Single().Id, Is.EqualTo(kEarlierNetworkGroupId));
+            Assert.That(api.HiddenNetworkGroupIds.Single(), Is.EqualTo(kReplacedNetworkGroupId));
+        }
+
+        /// <summary>Rules and replacement versions must agree even when neither has been inserted yet.</summary>
+        [TestCase(5, true)]
+        [TestCase(6, false)]
+        public async Task GroupModifyChecksSameTicketRuleAgainstPlannedVersion(int owner, bool accepted)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            FlowAccess access = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.OwnerId = owner;
+            api.ExistingAccesses.Add(access);
+            WfTicket ticket = CreateGroupChangeWithRule();
+            FlowDbCreator creator = new(api);
+
+            bool? result = await creator.CreateFlowInFlowDb(new WfStateAction(), ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.That(result, Is.EqualTo(accepted));
+            if (accepted)
+            {
+                Assert.That(api.InsertedAccesses, Has.Count.EqualTo(1));
+                Assert.That(api.UpdatedRequestTaskIds.Single(), Is.EqualTo(40));
+            }
+            else
+            {
+                AssertNoGroupWrites(api);
+            }
+        }
+
+        /// <summary>A late conflict must leave newly declared objects and their ticket links untouched.</summary>
+        [Test]
+        public async Task GroupModifyRefusalDoesNotPersistObjectTasks()
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            api.ExistingAccesses.Add(CreateAccessWithNetworkVersionContent(80, FlowState.Removed, DateTime.UtcNow));
+            WfTicket ticket = CreateGroupChangeWithRule();
+            ticket.Tasks.Add(CreateObjectTask(50, WfTaskType.object_create, CreateNetworkElement(501, 50, ElemFieldType.source, "10.1.1.1")));
+            ticket.Tasks.Add(CreateObjectTask(51, WfTaskType.object_create, CreateServiceElement(511, 51, 1234)));
+            ticket.Tasks.Add(CreateObjectTask(52, WfTaskType.object_create, CreateTimeElement(521, 52, "maintenance")));
+
+            bool? result = await new FlowDbCreator(api).CreateFlowInFlowDb(new WfStateAction(), ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.That(result, Is.False);
+            AssertNoGroupWrites(api);
+        }
+
+        /// <summary>Original ids of another management resolve alongside a ticket-wide group replacement.</summary>
+        [Test]
+        public async Task GroupModifyResolvesRuleFromAnotherManagement()
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            api.ExistingNetworkObjectsByManagement[3] =
+            [
+                new FlowNwObject { Id = 13, Objects = [new NetworkObject { Id = 501 }] },
+                new FlowNwObject { Id = 12, Objects = [new NetworkObject { Id = 502 }] }
+            ];
+            api.ExistingServiceObjectsByManagement[3] =
+            [
+                new FlowSvcObject { Id = 20, Services = [new NetworkService { Id = 601 }] }
+            ];
+            WfReqTask group = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+            WfReqTask rule = CreateAccessTask(40, "", "", 443);
+            rule.ManagementId = 3;
+            SetSelectedObjectAndServiceIds(rule, 501, 502, 601);
+            rule.Elements.Add(new WfReqElement { Id = 404, TaskId = 40, Field = ElemFieldType.source.ToString(), FlowNetworkGroupId = kReplacedNetworkGroupId });
+            WfTicket ticket = new() { Id = 7, Tasks = [group, rule] };
+
+            bool? result = await new FlowDbCreator(api).CreateFlowInFlowDb(new WfStateAction(), ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            Assert.That(result, Is.True);
+            FlowAccessInsert inserted = api.InsertedAccesses.Single();
+            Assert.That(inserted.AccessSourceGroups!.Data.Cast<NwGroupRef>().Single().NwGroupId, Is.EqualTo(api.InsertedNetworkGroups.Single().Id));
+            Assert.That(inserted.AccessSources!.Data.Cast<NwRef>().Select(item => item.NwObjId), Is.EquivalentTo(new long[] { 10, 11, 13 }));
+            Assert.That(inserted.AccessDestinations!.Data.Cast<NwRef>().Single().NwObjId, Is.EqualTo(12));
+            Assert.That(inserted.AccessServices!.Data.Cast<SvcRef>().Single().SvcObjId, Is.EqualTo(20));
+        }
+
+        /// <summary>Builds a rule whose new content matches CreateAccessWithNetworkVersionContent.</summary>
+        private static WfTicket CreateGroupChangeWithRule()
+        {
+            WfReqTask rule = CreateAccessTask(40, "10.0.0.9", "10.0.1.1", 443);
+            rule.Elements.Add(new WfReqElement
+            {
+                Id = 404,
+                TaskId = 40,
+                Field = ElemFieldType.source.ToString(),
+                FlowNetworkGroupId = kReplacedNetworkGroupId
+            });
+            WfReqTask group = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+            return new WfTicket { Id = 7, Tasks = [group, rule] };
+        }
+
+        /// <summary>A refused replacement must not leave mutations in the Flow catalog or ticket.</summary>
+        private static void AssertNoGroupWrites(FlowDbCreatorTestApiConn api)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.InsertedNetworkObjects, Is.Empty);
+                Assert.That(api.InsertedServiceObjects, Is.Empty);
+                Assert.That(api.InsertedTimeObjects, Is.Empty);
+                Assert.That(api.UpdatedRequestElementTimeObjectIds, Is.Empty);
+                Assert.That(api.InsertedNetworkGroups, Is.Empty);
+                Assert.That(api.InsertedServiceGroups, Is.Empty);
+                Assert.That(api.RestoredNetworkGroups, Is.Empty);
+                Assert.That(api.RestoredServiceGroups, Is.Empty);
+                Assert.That(api.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(api.HiddenServiceGroupIds, Is.Empty);
+                Assert.That(api.InsertedAccesses, Is.Empty);
+                Assert.That(api.UpdatedRequestElements, Is.Empty);
+                Assert.That(api.UpdatedRequestTaskIds, Is.Empty);
+            });
+        }
+
         [Test]
         public void BuildFlowCreationPayloads_SetsReplacedGroupIdOnlyForGroupModify()
         {

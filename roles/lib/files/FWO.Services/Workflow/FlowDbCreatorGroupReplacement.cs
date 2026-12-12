@@ -33,9 +33,80 @@ namespace FWO.Services.Workflow
         private const string kGroupAccessVersionTextKey = "flow_creation_group_access_version_refused";
 
         /// <summary>
-        /// Stands for the id of a new group while it is not stored yet. No stored access uses it, as Flow ids start at 1.
+        /// A separate set of indexes for validating the whole ticket. Each new entry gets a distinct temporary
+        /// identity so identical flattened accesses can still be distinguished by their group links.
         /// </summary>
-        private const long kUnstoredGroupId = 0;
+        private sealed class FlowPreview(FlowSyncFlowDataInput input) : FlowSyncFlowData(input)
+        {
+            private long nextId;
+            public Dictionary<string, AccessVersion> Versions { get; } = [];
+
+            /// <summary>Allocates an id outside the positive range of stored Flow entries.</summary>
+            public long NextId() => --nextId;
+        }
+
+        /// <summary>
+        /// Only the original object mappings in the Flow queries are management-specific. Include the mappings
+        /// needed by the ticket while planning all changes against one global set of groups and accesses.
+        /// </summary>
+        private async Task<FlowSyncFlowDataInput> LoadReplacementData(List<FlowCreationPayload> payloads)
+        {
+            int firstManagement = GetManagementGroupId(payloads[0]);
+            FlowSyncFlowDataInput input = await LoadFlowSyncData(firstManagement);
+            foreach (IGrouping<int, FlowCreationPayload> management in payloads.GroupBy(GetManagementGroupId))
+            {
+                if (management.Key == firstManagement)
+                {
+                    continue;
+                }
+                var variables = new { mgmId = management.Key };
+                if (management.Any(payload => payload.Sources.Concat(payload.Destinations).Any(item => item.OriginalNetworkObjectId.HasValue)))
+                {
+                    List<FlowNwObject> networks = await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowSyncNwObjects, variables);
+                    Dictionary<long, FlowNwObject> byId = input.NwObjects.ToDictionary(item => item.Id);
+                    foreach (FlowNwObject network in networks.Where(item => item.Objects?.Count > 0))
+                    {
+                        (byId[network.Id].Objects ??= []).AddRange(network.Objects!);
+                    }
+                }
+                if (management.Any(payload => payload.Services.Any(item => item.OriginalServiceId.HasValue)))
+                {
+                    List<FlowSvcObject> services = await apiConnection.SendQueryAsync<List<FlowSvcObject>>(FlowQueries.getFlowSyncSvcObjects, variables);
+                    Dictionary<long, FlowSvcObject> byId = input.SvcObjects.ToDictionary(item => item.Id);
+                    foreach (FlowSvcObject service in services.Where(item => item.Services?.Count > 0))
+                    {
+                        (byId[service.Id].Services ??= []).AddRange(service.Services!);
+                    }
+                }
+            }
+            return input;
+        }
+
+        /// <summary>
+        /// Recheck the stored task's target against the current catalog before resolving any members. The group
+        /// can have been withdrawn or renamed since the request was built.
+        /// </summary>
+        private bool ValidateReplacementTargets(List<FlowCreationPayload> payloads, FlowSyncFlowData context)
+        {
+            foreach (FlowCreationPayload payload in payloads)
+            {
+                if (payload.ReplacedGroupId is not long id)
+                {
+                    continue;
+                }
+                FlowGroup? target = payload.Services.Count > 0
+                    ? context.SvcGroupsById.GetValueOrDefault(id)
+                    : context.NwGroupsById.GetValueOrDefault(id);
+                if (!FlowObjectEligibility.IsLive(target)
+                    || !string.Equals(target!.Name.Trim(), payload.GroupName.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.WriteWarning(LogMessageTitle, $"Refused group change for request tasks {string.Join(",", payload.OriginRequestTaskIds)} because Flow group {id} is no longer eligible or its name changed.");
+                    refusals.Add(new FlowCreationRefusal { ReasonTextKey = kIneligibleFlowObjectTextKey, RefusedValue = $"#{id}" });
+                    return false;
+                }
+            }
+            return true;
+        }
 
         /// <summary>
         /// Returns the network group with the members of a group payload: the existing group with these members, as
@@ -44,14 +115,13 @@ namespace FWO.Services.Workflow
         /// </summary>
         /// <returns>The group, or null when the payload is refused.</returns>
         private async Task<FlowNwGroup?> ResolveOrInsertNetworkGroup(FlowCreationPayload payload, string groupName, string hash,
-            List<long> memberObjectIds, FlowSyncFlowData context, FlowGroupMaps groupMaps)
+            List<long> memberObjectIds, FlowSyncFlowData context)
         {
             // the group hash is derived from the member hashes, so an existing group holds exactly
             // the members of the payload, no matter whether it was loaded or created in this run
             context.NwGroups.TryGetValue(hash, out FlowNwGroup? existingGroup);
             GroupTakeOver takeOver = existingGroup == null ? GroupTakeOver.Use : DecideGroupTakeOver(payload, groupName, existingGroup);
-            GroupReplacement? replacement = PlanGroupReplacement(payload.ReplacedGroupId, existingGroup?.Id, memberObjectIds, ReplacedGroupKind.Network);
-            if (takeOver == GroupTakeOver.Refuse || !CanStoreAccessVersions(replacement, groupName, payload, context, groupMaps))
+            if (takeOver == GroupTakeOver.Refuse)
             {
                 return null;
             }
@@ -59,7 +129,7 @@ namespace FWO.Services.Workflow
             {
                 return await InsertNetworkGroup(groupName, hash, memberObjectIds, context);
             }
-            if (takeOver == GroupTakeOver.Restore)
+            if (takeOver == GroupTakeOver.Restore && context is not FlowPreview)
             {
                 string state = GetRestoredState(existingGroup);
                 await apiConnection.SendQueryAsync<FlowNwGroup>(FlowMutations.restoreFlowNwGroup, new { nwgroupId = existingGroup.Id, state });
@@ -75,14 +145,13 @@ namespace FWO.Services.Workflow
         /// </summary>
         /// <returns>The group, or null when the payload is refused.</returns>
         private async Task<FlowSvcGroup?> ResolveOrInsertServiceGroup(FlowCreationPayload payload, string groupName, string hash,
-            List<long> memberObjectIds, FlowSyncFlowData context, FlowGroupMaps groupMaps)
+            List<long> memberObjectIds, FlowSyncFlowData context)
         {
             // the group hash is derived from the member hashes, so an existing group holds exactly
             // the members of the payload, no matter whether it was loaded or created in this run
             context.SvcGroups.TryGetValue(hash, out FlowSvcGroup? existingGroup);
             GroupTakeOver takeOver = existingGroup == null ? GroupTakeOver.Use : DecideGroupTakeOver(payload, groupName, existingGroup);
-            GroupReplacement? replacement = PlanGroupReplacement(payload.ReplacedGroupId, existingGroup?.Id, memberObjectIds, ReplacedGroupKind.Service);
-            if (takeOver == GroupTakeOver.Refuse || !CanStoreAccessVersions(replacement, groupName, payload, context, groupMaps))
+            if (takeOver == GroupTakeOver.Refuse)
             {
                 return null;
             }
@@ -90,7 +159,7 @@ namespace FWO.Services.Workflow
             {
                 return await InsertServiceGroup(groupName, hash, memberObjectIds, context);
             }
-            if (takeOver == GroupTakeOver.Restore)
+            if (takeOver == GroupTakeOver.Restore && context is not FlowPreview)
             {
                 string state = GetRestoredState(existingGroup);
                 await apiConnection.SendQueryAsync<FlowSvcGroup>(FlowMutations.restoreFlowSvcGroup, new { svcgroupId = existingGroup.Id, state });
@@ -116,7 +185,9 @@ namespace FWO.Services.Workflow
                     Data = [.. memberObjectIds.Select(id => new FlowNwGroupMemberInsert { NwObjId = id })]
                 }
             };
-            FlowNwGroup group = (await apiConnection.SendQueryAsync<FlowNwGroupInsertResult>(FlowQueries.insertFlowNwGroups, new { objects = new[] { insert } })).Returning.First();
+            FlowNwGroup group = context is FlowPreview preview
+                ? new FlowNwGroup { Id = preview.NextId(), ShowInRequestModule = true }
+                : (await apiConnection.SendQueryAsync<FlowNwGroupInsertResult>(FlowQueries.insertFlowNwGroups, new { objects = new[] { insert } })).Returning.First();
             group.Name = groupName;
             group.Hash = hash;
             group.NwGroupMembers = BuildNwGroupMembers(group.Id, memberObjectIds, context);
@@ -141,7 +212,9 @@ namespace FWO.Services.Workflow
                     Data = [.. memberObjectIds.Select(id => new FlowSvcGroupMemberInsert { SvcObjId = id })]
                 }
             };
-            FlowSvcGroup group = (await apiConnection.SendQueryAsync<FlowSvcGroupInsertResult>(FlowQueries.insertFlowSvcGroups, new { objects = new[] { insert } })).Returning.First();
+            FlowSvcGroup group = context is FlowPreview preview
+                ? new FlowSvcGroup { Id = preview.NextId(), ShowInRequestModule = true }
+                : (await apiConnection.SendQueryAsync<FlowSvcGroupInsertResult>(FlowQueries.insertFlowSvcGroups, new { objects = new[] { insert } })).Returning.First();
             group.Name = groupName;
             group.Hash = hash;
             group.SvcGroupMembers = BuildSvcGroupMembers(group.Id, memberObjectIds, context);
@@ -205,66 +278,49 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Returns the replacement of the group a group_modify task changes by the group with the members of the change,
-        /// or null when the task names no existing group or the member list leads to the same group. A new group that
-        /// is not stored yet gets the placeholder id <see cref="kUnstoredGroupId"/>.
+        /// Validate only the final version of each affected access. An intermediate combination of old and new
+        /// groups is never written and can legitimately have the hash of an unrelated historical access.
         /// </summary>
-        private static GroupReplacement? PlanGroupReplacement(long? replacedGroupId, long? newGroupId, List<long> newMemberIds, ReplacedGroupKind kind)
+        private bool CanStoreAccessVersions(FlowPreview preview, FlowGroupMaps groupMaps)
         {
-            if (replacedGroupId is not long oldGroupId || oldGroupId == newGroupId)
+            List<GroupReplacement> replacements = GetRunReplacements(groupMaps);
+            foreach (FlowAccess access in GetLiveAccessesUsing(replacements, preview))
             {
-                return null;
-            }
-            return new GroupReplacement(oldGroupId, newGroupId ?? kUnstoredGroupId, newMemberIds, kind);
-        }
-
-        /// <summary>
-        /// Checks, before anything of a group_modify is stored, that every live access using a group replaced in this run
-        /// can get its version with the new groups, including the one of this change. The access hash is unique and does
-        /// not include groups, state or owner, so a stored access with the hash of a version stands for it only when it
-        /// is live, has the same owner and uses the same groups. Otherwise, or when a version cannot be hashed, the change
-        /// is refused and reported, so that the old group is not hidden while an access still needs it. The check of the
-        /// last accepted change covers the versions <see cref="StoreGroupReplacements"/> stores in the end.
-        /// </summary>
-        /// <returns>False when the change is refused.</returns>
-        private bool CanStoreAccessVersions(GroupReplacement? replacement, string groupName, FlowCreationPayload payload,
-            FlowSyncFlowData context, FlowGroupMaps groupMaps)
-        {
-            if (replacement == null)
-            {
-                return true;
-            }
-            List<GroupReplacement> replacements = [.. GetRunReplacements(groupMaps)
-                .Where(earlier => earlier.Kind != replacement.Kind || earlier.OldGroupId != replacement.OldGroupId), replacement];
-            Dictionary<string, AccessVersion> plannedVersions = [];
-            foreach (FlowAccess access in GetLiveAccessesUsing(replacements, context))
-            {
-                AccessVersion? version = TryBuildAccessVersion(access, replacements, context);
-                if (version == null)
+                AccessVersion? version = TryBuildAccessVersion(access, replacements, preview);
+                long? conflict = null;
+                if (version != null && TryPlanVersion(version, preview, out conflict))
                 {
-                    RefuseAccessVersion(replacement, groupName, payload, $"#{access.Id}", "it has incomplete flow data");
-                    return false;
+                    continue;
                 }
-                long? conflictingAccessId = FindConflictingAccess(version, plannedVersions, context);
-                if (conflictingAccessId != null)
-                {
-                    RefuseAccessVersion(replacement, groupName, payload, $"#{access.Id} = #{conflictingAccessId}",
-                        $"its hash belongs to Flow access {conflictingAccessId}, which is not live, has another owner or uses other groups");
-                    return false;
-                }
-                plannedVersions.TryAdd(version.Hash, version);
+                FlowAccessContent original = FlowAccessContent.From(access);
+                GroupReplacement replacement = replacements.First(original.Uses);
+                FlowGroup group = replacement.Kind == ReplacedGroupKind.Network
+                    ? preview.NwGroupsById[replacement.OldGroupId]
+                    : preview.SvcGroupsById[replacement.OldGroupId];
+                string reason = version == null ? $"#{access.Id}" : $"#{access.Id} = #{conflict}";
+                return RefuseAccessVersion($"{group.Name}: {reason}");
             }
             return true;
         }
 
-        /// <summary>
-        /// Records the refusal of a group_modify because the version of an access cannot be stored, and logs it as a warning.
-        /// </summary>
-        private void RefuseAccessVersion(GroupReplacement replacement, string groupName, FlowCreationPayload payload, string refusedAccess, string logReason)
+        /// <summary>Reserve each hash for exactly one owner and set of group links in this run.</summary>
+        private static bool TryPlanVersion(AccessVersion version, FlowPreview preview, out long? conflict)
         {
-            Log.WriteWarning(LogMessageTitle, $"Refused the change of Flow group {replacement.OldGroupId} '{groupName}' for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}, " +
-                $"because the version of Flow access {refusedAccess} with the new group cannot be stored: {logReason}.");
-            refusals.Add(new FlowCreationRefusal { ReasonTextKey = kGroupAccessVersionTextKey, RefusedValue = $"{groupName}: {refusedAccess}" });
+            conflict = FindConflictingAccess(version, preview.Versions, preview);
+            if (conflict.HasValue)
+            {
+                return false;
+            }
+            preview.Versions.TryAdd(version.Hash, version);
+            return true;
+        }
+
+        /// <summary>Report an unrepresentable access without linking the ticket or changing group visibility.</summary>
+        private bool RefuseAccessVersion(string refusedValue)
+        {
+            Log.WriteWarning(LogMessageTitle, $"Cannot store Flow access version for {refusedValue} because its data is incomplete or its hash conflicts.");
+            refusals.Add(new FlowCreationRefusal { ReasonTextKey = kGroupAccessVersionTextKey, RefusedValue = refusedValue });
+            return false;
         }
 
         /// <summary>
@@ -292,9 +348,9 @@ namespace FWO.Services.Workflow
         /// </summary>
         private static void RegisterNetworkGroupReplacement(long? replacedGroupId, FlowNetworkReference newGroup, FlowGroupMaps groupMaps)
         {
-            if (PlanGroupReplacement(replacedGroupId, newGroup.GroupId, newGroup.ObjectIds, ReplacedGroupKind.Network) is GroupReplacement replacement)
+            if (replacedGroupId is long oldGroupId && oldGroupId != newGroup.GroupId)
             {
-                groupMaps.ReplacedNetworkGroups[replacement.OldGroupId] = newGroup;
+                groupMaps.ReplacedNetworkGroups[oldGroupId] = newGroup;
             }
         }
 
@@ -304,9 +360,9 @@ namespace FWO.Services.Workflow
         /// </summary>
         private static void RegisterServiceGroupReplacement(long? replacedGroupId, FlowServiceReference newGroup, FlowGroupMaps groupMaps)
         {
-            if (PlanGroupReplacement(replacedGroupId, newGroup.GroupId, newGroup.ObjectIds, ReplacedGroupKind.Service) is GroupReplacement replacement)
+            if (replacedGroupId is long oldGroupId && oldGroupId != newGroup.GroupId)
             {
-                groupMaps.ReplacedServiceGroups[replacement.OldGroupId] = newGroup;
+                groupMaps.ReplacedServiceGroups[oldGroupId] = newGroup;
             }
         }
 
@@ -316,9 +372,9 @@ namespace FWO.Services.Workflow
         private static List<GroupReplacement> GetRunReplacements(FlowGroupMaps groupMaps)
         {
             IEnumerable<GroupReplacement> networkReplacements = groupMaps.ReplacedNetworkGroups
-                .Select(replaced => new GroupReplacement(replaced.Key, replaced.Value.GroupId ?? kUnstoredGroupId, replaced.Value.ObjectIds, ReplacedGroupKind.Network));
+                .Select(replaced => new GroupReplacement(replaced.Key, replaced.Value.GroupId!.Value, replaced.Value.ObjectIds, ReplacedGroupKind.Network));
             IEnumerable<GroupReplacement> serviceReplacements = groupMaps.ReplacedServiceGroups
-                .Select(replaced => new GroupReplacement(replaced.Key, replaced.Value.GroupId ?? kUnstoredGroupId, replaced.Value.ObjectIds, ReplacedGroupKind.Service));
+                .Select(replaced => new GroupReplacement(replaced.Key, replaced.Value.GroupId!.Value, replaced.Value.ObjectIds, ReplacedGroupKind.Service));
             return [.. networkReplacements, .. serviceReplacements];
         }
 
@@ -371,9 +427,7 @@ namespace FWO.Services.Workflow
                 return false;
             }
 
-            FlowAccessInsert insert = BuildAccessVersionInsert(access, version.Content, version.Hash);
-            FlowAccess inserted = (await apiConnection.SendQueryAsync<FlowAccessInsertResult>(FlowQueries.insertFlowAccesses, new { objects = new[] { insert } })).Returning.First();
-            context.Add(inserted);
+            await ResolveAccessId(version, context);
             return true;
         }
 
@@ -382,7 +436,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         private static List<FlowAccess> GetLiveAccessesUsing(List<GroupReplacement> replacements, FlowSyncFlowData context)
         {
-            return [.. context.Accesses.Values.Where(access => IsLiveAccess(access) && FlowAccessContent.From(access).Uses(replacements))];
+            return [.. context.Accesses.Values.Where(access => IsLiveAccess(access) && replacements.Any(FlowAccessContent.From(access).Uses))];
         }
 
         /// <summary>
@@ -434,7 +488,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         private static bool IsLiveAccess(FlowAccess access)
         {
-            return access.RemovedDate == null && access.State != FlowState.Removed && access.State != FlowState.Denied;
+            return access.RemovedDate == null && access.State is FlowState.Requested or FlowState.Implemented;
         }
 
         /// <summary>
@@ -567,6 +621,19 @@ namespace FWO.Services.Workflow
         /// </summary>
         private sealed record FlowAccessContent(AccessSide Sources, AccessSide Destinations, AccessSide Services, List<long> TimeObjectIds)
         {
+            /// <summary>Builds a ticket rule from the same distinct object and group ids for planning and insertion.</summary>
+            public static FlowAccessContent FromRule(List<FlowNetworkReference> sources, List<FlowNetworkReference> destinations,
+                List<FlowServiceReference> services, FlowTimeObject? timeObject)
+            {
+                AccessSide source = new([.. sources.SelectMany(item => item.ObjectIds).Distinct()],
+                    [.. sources.Select(item => item.GroupId).OfType<long>().Distinct()]);
+                AccessSide destination = new([.. destinations.SelectMany(item => item.ObjectIds).Distinct()],
+                    [.. destinations.Select(item => item.GroupId).OfType<long>().Distinct()]);
+                AccessSide service = new([.. services.SelectMany(item => item.ObjectIds).Distinct()],
+                    [.. services.Select(item => item.GroupId).OfType<long>().Distinct()]);
+                return new FlowAccessContent(source, destination, service, timeObject == null ? [] : [timeObject.Id]);
+            }
+
             /// <summary>Reads the content of a stored access.</summary>
             public static FlowAccessContent From(FlowAccess access)
             {
@@ -581,11 +648,11 @@ namespace FWO.Services.Workflow
             }
 
             /// <summary>Whether a side of the kind of a replaced group uses it.</summary>
-            public bool Uses(List<GroupReplacement> replacements)
+            public bool Uses(GroupReplacement replacement)
             {
-                return replacements.Any(replacement => replacement.Kind == ReplacedGroupKind.Service
+                return replacement.Kind == ReplacedGroupKind.Service
                     ? Services.GroupIds.Contains(replacement.OldGroupId)
-                    : Sources.GroupIds.Contains(replacement.OldGroupId) || Destinations.GroupIds.Contains(replacement.OldGroupId));
+                    : Sources.GroupIds.Contains(replacement.OldGroupId) || Destinations.GroupIds.Contains(replacement.OldGroupId);
             }
 
             /// <summary>

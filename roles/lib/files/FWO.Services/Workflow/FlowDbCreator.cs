@@ -59,7 +59,7 @@ namespace FWO.Services.Workflow
 
             payloads = new FlowPayloadMerger().MergeBundled(payloads);
 
-            return await PersistFlowCreationPayloads(payloads);
+            return await PersistFlowCreationPayloads(payloads, scope);
         }
 
         public static List<FlowCreationPayload> BuildFlowCreationPayloads(WfStatefulObject statefulObject, WfObjectScopes scope,
@@ -273,7 +273,7 @@ namespace FWO.Services.Workflow
             ];
         }
 
-        private async Task<bool?> PersistFlowCreationPayloads(List<FlowCreationPayload> payloads)
+        private async Task<bool?> PersistFlowCreationPayloads(List<FlowCreationPayload> payloads, WfObjectScopes scope)
         {
             int persistedPayloads = 0;
 
@@ -282,6 +282,10 @@ namespace FWO.Services.Workflow
                 // Flow groups and access hashes are global, including when a ticket spans managements.
                 FlowSyncFlowDataInput input = await LoadReplacementData(payloads);
                 FlowPreview preview = new(input);
+                if (scope == WfObjectScopes.RequestTask && await TryLinkCompletedGroupChange(payloads[0], preview))
+                {
+                    return true;
+                }
                 if (!ValidateReplacementTargets(payloads, preview)
                     || await ProcessPayloads(payloads, preview) != payloads.Count)
                 {
@@ -294,7 +298,13 @@ namespace FWO.Services.Workflow
                 foreach (IGrouping<int, FlowCreationPayload> managementPayloads in payloads.GroupBy(GetManagementGroupId))
                 {
                     FlowSyncFlowDataInput input = await LoadFlowSyncData(managementPayloads.Key);
-                    persistedPayloads += await ProcessPayloads([.. managementPayloads], new FlowSyncFlowData(input));
+                    FlowSyncFlowData context = new(input);
+                    if (scope == WfObjectScopes.RequestTask && await ResolvePriorGroupChanges(payloads[0], context)
+                        && await ProcessPayloads(payloads, new FlowPreview(input)) != payloads.Count)
+                    {
+                        return false;
+                    }
+                    persistedPayloads += await ProcessPayloads([.. managementPayloads], context);
                 }
             }
 

@@ -6,6 +6,7 @@ using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
+using FWO.Middleware.Server.Services;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -26,6 +27,7 @@ namespace FWO.Test
             private long nextTimeObjectId = 250;
             private const long InsertedAccessId = 300;
 
+            public WfTicket? SavedTicket { get; set; }
             public List<FlowNwObject> ExistingNetworkObjects { get; } = [];
             public List<FlowNwGroup> ExistingNetworkGroups { get; } = [];
             public List<FlowSvcObject> ExistingServiceObjects { get; } = [];
@@ -59,6 +61,11 @@ namespace FWO.Test
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
+                if (query == RequestQueries.getTicketById)
+                {
+                    long id = GetValue<long>(variables, "id");
+                    return Task.FromResult(SavedTicket?.Id == id ? (T)(object)SavedTicket : default!);
+                }
                 if (query == FlowQueries.getFlowSyncNwObjects)
                 {
                     int mgmId = GetValue<int>(variables, "mgmId");
@@ -2926,6 +2933,141 @@ namespace FWO.Test
                 Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(new[] { kReplacedNetworkGroupId }));
                 Assert.That(apiConn.HiddenServiceGroupIds, Is.EqualTo(new[] { kReplacedServiceGroupId }));
             });
+        }
+
+        /// <summary>Each invocation sees the previous task's saved links, as it would after reloading the ticket.</summary>
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task SplitGroupChangeContinuesAcrossRequestTasks(bool service, bool removeFirst)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            WfReqTask change = service
+                ? CreateServiceGroupModifyTask(30, kReplacedServiceGroupId, (21, RequestAction.create), (20, RequestAction.delete))
+                : CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (11, RequestAction.create), (10, RequestAction.delete));
+            WfReqTask rule = CreateAccessTask(40, "10.0.0.9", "10.0.1.1", 443);
+            WfReqElement reference = rule.Elements.Single(e => e.Field == (service ? ElemFieldType.service : ElemFieldType.destination).ToString());
+            reference.FlowNetworkGroupId = service ? null : kReplacedNetworkGroupId;
+            reference.FlowServiceGroupId = service ? kReplacedServiceGroupId : null;
+            CreateRequestTaskSortConfig config = new() { GroupModifyAddPriority = removeFirst ? 5 : 1, GroupModifyRemovePriority = removeFirst ? 1 : 5 };
+            List<WfReqTask> tasks = CreateRequestTaskSorter.OrderForSave([change, rule], true, config);
+            foreach (WfReqTask task in tasks)
+            {
+                task.Id = 30 + task.TaskNumber;
+                task.TicketId = 7;
+                int index = 0;
+                foreach (WfReqElement element in task.Elements)
+                {
+                    element.Id = task.Id * 10 + ++index;
+                    element.TaskId = task.Id;
+                }
+            }
+            api.SavedTicket = new WfTicket { Id = 7, Tasks = tasks };
+            Assert.That(await RunRequestTask(api, tasks[0]), Is.True);
+            SaveGroupLinks(api, tasks[0]);
+
+            Assert.That(await RunRequestTask(api, tasks[1]), Is.True);
+            Assert.That(await RunRequestTask(api, tasks[2]), Is.True);
+            long groupId = service ? api.InsertedServiceGroups.Single().Id : api.InsertedNetworkGroups.Single().Id;
+            FlowAccessInsert access = api.InsertedAccesses.Single();
+            long? linkedId = service ? access.AccessServiceGroups!.Data.Cast<SvcGroupRef>().Single().SvcGroupId
+                : access.AccessDestinationGroups!.Data.Cast<NwGroupRef>().Single().NwGroupId;
+            Assert.Multiple(() =>
+            {
+                Assert.That(linkedId, Is.EqualTo(groupId));
+                Assert.That(api.HiddenNetworkGroupIds.Count + api.HiddenServiceGroupIds.Count, Is.EqualTo(1));
+                Assert.That(api.UpdatedRequestTaskIds, Is.EqualTo(new[] { tasks[1].Id }));
+                Assert.That(api.UpdatedRequestElements.Count(e => (service ? e.FlowServiceGroupId : e.FlowNetworkGroupId) == groupId), Is.EqualTo(3));
+                Assert.That(api.RestoredNetworkGroups, Is.Empty);
+                Assert.That(api.RestoredServiceGroups, Is.Empty);
+            });
+        }
+
+        /// <summary>Incomplete, stale or unrelated links cannot authorize another modification.</summary>
+        [TestCase("other-ticket")]
+        [TestCase("other-target")]
+        [TestCase("other-name")]
+        [TestCase("partial")]
+        [TestCase("different-members")]
+        [TestCase("hidden")]
+        [TestCase("retired-original")]
+        [TestCase("conflicting-links")]
+        [TestCase("different-result")]
+        public async Task SplitGroupChangeRequiresVerifiedReplacement(string mismatch)
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            FlowNwGroup original = api.ExistingNetworkGroups.Single();
+            original.ShowInRequestModule = false;
+            FlowNwGroup replacement = CreateNetworkGroup(56, original.Name, FlowState.Requested, null, true, 10, 11);
+            api.ExistingNetworkGroups.Add(replacement);
+            WfReqTask sibling = CreateNetworkGroupModifyTask(30, original.Id, (10, RequestAction.unchanged), (11, RequestAction.create));
+            foreach (WfReqElement element in sibling.Elements)
+            {
+                element.FlowNetworkGroupId = replacement.Id;
+            }
+            WfReqTask task = CreateNetworkGroupModifyTask(31, original.Id, (10, RequestAction.unchanged), (11, RequestAction.unchanged));
+            api.SavedTicket = new WfTicket { Id = 7, Tasks = [sibling, task] };
+            switch (mismatch)
+            {
+                case "other-ticket": sibling.TicketId++; break;
+                case "other-target": sibling.SetAddInfo(AdditionalInfoKeys.GroupId, "57"); break;
+                case "other-name": replacement.Name = "other"; break;
+                case "partial": sibling.Elements[1].FlowNetworkGroupId = null; break;
+                case "different-members": sibling.Elements[1].FlowNetworkObjectId = 12; break;
+                case "hidden": replacement.ShowInRequestModule = false; break;
+                case "retired-original": original.RemovedDate = DateTime.UtcNow; break;
+                case "conflicting-links": sibling.Elements[1].FlowNetworkGroupId = 57; break;
+                case "different-result": task.Elements[1].FlowNetworkObjectId = 12; break;
+            }
+
+            Assert.That(await RunRequestTask(api, task), Is.False);
+            AssertNoGroupWrites(api);
+        }
+
+        /// <summary>A later rule must still pass access ownership and group-link checks before any writes.</summary>
+        [Test]
+        public async Task ContinuedRuleRejectsConflictingAccess()
+        {
+            FlowDbCreatorTestApiConn api = CreateGroupReplacementApiConn();
+            WfTicket ticket = CreateGroupChangeWithRule();
+            api.SavedTicket = ticket;
+            Assert.That(await RunRequestTask(api, ticket.Tasks[0]), Is.True);
+            SaveGroupLinks(api, ticket.Tasks[0]);
+            FlowAccess conflict = CreateAccessWithNetworkVersionContent(80, FlowState.Implemented, null);
+            conflict.OwnerId = 6;
+            conflict.SourceGroups = [new FlowAccessSourceGroup { AccessId = 80, NwGroupId = api.InsertedNetworkGroups.Single().Id }];
+            api.ExistingAccesses.Add(conflict);
+            api.UpdatedRequestElements.Clear();
+            FlowDbCreator creator = new(api);
+            bool? result = await creator.CreateFlowInFlowDb(new WfStateAction(), ticket.Tasks[1], WfObjectScopes.RequestTask, null, ticket.Id);
+
+            Assert.That(result, Is.False);
+            Assert.That(creator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_access_version_refused"));
+            Assert.That(api.UpdatedRequestElements, Is.Empty);
+            Assert.That(api.UpdatedRequestTaskIds, Is.Empty);
+            Assert.That(api.InsertedAccesses, Is.Empty);
+        }
+
+        /// <summary>Run each task with a fresh creator, as the workflow action does.</summary>
+        private static Task<bool?> RunRequestTask(FlowDbCreatorTestApiConn api, WfReqTask task)
+        {
+            return new FlowDbCreator(api).CreateFlowInFlowDb(new WfStateAction(), task, WfObjectScopes.RequestTask, null, task.TicketId);
+        }
+
+        /// <summary>Carry the simulated catalog inserts and element updates forward to the next action.</summary>
+        private static void SaveGroupLinks(FlowDbCreatorTestApiConn api, WfReqTask task)
+        {
+            api.ExistingNetworkGroups.AddRange(api.InsertedNetworkGroups);
+            api.ExistingServiceGroups.AddRange(api.InsertedServiceGroups);
+            foreach (RequestElementFlowUpdate update in api.UpdatedRequestElements)
+            {
+                WfReqElement element = task.Elements.Single(e => e.Id == update.Id);
+                element.FlowNetworkGroupId = update.FlowNetworkGroupId;
+                element.FlowServiceGroupId = update.FlowServiceGroupId;
+                element.FlowNetworkObjectId = update.FlowNetworkObjectId;
+                element.FlowServiceObjectId = update.FlowServiceObjectId;
+            }
         }
 
         /// <summary>Recheck the original group at execution, even if the request was valid when saved.</summary>

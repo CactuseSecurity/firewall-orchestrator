@@ -83,6 +83,157 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Both halves of a split change describe the same final membership. After one half has hidden the
+        /// original, the other may only record its own element links to that exact, already applied result.
+        /// Resolve members in the preview so a different result cannot create objects or change the catalog.
+        /// </summary>
+        private async Task<bool> TryLinkCompletedGroupChange(FlowCreationPayload payload, FlowPreview preview)
+        {
+            long id = payload.ReplacedGroupId!.Value;
+            FlowGroup? original = payload.Services.Count > 0
+                ? preview.SvcGroupsById.GetValueOrDefault(id)
+                : preview.NwGroupsById.GetValueOrDefault(id);
+            if (!IsHiddenOriginal(original) || !SameGroupName(original!, payload.GroupName))
+            {
+                return false;
+            }
+
+            List<WfReqTask> siblings = await LoadGroupChangeSiblings(payload);
+            FlowGroup? replacement = FindCompletedReplacement(original!, siblings, preview);
+            FlowGroupMaps maps = new();
+            if (replacement is FlowNwGroup network)
+            {
+                List<FlowObjectSnapshot> elements = [.. payload.Sources.Concat(payload.Destinations).Where(IsActiveGroupMember)];
+                List<FlowNetworkReference> members = await ResolveNetworkReferences(elements, preview, maps, false);
+                if (members.Count == elements.Count && MatchesMembers(network, members.Select(member => member.ObjectId)))
+                {
+                    await UpdateNetworkElementFlowIds(elements, members, network.Id);
+                    return true;
+                }
+            }
+            if (replacement is FlowSvcGroup service)
+            {
+                List<FlowServiceSnapshot> elements = [.. payload.Services.Where(IsActiveGroupMember)];
+                List<FlowServiceReference> members = await ResolveServiceReferences(elements, preview, maps, false);
+                if (members.Count == elements.Count && MatchesMembers(service, members.Select(member => member.ObjectId)))
+                {
+                    await UpdateServiceElementFlowIds(elements, members, service.Id);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A rule executed separately has no in-memory replacement map. Redirect only its hidden references
+        /// with evidence from this ticket. Always preflight the rule if any reference was hidden.
+        /// </summary>
+        private async Task<bool> ResolvePriorGroupChanges(FlowCreationPayload payload, FlowSyncFlowData context)
+        {
+            if (payload.TaskType != WfTaskType.access.ToString())
+            {
+                return false;
+            }
+            List<WfReqTask>? siblings = null;
+            foreach (FlowObjectSnapshot element in payload.Sources.Concat(payload.Destinations))
+            {
+                if (element.FlowNetworkGroupId is long id && context.NwGroupsById.TryGetValue(id, out FlowNwGroup? group)
+                    && IsHiddenOriginal(group))
+                {
+                    siblings ??= await LoadGroupChangeSiblings(payload);
+                    element.FlowNetworkGroupId = FindCompletedReplacement(group, siblings, context)?.Id ?? id;
+                }
+            }
+            foreach (FlowServiceSnapshot element in payload.Services)
+            {
+                if (element.FlowServiceGroupId is long id && context.SvcGroupsById.TryGetValue(id, out FlowSvcGroup? group)
+                    && IsHiddenOriginal(group))
+                {
+                    siblings ??= await LoadGroupChangeSiblings(payload);
+                    element.FlowServiceGroupId = FindCompletedReplacement(group, siblings, context)?.Id ?? id;
+                }
+            }
+            return siblings != null;
+        }
+
+        /// <summary>Reload persisted links, including writes made by earlier actions during ticket creation.</summary>
+        private async Task<List<WfReqTask>> LoadGroupChangeSiblings(FlowCreationPayload payload)
+        {
+            if (payload.TicketId is not long id || id <= 0 || payload.OriginRequestTaskIds.Count != 1)
+            {
+                return [];
+            }
+            long currentId = payload.OriginRequestTaskIds[0];
+            WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id });
+            if (ticket?.Id != id || !ticket.Tasks.Any(task => task.Id == currentId && task.TicketId == id))
+            {
+                return [];
+            }
+            return [.. ticket.Tasks.Where(task => task.Id > 0 && task.Id != currentId && task.TicketId == id
+                && task.TaskType == WfTaskType.group_modify.ToString())];
+        }
+
+        /// <summary>
+        /// Only a hidden, otherwise active original can have been superseded. Never revive a retired group.
+        /// </summary>
+        private static bool IsHiddenOriginal(FlowGroup? group)
+        {
+            return group is { ShowInRequestModule: false, RemovedDate: null, State: FlowState.Requested or FlowState.Implemented }
+                && !string.IsNullOrWhiteSpace(group.Name);
+        }
+
+        /// <summary>Use the same name comparison as the initial group change.</summary>
+        private static bool SameGroupName(FlowGroup group, string name)
+        {
+            return string.Equals(group.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Require one unambiguous live replacement of the same kind and name. Each active sibling element
+        /// must link its own object and the replacement group, together covering the entire membership.
+        /// </summary>
+        private static FlowGroup? FindCompletedReplacement(FlowGroup original, List<WfReqTask> siblings, FlowSyncFlowData context)
+        {
+            bool service = original is FlowSvcGroup;
+            FlowGroup? result = null;
+            foreach (WfReqTask task in siblings.Where(task => GetReplacedGroupId(task) == original.Id
+                && SameGroupName(original, task.GetAddInfoValue(AdditionalInfoKeys.GrpName))))
+            {
+                List<WfReqElement> members = [.. task.Elements.Where(element => !element.IsMemberToRemove())];
+                if (members.Count == 0 || members.Any(element => (element.Field == ElemFieldType.service.ToString()) != service))
+                {
+                    continue;
+                }
+                List<long?> groupIds = [.. members.Select(element => service ? element.FlowServiceGroupId : element.FlowNetworkGroupId).Distinct()];
+                if (groupIds.Count != 1 || groupIds[0] is not long id)
+                {
+                    continue;
+                }
+                FlowGroup? group = service ? context.SvcGroupsById.GetValueOrDefault(id) : context.NwGroupsById.GetValueOrDefault(id);
+                IEnumerable<long?> objectIds = members.Select(element => service ? element.FlowServiceObjectId : element.FlowNetworkObjectId);
+                if (!FlowObjectEligibility.IsLive(group) || !SameGroupName(group!, original.Name) || !MatchesMembers(group!, objectIds))
+                {
+                    continue;
+                }
+                if (result != null && result.Id != id)
+                {
+                    return null;
+                }
+                result = group;
+            }
+            return result;
+        }
+
+        /// <summary>Reject unresolved objects as well as missing or extra members.</summary>
+        private static bool MatchesMembers(FlowGroup group, IEnumerable<long?> objectIds)
+        {
+            HashSet<long?> expected = group is FlowSvcGroup service
+                ? [.. service.SvcGroupMembers.Select(member => (long?)member.SvcObjectId)]
+                : [.. ((FlowNwGroup)group).NwGroupMembers.Select(member => (long?)member.NwObjectId)];
+            return expected.Count > 0 && expected.SetEquals(objectIds);
+        }
+
+        /// <summary>
         /// Recheck the stored task's target against the current catalog before resolving any members. The group
         /// can have been withdrawn or renamed since the request was built.
         /// </summary>
@@ -98,7 +249,7 @@ namespace FWO.Services.Workflow
                     ? context.SvcGroupsById.GetValueOrDefault(id)
                     : context.NwGroupsById.GetValueOrDefault(id);
                 if (!FlowObjectEligibility.IsLive(target)
-                    || !string.Equals(target!.Name.Trim(), payload.GroupName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    || !SameGroupName(target!, payload.GroupName))
                 {
                     Log.WriteWarning(LogMessageTitle, $"Refused group change for request tasks {string.Join(",", payload.OriginRequestTaskIds)} because Flow group {id} is no longer eligible or its name changed.");
                     refusals.Add(new FlowCreationRefusal { ReasonTextKey = kIneligibleFlowObjectTextKey, RefusedValue = $"#{id}" });
@@ -235,7 +386,7 @@ namespace FWO.Services.Workflow
             }
             // Flow groups imported without management names have no name: such a group counts as one of another name.
             bool hasName = !string.IsNullOrWhiteSpace(existingGroup.Name);
-            if (!hasName || !string.Equals(existingGroup.Name.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (!hasName || !SameGroupName(existingGroup, groupName))
             {
                 string existingGroupLabel = hasName ? existingGroup.Name : $"#{existingGroup.Id}";
                 Log.WriteWarning(LogMessageTitle, $"Refused the change of Flow group {replacedGroupId} '{groupName}' for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}, " +

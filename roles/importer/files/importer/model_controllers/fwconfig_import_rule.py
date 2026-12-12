@@ -879,14 +879,15 @@ class FwConfigImportRule:
             return 0
 
         remove_mutation = """
-            mutation markRulebasesRemoved($importId: bigint!, $ids: [Int!]!) {
-                update_firewall_rulebase(where: {removed: { _is_null: true }, id: {_in: $ids}}, _set: {removed: $importId}) {
+            mutation markRulebasesRemoved($importId: bigint!, $mgmId: Int!, $ids: [Int!]!) {
+                update_firewall_rulebase(where: {removed: { _is_null: true }, mgm_id: {_eq: $mgmId}, id: {_in: $ids}}, _set: {removed: $importId}) {
                     affected_rows
                 }
             }
         """
         query_variables: dict[str, Any] = {
             "importId": self.import_details.state.import_id,
+            "mgmId": self.import_details.state.mgm_details.current_mgm_id,
             "ids": [self.uid2id_mapper.get_rulebase_id(uid) for uid in removed_rulebase_uids],
         }
 
@@ -911,8 +912,8 @@ class FwConfigImportRule:
         ]
 
         remove_mutation = """
-            mutation markRulesRemoved($importId: bigint!, $ruleIds: [bigint!]!) {
-                update_firewall_rule(where: {removed: { _is_null: true }, rule_id: {_in: $ruleIds}}, _set: {removed: $importId, active:false}) {
+            mutation markRulesRemoved($importId: bigint!, $mgmId: Int!, $ruleIds: [bigint!]!) {
+                update_firewall_rule(where: {removed: { _is_null: true }, mgm_id: {_eq: $mgmId}, rule_id: {_in: $ruleIds}}, _set: {removed: $importId, active:false}) {
                     affected_rows
                     returning { rule_id }
                 }
@@ -920,6 +921,7 @@ class FwConfigImportRule:
         """
         query_variables: dict[str, Any] = {
             "importId": self.import_details.state.import_id,
+            "mgmId": self.import_details.state.mgm_details.current_mgm_id,
             "ruleIds": rule_ids_to_remove,
         }
 

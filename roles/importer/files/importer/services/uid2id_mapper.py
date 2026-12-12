@@ -27,13 +27,29 @@ class Uid2IdMap:
 
     def get(self, uid: str, before_update: bool = False, local_only: bool = False) -> int | None:
         if before_update:
-            outdated_id = self.outdated_local.get(uid) or self.outdated_global.get(uid)
-            if outdated_id is not None:
-                return outdated_id
-            return self.local.get(uid) or self.global_map.get(uid)  # was not updated, use current
+            # the management's own entry wins over a global one, also when only the global one was updated
+            if uid in self.outdated_local or uid in self.local:
+                return self.outdated_local.get(uid, self.local.get(uid))
+            return self.outdated_global.get(uid, self.global_map.get(uid))
         if local_only:
             return self.local.get(uid)
         return self.local.get(uid) or self.global_map.get(uid)
+
+    def clear_local(self) -> None:
+        """Forget the entries of the previous management, keeping the global ones."""
+        self.local = {}
+        self.outdated_local = {}
+
+    def reset(self) -> None:
+        """Forget all entries."""
+        self.clear_local()
+        self.global_map = {}
+        self.outdated_global = {}
+
+    def promote_local_to_global(self) -> None:
+        """Make the entries of the management global, so that the following managements can refer to them."""
+        self.global_map.update(self.local)
+        self.outdated_global.update(self.outdated_local)
 
     def set(self, uid: str, db_id: int, is_global: bool = False) -> None:
         target_map = self.global_map if is_global else self.local
@@ -84,6 +100,40 @@ class Uid2IdMapper:
         self.timeobj_uid2id = Uid2IdMap()
         self.rule_uid2id = Uid2IdMap()
         self.rulebase_uid2id = Uid2IdMap()
+        self._previous_was_super_manager = False
+
+    def _all_maps(self) -> list[Uid2IdMap]:
+        return [
+            self.nwobj_uid2id,
+            self.svc_uid2id,
+            self.user_uid2id,
+            self.zone_name2id,
+            self.timeobj_uid2id,
+            self.rule_uid2id,
+            self.rulebase_uid2id,
+        ]
+
+    def start_management(self, is_super_manager: bool) -> None:
+        """
+        Scope the mappings to the management whose import starts now.
+
+        All managements of one import (a super manager and its sub-managers) share this mapper. A super manager
+        starts from scratch. A sub-manager keeps only the global entries, that is the entries of the super manager,
+        and never sees the entries of a sibling sub-manager, so a uid that two sub-managers share cannot resolve to
+        the other management's row.
+
+        Args:
+            is_super_manager (bool): True if the management is a super manager.
+
+        """
+        for uid_map in self._all_maps():
+            if is_super_manager:
+                uid_map.reset()
+            else:
+                if self._previous_was_super_manager:
+                    uid_map.promote_local_to_global()
+                uid_map.clear_local()
+        self._previous_was_super_manager = is_super_manager
 
     def get_network_object_id(self, uid: str, before_update: bool = False, local_only: bool = False) -> int:
         """

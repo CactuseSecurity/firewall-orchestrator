@@ -616,6 +616,13 @@ class TestFwConfigImportRule:
         changes = fwconfig_import_rule.mark_rulebases_removed(["rb-uid"])
 
         assert changes == 1
+        # only rulebases of the management being imported may be marked removed
+        call_args = fwconfig_import_rule.import_details.api_call.call.call_args
+        assert "mgm_id: {_eq: $mgmId}" in call_args.args[0]
+        assert (
+            call_args.kwargs["query_variables"]["mgmId"]
+            == fwconfig_import_rule.import_details.state.mgm_details.current_mgm_id
+        )
 
     def test_mark_rules_removed_uses_firewall_rule_result(
         self,
@@ -638,6 +645,13 @@ class TestFwConfigImportRule:
 
         assert changes == 1
         assert removed_rule_ids == [101]
+        # only rules of the management being imported may be marked removed
+        call_args = fwconfig_import_rule.import_details.api_call.call.call_args
+        assert "mgm_id: {_eq: $mgmId}" in call_args.args[0]
+        assert (
+            call_args.kwargs["query_variables"]["mgmId"]
+            == fwconfig_import_rule.import_details.state.mgm_details.current_mgm_id
+        )
 
     def test_get_stale_xlate_rule_fk_uids_flags_unchanged_original_rule(
         self,

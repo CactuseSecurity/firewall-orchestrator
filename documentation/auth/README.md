@@ -142,7 +142,8 @@ unauthenticated requests from turning into a flood of directory operations, the 
 | Limit | Default | Answer when exceeded |
 |---|---|---|
 | Credentialed login attempts per client address and minute | 30 | `429` with `A0006` and `Retry-After` |
-| Failed logins per user name and calling host and minute (running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and client and minute (for UI logins the browser address; running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and minute from all clients together | 10 × the limit above | `429` with `A0006` and `Retry-After` |
 | Active LDAP connections one login may be tried against | 16 | `503` with `A0007` (logged as error) |
 | Logins waiting for LDAP at the same time | 32 | `429` with `A0006` |
 | LDAP operations running at the same time (user searches, password checks, group and role lookups of all logins) | 4 | queued until a slot is free |
@@ -177,10 +178,12 @@ logged with. This also applies to a UI on another host that is missing in `login
 are limited and logged with the address of the UI host. Anyone who can send requests from a trusted host can report
 any client address, so keep the access to these hosts restricted.
 
-The per-user failure limit is counted per calling host, not per reported client: a trusted caller could otherwise
-evade it by reporting a new address with every attempt. Repeated wrong passwords for one user through the UI
-therefore block further attempts for that user from the UI for up to a minute, from whatever browser they come.
-This includes service accounts such as `importer` when they log in from the same host as the UI.
+The per-user failure limit (`login_user_failures_per_minute`) is counted per user name and client, for logins
+through the UI per user name and browser address. Repeated wrong passwords for a user from one browser therefore
+block further attempts for that user from that address only, for up to a minute; the user can still log in from
+another address. All clients together may fail ten times as often for one user name (100 per minute by default):
+this bounds a trusted caller that reports a new client address with every attempt. A flood of wrong passwords from
+many addresses can still reach this total and block the user for up to a minute.
 
 The limits that apply to all logins together (logins waiting for LDAP, LDAP operations at the same time) can still
 be reached by many logins with arbitrary user names from many addresses. Other users then get `429` or `503` until

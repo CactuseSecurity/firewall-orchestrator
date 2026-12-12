@@ -1501,16 +1501,19 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetTokenPair_KeepsTheUserFailureLimit_WhenTheReportedClientChanges()
+        public async Task GetTokenPair_CountsUserFailuresPerReportedClient()
         {
             using LoginThrottle throttle = CreateTrustingLoginThrottle(clientAttempts: 100, userFailures: 1);
             AuthenticationTokenController controller = CreateControllerForCaller(kTrustedCaller, throttle);
 
             ActionResult<TokenPair> failure = await controller.GetTokenPair(CreateLogin("alice", kReportedClient));
-            ActionResult<TokenPair> blocked = await controller.GetTokenPair(CreateLogin("alice", kOtherReportedClient));
+            ActionResult<TokenPair> blocked = await controller.GetTokenPair(CreateLogin("alice", kReportedClient));
+            ActionResult<TokenPair> otherEndUser = await controller.GetTokenPair(CreateLogin("alice", kOtherReportedClient));
 
             AssertInvalidCredentials(failure.Result);
             AssertCapacityResult(blocked.Result, StatusCodes.Status429TooManyRequests, "A0006");
+            // wrong UI logins from one end user must not lock the user out of the UI for another one
+            AssertInvalidCredentials(otherEndUser.Result);
         }
 
         [TestCase("")]

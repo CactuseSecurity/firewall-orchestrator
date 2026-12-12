@@ -57,7 +57,7 @@ namespace FWO.Services.Triviality
 
         private static bool IsRelevantRule(Rule rule)
         {
-            return rule is { Disabled: false, Action: RuleActions.Accept };
+            return !rule.Disabled && RuleActions.IsPermittingAction(rule.Action);
         }
 
         private static RuleDirectionSignature CreateSignature(int managementId, IEnumerable<NetworkObject> from, IEnumerable<NetworkObject> to, IEnumerable<NetworkService> services)

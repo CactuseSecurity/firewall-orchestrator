@@ -23,6 +23,8 @@ namespace FWO.Services.Workflow
         private List<long> responsibleOwnerTicketIds = [];
         /// <summary>The owners each ticket is registered for (owner_ticket), loaded for the owners of the handler.</summary>
         private Dictionary<long, HashSet<int>> ownerTicketRegistrations = [];
+        /// <summary>Whether <see cref="LoadOwnerScope"/> loaded the registrations for the scoped owners.</summary>
+        private bool ownerTicketRegistrationsLoaded = false;
 
         /// <summary>
         /// Checks whether the active ticket may be changed. Without the request restriction this is always the case, as
@@ -78,6 +80,7 @@ namespace FWO.Services.Workflow
             responsibleOwnerIds = ownerIds ?? [];
             responsibleOwnerTicketIds = [];
             ownerTicketRegistrations = [];
+            ownerTicketRegistrationsLoaded = false;
             bool selectsByOwner = userConfig.ReqOwnerBased && !usedInMwServer;
             if ((RestrictToResponsibleRequests || selectsByOwner) && responsibleOwnerIds.Count > 0)
             {
@@ -87,6 +90,7 @@ namespace FWO.Services.Workflow
                 ownerTicketRegistrations = ownerTickets
                     .GroupBy(ticket => ticket.Id)
                     .ToDictionary(group => group.Key, group => group.Select(ticket => ticket.OwnerId).ToHashSet());
+                ownerTicketRegistrationsLoaded = true;
             }
         }
 
@@ -100,14 +104,15 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Loads the ticket list of the phase with the same filters as deep links and reloads.
+        /// Loads the ticket list of the phase with the same filters as deep links and reloads, filtered in owner based mode
+        /// by the apps of <see cref="LoadOwnerScope"/>. Their ticket registrations are reused instead of being loaded again.
         /// </summary>
-        /// <param name="ownerIds">Ids of the apps the tickets are filtered by in owner based mode.</param>
         /// <param name="allStates">True to load tickets of all states instead of the phase's state range.</param>
         /// <param name="fullTickets">True to load the full ticket details.</param>
-        internal async Task<List<WfTicket>> FetchTicketList(List<int>? ownerIds, bool allStates, bool fullTickets)
+        internal async Task<List<WfTicket>> FetchTicketList(bool allStates, bool fullTickets)
         {
-            return dbAcc == null ? [] : await dbAcc.FetchTickets(MasterStateMatrix, ownerIds, allStates, fullTickets, GetTicketFilter());
+            return dbAcc == null ? [] : await dbAcc.FetchTickets(MasterStateMatrix, scopedOwnerIds, allStates, fullTickets, GetTicketFilter(),
+                ownerTicketRegistrationsLoaded ? responsibleOwnerTicketIds : null);
         }
 
         /// <summary>

@@ -419,6 +419,65 @@ namespace FWO.Test
             }
         }
 
+        private static List<WorkflowConfiguration> CreateMasterAndAccessConfiguration(int masterRequestEndState, int accessRequestEndState)
+        {
+            static GlobalStateMatrix CreateSource(int requestEndState) => new()
+            {
+                GlobalMatrix = Enum.GetValues<WorkflowPhases>().ToDictionary(phase => phase,
+                    phase => new StateMatrix { Active = true, LowestEndState = phase == WorkflowPhases.request ? requestEndState : 0 })
+            };
+            List<WorkflowConfiguration> configurations = StateMatrixConfigurationTestHelper.FromGlobalMatrix(CreateSource(masterRequestEndState), WfTaskType.master);
+            configurations[0].Phases.AddRange(StateMatrixConfigurationTestHelper.FromGlobalMatrix(CreateSource(accessRequestEndState), WfTaskType.access)[0].Phases);
+            return configurations;
+        }
+
+        [Test]
+        public async Task StateMatrixDictInit_LoadsAllTaskTypesWithOneQuery()
+        {
+            StateMatrixApiConnection apiConnection = new(CreateMasterAndAccessConfiguration(49, 77));
+            StateMatrixDict dict = new();
+
+            await dict.Init(WorkflowPhases.request, apiConnection, []);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
+                Assert.That(apiConnection.LastQuery, Is.EqualTo(RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes));
+                Assert.That(dict.Matrices, Has.Count.EqualTo(Enum.GetValues<WfTaskType>().Length));
+                Assert.That(dict.Matrices[WfTaskType.master.ToString()].LowestEndState, Is.EqualTo(49));
+                Assert.That(dict.Matrices[WfTaskType.access.ToString()].LowestEndState, Is.EqualTo(77));
+                // a task type without phases gets inactive phases, as with a query per task type
+                Assert.That(dict.Matrices[WfTaskType.generic.ToString()].Active, Is.False);
+            });
+        }
+
+        [Test]
+        public void LoadActiveForAllTaskTypes_NeedsExactlyOneActiveConfiguration()
+        {
+            StateMatrixApiConnection apiConnection = new([]);
+
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await StateMatrixConfigurationRepository.LoadActiveForAllTaskTypes(apiConnection));
+        }
+
+        [Test]
+        public async Task StateMatrixConfigurationBatchTake_LoadsTaskTypeAskedForAgainOnItsOwn()
+        {
+            // master phases only, as the simulated connection answers the query of a single task type with all phases
+            StateMatrixApiConnection apiConnection = new(StateMatrixConfigurationTestHelper.FromGlobalMatrix(new GlobalStateMatrix()));
+            StateMatrixConfigurationBatch batch = new();
+
+            StateMatrixConfigurationSnapshot first = await batch.Take(apiConnection, WfTaskType.master);
+            StateMatrixConfigurationSnapshot second = await batch.Take(apiConnection, WfTaskType.master);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.EqualTo(2));
+                Assert.That(apiConnection.LastQuery, Is.EqualTo(RequestQueries.getActiveStateMatrixConfiguration));
+                Assert.That(second, Is.Not.SameAs(first));
+                Assert.That(second.Matrices, Is.Not.SameAs(first.Matrices));
+            });
+        }
+
         [Test]
         public async Task StateMatrixInit_CopiesVisibilityGroupsFromLoadedSnapshot()
         {

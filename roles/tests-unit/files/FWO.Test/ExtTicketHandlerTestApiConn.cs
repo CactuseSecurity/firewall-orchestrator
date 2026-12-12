@@ -290,6 +290,10 @@ namespace FWO.Test
 
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FWO.Api.Client.Queries.RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+            {
+                return await StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<QueryResponseType>(this);
+            }
             await DefaultInit.DoNothing(); // qad avoid compiler warning
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(List<WfExtState>))

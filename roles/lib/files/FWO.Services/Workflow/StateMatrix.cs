@@ -84,9 +84,16 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Initializes the state matrix from workflow config and an already loaded state list.
         /// </summary>
-        public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates, WfTaskType taskType = WfTaskType.master)
+        /// <param name="phase">The workflow phase.</param>
+        /// <param name="apiConnection">Connection to load the configuration with.</param>
+        /// <param name="preloadedStates">The workflow states.</param>
+        /// <param name="taskType">The task type.</param>
+        /// <param name="configurationBatch">Loads the configuration of all task types at once; null to load only this task type.</param>
+        public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates, WfTaskType taskType = WfTaskType.master,
+            StateMatrixConfigurationBatch? configurationBatch = null)
         {
             GlobalStateMatrix glbStateMatrix = GlobalStateMatrix.Create();
+            glbStateMatrix.ConfigurationBatch = configurationBatch;
             await glbStateMatrix.Init(apiConnection, taskType);
             Matrix = glbStateMatrix.GlobalMatrix[phase].Matrix;
             DerivedStates = glbStateMatrix.GlobalMatrix[phase].DerivedStates;
@@ -361,6 +368,13 @@ namespace FWO.Services.Workflow
 
         internal Dictionary<WorkflowPhases, StateMatrix> OriginalGlobalMatrix { get; private set; } = [];
 
+        /// <summary>
+        /// Loads the active configuration of all task types at once for the matrices of one initialization; null to load
+        /// only the task type of this matrix. Not used for a named configuration.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public StateMatrixConfigurationBatch? ConfigurationBatch { get; set; }
+
         public virtual async Task Init(ApiConnection apiConnection, WfTaskType taskType = WfTaskType.master)
         {
             await Load(apiConnection, taskType, null);
@@ -376,7 +390,9 @@ namespace FWO.Services.Workflow
 
         private async Task Load(ApiConnection apiConnection, WfTaskType taskType, string? configurationName)
         {
-            StateMatrixConfigurationSnapshot snapshot = await StateMatrixConfigurationRepository.Load(apiConnection, taskType, configurationName);
+            StateMatrixConfigurationSnapshot snapshot = configurationName == null && ConfigurationBatch != null
+                ? await ConfigurationBatch.Take(apiConnection, taskType)
+                : await StateMatrixConfigurationRepository.Load(apiConnection, taskType, configurationName);
             ConfigurationId = snapshot.ConfigurationId;
             ConfigurationName = snapshot.ConfigurationName;
             GlobalMatrix = snapshot.Matrices;
@@ -478,11 +494,13 @@ namespace FWO.Services.Workflow
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates)
         {
             Dictionary<string, StateMatrix> matrices = [];
+            // one query for the configuration of all task types instead of one per task type
+            StateMatrixConfigurationBatch configurationBatch = new();
             foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
             {
                 StateMatrix stateMatrix = new();
                 matrices.Add(taskType.ToString(), stateMatrix);
-                await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType);
+                await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType, configurationBatch);
             }
             Matrices = matrices;
         }

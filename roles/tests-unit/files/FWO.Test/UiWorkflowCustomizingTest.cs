@@ -862,6 +862,54 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SettingsCustomizing_OffersTheTaskListColumnsOfThePhasesWithListView()
+        {
+            await using BunitContext context = new();
+            WorkflowCustomizingApiConn apiConnection = new();
+            SimulatedUserConfig userConfig = new();
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                ReqAvailableTaskTypes = "[]",
+                ReqPriorities = "[]",
+                ReqApprovalEditMode = ApprovalEditMode.Classic,
+                ReqPlannerEditMode = PlannerEditMode.ListView,
+                ReqImplementerEditMode = ImplementerEditMode.CardView,
+                ReqReviewerEditMode = ReviewerEditMode.ListView
+            };
+
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<GlobalConfig>(globalConfig);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new WorkflowCustomizingAuthStateProvider(Roles.Admin));
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<SettingsCustomizing>());
+
+            List<string?> phases = [];
+            wrapper.WaitForAssertion(() =>
+            {
+                IRenderedComponent<SettingsCustomizing> settings = wrapper.FindComponent<SettingsCustomizing>();
+                phases = [.. settings.FindAll("button.task-list-columns-edit").Select(button => button.GetAttribute("data-phase"))];
+                Assert.That(phases, Is.EqualTo(new List<string?> { nameof(WorkflowPhases.planning), nameof(WorkflowPhases.review) }));
+                Assert.That(settings.FindComponent<TaskListColumnsConfigPopup>().Instance.Display, Is.False);
+            });
+
+            wrapper.Find($"button.task-list-columns-edit[data-phase={nameof(WorkflowPhases.review)}]").Click();
+
+            wrapper.WaitForAssertion(() =>
+            {
+                IRenderedComponent<TaskListColumnsConfigPopup> popup = wrapper.FindComponent<TaskListColumnsConfigPopup>();
+                Assert.That(popup.Instance.Display, Is.True);
+                Assert.That(popup.Instance.Phase, Is.EqualTo(WorkflowPhases.review));
+                Assert.That(popup.FindAll(".task-list-columns-config-row"), Is.Not.Empty);
+            });
+        }
+
+        [Test]
         public async Task SettingsCustomizing_DisablesTaskSortSaveForAuditor()
         {
             await using BunitContext context = new();

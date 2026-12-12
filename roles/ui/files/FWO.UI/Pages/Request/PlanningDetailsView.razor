@@ -11,7 +11,7 @@
         @if (Display && ListView)
         {
             <CascadingValue Value="@CreateTaskViewContext()">
-                <PlanningTaskListView WfHandler="WfHandler" States="States" ResetParent="Reset"
+                <PlanningTaskListView WfHandler="WfHandler" States="States" Phase="Phase" ResetParent="Reset"
                     AddImplementationTask="OpenImplementationTaskCreation"
                     DeleteImplementationTask="OpenDeleteConfirmation"
                     PerformRequestTaskAction="PerformRequestTaskGroupAction" ReadOnlyContent="ReadOnlyContent"

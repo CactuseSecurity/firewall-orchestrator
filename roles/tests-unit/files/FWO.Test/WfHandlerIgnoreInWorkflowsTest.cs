@@ -165,7 +165,8 @@ namespace FWO.Test
                 {
                     return Task.FromResult((T)(object)new List<WfState>());
                 }
-                if (query == RequestQueries.getActiveStateMatrixConfiguration)
+                if (query == RequestQueries.getActiveStateMatrixConfiguration
+                    || query == RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
                 {
                     return Task.FromResult((T)(object)new List<WorkflowConfiguration> { new() { Id = 1, Name = "current" } });
                 }

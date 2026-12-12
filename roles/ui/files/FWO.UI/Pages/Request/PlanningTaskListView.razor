@@ -30,6 +30,8 @@
 
     [Parameter] public WfHandler WfHandler { get; set; } = new();
     [Parameter] public WfStateDict States { get; set; } = new();
+    /// <summary>The phase of the list view (planning, implementation or review); its column layout applies.</summary>
+    [Parameter] public WorkflowPhases Phase { get; set; } = WorkflowPhases.planning;
     [Parameter] public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
     /// <summary>Opens the creation of an implementation task for a request task (for a bundle: its merged request task).</summary>
     [Parameter] public Func<WfReqTask, Task> AddImplementationTask { get; set; } = _ => Task.CompletedTask;
@@ -96,16 +98,20 @@
         }
     }
 
-    /// <summary>Returns the visible columns of a table for the current mode and the configured field visibility.</summary>
+    /// <summary>
+    /// Returns the visible columns of a table for the current mode and the configured field visibility, arranged by the
+    /// configured column layout.
+    /// </summary>
     private List<TaskListColumn> VisibleColumns(TaskListTable table, List<List<WfReqTask>> taskGroups)
     {
         PlanningImplTaskDisplayLogic implLogic = ImplLogic;
         AccessTaskFieldVisibilityConfig visibility = Context.Visibility;
-        return PlanningTaskListRowBuilder.VisibleColumns(table, mode, visibility,
+        List<TaskListColumn> columns = PlanningTaskListRowBuilder.VisibleColumns(table, mode, visibility,
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(table, taskGroups, Context.ObjectVisibility),
             PlanningTaskListRowBuilder.ImplementationColumnsFor(table, taskGroups, CanEditImplementationTask,
                 (implementationTask, requestTask) => implLogic.TimeRestriction(implementationTask, requestTask, visibility)),
             ApprovalTaskListRowBuilder.ShowsRuleUid(table, taskGroups), ShowImplementedRules);
+        return TaskListColumnLayout.Arrange(Phase, table, columns, mode == PlanningTaskListMode.ImplementationTasks, userConfig);
     }
 
     /// <summary>Creates the row builder; editable cells of implementation tasks open the editors of this view.</summary>

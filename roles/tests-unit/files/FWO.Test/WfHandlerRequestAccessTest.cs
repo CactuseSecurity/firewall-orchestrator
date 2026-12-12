@@ -21,6 +21,7 @@ namespace FWO.Test
         private const long kOwnTicketId = 1;
         private const long kAppTicketId = 2;
         private const long kForeignTicketId = 3;
+        private const long kNewTicketId = 4;
         private static readonly List<int> kResponsibleOwnerIds = [kResponsibleOwnerId];
         private static readonly List<long> kOwnAndAppTicketIds = [kOwnTicketId, kAppTicketId];
         private static readonly List<long> kAllTicketIds = [kOwnTicketId, kAppTicketId, kForeignTicketId];
@@ -31,6 +32,8 @@ namespace FWO.Test
             public List<WfTicket> Tickets { get; set; } = [];
             public List<long> RegisteredTicketIds { get; set; } = [];
             public List<string> Queries { get; } = [];
+            /// <summary>Called when the ticket list is queried, after its result is taken, e.g. to act while it is loading.</summary>
+            public Action? OnTicketsQueried { get; set; }
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -46,7 +49,9 @@ namespace FWO.Test
                 }
                 if (query == RequestQueries.getTickets)
                 {
-                    return Task.FromResult((T)(object)new List<WfTicket>(Tickets));
+                    List<WfTicket> tickets = [.. Tickets];
+                    OnTicketsQueried?.Invoke();
+                    return Task.FromResult((T)(object)tickets);
                 }
                 throw new AssertionException($"Unexpected query: {query}");
             }
@@ -379,7 +384,7 @@ namespace FWO.Test
             RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
             WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Requester));
 
-            List<WfTicket> tickets = await handler.FetchTicketList(kResponsibleOwnerIds, false, false);
+            List<WfTicket> tickets = await handler.FetchTicketList(false, false);
 
             Assert.Multiple(() =>
             {
@@ -394,7 +399,7 @@ namespace FWO.Test
             RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
             WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Admin));
 
-            List<WfTicket> tickets = await handler.FetchTicketList(null, false, false);
+            List<WfTicket> tickets = await handler.FetchTicketList(false, false);
 
             Assert.Multiple(() =>
             {
@@ -409,7 +414,7 @@ namespace FWO.Test
             RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
             WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Auditor));
 
-            List<WfTicket> tickets = await handler.FetchTicketList(kResponsibleOwnerIds, false, false);
+            List<WfTicket> tickets = await handler.FetchTicketList(false, false);
 
             Assert.Multiple(() =>
             {
@@ -444,6 +449,87 @@ namespace FWO.Test
 
             Assert.That(ticket, Is.Not.Null);
             Assert.That(ticket!.Editable, Is.False);
+        }
+
+        [Test]
+        public async Task FetchTicketList_OwnerBasedModeReusesRegistrationsOfScope()
+        {
+            RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets(), RegisteredTicketIds = [kAppTicketId] };
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Requester);
+            userConfig.ReqOwnerBased = true;
+            WfHandler handler = await CreateHandlerWithScope(apiConn, userConfig);
+
+            List<WfTicket> tickets = await handler.FetchTicketList(false, false);
+
+            Assert.Multiple(() =>
+            {
+                // owner based, only the tickets registered for the apps of the user are shown
+                Assert.That(tickets.ConvertAll(ticket => ticket.Id), Is.EqualTo(new List<long> { kAppTicketId }));
+                Assert.That(apiConn.Queries.Count(query => query == RequestQueries.getOwnerTicketIds), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task LoadTicketList_DoesNothingBeforeInit()
+        {
+            RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
+            WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Admin));
+
+            bool loaded = await handler.LoadTicketList();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loaded, Is.False);
+                Assert.That(handler.TicketList, Is.Empty);
+                Assert.That(apiConn.Queries, Does.Not.Contain(RequestQueries.getTickets));
+            });
+        }
+
+        [Test]
+        public async Task LoadTicketList_KeepsActiveTicketAndTicketsAddedWhileLoading()
+        {
+            RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
+            WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Admin));
+            handler.InitDone = true;
+            WfTicket activeTicket = new() { Id = kAppTicketId };
+            WfTicket addedTicket = new() { Id = kNewTicketId };
+            handler.ActTicket = activeTicket;
+            apiConn.OnTicketsQueried = () => handler.TicketList.Add(addedTicket);
+
+            bool loaded = await handler.LoadTicketList();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loaded, Is.True);
+                Assert.That(handler.TicketList.ConvertAll(ticket => ticket.Id), Is.EqualTo(new List<long> { kOwnTicketId, kAppTicketId, kForeignTicketId, kNewTicketId }));
+                Assert.That(handler.TicketList, Has.Some.SameAs(activeTicket));
+                Assert.That(handler.TicketList, Has.Some.SameAs(addedTicket));
+            });
+        }
+
+        [Test]
+        public async Task LoadTicketList_DiscardsResultOvertakenByLaterLoad()
+        {
+            RequestAccessApiConn apiConn = new() { Tickets = CreateOwnAppAndForeignTickets() };
+            WfHandler handler = await CreateHandlerWithScope(apiConn, CreateUserConfig(Roles.Admin));
+            handler.InitDone = true;
+            Task<bool>? laterLoad = null;
+            apiConn.OnTicketsQueried = () =>
+            {
+                apiConn.OnTicketsQueried = null;
+                apiConn.Tickets = [new WfTicket { Id = kNewTicketId }];
+                laterLoad = handler.LoadTicketList();
+            };
+
+            bool loaded = await handler.LoadTicketList();
+
+            Assert.Multiple(async () =>
+            {
+                Assert.That(loaded, Is.False);
+                Assert.That(laterLoad, Is.Not.Null);
+                Assert.That(await laterLoad!, Is.True);
+                Assert.That(handler.TicketList.ConvertAll(ticket => ticket.Id), Is.EqualTo(new List<long> { kNewTicketId }));
+            });
         }
 
         [TestCase(StateActionTypes.TrafficPathAnalysis, false, false, true)]

@@ -40,6 +40,8 @@ namespace FWO.Ui.Services
                 Title = title,
                 Sortable = false,
                 Searchable = false,
+                // stays right after the id column, which keeps both in view
+                Reorderable = false,
                 CellTemplate = cellTemplate
             });
         }

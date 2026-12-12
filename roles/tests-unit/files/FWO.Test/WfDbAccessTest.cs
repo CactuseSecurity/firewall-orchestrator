@@ -418,7 +418,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, ownerIds })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, ownerIds, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered.Select(t => t.Id), Is.EquivalentTo(new long[] { 1, 3 }));
@@ -439,7 +439,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int>() })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int>(), null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Is.Empty);
@@ -460,7 +460,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int> { 7 } })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int> { 7 }, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Has.Count.EqualTo(1));
@@ -2489,7 +2489,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int> { 7 } })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int> { 7 }, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Is.Empty);

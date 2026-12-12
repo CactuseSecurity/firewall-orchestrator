@@ -201,6 +201,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayTicketTable_ShowsTheLoadingIndicatorInsteadOfTheTableWhileTicketsLoad()
+        {
+            await using BunitContext context = new();
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), new WfTicket { Id = 1 });
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTable(context, handler, WorkflowPhases.request, new WfStateDict());
+            bool tableShownBefore = component.FindAll("table").Count > 0;
+
+            component.Render(parameters => parameters.Add(p => p.TicketsLoading, true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tableShownBefore, Is.True);
+                Assert.That(component.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+                Assert.That(component.FindAll("table"), Is.Empty);
+                // a new ticket can already be added
+                Assert.That(component.FindAll("button.btn-success"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public async Task DisplayTicketTable_HidesTicketColumnsDisabledInTicketVisibility()
         {
             await using BunitContext context = new();

@@ -21862,7 +21862,8 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at"
                     ]
                   },
                   "comment": ""
@@ -21878,7 +21879,8 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at"
                     ],
                     "filter": {}
                   },

@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
@@ -430,7 +431,11 @@ namespace FWO.Middleware.Server.Controllers
         /// <summary>
         /// Stores a refresh token in the database
         /// </summary>
-        public async Task StoreRefreshToken(int userId, string refreshToken, DateTime expiresAt)
+        /// <param name="userId">Local id of the user.</param>
+        /// <param name="refreshToken">The refresh token; only its hash is stored.</param>
+        /// <param name="expiresAt">End of the validity of the token.</param>
+        /// <param name="sessionStartedAt">Login time of the session the token belongs to.</param>
+        public async Task StoreRefreshToken(int userId, string refreshToken, DateTime expiresAt, DateTime sessionStartedAt)
         {
             try
             {
@@ -441,7 +446,8 @@ namespace FWO.Middleware.Server.Controllers
                     userId,
                     tokenHash,
                     expiresAt,
-                    createdAt = DateTime.UtcNow
+                    createdAt = DateTime.UtcNow,
+                    sessionStartedAt
                 };
 
                 await apiConnection.SendQueryAsync<object>(AuthQueries.storeRefreshToken, mutationVariables);
@@ -481,6 +487,21 @@ namespace FWO.Middleware.Server.Controllers
         }
 
         /// <summary>
+        /// Returns the time a session started at the given time ends: refreshing its tokens does not extend it beyond.
+        /// </summary>
+        /// <param name="sessionStart">Login time of the session.</param>
+        public async Task<DateTime> GetSessionEnd(DateTime sessionStart)
+        {
+            TimeSpan sessionLifetime = await tokenLifetimeProvider.GetSessionMaxLifetimeAsync(apiConnection);
+            return sessionStart.ToUniversalTime().Add(sessionLifetime);
+        }
+
+        private static DateTime Earliest(DateTime first, DateTime second)
+        {
+            return first <= second ? first : second;
+        }
+
+        /// <summary>
         /// Generates a SHA256 hash of the refresh token for secure storage
         /// </summary>
         internal static string GenerateTokenHash(string token)
@@ -495,27 +516,38 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="user">The authenticated user for whom the token pair is created. If null, an anonymous access token without a refresh token is created.</param>
         /// <param name="accessTokenLifetime">Optional access-token lifetime override.</param>
         /// <param name="issueRefreshToken">When false, no refresh token is issued so the access token cannot be rotated into a longer-lived session. Used for delegated (admin-on-behalf-of-user) tokens.</param>
+        /// <param name="sessionStartedAt">Login time of the session a refresh continues; null for a new login. Neither
+        /// token of the pair outlives the maximum session lifetime counted from it.</param>
         /// <returns>A token pair containing the signed access token and, for authenticated users, a persisted refresh token with its expiration metadata.</returns>
-        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true)
+        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true,
+            DateTime? sessionStartedAt = null)
         {
             TimeSpan accessLifetime = user == null
                 ? tokenLifetimeProvider.GetAnonymousTokenLifetime()
                 : accessTokenLifetime ?? await tokenLifetimeProvider.GetUserAccessTokenLifetimeAsync(apiConnection);
-
-            string accessToken = jwtWriter.CreateJWT(user, accessLifetime);
-
-            JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
 
             string refreshToken = "";
             DateTime refreshExpiry = DateTime.MinValue;
 
             if (user is not null && issueRefreshToken)
             {
-                refreshToken = JwtWriter.GenerateRefreshToken();
+                DateTime now = DateTime.UtcNow;
+                DateTime sessionStart = sessionStartedAt ?? now;
+                DateTime sessionEnd = await GetSessionEnd(sessionStart);
                 TimeSpan refreshLifetime = await tokenLifetimeProvider.GetRefreshTokenLifetimeAsync(apiConnection);
-                refreshExpiry = DateTime.UtcNow.Add(refreshLifetime);
-                await StoreRefreshToken(user.DbId, refreshToken, refreshExpiry);
+                refreshExpiry = Earliest(now.Add(refreshLifetime), sessionEnd);
+                if (refreshExpiry <= now)
+                {
+                    throw new SessionExpiredException("The session has reached its maximum lifetime.");
+                }
+                accessLifetime = Earliest(now.Add(accessLifetime), sessionEnd) - now;
+                refreshToken = JwtWriter.GenerateRefreshToken();
+                await StoreRefreshToken(user.DbId, refreshToken, refreshExpiry, sessionStart);
             }
+
+            string accessToken = jwtWriter.CreateJWT(user, accessLifetime);
+
+            JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
 
             return new TokenPair
             {

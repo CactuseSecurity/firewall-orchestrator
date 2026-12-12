@@ -102,7 +102,11 @@ including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 
 
 A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
 (`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
-directories. When an administrator reduces the permissions of a user, or a password is changed or reset, the sessions
+directories. Refreshing does not extend a session beyond `sessionMaxLifetime` (default 1 day, never shorter than
+`refreshTokenLifetime`), counted from the login: each refresh token carries the login time of its session
+(`refresh_token.session_started_at`), no token of a pair outlives the session end, and a refresh after it is refused
+and revokes the token, so the user has to log in again. Tokens issued before 10.2.1 count from their own creation.
+Both values are set in Settings - Defaults. When an administrator reduces the permissions of a user, or a password is changed or reset, the sessions
 of the affected local users are ended at once instead of when their access tokens expire:
 
 | Change | Ended sessions |

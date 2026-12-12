@@ -74,7 +74,7 @@ namespace FWO.Test
                 List<RefreshTokenInfo> tokens = [];
                 if (RefreshTokenUserId > 0)
                 {
-                    tokens.Add(new RefreshTokenInfo { UserId = RefreshTokenUserId });
+                    tokens.Add(new RefreshTokenInfo { UserId = RefreshTokenUserId, CreatedAt = DateTime.UtcNow });
                 }
                 return tokens.ToArray();
             }

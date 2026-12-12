@@ -40,6 +40,7 @@ namespace FWO.Middleware.Server.Controllers
         private const string kRevokeLogCategory = "Token Revoke";
         private const string kSessionCheckLogCategory = "Session Check";
         private static readonly string[] kRefreshTokenErrors = [SessionCheckParameters.kRefreshTokenDescription];
+        private const string kSessionExpiredMessage = "The session has reached its maximum lifetime, please log in again";
         private static readonly string[] kClientAddressErrors = [AuthenticationTokenGetOptions.kClientAddressDescription];
         private const string kClientAddressPath = "options.clientAddress";
         private const string kLoginLogCategory = "User Authentication";
@@ -578,6 +579,14 @@ namespace FWO.Middleware.Server.Controllers
                 }
                 tokenUserId = tokenInfo.UserId;
 
+                // refreshing must not extend a session beyond its maximum lifetime counted from the login
+                if (await authManager.GetSessionEnd(tokenInfo.SessionStart) <= DateTime.UtcNow)
+                {
+                    await authManager.RevokeRefreshToken(refreshToken);
+                    WriteAudit(nameof(RefreshToken), $"Refresh refused for local user id {tokenUserId}: the session started at {tokenInfo.SessionStart:u} has reached its maximum lifetime.");
+                    return Unauthorized(kSessionExpiredMessage);
+                }
+
                 UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getUserByDbId, new { userId = tokenInfo.UserId });
                 UiUser? storedUser = users.FirstOrDefault();
 
@@ -608,7 +617,7 @@ namespace FWO.Middleware.Server.Controllers
 
                 consumptionState = RefreshTokenConsumptionState.Consumed;
 
-                TokenPair newTokens = await authManager.CreateTokenPair(user);
+                TokenPair newTokens = await authManager.CreateTokenPair(user, sessionStartedAt: tokenInfo.SessionStart);
 
                 WriteAudit(nameof(RefreshToken), $"Successfully rotated auth tokens for {auditIdentity}.");
 

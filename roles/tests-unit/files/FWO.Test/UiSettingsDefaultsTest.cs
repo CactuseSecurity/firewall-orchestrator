@@ -39,7 +39,7 @@ namespace FWO.Test
             wrapper.WaitForAssertion(() =>
             {
                 Assert.That(wrapper.Find("#cbx_default_iconify"), Is.Not.Null);
-                Assert.That(wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>(), Has.Count.EqualTo(2));
+                Assert.That(wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>(), Has.Count.EqualTo(3));
             });
             foreach (IRenderedComponent<Dropdown<TokenLifetimeUnit>> dropdown in wrapper.FindComponents<Dropdown<TokenLifetimeUnit>>())
             {
@@ -167,6 +167,72 @@ namespace FWO.Test
                 Assert.That(sink.Messages, Has.Count.EqualTo(1));
                 Assert.That(sink.Messages[0].IsError, Is.True);
                 Assert.That(apiConnection.UpsertConfigCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task SettingsDefaults_SaveRejectsASessionLifetimeShorterThanTheRefreshTokenLifetime()
+        {
+            await using BunitContext context = CreateSavingContext(out RecordingSettingsApiConn apiConnection);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#sessionMaxLifetime"), Is.Not.Null));
+
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            RecordingMessageSink sink = new();
+            SetPrivateField(component, "DisplayMessageInUi", sink.Handler);
+            SetPrivateField(component, "refreshTokenLifetimeValue", 2);
+            SetPrivateField(component, "refreshTokenLifetimeUnit", TokenLifetimeUnit.Days);
+            SetPrivateField(component, "sessionMaxLifetimeValue", 1);
+            SetPrivateField(component, "sessionMaxLifetimeUnit", TokenLifetimeUnit.Days);
+
+            await InvokePrivateAsync(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(sink.Messages, Has.Count.EqualTo(1));
+                Assert.That(sink.Messages[0].IsError, Is.True);
+                Assert.That(apiConnection.UpsertConfigCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task SettingsDefaults_SaveStoresTheSessionMaxLifetime()
+        {
+            await using BunitContext context = CreateSavingContext(out RecordingSettingsApiConn apiConnection);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.Find("#sessionMaxLifetime"), Is.Not.Null));
+
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            SetPrivateField(component, "sessionMaxLifetimeValue", 3);
+            SetPrivateField(component, "sessionMaxLifetimeUnit", TokenLifetimeUnit.Days);
+
+            await InvokePrivateAsync(component, "Save");
+
+            ConfigData configData = GetPrivateField<ConfigData>(component, "configData");
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(1));
+                Assert.That(configData.SessionMaxLifetime, Is.EqualTo(3));
+                Assert.That(apiConnection.LastUpsertConfigItems.Any(item => item.Key == "sessionMaxLifetime" && item.Value == "3"), Is.True);
+            });
+        }
+
+        [Test]
+        public void SettingsDefaults_SessionMaxLifetimeUnitUpdatesMinimum()
+        {
+            SettingsDefaults component = new();
+            SetPrivateField(component, "sessionMaxLifetimeValue", 1);
+            SetPrivateField(component, "sessionMaxLifetimeUnit", TokenLifetimeUnit.Days);
+
+            InvokePrivate(component, "SetSessionMaxLifetimeUnit", TokenLifetimeUnit.Minutes);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<TokenLifetimeUnit>(component, "sessionMaxLifetimeUnit"), Is.EqualTo(TokenLifetimeUnit.Minutes));
+                Assert.That(GetPrivateField<int>(component, "DynamicSessionMaxLifetimeMinValue"), Is.EqualTo(5));
+                Assert.That(GetPrivateField<int>(component, "sessionMaxLifetimeValue"), Is.EqualTo(5));
             });
         }
 

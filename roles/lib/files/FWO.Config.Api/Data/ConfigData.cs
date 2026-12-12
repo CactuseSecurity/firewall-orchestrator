@@ -990,6 +990,17 @@ namespace FWO.Config.Api.Data
         [JsonProperty("refreshTokenLifetimeUnit"), JsonPropertyName("refreshTokenLifetimeUnit")]
         public TokenLifetimeUnit RefreshTokenLifetimeUnit { get; set; } = TokenLifetimeUnit.Days;
 
+        /// <summary>
+        /// Maximum duration of a session from its login, together with <see cref="SessionMaxLifetimeUnit"/>: refreshing
+        /// the tokens does not extend a session beyond it. Never shorter than the refresh-token lifetime.
+        /// </summary>
+        [JsonProperty("sessionMaxLifetime"), JsonPropertyName("sessionMaxLifetime")]
+        public int SessionMaxLifetime { get; set; } = 1;
+
+        /// <summary>Unit of <see cref="SessionMaxLifetime"/>.</summary>
+        [JsonProperty("sessionMaxLifetimeUnit"), JsonPropertyName("sessionMaxLifetimeUnit")]
+        public TokenLifetimeUnit SessionMaxLifetimeUnit { get; set; } = TokenLifetimeUnit.Days;
+
         [JsonProperty("pathAnalysisAlgorithm"), JsonPropertyName("pathAnalysisAlgorithm")]
         public long PathAnalysisAlgorithm { get; set; } = GlobalConst.kPathAnalysisAlgorithmNone;
 

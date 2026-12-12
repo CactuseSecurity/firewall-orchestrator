@@ -12,13 +12,20 @@ sudoers_dir="/etc/sudoers.d"
 # does not survive. Must hold no secrets: the directory is world readable by design, so
 # every administrator who may run the installer can read the file.
 #
+# The installer runs as root and extra variables outrank everything, so the file must be
+# one that only root can change: it is applied only when it and every directory above it
+# belong to root and are not writable by group or others (see trusted_settings_path). It
+# therefore lives in a directory of its own below /etc, not below fworch_home, which
+# belongs to the service account. Earlier versions read it from the legacy path below; a
+# file left there is refused, because the service account may have changed it.
+#
 # Hard coded rather than derived, because this script cannot read Ansible variables - keep
-# it in step with fwo_install_settings_file in inventory/group_vars/all.yml. The real path
-# rather than the friendlier /etc/fworch symlink, which the installer only creates during
-# its first run: a fresh installation must be able to read its settings before that. Both
-# resolve to the same file afterwards. An installation that relocated fworch_parent_dir
-# uses FWORCH_LOCAL_SETTINGS instead.
-install_settings_default_file="/usr/local/fworch/etc/fwo-install-settings.yml"
+# them in step with fwo_install_settings_file and fwo_legacy_install_settings_file in
+# inventory/group_vars/all.yml.
+install_settings_default_file="/etc/fworch-installer/fwo-install-settings.yml"
+install_settings_legacy_file="/usr/local/fworch/etc/fwo-install-settings.yml"
+# Owner accepted besides root for the settings file and its directories; only tests change it.
+install_settings_trusted_uid=0
 install_settings_file=""
 
 # No existence test before removing: /etc/sudoers.d is not readable for the invoking user on
@@ -210,12 +217,39 @@ ensure_collections() {
     fi
 }
 
+# Print the first of the given path and its parent directories that is not owned by root
+# (or install_settings_trusted_uid) or that group or others may write to, and return 1;
+# return 0 when there is none. A directory with the sticky bit (such as /tmp) may be
+# writable by others: they cannot rename or replace the entries of root in it.
+untrusted_settings_path_part() {
+    local current="$1" owner mode
+
+    while :; do
+        owner="$(stat -c '%u' -- "$current")" || { printf '%s' "$current"; return 1; }
+        mode="$(stat -c '%a' -- "$current")" || { printf '%s' "$current"; return 1; }
+        if [[ "$owner" -ne 0 && "$owner" -ne "$install_settings_trusted_uid" ]]; then
+            printf '%s' "$current"
+            return 1
+        fi
+        if (( (8#$mode & 8#022) != 0 )); then
+            if [[ ! -d "$current" ]] || (( (8#$mode & 8#1000) == 0 )); then
+                printf '%s' "$current"
+                return 1
+            fi
+        fi
+        [[ "$current" == "/" ]] && return 0
+        current="$(dirname -- "$current")"
+    done
+}
+
 # Resolve the settings file into install_settings_file, empty when there is none.
 # An absent default is the ordinary case and is silent; an absent or unreadable file that
 # was asked for explicitly is an error, because continuing would apply none of the settings
 # the operator believes are in force and quietly install under the wrong endpoint names.
+# The path is resolved to the real file, and that path is what Ansible gets, so that a link
+# changed after the check cannot point the run to another file.
 resolve_install_settings() {
-    local candidate requested_explicitly=0
+    local candidate resolved untrusted requested_explicitly=0
 
     install_settings_file=""
     if [[ -n "${FWORCH_LOCAL_SETTINGS:-}" ]]; then
@@ -230,6 +264,14 @@ resolve_install_settings() {
             echo "FWORCH_LOCAL_SETTINGS is set to $candidate, but there is no such file." >&2
             return 1
         fi
+        if [[ -e "$install_settings_legacy_file" ]]; then
+            echo "Installer settings found at $install_settings_legacy_file, which is no longer read:" >&2
+            echo "that directory belongs to the service account, which could have changed the file." >&2
+            echo "Check its content, then move it to $install_settings_default_file:" >&2
+            echo "    sudo install -D -o root -g root -m 0644 $install_settings_legacy_file $install_settings_default_file" >&2
+            echo "    sudo rm $install_settings_legacy_file" >&2
+            return 1
+        fi
         return 0
     fi
 
@@ -240,7 +282,19 @@ resolve_install_settings() {
         return 1
     fi
 
-    install_settings_file="$candidate"
+    resolved="$(realpath -e -- "$candidate")" || return 1
+    if ! untrusted="$(untrusted_settings_path_part "$resolved")"; then
+        echo "$resolved is not applied: $untrusted is not owned by root or is writable by group or others." >&2
+        echo "The installer runs as root, so its settings must be a file only root can change:" >&2
+        echo "    sudo chown root:root $untrusted && sudo chmod go-w $untrusted" >&2
+        return 1
+    fi
+
+    if [[ "$requested_explicitly" -eq 0 && -e "$install_settings_legacy_file" ]]; then
+        echo "Ignoring $install_settings_legacy_file, which is no longer read; remove it." >&2
+    fi
+
+    install_settings_file="$resolved"
     return 0
 }
 

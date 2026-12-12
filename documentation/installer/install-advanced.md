@@ -181,7 +181,7 @@ Customer-managed Apache and OpenLDAP certificate/key pairs are retained unchange
 while the self-signed identities installed by FWO before 9.5.0 are replaced. Run the
 full playbook against every host, and remove the switch after the run so a later
 upgrade does not rotate the CA again - the installer refuses a run that finds it in
-`/etc/fworch/fwo-install-settings.yml` rather than in `-e`. Internal TLS is unavailable
+`/etc/fworch-installer/fwo-install-settings.yml` rather than in `-e`. Internal TLS is unavailable
 between the trust-anchor replacement and the reissue of the leaves, so plan the run as
 a maintenance window. See `documentation/certificates.md` for the trust-store
 follow-up, the recovery from an interrupted reset, and the detailed ownership rules.
@@ -207,7 +207,7 @@ trust in the previous one:
 
 Both passes may be limited with `--tags certificates`, and an interrupted pass is
 resumed by running it again. Pass the switch with `-e` only - the installer refuses it in
-`/etc/fworch/fwo-install-settings.yml`. See `documentation/certificates.md` for browser
+`/etc/fworch-installer/fwo-install-settings.yml`. See `documentation/certificates.md` for browser
 trust stores and exported client certificates.
 
 ### Parameter "allowRepoChangesForRedhat" to allow RedHat repository changes
@@ -332,11 +332,24 @@ the installer is run from, so anything changed there is lost by a fresh clone an
 conflicts on `git pull`. Settings that must outlive an upgrade belong in
 
 ```
-/etc/fworch/fwo-install-settings.yml
+/etc/fworch-installer/fwo-install-settings.yml
 ```
 
-which is the same file as `/usr/local/fworch/etc/fwo-install-settings.yml` - the installer
-keeps `/etc/fworch` as a symlink to it, on install and on upgrade alike. Either path works.
+The installer runs as root and the file outranks `inventory/group_vars/`, so it is applied
+only when the file and every directory above it belong to root and are not writable by
+group or others (a directory with the sticky bit, such as `/tmp`, may be). Otherwise the
+installer stops and names the path to fix. The installer creates `/etc/fworch-installer`
+with these rights.
+
+Up to version 10.2.0 the file was read from `/usr/local/fworch/etc/fwo-install-settings.yml`
+(also reachable as `/etc/fworch-installer/fwo-install-settings.yml`). That directory belongs to the
+service account `fworch`, which could change the file, so it is no longer read. If a file
+is still there, the installer stops: check its content, then move it:
+
+```console
+sudo install -D -o root -g root -m 0644 /usr/local/fworch/etc/fwo-install-settings.yml /etc/fworch-installer/fwo-install-settings.yml
+sudo rm /usr/local/fworch/etc/fwo-install-settings.yml
+```
 
 `site.yml` reads that file in its first play, so it applies to **every** way of starting
 the installer - `./scripts/run-playbook-with-sudo.sh` and a plain `ansible-playbook
@@ -347,7 +360,7 @@ The run reports what it applied:
 ```
 TASK [report the endpoints the installer settings put in force] ****************
 ok: [localhost] => {
-    "msg": "Applied installer settings from /etc/fworch/fwo-install-settings.yml - api: fwo.example.com, middleware: fwo.example.com, ui: fwo.example.com"
+    "msg": "Applied installer settings from /etc/fworch-installer/fwo-install-settings.yml - api: fwo.example.com, middleware: fwo.example.com, ui: fwo.example.com"
 }
 ```
 
@@ -358,11 +371,11 @@ installation from their own repositories would otherwise write different endpoin
 `fworch.json` and have the certificates reissued for different names.
 
 A commented reference copy is installed next to it as
-`/etc/fworch/fwo-install-settings.template.yml`, refreshed on every run. It is never read
-by the installer, so the quickest start is to copy it and edit:
+`/etc/fworch-installer/fwo-install-settings.template.yml`, refreshed on every run. It is
+never read by the installer, so the quickest start is to copy it and edit:
 
 ```console
-cd /etc/fworch
+cd /etc/fworch-installer
 sudo cp fwo-install-settings.template.yml fwo-install-settings.yml
 sudo chmod 644 fwo-install-settings.yml
 sudo editor fwo-install-settings.yml
@@ -376,7 +389,7 @@ The most common use is giving the endpoints a DNS name instead of the inventory'
 `localhost` - one line covers the api, middleware and ui of a single-host installation:
 
 ```yaml
-# /etc/fworch/fwo-install-settings.yml
+# /etc/fworch-installer/fwo-install-settings.yml
 fwo_endpoint_hostname: fwo.example.com
 ```
 
@@ -385,17 +398,16 @@ installation `fwo_endpoint_hostname` is refused, because it would give every end
 same name; set `api_hostname`, `api_network_listening_ip_address`, `middleware_hostname`
 and `ui_hostname` there individually instead, or name the hosts in `inventory/hosts.yml`.
 
-Before the very first installation neither the directory nor the `/etc/fworch` symlink
-exists yet, so the bootstrap uses the real path. Creating it early is safe - the installer
-decides whether FWO is already installed by the presence of `fworch.json`, not of the
-directory:
+Before the very first installation the directory does not exist yet. Creating it early
+is safe - the installer decides whether FWO is already installed by the presence of
+`fworch.json`, not of this directory:
 
 ```console
-sudo mkdir -p /usr/local/fworch/etc
-sudo tee /usr/local/fworch/etc/fwo-install-settings.yml <<'EOF'
+sudo install -d -o root -g root -m 0755 /etc/fworch-installer
+sudo tee /etc/fworch-installer/fwo-install-settings.yml <<'EOF'
 fwo_endpoint_hostname: fwo.example.com
 EOF
-sudo chmod 644 /usr/local/fworch/etc/fwo-install-settings.yml
+sudo chmod 644 /etc/fworch-installer/fwo-install-settings.yml
 ```
 
 Two things to know about the file:

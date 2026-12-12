@@ -10,6 +10,39 @@ def test_get_protocol_number_handles_string_protocol():
     assert cp_service._get_protocol_number(obj) == 17  # pyright: ignore[reportPrivateUsage]
 
 
+@pytest.mark.parametrize(
+    ("service_type", "expected_protocol"),
+    [("service-tcp", 6), ("service-udp", 17), ("service-icmp", 1), ("service-icmp6", 58), ("service-sctp", 132)],
+)
+def test_get_protocol_number_maps_service_type(service_type: str, expected_protocol: int):
+    assert cp_service._get_protocol_number({"type": service_type}) == expected_protocol  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("service_type", ["service-dce-rpc", "service-rpc", "service-gtp", "service-other"])
+def test_get_protocol_number_returns_none_for_types_without_protocol(service_type: str):
+    assert cp_service._get_protocol_number({"type": service_type}) is None  # pyright: ignore[reportPrivateUsage]
+
+
+def test_collect_single_svc_object_keeps_ports_of_sctp_service():
+    obj: dict[str, Any] = {"name": "sctp-3868", "type": "service-sctp", "port": "3868"}
+
+    cp_service.collect_single_svc_object(obj)
+
+    assert obj["proto"] == 132
+    assert obj["port"] == "3868"
+    assert obj["port_end"] == "3868"
+
+
+def test_collect_single_svc_object_imports_icmp6_service_without_ports():
+    obj: dict[str, Any] = {"name": "echo-request6", "type": "service-icmp6", "icmp-type": 128}
+
+    cp_service.collect_single_svc_object(obj)
+
+    assert obj["proto"] == 58
+    assert obj["port"] is None
+    assert obj["port_end"] is None
+
+
 def test_get_protocol_number_uses_any_protocol_for_static_any_uid():
     assert cp_service._get_protocol_number({"uid": cp_const.any_obj_uid}) == -1  # pyright: ignore[reportPrivateUsage]
 

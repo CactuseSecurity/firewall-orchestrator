@@ -327,6 +327,38 @@ internal sealed class PlanningImplTaskDisplayLogicTest
     }
 
     [Test]
+    public void AvailableManagementsAndDevices_LeaveOutWhatIsIgnoredInWorkflowsButKeepTheValuesOfTheTask()
+    {
+        Management management = new() { Id = 4, Name = "Management A" };
+        Management ignoredManagement = new() { Id = 5, Name = "Management B" };
+        Device device = new() { Id = 8, Name = "Firewall A", Management = management };
+        Device ignoredDevice = new() { Id = 9, Name = "Firewall A2", Management = management };
+        Device deviceOfIgnoredManagement = new() { Id = 10, Name = "Firewall B", Management = ignoredManagement };
+        WfHandler handler = new()
+        {
+            Managements = [management, ignoredManagement],
+            Devices = [device, ignoredDevice, deviceOfIgnoredManagement],
+            IgnoredInWorkflows = new WorkflowIgnoreList([ignoredManagement.Id], [ignoredDevice.Id, deviceOfIgnoredManagement.Id])
+        };
+        PlanningImplTaskDisplayLogic logic = CreateLogic(handler);
+        WfReqTask requestTask = new();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(logic.AvailableManagements(new WfImplTask { ManagementId = management.Id }, requestTask),
+                Is.EqualTo(new List<Management> { management }));
+            Assert.That(logic.AvailableManagements(new WfImplTask { ManagementId = ignoredManagement.Id }, requestTask),
+                Is.EqualTo(new List<Management> { management, ignoredManagement }), "the management of an open task stays selectable");
+            Assert.That(logic.AvailableDevices(new WfImplTask { ManagementId = management.Id }, requestTask),
+                Is.EqualTo(new List<Device> { device }));
+            Assert.That(logic.AvailableDevices(new WfImplTask { ManagementId = management.Id, DeviceId = ignoredDevice.Id }, requestTask),
+                Is.EqualTo(new List<Device> { device, ignoredDevice }), "the device of an open task stays selectable");
+            Assert.That(logic.AvailableDevices(new WfImplTask(), new WfReqTask()), Is.EqualTo(new List<Device> { device }),
+                "without management all gateways taking part in workflows are offered");
+        });
+    }
+
+    [Test]
     public void ApplyManagementAndDevice_KeepDeviceAndManagementConsistent()
     {
         Management managementA = new() { Id = 4 };

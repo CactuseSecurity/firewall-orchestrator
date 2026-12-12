@@ -652,11 +652,16 @@ else
         }
     }
 
+    /// <summary>
+    /// Sets the change status of the selected app from its latest ticket. Once the page has been left, the last
+    /// response is not queried and the status is not set: the API role then belongs to the new page and may not
+    /// read external requests.
+    /// </summary>
     private async Task SetStatusFromTicket(WfTicket intTicket)
     {
         try
         {
-            if(extStateHandler == null || intTicket.Id <= 0)
+            if(disposed || extStateHandler == null || intTicket.Id <= 0)
             {
                 return;
             }
@@ -667,6 +672,10 @@ else
                 return;
             }
             string? lastResponse = await GetLastResponse(intTicket);
+            if (disposed)
+            {
+                return;
+            }
             if(extStateHandler.IsInProgress(intTicket.StateId))
             {
                 SetInProgressStatus(lastResponse);
@@ -678,7 +687,7 @@ else
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("refresh_state"), "", true);
+            DisplayMessageIfActive(exception, userConfig.GetText("refresh_state"), "", true);
         }
     }
 
@@ -717,7 +726,7 @@ else
         if(firstErrorMessage)
         {
             firstErrorMessage = false;
-            DisplayMessageInUi(null, userConfig.GetText("implementation_error"), userConfig.ModRolloutErrorText, true);
+            DisplayMessageIfActive(null, userConfig.GetText("implementation_error"), userConfig.ModRolloutErrorText, true);
         }
     }
 
@@ -735,7 +744,15 @@ else
         }
         catch(Exception exc)
         {
-            Log.WriteError("Get Last Response", exc.Message);
+            if (disposed)
+            {
+                // the page was left while the query was pending, the API role may already belong to the new page
+                Log.WriteDebug("Get Last Response", $"Not shown, as the page was left: {exc.Message}");
+            }
+            else
+            {
+                Log.WriteError("Get Last Response", exc.Message);
+            }
         }
         return null;
     }
@@ -789,11 +806,19 @@ else
         });
     }
 
+    /// <summary>
+    /// Updates the change status from a ticket state change. An update that arrives after the page was left
+    /// (the callback may already be running when the subscription is disposed) is ignored.
+    /// </summary>
     private async void OnTicketUpdate(List<WfTicket> tickets)
     {
-        if(tickets.Count > 0)
+        if(disposed || tickets.Count == 0)
         {
-            await SetStatusFromTicket(tickets.First());
+            return;
+        }
+        await SetStatusFromTicket(tickets.First());
+        if (!disposed)
+        {
             await InvokeAsync(StateHasChanged);
         }
     }

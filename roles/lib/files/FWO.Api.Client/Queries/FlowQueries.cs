@@ -58,6 +58,22 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateImportControlForFlowSync;
         public static readonly string updateFlowMappingsForRemoved;
         public static readonly string updateFlowHashes;
+        public static readonly string replaceFlowSyncSkipCauses;
+        public static readonly string getFlowSyncRequests;
+        public static readonly string deleteFlowSyncRequests;
+        public static readonly string getFlowSyncSkipCauses;
+        public static readonly string getFlowSyncSkipCauseRules;
+        public static readonly string setFlowSyncStarted;
+        public static readonly string setFlowSyncFinished;
+        public static readonly string getFlowSyncStatus;
+        public static readonly string getFlowNwObjectMappingDependents;
+        public static readonly string getFlowSvcObjectMappingDependents;
+        public static readonly string getFlowTimeObjectMappingDependents;
+        public static readonly string getFlowNwGroupMappingsOfManagement;
+        public static readonly string getFlowSvcGroupMappingsOfManagement;
+        public static readonly string getFlowNwObjectMappingsOfManagement;
+        public static readonly string getFlowSvcObjectMappingsOfManagement;
+        public static readonly string getFlowTimeObjectMappingsOfManagement;
 
         static FlowQueries()
         {
@@ -170,6 +186,22 @@ namespace FWO.Api.Client.Queries
                 updateImportControlForFlowSync = GetQueryText("flowSync/updateImportControlForFlowSync.graphql");
                 updateFlowMappingsForRemoved = GetQueryText("flowSync/updateFlowMappingsForRemoved.graphql");
                 updateFlowHashes = GetQueryText("flowSync/updateFlowHashes.graphql");
+                replaceFlowSyncSkipCauses = GetQueryText("flowSync/replaceFlowSyncSkipCauses.graphql");
+                getFlowSyncRequests = GetQueryText("flowSync/getFlowSyncRequests.graphql");
+                deleteFlowSyncRequests = GetQueryText("flowSync/deleteFlowSyncRequests.graphql");
+                getFlowSyncSkipCauses = GetQueryText("flow/getFlowSyncSkipCauses.graphql");
+                getFlowSyncSkipCauseRules = GetQueryText("flow/getFlowSyncSkipCauseRules.graphql");
+                setFlowSyncStarted = GetQueryText("flowSync/setFlowSyncStarted.graphql");
+                setFlowSyncFinished = GetQueryText("flowSync/setFlowSyncFinished.graphql");
+                getFlowSyncStatus = GetQueryText("flow/getFlowSyncStatus.graphql");
+                getFlowNwObjectMappingDependents = GetQueryText("flow/getFlowNwObjectMappingDependents.graphql");
+                getFlowSvcObjectMappingDependents = GetQueryText("flow/getFlowSvcObjectMappingDependents.graphql");
+                getFlowTimeObjectMappingDependents = GetQueryText("flow/getFlowTimeObjectMappingDependents.graphql");
+                getFlowNwGroupMappingsOfManagement = GetQueryText("flow/getFlowNwGroupMappingsOfManagement.graphql");
+                getFlowSvcGroupMappingsOfManagement = GetQueryText("flow/getFlowSvcGroupMappingsOfManagement.graphql");
+                getFlowNwObjectMappingsOfManagement = GetQueryText("flow/getFlowNwObjectMappingsOfManagement.graphql");
+                getFlowSvcObjectMappingsOfManagement = GetQueryText("flow/getFlowSvcObjectMappingsOfManagement.graphql");
+                getFlowTimeObjectMappingsOfManagement = GetQueryText("flow/getFlowTimeObjectMappingsOfManagement.graphql");
             }
             catch (Exception exception)
             {

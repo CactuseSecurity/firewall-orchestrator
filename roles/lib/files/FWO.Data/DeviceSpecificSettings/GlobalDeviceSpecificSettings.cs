@@ -112,6 +112,14 @@ public class GlobalDeviceSpecificSettings
     public bool AutoCompletePlanning { get; set; } = false;
 
     /// <summary>
+    /// Whether the management or gateway is left out of all workflows: it is offered in no device or management selection
+    /// of a request task, dropped from path analysis results and gets no implementation task, no rerouting to an external
+    /// ticket system and no request of the modelling. It is still imported and shown in reports and compliance; tasks of
+    /// open tickets stay as they are.
+    /// </summary>
+    public bool IgnoreInWorkflows { get; set; } = false;
+
+    /// <summary>
     /// Returns whether the implementation tasks of a kind of task are created automatically: rule tasks need both auto
     /// plan settings, every other task type <see cref="AutoPlanImplementation"/>.
     /// </summary>

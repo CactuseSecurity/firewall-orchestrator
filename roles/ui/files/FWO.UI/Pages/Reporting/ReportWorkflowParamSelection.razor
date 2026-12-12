@@ -125,8 +125,8 @@ else
         return taskType == null ? userConfig.GetText("all") : userConfig.GetText(taskType.ToString() ?? "");
     }
 
-    private string SectionHeaderClass => UseLightText ? "text-start text-white" : "text-start";
-    private string CheckboxLabelClass => UseLightText ? "form-check-label text-white" : "form-check-label";
+    private string SectionHeaderClass => UseLightText ? "text-start text-on-nav" : "text-start";
+    private string CheckboxLabelClass => UseLightText ? "form-check-label text-on-nav" : "form-check-label";
     private string DetailedViewCheckboxId => UseFormLayout ? "detailedViewTemplate" : "detailedView";
     private string ShowFullTicketCheckboxId => UseFormLayout ? "showFullTicketTemplate" : "showFullTicket";
     private string FieldContainerClass => UseFormLayout ? "form-group row mt-2" : "mt-3";

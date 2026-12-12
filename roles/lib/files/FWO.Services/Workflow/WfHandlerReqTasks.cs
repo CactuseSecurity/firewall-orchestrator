@@ -469,7 +469,7 @@ namespace FWO.Services.Workflow
                 && (forDeletion ? CanDeleteReqTaskInCurrentPhase(currentTask) : CanActOnReqTaskInCurrentPhase(currentTask));
             if (!changeable)
             {
-                DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E8021"), true);
+                DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E8022"), true);
                 return null;
             }
             return currentTask;

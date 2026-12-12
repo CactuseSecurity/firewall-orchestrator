@@ -1298,7 +1298,7 @@ namespace FWO.Test
                 Assert.That(changeable, Is.SameAs(changeableTask));
                 Assert.That(promoted, Is.Null);
                 Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0], Does.EndWith(handler.userConfig.GetText("E8021")));
+                Assert.That(messages[0], Does.EndWith(handler.userConfig.GetText("E8022")));
             });
         }
 

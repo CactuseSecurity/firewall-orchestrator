@@ -1816,7 +1816,7 @@ namespace FWO.Test
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection, Roles.Modeller);
             IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
 
-            Assert.That(apiConnection.Queries, Is.Empty);
+            Assert.That(apiConnection.Queries, Is.All.EqualTo(FlowQueries.getFlowSyncSkipCauses));
             Assert.That(GetMember(component.Instance, "workInProgress"), Is.False);
         }
 
@@ -1850,7 +1850,7 @@ namespace FWO.Test
             SetMember(component.Instance, "selectableManagements", new List<Management>());
             SetMember(component.Instance, "customServiceManagements", new List<Management>());
             SetMember(component.Instance, "namingServiceManagements", new List<Management>());
-            await InvokePageMethod(component, "LoadServiceManagements");
+            await InvokePageMethod(component, "LoadServiceManagements", false);
             Assert.That(GetMember(component.Instance, "customServiceManagements"), Is.Empty);
             SetMember(component.Instance, "selectableManagements", new List<Management> { new() { Id = 10 } });
             apiConnection.FailingQuery = FlowQueries.getFlowCustomServiceCandidates;

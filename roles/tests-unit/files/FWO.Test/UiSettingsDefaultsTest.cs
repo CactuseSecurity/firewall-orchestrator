@@ -12,6 +12,7 @@ using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
+using FWO.Ui.Services.Theme;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -292,7 +293,7 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(role: Roles.Auditor);
             IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
             wrapper.FindComponent<Dropdown<Language>>().Find("input").Focus();
-            wrapper.FindComponent<Dropdown<ColorScheme>>().Find("input").Focus();
+            wrapper.FindComponent<Dropdown<UiThemePreset>>().Find("input").Focus();
             wrapper.FindComponent<Dropdown<RuleOwnershipMode>>().Find("input").Focus();
 
             Assert.That(wrapper.FindAll("div.settings-actions button.btn-primary[disabled]"), Has.Count.EqualTo(1));

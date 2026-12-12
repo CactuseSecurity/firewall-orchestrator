@@ -8153,10 +8153,10 @@ INSERT INTO txt VALUES ('H5411a', 'English', 'Theme: Defines the colors of the u
 INSERT INTO txt VALUES ('H5411b', 'German',  'Augenfreundliche Statusfarben: Zeigt die gr&uuml;nen, gelben, roten und blauen Buttons, Badges und markierten Tabellenzeilen als get&ouml;nte Fl&auml;che mit farbigem Rand und farbiger Schrift statt voll gef&uuml;llt. Die Bedeutung der Farben bleibt erhalten; der Speichern-Button, Hinweise und Fortschrittsbalken bleiben unver&auml;ndert. Gilt wie das Theme f&uuml;r alle Nutzer und ist in der Vorschau sofort zu sehen.');
 INSERT INTO txt VALUES ('H5411b', 'English', 'Eye-friendly status colors: Shows the green, yellow, red and blue buttons, badges and marked table rows as a tinted area with colored border and text instead of a full fill. The meaning of the colors stays; the save button, alerts and progress bars are unchanged. Like the theme, it applies to all users and shows in the preview at once.');
 INSERT INTO txt VALUES ('H5412', 'German',  'UI - Pro Abruf geholte Elemente: Definiert die (maximale) Anzahl der Objekte, die bei der Reporterzeugung, beim Aufbau der rechten Randleiste und beim Laden der Produktionsregeln f&uuml;r den Soll-Ist-Abgleich in einem Schritt geholt werden.
-    Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig.
+    Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig. Ein Wert kleiner als 1 wird durch den Standardwert 100 ersetzt.
 ');
 INSERT INTO txt VALUES ('H5412', 'English', 'UI - Elements per fetch: Defines the (maximum) number of objects which are fetched in one step for the report creation, the build up of the right sidebar and the loading of production rules for the variance analysis.
-    This can be used to optimize performance if necessary.
+    This can be used to optimize performance if necessary. A value below 1 is replaced by the default value 100.
 ');
 INSERT INTO txt VALUES ('H5413', 'German',  'Max initiale Abrufe rechte Randleiste: Definiert die (maximale) Anzahl an Abrufen w&auml;hrend der Initialisierung der rechten Randleiste.
     Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig.

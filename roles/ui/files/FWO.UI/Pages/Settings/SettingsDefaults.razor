@@ -81,7 +81,7 @@
         <SettingsTheme @ref="themeSettings" ConfigData="configData" />
         <hr />
         <SettingsRow LabelKey="elementsPerFetch" TooltipKey="H5412" Marked="true" LabelFor="elementsPerFetch">
-            <input id="elementsPerFetch" type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="configData!.ElementsPerFetch" />
+            <input id="elementsPerFetch" type="number" min="1" class="form-control form-control-sm settings-input-sm" @bind="configData!.ElementsPerFetch" />
         </SettingsRow>
         <SettingsRow LabelKey="autoFillRightSidebar" TooltipKey="H5414" LabelFor="cbx_auto_fill_right_sidebar">
             <div class="form-check form-switch">

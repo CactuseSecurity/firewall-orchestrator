@@ -48,8 +48,23 @@ namespace FWO.Config.Api.Data
         [JsonProperty("maxMessages"), JsonPropertyName("maxMessages"), UserConfigData]
         public int MaxMessages { get; set; } = 3;
 
+        /// <summary>
+        /// Page size used when no positive elements per fetch is configured.
+        /// </summary>
+        public const int kDefaultElementsPerFetch = 100;
+
+        private int elementsPerFetch = kDefaultElementsPerFetch;
+
+        /// <summary>
+        /// Number of elements fetched with one query when paging. A value below 1 is replaced by
+        /// <see cref="kDefaultElementsPerFetch"/>, as a page size of 0 would never advance the paging.
+        /// </summary>
         [JsonProperty("elementsPerFetch"), JsonPropertyName("elementsPerFetch"), UserConfigData]
-        public int ElementsPerFetch { get; set; } = 100;
+        public int ElementsPerFetch
+        {
+            get => elementsPerFetch;
+            set => elementsPerFetch = value > 0 ? value : kDefaultElementsPerFetch;
+        }
 
         [JsonProperty("ruleLabelDisplayMode"), JsonPropertyName("ruleLabelDisplayMode")]
         public RuleLabelDisplayMode RuleLabelDisplayMode { get; set; } = RuleLabelDisplayMode.LabelColumns;

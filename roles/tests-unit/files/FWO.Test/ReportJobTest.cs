@@ -13,6 +13,7 @@ using FWO.Test.Helpers;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 
@@ -380,6 +381,53 @@ namespace FWO.Test
 
             protected override Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule) =>
                 Task.FromResult<(ApiConnection, UserConfig)>((new EmptyListJobApiConnection(), UserConfig.ForTextOnly(new SimulatedGlobalConfig())));
+        }
+
+        [Test]
+        public async Task CreateAuthorizedUserContext_LoadsUserConfigurationFromReporterApi()
+        {
+            using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(RespondToConfigQuery);
+            SetApiServerUri(server.BaseUrl);
+            object configData = typeof(FWO.Config.File.ConfigFile)
+                .GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            configData.GetType().GetProperty("ProductVersionSetting")!.SetValue(configData, "test-version");
+            AuthorizedContextWithJwtReportJob job = new(new ReportJobApiConnection());
+
+            (ApiConnection connection, UserConfig config) = await job.CreateContext(
+                CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0)));
+            try
+            {
+                Assert.That(connection, Is.InstanceOf<GraphQlApiConnection>());
+                Assert.That(config.User.DbId, Is.EqualTo(42));
+                Assert.That(config.GlobalConfig?.ProductVersion, Is.EqualTo("test-version"));
+                Assert.That(server.Requests, Has.Count.GreaterThanOrEqualTo(4));
+            }
+            finally
+            {
+                config.Dispose();
+                connection.Dispose();
+            }
+        }
+
+        private static (HttpStatusCode StatusCode, string Content) RespondToConfigQuery(string body)
+        {
+            if (body.Contains("getLanguages", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"language":[]}}""");
+            if (body.Contains("getConfigItemsByUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"config":[]}}""");
+            if (body.Contains("getOwnUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"uiuser":[{"uiuser_id":42,"uiuser_username":"report-user","uiuser_language":"English"}]}}""");
+            if (body.Contains("getCustomTextsPerLanguage", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"customtxt":[]}}""");
+            return (HttpStatusCode.BadRequest, """{"errors":[{"message":"Unexpected query"}]}""");
+        }
+
+        private sealed class AuthorizedContextWithJwtReportJob(ApiConnection scheduler)
+            : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
+        {
+            public Task<(ApiConnection, UserConfig)> CreateContext(ReportSchedule schedule) => CreateAuthorizedUserContext(schedule);
+
+            protected override Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule) => Task.FromResult("test-jwt");
         }
 
         [Test]

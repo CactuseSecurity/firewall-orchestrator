@@ -5,13 +5,16 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
+using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Services;
 using FWO.Report;
+using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
+using System.Security.Cryptography;
 
 namespace FWO.Test
 {
@@ -570,6 +573,43 @@ namespace FWO.Test
 
             protected override Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection reporterConnection, FwoOwner owner) =>
                 Task.FromResult(rules);
+        }
+
+        [Test]
+        [NonParallelizable]
+        public void CreateReporterConnection_UsesConfiguredApiAndReporterToken()
+        {
+            Type configFileType = typeof(ConfigFile);
+            PropertyInfo dataProperty = configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo keyField = configFileType.GetField("jwtPrivateKey", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object? originalData = dataProperty.GetValue(null);
+            object? originalKey = keyField.GetValue(null);
+            using RSA rsa = RSA.Create();
+            try
+            {
+                Type configDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic)!;
+                object configData = Activator.CreateInstance(configDataType)!;
+                configDataType.GetProperty("ApiServerUriSetting")!.SetValue(configData, "http://127.0.0.1:12345/graphql");
+                dataProperty.SetValue(null, configData);
+                keyField.SetValue(null, new RsaSecurityKey(rsa));
+
+                ReporterConnectionRecertCheck recertCheck = new(new RecertCheckApiConnection(), CreateGlobalConfig());
+                using ApiConnection connection = recertCheck.CreateDefaultReporterConnection();
+
+                Assert.That(connection, Is.InstanceOf<GraphQlApiConnection>());
+                Assert.That(((GraphQlApiConnection)connection).ApiServerUri, Is.EqualTo("http://127.0.0.1:12345/graphql"));
+            }
+            finally
+            {
+                dataProperty.SetValue(null, originalData);
+                keyField.SetValue(null, originalKey);
+            }
+        }
+
+        private sealed class ReporterConnectionRecertCheck(ApiConnection apiConnection, GlobalConfig globalConfig)
+            : RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider())
+        {
+            public ApiConnection CreateDefaultReporterConnection() => CreateReporterConnection();
         }
 
         [Test]

@@ -15,6 +15,7 @@ namespace FWO.Test
 
         private readonly HttpListener listener = new();
         private readonly Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses;
+        private Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody;
         private readonly Task serveTask;
 
         /// <summary>
@@ -38,6 +39,16 @@ namespace FWO.Test
             listener.Prefixes.Add(BaseUrl);
             listener.Start();
             serveTask = Task.Run(Serve);
+        }
+
+        /// <summary>
+        /// Starts a server whose response depends on the request body.
+        /// </summary>
+        public static AuthorizationCaptureServer ForBody(Func<string, (HttpStatusCode StatusCode, string Content)> responseForBody)
+        {
+            AuthorizationCaptureServer server = new([]);
+            server.responseForBody = responseForBody;
+            return server;
         }
 
         private static int GetFreePort()
@@ -64,7 +75,10 @@ namespace FWO.Test
                 }
                 string path = context.Request.Url?.AbsolutePath.TrimStart('/') ?? "";
                 Requests.Enqueue((path, context.Request.Headers["Authorization"] ?? kNoHeader));
-                (HttpStatusCode statusCode, string content) = responses.TryGetValue(path, out var response) ? response : (HttpStatusCode.NotFound, "");
+                string requestBody = responseForBody == null ? "" : await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+                (HttpStatusCode statusCode, string content) = responseForBody != null
+                    ? responseForBody(requestBody)
+                    : responses.TryGetValue(path, out var response) ? response : (HttpStatusCode.NotFound, "");
                 byte[] body = Encoding.UTF8.GetBytes(content);
                 context.Response.StatusCode = (int)statusCode;
                 context.Response.ContentType = "application/json";

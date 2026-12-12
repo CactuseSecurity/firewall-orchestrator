@@ -272,14 +272,22 @@ namespace FWO.Middleware.Server.Jobs
         /// <summary>Authorizes the schedule owner and creates their API and configuration context.</summary>
         protected virtual async Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule)
         {
-            List<Ldap> connectedLdaps = await apiConnectionScheduler.SendQueryAsync<List<Ldap>>(AuthQueries.getLdapConnections);
-            AuthManager authManager = new(jwtWriter, connectedLdaps, apiConnectionScheduler, tokenLifetimeProvider);
-            string jwt = await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
+            string jwt = await AuthorizeScheduleOwner(reportSchedule);
             ApiConnection apiConnectionUserContext = new GraphQlApiConnection(apiServerUri, jwt);
             GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt);
             UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, reportSchedule.ScheduleOwningUser.DbId);
 
             return (apiConnectionUserContext, userConfig);
+        }
+
+        /// <summary>
+        /// Authorizes the user who owns a scheduled report.
+        /// </summary>
+        protected virtual async Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule)
+        {
+            List<Ldap> connectedLdaps = await apiConnectionScheduler.SendQueryAsync<List<Ldap>>(AuthQueries.getLdapConnections);
+            AuthManager authManager = new(jwtWriter, connectedLdaps, apiConnectionScheduler, tokenLifetimeProvider);
+            return await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
         }
 
         private static async Task AdaptDeviceFilter(ReportParams reportParams, ApiConnection apiConnectionUser)

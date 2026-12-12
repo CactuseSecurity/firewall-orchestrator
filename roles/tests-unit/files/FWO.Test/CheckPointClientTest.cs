@@ -10,6 +10,8 @@ namespace FWO.Test
     [TestFixture]
     internal class CheckPointClientTest
     {
+        private static readonly JsonSerializerOptions kJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
         private static StubCheckPointClient CreateClient(DiscoveryHttpHandler handler) => new(
             new Management { Hostname = "checkpoint.test", Port = 443 }, handler);
 
@@ -120,7 +122,7 @@ namespace FWO.Test
         public void VendorDtos_RoundTripDocumentedJsonFields()
         {
             const string json = """{"name":"gateway","uid":"u","type":"simple-gateway","ipv4-address":"192.0.2.1","domain":{"name":"d","uid":"du","domain-type":"domain"},"policy":{"access-policy-installed":true,"access-policy-name":"p"},"package":{"name":"pkg","uid":"pu","access-layers":[{"name":"layer","uid":"lu","type":"access","parent-layer":"parent","firewall":true,"shared":true,"applications-and-url-filtering":true,"content-awareness":true,"mobile-access":true,"implicit-cleanup-action":"accept"}]}}""";
-            CpDevice device = JsonSerializer.Deserialize<CpDevice>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            CpDevice device = JsonSerializer.Deserialize<CpDevice>(json, kJsonOptions)!;
             CpAccessLayer layer = device.Package.CpAccessLayers.Single();
             layer.LayerType = "network";
             device.LocalLayerName = "local";

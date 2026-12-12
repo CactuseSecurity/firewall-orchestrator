@@ -88,9 +88,9 @@ public static class CreateTicketRequestValidator
     private static void ValidateNestedCollections(CreateTicketRequest request, RequestValidationErrorResponse result)
     {
         ValidateItems(request.AddressObjects, "addressObjects", ValidateAddressObject, result);
-        ValidateItems(request.AddressGroups, "addressGroups", ValidateAddressGroup, result);
+        ValidateItems(request.AddressGroups, "addressGroups", ValidateGroup, result);
         ValidateItems(request.ServiceObjects, "serviceObjects", ValidateServiceObject, result);
-        ValidateItems(request.ServiceGroups, "serviceGroups", ValidateServiceGroup, result);
+        ValidateItems(request.ServiceGroups, "serviceGroups", ValidateGroup, result);
         ValidateItems(request.TimeObjects, "timeObjects", ValidateTimeObject, result);
     }
 
@@ -203,16 +203,16 @@ public static class CreateTicketRequestValidator
         value.NormalizedIpEnd = bounds.IpEnd;
     }
 
-    /// <summary>Validates one declared network group and its members.</summary>
-    /// <param name="value">The network group to validate.</param>
+    /// <summary>Validates one declared address or service group and its members.</summary>
+    /// <param name="value">The group to validate.</param>
     /// <param name="path">The request path of the group.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateAddressGroup(CreateTicketRequest.CreateAddressGroupRequest value, string path,
+    private static void ValidateGroup(CreateTicketRequest.CreateGroupRequest value, string path,
         RequestValidationErrorResponse result)
     {
         ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateGroupMembers(new(value.Predicate, value.MemberIds, value.AddMemberIds, value.RemoveMemberIds), path, result);
+        ValidateGroupMembers(value, path, result);
     }
 
     /// <summary>Validates one declared service object.</summary>
@@ -227,27 +227,15 @@ public static class CreateTicketRequestValidator
         ValidateShortString(value.Protocol, $"{path}.protocol", result);
     }
 
-    /// <summary>Validates one declared service group and its members.</summary>
-    /// <param name="value">The service group to validate.</param>
-    /// <param name="path">The request path of the group.</param>
-    /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateServiceGroup(CreateTicketRequest.CreateServiceGroupRequest value, string path,
-        RequestValidationErrorResponse result)
-    {
-        ValidateShortString(value.Predicate, $"{path}.predicate", result);
-        ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateGroupMembers(new(value.Predicate, value.MemberIds, value.AddMemberIds, value.RemoveMemberIds), path, result);
-    }
-
     /// <summary>
     /// Validates the member lists of a group entry: <c>memberIds</c> belongs to <c>create</c>, <c>addMemberIds</c>
     /// and <c>removeMemberIds</c> belong to <c>modify</c>. Removed members must be positive Flow object ids, and no
     /// id may be both added and removed.
     /// </summary>
-    /// <param name="members">The predicate and member lists of the group entry.</param>
+    /// <param name="members">The group entry with its predicate and member lists.</param>
     /// <param name="path">The request path of the group.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateGroupMembers(GroupMemberLists members, string path, RequestValidationErrorResponse result)
+    private static void ValidateGroupMembers(CreateTicketRequest.CreateGroupRequest members, string path, RequestValidationErrorResponse result)
     {
         ValidateReferences(members.MemberIds, $"{path}.memberIds", result);
         ValidateReferences(members.AddMemberIds, $"{path}.addMemberIds", result);
@@ -401,14 +389,4 @@ public static class CreateTicketRequestValidator
     {
         return new RequestValidationError { Path = path, Message = message };
     }
-
-    /// <summary>
-    /// The predicate and member lists of one group entry.
-    /// </summary>
-    /// <param name="Predicate">The predicate of the entry.</param>
-    /// <param name="MemberIds">The members of a new group.</param>
-    /// <param name="AddMemberIds">The members to add to an existing group.</param>
-    /// <param name="RemoveMemberIds">The members to remove from an existing group.</param>
-    private sealed record GroupMemberLists(string? Predicate, List<long>? MemberIds, List<long>? AddMemberIds,
-        List<long>? RemoveMemberIds);
 }

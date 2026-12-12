@@ -2618,6 +2618,316 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// The new version of access 70 (sources 13, 10, 11) has the hash of a stored access that cannot stand for it,
+        /// because it is removed or denied, has another owner, or does not use the new group: the change is refused before
+        /// anything is stored, so the old group stays offered.
+        /// </summary>
+        [TestCase(FlowState.Removed, true, 5)]
+        [TestCase(FlowState.Denied, false, 5)]
+        [TestCase(FlowState.Implemented, false, 6)]
+        [TestCase(FlowState.Requested, false, 5)]
+        public async Task CreateFlowInFlowDb_GroupModifyWhoseAccessVersionHashIsTakenIsRefused(string state, bool removed, int ownerId)
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            FlowAccess matchingAccess = CreateAccessWithNetworkVersionContent(80, state, removed ? DateTime.UtcNow : null);
+            matchingAccess.OwnerId = ownerId;
+            apiConn.ExistingAccesses.Add(matchingAccess);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(apiConn.UpdatedRequestElements, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_access_version_refused"));
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("AR-Test: #70 = #80"));
+            });
+        }
+
+        /// <summary>
+        /// A change that brings back the members of an offered group of the same name finds the stored access with the
+        /// hash of its version unusable, because that access is removed: nothing is restored, stored or hidden.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyToExistingGroupWhoseAccessVersionIsRemovedIsRefused()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingNetworkGroups.Add(CreateNetworkGroup(kEarlierNetworkGroupId, "AR-Test", FlowState.Removed, DateTime.UtcNow, false, 10, 11));
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            FlowAccess earlierAccess = CreateAccessWithNetworkVersionContent(80, FlowState.Removed, DateTime.UtcNow);
+            earlierAccess.SourceGroups = [new FlowAccessSourceGroup { AccessId = 80, NwGroupId = kEarlierNetworkGroupId }];
+            apiConn.ExistingAccesses.Add(earlierAccess);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.RestoredNetworkGroups, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("AR-Test: #70 = #80"));
+            });
+        }
+
+        /// <summary>
+        /// A live access of the same owner that already uses the new group with the content of the version is the version:
+        /// nothing new is stored, and the old group is hidden.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyAcceptsLiveAccessVersionUsingTheNewGroup()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingNetworkGroups.Add(CreateNetworkGroup(kEarlierNetworkGroupId, "AR-Test", FlowState.Requested, null, true, 10, 11));
+            apiConn.ExistingAccesses.Add(CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null));
+            FlowAccess existingVersion = CreateAccessWithNetworkVersionContent(80, FlowState.Requested, null);
+            existingVersion.SourceGroups = [new FlowAccessSourceGroup { AccessId = 80, NwGroupId = kEarlierNetworkGroupId }];
+            apiConn.ExistingAccesses.Add(existingVersion);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(new[] { kReplacedNetworkGroupId }));
+                Assert.That(flowDbCreator.Refusals, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// Two live accesses whose versions have the same content: one version is stored when both have the same owner,
+        /// the change is refused when the owners differ, because one version cannot stand for both. The group changes
+        /// from 10 and 12 to 10 and 11, access 70 uses 13 directly, access 71 uses 13 and 11 directly.
+        /// </summary>
+        [TestCase(5, true)]
+        [TestCase(6, false)]
+        public async Task CreateFlowInFlowDb_GroupModifyWithAccessesLeadingToTheSameVersion(int secondOwnerId, bool accepted)
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            FlowNwGroup replacedGroup = apiConn.ExistingNetworkGroups.Single(group => group.Id == kReplacedNetworkGroupId);
+            replacedGroup.Hash = FlowHashGenerator.GenerateGroupHash([NwHash("10.0.0.1"), NwHash("10.0.1.1")]);
+            replacedGroup.NwGroupMembers.Add(new FlowNwGroupMember { NwGroupId = kReplacedNetworkGroupId, NwObjectId = 12 });
+            FlowAccess firstAccess = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            firstAccess.Sources!.Add(new FlowAccessSource { AccessId = 70, NwObjectId = 12 });
+            FlowAccess secondAccess = CreateAccessUsingNetworkGroup(71, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            secondAccess.Sources!.Add(new FlowAccessSource { AccessId = 71, NwObjectId = 12 });
+            secondAccess.Sources.Add(new FlowAccessSource { AccessId = 71, NwObjectId = 11 });
+            secondAccess.OwnerId = secondOwnerId;
+            apiConn.ExistingAccesses.AddRange([firstAccess, secondAccess]);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId,
+                (10, RequestAction.unchanged), (12, RequestAction.delete), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.EqualTo(accepted));
+                Assert.That(apiConn.InsertedAccesses, Has.Count.EqualTo(accepted ? 1 : 0));
+                List<long> expectedHiddenGroupIds = accepted ? [kReplacedNetworkGroupId] : [];
+                List<string> expectedRefusedValues = accepted ? [] : ["AR-Test: #71 = #70"];
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(expectedHiddenGroupIds));
+                Assert.That(flowDbCreator.Refusals.Select(refusal => refusal.RefusedValue), Is.EqualTo(expectedRefusedValues));
+            });
+        }
+
+        /// <summary>
+        /// Access 71 already uses 11 directly, so the change that adds 11 to its group leaves its content, and so its
+        /// hash, unchanged: no version with the new group can be stored next to it, and the change is refused instead of
+        /// hiding the group the access still uses.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyNotChangingTheContentOfAnAccessIsRefused()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            FlowAccess access = CreateAccessUsingNetworkGroup(71, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.Hash = FlowHashGenerator.GenerateAccessHash([NwHash("10.0.0.9"), NwHash("10.0.0.1"), NwHash("10.0.0.2")], [NwHash("10.0.1.1")], [SvcHash(443)], [], true);
+            access.Sources!.Add(new FlowAccessSource { AccessId = 71, NwObjectId = 11 });
+            apiConn.ExistingAccesses.Add(access);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("AR-Test: #71 = #71"));
+            });
+        }
+
+        /// <summary>
+        /// The version of an access whose time object has no usable hash cannot be hashed: the change is refused instead
+        /// of hiding the old group without a version of that access.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifyWithUnhashableAccessVersionIsRefused()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingTimeObjects.Add(new FlowTimeObject { Id = 90, Name = "broken", Hash = " ", State = FlowState.Implemented });
+            FlowAccess access = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.TimeObjects = [new FlowAccessTimeObject { AccessId = 70, TimeObjectId = 90 }];
+            apiConn.ExistingAccesses.Add(access);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedNetworkGroups, Is.Empty);
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("AR-Test: #70"));
+            });
+        }
+
+        /// <summary>
+        /// The service group variant: a removed access holds the hash of the version of access 75 (service 20 and 21).
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_ServiceGroupModifyWhoseAccessVersionHashIsTakenIsRefused()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingAccesses.Add(new FlowAccess
+            {
+                Id = 75,
+                Hash = "access-75",
+                OwnerId = 5,
+                State = FlowState.Implemented,
+                Sources = [new FlowAccessSource { AccessId = 75, NwObjectId = 13 }],
+                Destinations = [new FlowAccessDestination { AccessId = 75, NwObjectId = 12 }],
+                Services = [new FlowAccessService { AccessId = 75, SvcObjectId = 20 }],
+                ServiceGroups = [new FlowAccessServiceGroup { AccessId = 75, SvcGroupId = kReplacedServiceGroupId }]
+            });
+            apiConn.ExistingAccesses.Add(new FlowAccess
+            {
+                Id = 85,
+                Hash = FlowHashGenerator.GenerateAccessHash([NwHash("10.0.0.9")], [NwHash("10.0.1.1")], [SvcHash(443), SvcHash(8443)], [], true),
+                OwnerId = 5,
+                State = FlowState.Removed,
+                RemovedDate = DateTime.UtcNow,
+                Sources = [new FlowAccessSource { AccessId = 85, NwObjectId = 13 }],
+                Destinations = [new FlowAccessDestination { AccessId = 85, NwObjectId = 12 }],
+                Services = [new FlowAccessService { AccessId = 85, SvcObjectId = 20 }, new FlowAccessService { AccessId = 85, SvcObjectId = 21 }]
+            });
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask groupTask = CreateServiceGroupModifyTask(31, kReplacedServiceGroupId, (20, RequestAction.unchanged), (21, RequestAction.create));
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, groupTask, WfObjectScopes.RequestTask, null, groupTask.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedServiceGroups, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.HiddenServiceGroupIds, Is.Empty);
+                Assert.That(flowDbCreator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_group_access_version_refused"));
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("SG-Test: #75 = #85"));
+            });
+        }
+
+        /// <summary>
+        /// One ticket changes the source group 55 (adds 11) and the destination group 57 (adds 13) of access 70: the access
+        /// gets one version that uses both new groups, instead of one version per change that keeps the other old group.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_GroupModifiesOfOneAccessLeadToOneVersionWithAllNewGroups()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            apiConn.ExistingNetworkGroups.Add(new FlowNwGroup
+            {
+                Id = kSecondNetworkGroupId,
+                Name = "AR-Other",
+                Hash = FlowHashGenerator.GenerateGroupHash([NwHash("10.0.1.1")]),
+                State = FlowState.Implemented,
+                ShowInRequestModule = true,
+                NwGroupMembers = [new FlowNwGroupMember { NwGroupId = kSecondNetworkGroupId, NwObjectId = 12 }]
+            });
+            FlowAccess access = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.DestinationGroups = [new FlowAccessDestinationGroup { AccessId = 70, NwGroupId = kSecondNetworkGroupId }];
+            apiConn.ExistingAccesses.Add(access);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask secondGroupTask = CreateGroupModifyTask(32, kSecondNetworkGroupId, "AR-Other",
+            [
+                new WfReqElement { Id = 321, TaskId = 32, Field = ElemFieldType.source.ToString(), FlowNetworkObjectId = 12, RequestAction = RequestAction.unchanged.ToString() },
+                new WfReqElement { Id = 322, TaskId = 32, Field = ElemFieldType.source.ToString(), FlowNetworkObjectId = 13, RequestAction = RequestAction.create.ToString() }
+            ]);
+            WfTicket ticket = new()
+            {
+                Id = 7,
+                Tasks = [CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create)), secondGroupTask]
+            };
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            long newSourceGroupId = apiConn.InsertedNetworkGroups.Single(group => group.Name == "AR-Test").Id;
+            long newDestinationGroupId = apiConn.InsertedNetworkGroups.Single(group => group.Name == "AR-Other").Id;
+            FlowAccessInsert version = apiConn.InsertedAccesses.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(version.AccessSourceGroups!.Data.Cast<NwGroupRef>().Select(member => member.NwGroupId), Is.EqualTo(new[] { newSourceGroupId }));
+                Assert.That(version.AccessSources!.Data.Cast<NwRef>().Select(member => member.NwObjId), Is.EquivalentTo(new long[] { 13, 10, 11 }));
+                Assert.That(version.AccessDestinationGroups!.Data.Cast<NwGroupRef>().Select(member => member.NwGroupId), Is.EqualTo(new[] { newDestinationGroupId }));
+                Assert.That(version.AccessDestinations!.Data.Cast<NwRef>().Select(member => member.NwObjId), Is.EquivalentTo(new long[] { 12, 13 }));
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EquivalentTo(new[] { kReplacedNetworkGroupId, kSecondNetworkGroupId }));
+                Assert.That(flowDbCreator.Refusals, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// One ticket changes the network group 55 (adds 11) and the service group 65 (adds 21) of one access: one version
+        /// uses both new groups.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_NetworkAndServiceGroupModifiesOfOneAccessLeadToOneVersion()
+        {
+            FlowDbCreatorTestApiConn apiConn = CreateGroupReplacementApiConn();
+            FlowAccess access = CreateAccessUsingNetworkGroup(70, kReplacedNetworkGroupId, FlowState.Implemented, null);
+            access.ServiceGroups = [new FlowAccessServiceGroup { AccessId = 70, SvcGroupId = kReplacedServiceGroupId }];
+            apiConn.ExistingAccesses.Add(access);
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfTicket ticket = new()
+            {
+                Id = 7,
+                Tasks =
+                [
+                    CreateNetworkGroupModifyTask(30, kReplacedNetworkGroupId, (10, RequestAction.unchanged), (11, RequestAction.create)),
+                    CreateServiceGroupModifyTask(31, kReplacedServiceGroupId, (20, RequestAction.unchanged), (21, RequestAction.create))
+                ]
+            };
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, ticket, WfObjectScopes.Ticket, null, ticket.Id);
+
+            FlowAccessInsert version = apiConn.InsertedAccesses.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(version.AccessSourceGroups!.Data.Cast<NwGroupRef>().Single().NwGroupId, Is.EqualTo(apiConn.InsertedNetworkGroups.Single().Id));
+                Assert.That(version.AccessServiceGroups!.Data.Cast<SvcGroupRef>().Single().SvcGroupId, Is.EqualTo(apiConn.InsertedServiceGroups.Single().Id));
+                Assert.That(version.AccessServices!.Data.Cast<SvcRef>().Select(member => member.SvcObjId), Is.EquivalentTo(new long[] { 20, 21 }));
+                Assert.That(version.AccessHash, Is.EqualTo(FlowHashGenerator.GenerateAccessHash(
+                    [NwHash("10.0.0.9"), NwHash("10.0.0.1"), NwHash("10.0.0.2")], [NwHash("10.0.1.1")], [SvcHash(443), SvcHash(8443)], [], true)));
+                Assert.That(apiConn.HiddenNetworkGroupIds, Is.EqualTo(new[] { kReplacedNetworkGroupId }));
+                Assert.That(apiConn.HiddenServiceGroupIds, Is.EqualTo(new[] { kReplacedServiceGroupId }));
+            });
+        }
+
         [Test]
         public void BuildFlowCreationPayloads_SetsReplacedGroupIdOnlyForGroupModify()
         {
@@ -2635,6 +2945,7 @@ namespace FWO.Test
         private const long kReplacedServiceGroupId = 65;
         private const long kEarlierNetworkGroupId = 56;
         private const long kEarlierServiceGroupId = 66;
+        private const long kSecondNetworkGroupId = 57;
 
         private static string NwHash(string ip)
         {
@@ -2733,6 +3044,26 @@ namespace FWO.Test
                 RemovedDate = removedDate,
                 Sources = [new FlowAccessSource { AccessId = accessId, NwObjectId = 13 }, new FlowAccessSource { AccessId = accessId, NwObjectId = 10 }],
                 SourceGroups = [new FlowAccessSourceGroup { AccessId = accessId, NwGroupId = groupId }],
+                Destinations = [new FlowAccessDestination { AccessId = accessId, NwObjectId = 12 }],
+                Services = [new FlowAccessService { AccessId = accessId, SvcObjectId = 20 }]
+            };
+        }
+
+        /// <summary>
+        /// An access with the content of the version of <see cref="CreateAccessUsingNetworkGroup"/> after adding 11 to the
+        /// group: from 13, 10 and 11 to 12 on service 20, with the matching hash and no groups.
+        /// </summary>
+        private static FlowAccess CreateAccessWithNetworkVersionContent(long accessId, string state, DateTime? removedDate)
+        {
+            return new FlowAccess
+            {
+                Id = accessId,
+                Hash = FlowHashGenerator.GenerateAccessHash([NwHash("10.0.0.9"), NwHash("10.0.0.1"), NwHash("10.0.0.2")], [NwHash("10.0.1.1")], [SvcHash(443)], [], true),
+                OwnerId = 5,
+                State = state,
+                RemovedDate = removedDate,
+                Sources = [new FlowAccessSource { AccessId = accessId, NwObjectId = 13 }, new FlowAccessSource { AccessId = accessId, NwObjectId = 10 },
+                    new FlowAccessSource { AccessId = accessId, NwObjectId = 11 }],
                 Destinations = [new FlowAccessDestination { AccessId = accessId, NwObjectId = 12 }],
                 Services = [new FlowAccessService { AccessId = accessId, SvcObjectId = 20 }]
             };

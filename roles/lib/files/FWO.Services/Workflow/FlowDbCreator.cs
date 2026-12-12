@@ -297,6 +297,7 @@ namespace FWO.Services.Workflow
             // single objects first, so that groups and accesses of the same run can already use them
             int persisted = await CountPersisted(payloads.Where(IsObjectTask), payload => PersistObjectPayload(payload, context, groupMaps));
             persisted += await CountPersisted(payloads.Where(IsGroupTask), payload => PersistGroupPayload(payload, context, groupMaps));
+            await StoreGroupReplacements(context, groupMaps);
             persisted += await CountPersisted(payloads.Where(payload => !IsGroupTask(payload) && !IsObjectTask(payload)),
                 payload => PersistAccessPayload(payload, context, groupMaps));
             return persisted;
@@ -469,42 +470,16 @@ namespace FWO.Services.Workflow
             List<long> memberObjectIds = [.. members.SelectMany(member => member.ObjectIds).Distinct()];
             List<string> memberHashes = [.. members.SelectMany(member => member.Hashes).Distinct()];
             string hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
-            FlowNwGroup group;
-            if (context.NwGroups.TryGetValue(hash, out FlowNwGroup? existingGroup))
+            FlowNwGroup? group = await ResolveOrInsertNetworkGroup(payload, groupName, hash, memberObjectIds, context, groupMaps);
+            if (group == null)
             {
-                // the group hash is derived from the member hashes, so an existing group holds exactly
-                // the members resolved above, no matter whether it was loaded or created in this run
-                if (!await TryTakeOverNetworkGroup(payload, groupName, existingGroup!))
-                {
-                    return false;
-                }
-                group = existingGroup!;
-            }
-            else
-            {
-                FlowNwGroupInsert insert = new()
-                {
-                    Name = groupName,
-                    NwGrpHash = hash,
-                    State = FlowState.Requested,
-                    RemovedDate = null,
-                    ShowInRequestModule = true,
-                    NwGroupMembers = new FlowNwGroupInsertMembersContainer
-                    {
-                        Data = [.. memberObjectIds.Select(id => new FlowNwGroupMemberInsert { NwObjId = id })]
-                    }
-                };
-                group = (await apiConnection.SendQueryAsync<FlowNwGroupInsertResult>(FlowQueries.insertFlowNwGroups, new { objects = new[] { insert } })).Returning.First();
-                group.Name = groupName;
-                group.Hash = hash;
-                group.NwGroupMembers = BuildNwGroupMembers(group.Id, memberObjectIds, context);
-                context.Add(group);
+                return false;
             }
 
             FlowNetworkReference groupReference = FlowNetworkReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.NetworkGroups[groupName] = groupReference;
-            await ReplaceNetworkGroup(payload.ReplacedGroupId, groupReference, context, groupMaps);
+            RegisterNetworkGroupReplacement(payload.ReplacedGroupId, groupReference, groupMaps);
             await UpdateNetworkElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB network group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;
@@ -525,42 +500,16 @@ namespace FWO.Services.Workflow
             List<long> memberObjectIds = [.. members.SelectMany(member => member.ObjectIds).Distinct()];
             List<string> memberHashes = [.. members.SelectMany(member => member.Hashes).Distinct()];
             string hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
-            FlowSvcGroup group;
-            if (context.SvcGroups.TryGetValue(hash, out FlowSvcGroup? existingGroup))
+            FlowSvcGroup? group = await ResolveOrInsertServiceGroup(payload, groupName, hash, memberObjectIds, context, groupMaps);
+            if (group == null)
             {
-                // the group hash is derived from the member hashes, so an existing group holds exactly
-                // the members resolved above, no matter whether it was loaded or created in this run
-                if (!await TryTakeOverServiceGroup(payload, groupName, existingGroup!))
-                {
-                    return false;
-                }
-                group = existingGroup!;
-            }
-            else
-            {
-                FlowSvcGroupInsert insert = new()
-                {
-                    Name = groupName,
-                    SvcGrpHash = hash,
-                    State = FlowState.Requested,
-                    RemovedDate = null,
-                    ShowInRequestModule = true,
-                    SvcGroupMembers = new FlowSvcGroupInsertMembersContainer
-                    {
-                        Data = [.. memberObjectIds.Select(id => new FlowSvcGroupMemberInsert { SvcObjId = id })]
-                    }
-                };
-                group = (await apiConnection.SendQueryAsync<FlowSvcGroupInsertResult>(FlowQueries.insertFlowSvcGroups, new { objects = new[] { insert } })).Returning.First();
-                group.Name = groupName;
-                group.Hash = hash;
-                group.SvcGroupMembers = BuildSvcGroupMembers(group.Id, memberObjectIds, context);
-                context.Add(group);
+                return false;
             }
 
             FlowServiceReference groupReference = FlowServiceReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.ServiceGroups[groupName] = groupReference;
-            await ReplaceServiceGroup(payload.ReplacedGroupId, groupReference, context, groupMaps);
+            RegisterServiceGroupReplacement(payload.ReplacedGroupId, groupReference, groupMaps);
             await UpdateServiceElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB service group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;

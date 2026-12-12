@@ -4037,6 +4037,8 @@ INSERT INTO txt VALUES ('flow_creation_time_object_end_required', 'German',   'Z
 INSERT INTO txt VALUES ('flow_creation_time_object_end_required', 'English',  'Time object without end date, a start date alone is not allowed');
 INSERT INTO txt VALUES ('flow_creation_group_matches_other_group', 'German',   'Ge&auml;nderte Gruppe h&auml;tte dieselben Mitglieder wie eine andere Flow-Gruppe');
 INSERT INTO txt VALUES ('flow_creation_group_matches_other_group', 'English',  'Changed group would have the same members as another Flow group');
+INSERT INTO txt VALUES ('flow_creation_group_access_version_refused', 'German',   'Ge&auml;nderte Gruppe: f&uuml;r einen Zugriff, der sie verwendet, kann keine neue Version gespeichert werden (ein Flow-Zugriff gleichen Inhalts ist nicht aktiv, hat einen anderen Eigent&uuml;mer oder andere Gruppen)');
+INSERT INTO txt VALUES ('flow_creation_group_access_version_refused', 'English',  'Changed group: no new version can be stored for an access that uses it (a Flow access with the same content is not live, has another owner or uses other groups)');
 INSERT INTO txt VALUES ('modelling_objects_updated', 'German',   ' Modellierungsobjekte aktualisiert');
 INSERT INTO txt VALUES ('modelling_objects_updated', 'English',  ' modelling objects updated');
 INSERT INTO txt VALUES ('app_zone_pattern',		'German', 	'Muster App Zone');

@@ -112,6 +112,11 @@ namespace FWO.Services.Workflow
         /// consistently, e.g. for an unknown gateway or a stored management that differs from the one of the gateway.
         /// </summary>
         int? GetTargetManagement(WfReqTask reqTask, WfImplTask implTask);
+        /// <summary>
+        /// Whether a target management lies within the management of the request task and its hierarchy, see
+        /// WfRequestManagementScope; always true for a request task without management, false if it cannot be decided.
+        /// </summary>
+        bool IsWithinRequestManagement(WfReqTask reqTask, int targetManagementId);
 
         /// <summary>External ticket system selected for a management; undefined if none is selected.</summary>
         ExternalTicketSystemKind GetExternalTicketSystem(int managementId);
@@ -478,14 +483,24 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Resolves the target management of an implementation task. A task with a gateway whose management cannot be
         /// resolved consistently is reported unless it is finished, as writing it would guess the target; a task without
-        /// any management is left out.
+        /// any management is left out. A task whose target lies outside the management of its request task is reported
+        /// unless it is finished and never written, as the request task orders the change on another management.
         /// </summary>
         private bool TryGetTargetManagement(WfReqTask reqTask, WfImplTask implTask, IProvisioningModeSource modes, out int managementId)
         {
             if (modes.GetTargetManagement(reqTask, implTask) is int resolvedManagementId)
             {
                 managementId = resolvedManagementId;
-                return true;
+                if (modes.IsWithinRequestManagement(reqTask, resolvedManagementId))
+                {
+                    return true;
+                }
+                if (implTask.StateId < modes.GetImplementationEndState(implTask.TaskType))
+                {
+                    Gaps.Add(new(reqTask, implTask, resolvedManagementId,
+                        WfHandler.OutsideRequestManagementReason(reqTask, implTask, resolvedManagementId) + " Correct the implementation task."));
+                }
+                return false;
             }
             managementId = implTask.ManagementId ?? reqTask.ManagementId ?? 0;
             if (implTask.DeviceId is not > 0)

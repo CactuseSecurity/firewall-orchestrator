@@ -178,13 +178,18 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
-        /// <summary>Adds a new implementation task on a target participating in workflows.</summary>
+        /// <summary>
+        /// Saves the implementation task a person added to the active request task. A task outside the management of
+        /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
         /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
-        public async Task AddImplTask()
+        public async Task<bool> AddImplTask()
         {
-            if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask))
+            if (ReadOnlyMode || !CanActOnReqTaskInCurrentPhase(ActReqTask)
+                || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
-                return;
+                return false;
             }
             if (IsNewImplTaskTargetIgnored(ActReqTask, ActImplTask))
             {
@@ -196,15 +201,22 @@ namespace FWO.Services.Workflow
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
             await RecordWorkOnReqTask(ActReqTask);
+            return true;
         }
 
-        public async Task ChangeImplTask()
+        /// <summary>
+        /// Saves the implementation task a person changed. A task moved outside the management of its request task is
+        /// not saved, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <returns>True if the task was saved; false if it may not be changed, e.g. outside the request management.</returns>
+        public async Task<bool> ChangeImplTask()
         {
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
-                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
-                return;
+                return false;
             }
             if (dbAcc != null)
             {
@@ -212,6 +224,7 @@ namespace FWO.Services.Workflow
             }
             ActReqTask.ImplementationTasks[ActReqTask.ImplementationTasks.FindIndex(x => x.TaskNumber == ActImplTask.TaskNumber)] = ActImplTask;
             await RecordWorkOnReqTask(ActReqTask);
+            return true;
         }
 
         public async Task ConfAddCommentToImplTask(string commentText)
@@ -279,18 +292,27 @@ namespace FWO.Services.Workflow
             await RecordPlanner(reqTask);
         }
 
+        /// <summary>
+        /// Creates an implementation task for every gateway the routing based path analysis finds on the path of an
+        /// access task that has none yet. Gateways of other managements than that of the request task and its hierarchy
+        /// are left out without alert, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <param name="reqTask">The access task.</param>
         public async Task CreateAccessImplTasksFromPathAnalysis(WfReqTask reqTask)
         {
             if (apiConnection != null)
             {
                 List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
-                List<Device> devices = await DropIgnoredGateways(reqTask, foundGateways);
-                WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, devices.Count);
-                foreach (var device in devices)
+                List<int> foundDeviceIds = [.. foundGateways.Select(device => device.Id).Distinct()];
+                List<int> managementDeviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
+                List<int?> keptDeviceIds = await DropIgnoredGateways(reqTask, [.. managementDeviceIds.Select(deviceId => (int?)deviceId)]);
+                List<int> deviceIds = [.. keptDeviceIds.OfType<int>()];
+                WfTicket? storedTicket = await LoadTicketForImplTaskCreation(reqTask, deviceIds.Count);
+                foreach (int deviceId in deviceIds)
                 {
-                    if (reqTask.ImplementationTasks.FirstOrDefault(x => x.DeviceId == device.Id) == null)
+                    if (reqTask.ImplementationTasks.FirstOrDefault(x => x.DeviceId == deviceId) == null)
                     {
-                        await CreateAccessImplTask(reqTask, device.Id, true, storedTicket);
+                        await CreateAccessImplTask(reqTask, deviceId, true, storedTicket);
                     }
                 }
                 await RecordWorkOnReqTask(reqTask);
@@ -632,6 +654,10 @@ namespace FWO.Services.Workflow
         {
             WfImplTask newImplTask = new(reqTask) { TaskNumber = reqTask.HighestImplTaskNumber() + 1, StateId = reqTask.StateId };
             await SetManagementOfGateway(newImplTask);
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
@@ -674,6 +700,10 @@ namespace FWO.Services.Workflow
                 }
             }
             await SetManagementOfGateway(newImplTask);
+            if (!await IsCreatedWithinRequestManagement(reqTask, newImplTask))
+            {
+                return;
+            }
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);

@@ -31,6 +31,9 @@ namespace FWO.Test
         private const long kNextImplTaskId = 11;
         private const long kSecondReqTaskImplTaskId = 20;
         private const int kManagementId = 1;
+        private const int kOtherManagementId = 2;
+        private const int kSubManagementId = 3;
+        private const int kManagementOfUnknownHierarchyId = 4;
         private const int kOpenStateId = 210;
         private const int kDoneStateId = 631;
         private const int kInProgressStateId = 220;
@@ -75,6 +78,9 @@ namespace FWO.Test
             /// <summary>Requests of the implementation task writing a shared rule, returned newest first.</summary>
             public List<ExternalRequest> WriterRequests { get; } = [];
 
+            /// <summary>Managements with their super-management, returned for the query of the management hierarchy.</summary>
+            public List<Management> Managements { get; } = [new() { Id = kManagementId }];
+
             /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
             public int DoneStateId { get; init; } = kDoneStateId;
 
@@ -107,7 +113,7 @@ namespace FWO.Test
                 }
                 if (query == DeviceQueries.getManagementHierarchy)
                 {
-                    return (QueryResponseType)(object)new List<Management> { new() { Id = kManagementId } };
+                    return (QueryResponseType)(object)Managements;
                 }
                 if (query == MonitorQueries.getOpenAlerts)
                 {
@@ -879,6 +885,59 @@ namespace FWO.Test
                 Assert.That(Variable(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Single(), "extQueryVariables")?.ToString(),
                     Does.Contain("\"WaitForPerson\":[1]"));
             }
+        }
+
+        /// <summary>
+        /// A request queued or retried for a task whose target lies outside the management of its request task, e.g. from
+        /// before the upgrade or changed since, is not written: it is discarded, the task stays open and an alert names why.
+        /// </summary>
+        [TestCase(null, 0)]
+        [TestCase("ExtReqFailed", 1)]
+        public async Task Run_TaskOutsideTheRequestManagement_IsNotWritten(string? state, int attempts)
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kOtherManagementId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+            apiConnection.Managements.Add(new Management { Id = kOtherManagementId });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(state: state, attempts: attempts), Success());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.Empty);
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kOpenStateId));
+                Assert.That(Alerts(apiConnection), Has.Some.Contain($"management {kOtherManagementId} lies outside management {kManagementId}"));
+            }
+        }
+
+        [Test]
+        public async Task Run_TaskOfUnknownHierarchy_IsNotWritten()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kManagementOfUnknownHierarchyId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.Empty);
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
+            }
+        }
+
+        [Test]
+        public async Task Run_TaskOnSubManagementOfTheRequestManagement_IsWritten()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kSubManagementId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+            apiConnection.Managements.Add(new Management { Id = kSubManagementId, SuperManagerId = kManagementId });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            Assert.That(writer.WrittenImplTaskIds, Is.EqualTo(kFirstImplTaskOnly));
         }
     }
 }

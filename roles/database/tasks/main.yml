@@ -147,6 +147,10 @@
   import_tasks: install-database.yml
   when: installation_mode == "new"
 
+- name: check the Hasura database user for objects the upgrade SQL could run
+  import_tasks: check-api-user-objects.yml
+  when: installation_mode == "upgrade"
+
 - name: upgrade database
   import_tasks: upgrade-database.yml
   when: installation_mode == "upgrade"

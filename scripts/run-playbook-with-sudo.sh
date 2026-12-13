@@ -231,11 +231,9 @@ untrusted_settings_path_part() {
             printf '%s' "$current"
             return 1
         fi
-        if (( (8#$mode & 8#022) != 0 )); then
-            if [[ ! -d "$current" ]] || (( (8#$mode & 8#1000) == 0 )); then
-                printf '%s' "$current"
-                return 1
-            fi
+        if (( (8#$mode & 8#022) != 0 )) && { [[ ! -d "$current" ]] || (( (8#$mode & 8#1000) == 0 )); }; then
+            printf '%s' "$current"
+            return 1
         fi
         [[ "$current" == "/" ]] && return 0
         current="$(dirname -- "$current")"

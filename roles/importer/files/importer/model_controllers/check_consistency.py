@@ -864,35 +864,50 @@ class FwConfigImportCheckConsistency:
         :return: The IDs of the groups that are part of a cycle or contain one
         """
         reaches_cycle: dict[str, bool] = {}  # fully explored groups
-        in_progress: set[str] = set()  # groups on the current search path
         for root_id in all_groups:
-            if root_id in reaches_cycle:
-                continue
-            found_cycle: dict[str, bool] = {root_id: False}
-            in_progress.add(root_id)
-            stack: list[tuple[str, Iterator[str]]] = [
-                (root_id, iter(FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, root_id)))
-            ]
-            while stack:
-                group_id, members = stack[-1]
-                member_id = next(members, None)
-                if member_id is None:
-                    stack.pop()
-                    in_progress.discard(group_id)
-                    reaches_cycle[group_id] = found_cycle.pop(group_id)
-                    if stack:
-                        parent_id = stack[-1][0]
-                        found_cycle[parent_id] = found_cycle[parent_id] or reaches_cycle[group_id]
-                elif member_id in in_progress:
-                    found_cycle[group_id] = True  # a member on the current path closes a cycle
-                elif member_id in reaches_cycle:
-                    found_cycle[group_id] = found_cycle[group_id] or reaches_cycle[member_id]
-                else:
-                    in_progress.add(member_id)
-                    found_cycle[member_id] = False
-                    member_ids = FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, member_id)
-                    stack.append((member_id, iter(member_ids)))
+            if root_id not in reaches_cycle:
+                FwConfigImportCheckConsistency._explore_groups_from(all_groups, get_members_fn, root_id, reaches_cycle)
         return {group_id for group_id, has_cycle in reaches_cycle.items() if has_cycle}
+
+    @staticmethod
+    def _explore_groups_from(
+        all_groups: dict[str, Any],
+        get_members_fn: Callable[[Any], str],
+        root_id: str,
+        reaches_cycle: dict[str, bool],
+    ) -> None:
+        """
+        Explore all groups reachable from one group that are not explored yet, depth first and without recursion.
+
+        :param all_groups: Dictionary of all group objects
+        :param get_members_fn: Function to get member references from a group object
+        :param root_id: The group the search starts at
+        :param reaches_cycle: Results of the fully explored groups, extended by the groups explored here
+        """
+        found_cycle: dict[str, bool] = {root_id: False}
+        in_progress: set[str] = {root_id}  # groups on the current search path
+        stack: list[tuple[str, Iterator[str]]] = [
+            (root_id, iter(FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, root_id)))
+        ]
+        while stack:
+            group_id, members = stack[-1]
+            member_id = next(members, None)
+            if member_id is None:
+                stack.pop()
+                in_progress.discard(group_id)
+                reaches_cycle[group_id] = found_cycle.pop(group_id)
+                if stack:
+                    parent_id = stack[-1][0]
+                    found_cycle[parent_id] = found_cycle[parent_id] or reaches_cycle[group_id]
+            elif member_id in in_progress:
+                found_cycle[group_id] = True  # a member on the current path closes a cycle
+            elif member_id in reaches_cycle:
+                found_cycle[group_id] = found_cycle[group_id] or reaches_cycle[member_id]
+            else:
+                in_progress.add(member_id)
+                found_cycle[member_id] = False
+                member_ids = FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, member_id)
+                stack.append((member_id, iter(member_ids)))
 
     def _find_cycles(
         self,

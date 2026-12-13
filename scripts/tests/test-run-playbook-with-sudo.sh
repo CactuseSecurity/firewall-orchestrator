@@ -156,6 +156,7 @@ assert_settings_case() {
         group_writable) chmod 664 "$settings" ;;
         dir_world_writable) chmod 777 "$dir" ;;
         foreign_owner) trusted_uid=0 ;;
+        *) ;; # the other states need no change to the file or its directory
     esac
 
     resolved="$(

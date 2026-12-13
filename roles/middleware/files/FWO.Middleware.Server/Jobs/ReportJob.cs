@@ -266,8 +266,12 @@ namespace FWO.Middleware.Server.Jobs
                         && !userConfig.User.Ownerships.Contains(0))
                     {
                         Log.WriteInfo(LogMessageTitle, "Report not generated as owner is not valid anymore.");
-                        userConfig.Dispose();
-                        apiConnectionUserContext.Dispose();
+                        UserConfig rejectedUserConfig = userConfig;
+                        userConfig = null;
+                        rejectedUserConfig.Dispose();
+                        ApiConnection rejectedApiConnection = apiConnectionUserContext;
+                        apiConnectionUserContext = null;
+                        rejectedApiConnection.Dispose();
                         return (null, null);
                     }
                 }

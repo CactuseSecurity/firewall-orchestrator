@@ -353,6 +353,17 @@ namespace FWO.Test
         }
 
         [Test]
+        public void InitUserEnvironment_DisposesContextWhenOwnershipLookupCannotReachApi()
+        {
+            UnreachableJobApiConnection scheduler = new();
+            AuthorizedContextReportJob job = new(scheduler);
+            ReportSchedule schedule = CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0));
+            schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
+
+            Assert.ThrowsAsync<HttpRequestException>(async () => await job.Initialize(schedule));
+        }
+
+        [Test]
         public async Task InitUserEnvironment_KeepsAdminAndWorkflowContexts()
         {
             SetApiServerUri("http://unit-test");
@@ -409,6 +420,26 @@ namespace FWO.Test
             }
         }
 
+        [Test]
+        public void CreateAuthorizedUserContext_DisposesContextWhenUserIsMissing()
+        {
+            using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(RespondWithoutUser);
+            SetApiServerUri(server.BaseUrl);
+            SetProductVersion("test-version");
+            AuthorizedContextWithJwtReportJob job = new(new ReportJobApiConnection());
+
+            Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+                await job.CreateContext(CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0))));
+        }
+
+        private static void SetProductVersion(string productVersion)
+        {
+            object configData = typeof(FWO.Config.File.ConfigFile)
+                .GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            configData.GetType().GetProperty("ProductVersionSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(configData, productVersion);
+        }
+
         private static (HttpStatusCode StatusCode, string Content) RespondToConfigQuery(string body)
         {
             if (body.Contains("getLanguages", StringComparison.Ordinal))
@@ -422,12 +453,32 @@ namespace FWO.Test
             return (HttpStatusCode.BadRequest, """{"errors":[{"message":"Unexpected query"}]}""");
         }
 
+        private static (HttpStatusCode StatusCode, string Content) RespondWithoutUser(string body)
+        {
+            if (body.Contains("getLanguages", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"language":[]}}""");
+            if (body.Contains("getConfigItemsByUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"config":[]}}""");
+            if (body.Contains("getOwnUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"uiuser":[]}}""");
+            return (HttpStatusCode.BadRequest, """{"errors":[{"message":"Unexpected query"}]}""");
+        }
+
         private sealed class AuthorizedContextWithJwtReportJob(ApiConnection scheduler)
             : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
         {
             public Task<(ApiConnection, UserConfig)> CreateContext(ReportSchedule schedule) => CreateAuthorizedUserContext(schedule);
 
             protected override Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule) => Task.FromResult("test-jwt");
+        }
+
+        private sealed class UnreachableJobApiConnection : JobTestApiConnectionBase
+        {
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions)
+            {
+                throw new HttpRequestException("Simulated API outage.");
+            }
         }
 
         [Test]

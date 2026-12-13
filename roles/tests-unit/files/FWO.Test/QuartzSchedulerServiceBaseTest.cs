@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
+using FWO.Data.Enums;
 using FWO.Middleware.Server.Services;
 using FWO.Test.Helpers;
 using GraphQL;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using NUnit.Framework;
 using Quartz;
+using System.Reflection;
 using System.Globalization;
 using FwoSchedulerOptions = FWO.Middleware.Server.Services.QuartzSchedulerOptions;
 
@@ -36,7 +38,7 @@ namespace FWO.Test
             public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default) => default;
         }
 
-        private sealed class SubscriptionDrivenTestSchedulerService : QuartzSchedulerServiceBase<TestJob>
+        private class SubscriptionDrivenTestSchedulerService : QuartzSchedulerServiceBase<TestJob>
         {
             public SubscriptionDrivenTestSchedulerService(
                 ISchedulerFactory schedulerFactory,
@@ -62,6 +64,35 @@ namespace FWO.Test
             protected override DateTime StartAt => globalConfig.ExternalRequestStartAt;
 
             protected override TimeSpan Interval => TimeSpan.FromSeconds(globalConfig.ExternalRequestSleepTime);
+        }
+
+        private sealed class DisabledTestSchedulerService : SubscriptionDrivenTestSchedulerService
+        {
+            public DisabledTestSchedulerService(
+                ISchedulerFactory schedulerFactory,
+                ApiConnection apiConnection,
+                GlobalConfig globalConfig,
+                IHostApplicationLifetime appLifetime)
+                : base(schedulerFactory, apiConnection, globalConfig, appLifetime)
+            { }
+
+            protected override int SleepTime => 0;
+        }
+
+        private sealed class FailingAdditionalTriggerSchedulerService : SubscriptionDrivenTestSchedulerService
+        {
+            public FailingAdditionalTriggerSchedulerService(
+                ISchedulerFactory schedulerFactory,
+                ApiConnection apiConnection,
+                GlobalConfig globalConfig,
+                IHostApplicationLifetime appLifetime)
+                : base(schedulerFactory, apiConnection, globalConfig, appLifetime)
+            { }
+
+            protected override Task ScheduleAdditionalTriggersAsync(IScheduler scheduler, JobKey jobKey)
+            {
+                throw new InvalidOperationException("additional trigger failed");
+            }
         }
 
         private sealed class HourlyConfigTestSchedulerService : QuartzSchedulerServiceBase<TestJob>
@@ -165,6 +196,78 @@ namespace FWO.Test
                 .OfType<ITrigger>()
                 .Single();
             Assert.That(scheduledTrigger.StartTimeUtc, Is.EqualTo(new DateTimeOffset(new DateTime(2026, 1, 1, 12, 3, 0))));
+        }
+
+        [Test]
+        public async Task DisabledScheduler_KeepsDurableJobWithoutSchedulingAnIntervalTrigger()
+        {
+            IScheduler scheduler = Substitute.For<IScheduler>();
+            ConfigureQuartzScheduler(scheduler);
+            scheduler.UnscheduleJob(Arg.Any<TriggerKey>(), Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<bool>(true));
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            schedulerFactory.GetScheduler().Returns(_ => new ValueTask<IScheduler>(scheduler));
+            CapturingApiConnection apiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+
+            _ = new DisabledTestSchedulerService(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+            apiConnection.Emit([]);
+            await Task.Delay(100);
+
+            await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
+            Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+        }
+
+        [Test]
+        public async Task AdditionalTriggerFailure_IsHandledByTheSchedulerTask()
+        {
+            IScheduler scheduler = Substitute.For<IScheduler>();
+            ConfigureQuartzScheduler(scheduler);
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            schedulerFactory.GetScheduler().Returns(_ => new ValueTask<IScheduler>(scheduler));
+            CapturingApiConnection apiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+
+            _ = new FailingAdditionalTriggerSchedulerService(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+            apiConnection.Emit([]);
+            await Task.Delay(100);
+
+            await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
+            Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+        }
+
+        [Test]
+        public async Task BaseScheduler_HandlesMissingSchedulerAndFaultedFireAndForgetTasks()
+        {
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            schedulerFactory.GetScheduler().Returns(_ => new ValueTask<IScheduler>((IScheduler)null!));
+            CapturingApiConnection apiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+            SubscriptionDrivenTestSchedulerService service = new(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            appLifetime.Start();
+            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+            apiConnection.Emit([]);
+            await Task.Delay(100);
+
+            MethodInfo fireAndForget = typeof(QuartzSchedulerServiceBase<TestJob>).GetMethod("FireAndForget", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            fireAndForget.Invoke(service, [Task.FromException(new InvalidOperationException("background failure")), "background failed"]);
+            await Task.Delay(100);
+
+            await service.DisposeAsync();
+        }
+
+        [Test]
+        public async Task BaseScheduler_LogsAndSurvivesAFailingSubscriptionDisposal()
+        {
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            SubscriptionDrivenTestSchedulerService service = new(schedulerFactory, new CapturingApiConnection(), new SimulatedGlobalConfig(), new TestApplicationLifetime());
+            FieldInfo subscriptionField = typeof(QuartzSchedulerServiceBase<TestJob>).GetField("configSubscription", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            subscriptionField.SetValue(service, new ThrowingSubscription());
+
+            Assert.That(async () => await service.DisposeAsync(), Throws.Nothing);
         }
 
         [Test]
@@ -302,6 +405,72 @@ namespace FWO.Test
             await scheduler.Received(1).UnscheduleJob(new TriggerKey("ReportTrigger"), Arg.Any<CancellationToken>());
         }
 
+        [Test]
+        public async Task ConcreteSchedulerServices_ExposeTheirConfiguredScheduleMappings()
+        {
+            ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
+            CapturingApiConnection apiConnection = new();
+            using TestApplicationLifetime appLifetime = new();
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                AutoDiscoverSleepTime = 2,
+                ComplianceCheckSleepTime = 3,
+                ExternalRequestSleepTime = 4,
+                ImportAppDataSleepTime = 5,
+                ImpChangeNotifySleepTime = 6,
+                ImportSubnetDataSleepTime = 7,
+                ImportLogDataSleepTime = 8,
+                UpdateRuleOwnerMappingSleepTime = 9,
+                VarianceAnalysisSleepTime = 10,
+                ImportLogDataSleepTimeUnit = LogDataImportIntervalUnit.Minutes
+            };
+
+            List<(object Service, TimeSpan Interval, string Suffix)> services =
+            [
+                (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h"),
+                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), " m"),
+                (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s"),
+                (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h"),
+                (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s"),
+                (new ImportIpDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(7), "h"),
+                (new ImportLogDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(8), "m"),
+                (new UpdateRuleOwnerMappingSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(9), "s"),
+                (new VarianceAnalysisSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(10), "m"),
+                (new WhileSetActionSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime), "m")
+            ];
+
+            try
+            {
+                foreach ((object service, TimeSpan expectedInterval, string expectedSuffix) in services)
+                {
+                    Assert.Multiple(() =>
+                    {
+                        Assert.That(ReadProtectedProperty<TimeSpan>(service, "Interval"), Is.EqualTo(expectedInterval));
+                        Assert.That(ReadProtectedProperty<string>(service, "IntervalLogSuffix"), Is.EqualTo(expectedSuffix));
+                        Assert.That(ReadProtectedProperty<int>(service, "SleepTime"), Is.GreaterThanOrEqualTo(0));
+                        Assert.That(ReadProtectedProperty<DateTime>(service, "StartAt"), Is.Not.EqualTo(default(DateTime)));
+                        Assert.That(ReadProtectedProperty<bool>(service, "IsActive"), Is.AnyOf(true, false));
+                        _ = ReadProtectedProperty<object?>(service, "StartAtScheduleKey");
+                        Assert.That(ReadProtectedProperty<string>(service, "DisabledLogMessage"), Is.Not.Empty);
+                    });
+                }
+            }
+            finally
+            {
+                foreach ((object service, _, _) in services)
+                {
+                    await ((IAsyncDisposable)service).DisposeAsync();
+                }
+            }
+        }
+
+        private static T ReadProtectedProperty<T>(object instance, string propertyName)
+        {
+            PropertyInfo property = instance.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(instance.GetType().FullName, propertyName);
+            return (T)property.GetValue(instance)!;
+        }
+
         private static void ConfigureQuartzScheduler(IScheduler scheduler)
         {
             scheduler.Exists(Arg.Any<JobKey>(), Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<bool>(false));
@@ -417,6 +586,25 @@ namespace FWO.Test
                     new GraphQLRequest(subscription, variables, operationName),
                     exceptionHandler,
                     subscriptionUpdateHandler);
+            }
+        }
+
+        private sealed class ThrowingSubscription : GraphQlApiSubscription<List<ConfigItem>>
+        {
+            public ThrowingSubscription()
+                : base(Substitute.For<ApiConnection>(),
+                    new GraphQLHttpClient(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new()),
+                    new GraphQLRequest("query ThrowingSubscription { value }"),
+                    _ => { },
+                    _ => { })
+            { }
+
+            protected override void CreateSubscription()
+            { }
+
+            protected override void DisposeResources(bool disposing)
+            {
+                throw new InvalidOperationException("subscription disposal failed");
             }
         }
 

@@ -272,6 +272,10 @@
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
+    /// <summary>Optional factory used to create the autodiscovery implementation.</summary>
+    [Parameter]
+    public Func<Management, AutoDiscoveryBase>? AutoDiscoveryFactory { get; set; }
+
     private List<ActionItem> actActions = [];
     private List<Management> managements = [];
     private List<Management> sampleManagements = [];
@@ -609,7 +613,7 @@
         {
             workInProgress = true;
             StateHasChanged();
-            AutoDiscoveryBase actAutodiscovery = new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
+            AutoDiscoveryBase actAutodiscovery = CreateAutoDiscovery(superManagement);
             actActions = actAutodiscovery.ConvertToActions(await actAutodiscovery.Run());
             int ChangeCounter = actActions.Count;
             await AddAutoDiscoverLogEntry(0, userConfig.GetText("manual_autodiscovery"), (ChangeCounter > 0 ? ChangeCounter + userConfig.GetText("changes_found") : userConfig.GetText("found_no_changes")), superManagement.Id);
@@ -631,6 +635,12 @@
             }
             await AddAutoDiscoverLogEntry(1, userConfig.GetText("manual_autodiscovery"), userConfig.GetText("ran_into_exception") + exception.Message, superManagement.Id);
         }
+    }
+
+    protected virtual AutoDiscoveryBase CreateAutoDiscovery(Management superManagement)
+    {
+        return AutoDiscoveryFactory?.Invoke(superManagement)
+            ?? new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
     }
 
     public async Task AddAutoDiscoverLogEntry(int severity, string cause, string description, int? mgmtId = null)

@@ -57,7 +57,7 @@ namespace FWO.Middleware.Server
                         NotificationClient.RuleRecertification,
                         globalConfig,
                         apiConnectionMiddlewareServer);
-                    ApiConnection apiConnectionReporter = CreateReporterConnection();
+                    using ApiConnection apiConnectionReporter = CreateReporterConnection();
                     await ForEachOwnerUpdatingLastSent(owners, notificationService, async owner =>
                     {
                         int ownerEmailsSent = await CheckRuleByRule(owner, apiConnectionReporter, notificationService);

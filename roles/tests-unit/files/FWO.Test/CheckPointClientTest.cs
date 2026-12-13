@@ -104,10 +104,13 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"session"}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"session"}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"mds","uid":"mds-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"session"}"""));
             handler.Responses.Enqueue((HttpStatusCode.BadRequest, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             StubCheckPointClient client = CreateClient(handler);
 
             Assert.That(await client.GetMdsUid(management), Is.Empty);

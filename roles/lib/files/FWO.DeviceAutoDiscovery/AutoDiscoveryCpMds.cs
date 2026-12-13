@@ -33,7 +33,7 @@ namespace FWO.DeviceAutoDiscovery
             }
             Log.WriteAudit(Autodiscovery, $"starting discovery for {SuperManagement.Name} (id={SuperManagement.Id})");
 
-            if (SuperManagement.DeviceType.Name != "Check Point")
+            if (SuperManagement.DeviceType.Name is not ("Check Point" or "CheckPoint"))
             {
                 return [];
             }

@@ -446,7 +446,7 @@ namespace FWO.Test
             List<(object Service, TimeSpan Interval, string Suffix, int SleepTime, bool IsActive, bool HasStartAtScheduleKey)> services =
             [
                 (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h", 2, true, true),
-                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), " m", 3, true, true),
+                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), "m", 3, true, true),
                 (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s", 4, true, true),
                 (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h", 5, true, true),
                 (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s", 6, false, true),

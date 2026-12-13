@@ -68,6 +68,7 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"system"}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"mds","uid":"mds-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"},{"name":"https://invalid.example","uid":"rejected"}]}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
             handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
@@ -86,7 +87,7 @@ namespace FWO.Test
                 Assert.That(changes[0].Devices.Select(device => device.Name), Is.EqualTo(new List<string> { "gateway" }));
                 Assert.That(management.Uid, Is.EqualTo("mds-uid"));
                 Assert.That(api.Queries, Does.Contain(DeviceQueries.updateManagementUids));
-                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(3));
             });
         }
 
@@ -118,20 +119,18 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_UnsupportedAliasReturnsEmptyAndCanonicalNameConnects()
+        public async Task Run_AcceptsBothCheckPointNames()
         {
-            Management unsupportedAlias = CreateManagement(typeName: "CheckPoint");
-            DiscoveryHttpHandler unsupportedHandler = new();
-            TestDiscovery unsupportedDiscovery = CreateDiscovery(unsupportedAlias, new DiscoveryApi(), unsupportedHandler);
-            Assert.That(await unsupportedDiscovery.Run(), Is.Empty);
-            Assert.That(unsupportedHandler.Requests, Is.Empty);
+            foreach (string typeName in new[] { "CheckPoint", "Check Point" })
+            {
+                Management management = CreateManagement(typeName: typeName);
+                DiscoveryHttpHandler handler = new();
+                EnqueueSuccessfulMdsResponses(handler);
+                TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
 
-            Management canonicalName = CreateManagement(typeName: "Check Point");
-            DiscoveryHttpHandler canonicalHandler = new();
-            EnqueueSuccessfulMdsResponses(canonicalHandler);
-            TestDiscovery canonicalDiscovery = CreateDiscovery(canonicalName, new DiscoveryApi(), canonicalHandler);
-            Assert.That(await canonicalDiscovery.Run(), Is.Not.Null);
-            Assert.That(canonicalHandler.Requests, Is.Not.Empty);
+                Assert.That(await discovery.Run(), Is.Not.Null);
+                Assert.That(handler.Requests, Is.Not.Empty);
+            }
 
             Management nullManagement = CreateManagement();
             TestDiscovery nullDiscovery = CreateDiscovery(nullManagement, new DiscoveryApi(), new DiscoveryHttpHandler());
@@ -144,6 +143,7 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"system\"}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"mds\",\"uid\":\"mds-uid\"}]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"domain\"}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));

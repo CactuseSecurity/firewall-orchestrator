@@ -8,6 +8,7 @@ using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Middleware;
+using FWO.DeviceAutoDiscovery;
 using FWO.Middleware.Client;
 using FWO.Middleware.Server;
 using FWO.Test.Mocks;
@@ -34,6 +35,16 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsManagementsTest
     {
+        private sealed class EmptyAutoDiscovery : AutoDiscoveryBase
+        {
+            public EmptyAutoDiscovery(Management management) : base(management, new SimulatedApiConnection(), true) { }
+
+            public override Task<List<Management>> Run(CancellationToken cancellationToken = default)
+            {
+                return Task.FromResult<List<Management>>([]);
+            }
+        }
+
         [Test]
         public async Task OnInitializedAsync_LoadsManagementsDeviceTypesAndCredentialsAndShowsCleanupButton()
         {
@@ -703,7 +714,7 @@ namespace FWO.Test
             RecordingManagementsApiConnection apiConnection = CreatePageApiConnection();
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
-            IRenderedComponent<SettingsManagements> page = RenderPage(context, messages);
+            IRenderedComponent<SettingsManagements> page = RenderPage(context, messages, management => new EmptyAutoDiscovery(management));
 
             await ClickRowButton(page, "mds", userConfig.GetText("autodiscover"));
             Stub<AutoDiscovery> discovery = page.FindComponent<Stub<AutoDiscovery>>().Instance;
@@ -810,13 +821,22 @@ namespace FWO.Test
             return context;
         }
 
-        private static IRenderedComponent<SettingsManagements> RenderPage(BunitContext context, List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        private static IRenderedComponent<SettingsManagements> RenderPage(
+            BunitContext context,
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages,
+            Func<Management, AutoDiscoveryBase>? autoDiscoveryFactory = null)
         {
             Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
             Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
-            return context.Render<SettingsManagements>(parameters => parameters
-                .AddCascadingValue(displayMessage)
-                .AddCascadingValue(authState));
+            return context.Render<SettingsManagements>(parameters =>
+            {
+                parameters.AddCascadingValue(displayMessage);
+                parameters.AddCascadingValue(authState);
+                if (autoDiscoveryFactory != null)
+                {
+                    parameters.Add(p => p.AutoDiscoveryFactory, autoDiscoveryFactory);
+                }
+            });
         }
 
         private static List<IElement> FindButtons(IRenderedComponent<SettingsManagements> page, string text)

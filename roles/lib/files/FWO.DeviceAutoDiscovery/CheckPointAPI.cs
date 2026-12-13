@@ -180,29 +180,36 @@ namespace FWO.DeviceAutoDiscovery
                 return "";
             }
 
-            RestRequest request = new("show-mdss", Method.Post);
-            request.AddHeader("X-chkp-sid", session);
-            request.AddHeader(ContentType, ApplicationJson);
-            Dictionary<string, string> body = [];
-            request.AddJsonBody(body);
-            Log.WriteDebug(Autodiscovery, $"using CP REST API call 'show-mdss'");
-
-            // getting name and uid of the global domain 
-            RestResponse<MdsHelper> mdsObjects = await restClient.ExecuteAsync<MdsHelper>(request);
-            if (mdsObjects.Data?.Mds != null)
+            try
             {
-                if (mdsObjects.Data.Mds.Count == 0)
+                RestRequest request = new("show-mdss", Method.Post);
+                request.AddHeader("X-chkp-sid", session);
+                request.AddHeader(ContentType, ApplicationJson);
+                Dictionary<string, string> body = [];
+                request.AddJsonBody(body);
+                Log.WriteDebug(Autodiscovery, $"using CP REST API call 'show-mdss'");
+
+                // getting name and uid of the global domain
+                RestResponse<MdsHelper> mdsObjects = await restClient.ExecuteAsync<MdsHelper>(request);
+                if (mdsObjects.Data?.Mds != null)
                 {
-                    Log.WriteDebug(Autodiscovery, $"found no MDS - assuming this is a standard management, adding dummy domain with empty name");
-                    mdsObjects.Data.Mds.Add(new CpNameUidHelper { Name = "", Uid = "" });
-                    return "";
+                    if (mdsObjects.Data.Mds.Count == 0)
+                    {
+                        Log.WriteDebug(Autodiscovery, $"found no MDS - assuming this is a standard management, adding dummy domain with empty name");
+                        mdsObjects.Data.Mds.Add(new CpNameUidHelper { Name = "", Uid = "" });
+                        return "";
+                    }
+                    else
+                    {
+                        return mdsObjects.Data.Mds[0].Uid;
+                    }
                 }
-                else
-                {
-                    return mdsObjects.Data.Mds[0].Uid;
-                }
+                return "";
             }
-            return "";
+            finally
+            {
+                await DeAuthenticateUser(session);
+            }
         }
 
     }

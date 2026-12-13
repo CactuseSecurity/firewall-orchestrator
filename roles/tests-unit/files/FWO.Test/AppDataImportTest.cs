@@ -788,7 +788,7 @@ namespace FWO.Test
                 GlobalTenantName = "tenant-a"
             };
             TenantQueryApiConnection apiConnection = new();
-            AppDataImport import = new(apiConnection, new GlobalConfig());
+            using AppDataImport import = new(apiConnection, new GlobalConfig());
             SetConnectedLdaps(import, [ldap]);
 
             UiUser? uiUser = await InvokeConvertLdapToUiUser(import, userDn);
@@ -804,7 +804,7 @@ namespace FWO.Test
         public async Task DeriveTenantFromLdap_UsesDefaultAndTenantLevel()
         {
             TenantQueryApiConnection apiConnection = new();
-            AppDataImport import = new(apiConnection, new GlobalConfig());
+            using AppDataImport import = new(apiConnection, new GlobalConfig());
             MethodInfo derive = typeof(AppDataImport).GetMethod("DeriveTenantFromLdap", BindingFlags.NonPublic | BindingFlags.Instance)!;
             LdapEntry user = LdapTestSupport.CreateEntry("uid=user1,ou=tenant-a,ou=users,dc=example,dc=com");
 

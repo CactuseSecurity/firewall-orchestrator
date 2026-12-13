@@ -17,6 +17,9 @@ namespace FWO.DeviceAutoDiscovery
 
         public AutoDiscoveryCpMds(Management mgm, ApiConnection apiConn, bool checkCertificates) : base(mgm, apiConn, checkCertificates) { }
 
+        /// <summary>Creates the Check Point client used for autodiscovery.</summary>
+        /// <param name="management">Management to connect to.</param>
+        /// <returns>A client configured for the management and certificate policy.</returns>
         protected virtual CheckPointClient CreateCheckPointClient(Management management) => new(management, CheckCertificates);
 
 
@@ -26,40 +29,42 @@ namespace FWO.DeviceAutoDiscovery
             List<Management> discoveredDevices = [];
             if (SuperManagement == null)
             {
-                return null!;
+                return [];
             }
             Log.WriteAudit(Autodiscovery, $"starting discovery for {SuperManagement.Name} (id={SuperManagement.Id})");
 
-            if (SuperManagement.DeviceType.Name == "Check Point")
+            if (SuperManagement.DeviceType.Name != "Check Point")
             {
-                Log.WriteDebug(Autodiscovery, $"discovering CP domains & gateways");
+                return [];
+            }
 
-                (string sessionId, CheckPointClient restClientCP) = await LoginCp(SuperManagement);
-                try
-                {
-                    // when passing sessionId, we always need to use @ verbatim identifier for special chars in sessionId
-                    if (string.IsNullOrEmpty(SuperManagement.Uid) ||
-                        (SuperManagement.DeviceType.CanBeSupermanager() && string.IsNullOrEmpty(SuperManagement.DomainUid)))  // pre v9 managements might not have a UID
-                    {
-                        // update manager Uid in existing management; typically triggered in daily scheduler
-                        await UpdateMgmUids(SuperManagement, restClientCP, @sessionId);
-                    }
-                    List<Domain> domainList = [];
+            Log.WriteDebug(Autodiscovery, $"discovering CP domains & gateways");
 
-                    if (SuperManagement.DeviceType.Id == 13)    // 13=MDS
-                    {
-                        domainList = await restClientCP.GetDomains(@sessionId);
-                    }
-                    else if (SuperManagement.DeviceType.Id == DeviceTypeIds.kCheckPointR8x)
-                    {
-                        domainList.Add(new Domain() { DomainType = "standalone", Name = "", Uid = "" });
-                    }
-                    discoveredDevices = await DiscoverDomainDevices(domainList, restClientCP, cancellationToken);
-                }
-                finally
+            (string sessionId, CheckPointClient restClientCP) = await LoginCp(SuperManagement);
+            try
+            {
+                // when passing sessionId, we always need to use @ verbatim identifier for special chars in sessionId
+                if (string.IsNullOrEmpty(SuperManagement.Uid) ||
+                    (SuperManagement.DeviceType.CanBeSupermanager() && string.IsNullOrEmpty(SuperManagement.DomainUid)))  // pre v9 managements might not have a UID
                 {
-                    await LogoutCp(restClientCP, @sessionId);
+                    // update manager Uid in existing management; typically triggered in daily scheduler
+                    await UpdateMgmUids(SuperManagement, restClientCP, @sessionId);
                 }
+                List<Domain> domainList = [];
+
+                if (SuperManagement.DeviceType.Id == 13)    // 13=MDS
+                {
+                    domainList = await restClientCP.GetDomains(@sessionId);
+                }
+                else if (SuperManagement.DeviceType.Id == DeviceTypeIds.kCheckPointR8x)
+                {
+                    domainList.Add(new Domain() { DomainType = "standalone", Name = "", Uid = "" });
+                }
+                discoveredDevices = await DiscoverDomainDevices(domainList, restClientCP, cancellationToken);
+            }
+            finally
+            {
+                await LogoutCp(restClientCP, @sessionId);
             }
             // an incomplete discovery would report all managements it did not reach as deleted
             cancellationToken.ThrowIfCancellationRequested();

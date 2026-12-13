@@ -23,6 +23,8 @@ namespace FWO.DeviceAutoDiscovery
 
         public AutoDiscoveryFortiManager(Management superManagement, ApiConnection apiConn, bool checkCertificates) : base(superManagement, apiConn, checkCertificates) { }
 
+        /// <summary>Creates the FortiManager client used for autodiscovery.</summary>
+        /// <returns>A client configured for the super-management and certificate policy.</returns>
         protected virtual FortiManagerClient CreateFortiManagerClient() => new(SuperManagement, CheckCertificates);
 
         public override async Task<List<Management>> Run(CancellationToken cancellationToken = default)

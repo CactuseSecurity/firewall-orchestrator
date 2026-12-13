@@ -269,18 +269,18 @@ namespace FWO.Test
             TestMiddlewareClient client = new();
             client.UseHandler(handler);
             using TestSetup setup = RenderComponent(client);
-            setup.Component.Dispose();
             using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
             using CancellationTokenSource cancellation = new();
             SetPrivateField(setup.Component, "refreshTimer", timer);
-            Task refresh = (Task)GetPrivateMethod("RefreshLoop", typeof(CancellationToken)).Invoke(setup.Component, [cancellation.Token])!;
-
-            for (int attempt = 0; attempt < 20 && handler.GetJobsCalls < 2; attempt++)
+            Task? refresh = null;
+            await setup.Rendered.InvokeAsync(() =>
             {
-                await Task.Delay(10);
-            }
+                refresh = (Task)GetPrivateMethod("RefreshLoop", typeof(CancellationToken)).Invoke(setup.Component, [cancellation.Token])!;
+            });
+
+            await handler.SecondGetJobs.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
-            await refresh;
+            await refresh!;
 
             Assert.Multiple(() =>
             {
@@ -374,15 +374,22 @@ namespace FWO.Test
         public List<SchedulerJobInfo> NextJobs { get; set; } = [];
         public List<SchedulerJobInfo> RefreshedJobs { get; set; } = [];
         public int GetJobsCalls { get; private set; }
+        public Task SecondGetJobs => secondGetJobs.Task;
         public int RunCalls { get; private set; }
         public bool FailRun { get; set; }
         public List<string> RunJobNames { get; } = [];
+
+        private readonly TaskCompletionSource<bool> secondGetJobs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri != null && request.RequestUri.AbsolutePath.EndsWith("/Scheduler", StringComparison.OrdinalIgnoreCase))
             {
                 GetJobsCalls++;
+                if (GetJobsCalls >= 2)
+                {
+                    secondGetJobs.TrySetResult(true);
+                }
                 List<SchedulerJobInfo> jobs = GetJobsCalls > 1 ? RefreshedJobs : NextJobs;
                 return SchedulerResponseHelper.JsonResponse(HttpStatusCode.OK, JsonSerializer.Serialize(jobs));
             }

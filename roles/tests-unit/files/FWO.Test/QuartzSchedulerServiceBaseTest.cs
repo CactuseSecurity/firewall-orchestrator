@@ -209,14 +209,21 @@ namespace FWO.Test
             CapturingApiConnection apiConnection = new();
             using TestApplicationLifetime appLifetime = new();
 
-            _ = new DisabledTestSchedulerService(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
-            appLifetime.Start();
-            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
-            apiConnection.Emit([]);
-            await Task.Delay(100);
+            DisabledTestSchedulerService service = new(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            try
+            {
+                appLifetime.Start();
+                await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+                apiConnection.Emit([]);
+                await WaitUntil(() => scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.AddJob)));
 
-            await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
-            Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+                await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
+                Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+            }
+            finally
+            {
+                await service.DisposeAsync();
+            }
         }
 
         [Test]
@@ -229,14 +236,21 @@ namespace FWO.Test
             CapturingApiConnection apiConnection = new();
             using TestApplicationLifetime appLifetime = new();
 
-            _ = new FailingAdditionalTriggerSchedulerService(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
-            appLifetime.Start();
-            await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
-            apiConnection.Emit([]);
-            await Task.Delay(100);
+            FailingAdditionalTriggerSchedulerService service = new(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
+            try
+            {
+                appLifetime.Start();
+                await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
+                apiConnection.Emit([]);
+                await WaitUntil(() => scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.AddJob)));
 
-            await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
-            Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+                await scheduler.Received(1).AddJob(Arg.Any<IJobDetail>(), Arg.Any<AddJobOptions>(), Arg.Any<CancellationToken>());
+                Assert.That(scheduler.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)), Is.False);
+            }
+            finally
+            {
+                await service.DisposeAsync();
+            }
         }
 
         [Test]
@@ -249,14 +263,18 @@ namespace FWO.Test
             SubscriptionDrivenTestSchedulerService service = new(schedulerFactory, apiConnection, new SimulatedGlobalConfig(), appLifetime);
             appLifetime.Start();
             await WaitUntil(() => apiConnection.ConfigUpdateHandler != null);
-            apiConnection.Emit([]);
-            await Task.Delay(100);
+            try
+            {
+                apiConnection.Emit([]);
+                Assert.That(schedulerFactory.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ISchedulerFactory.GetScheduler)), Is.EqualTo(1));
 
-            MethodInfo fireAndForget = typeof(QuartzSchedulerServiceBase<TestJob>).GetMethod("FireAndForget", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            fireAndForget.Invoke(service, [Task.FromException(new InvalidOperationException("background failure")), "background failed"]);
-            await Task.Delay(100);
-
-            await service.DisposeAsync();
+                MethodInfo fireAndForget = typeof(QuartzSchedulerServiceBase<TestJob>).GetMethod("FireAndForget", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                fireAndForget.Invoke(service, [Task.FromException(new InvalidOperationException("background failure")), "background failed"]);
+            }
+            finally
+            {
+                await service.DisposeAsync();
+            }
         }
 
         [Test]
@@ -425,39 +443,39 @@ namespace FWO.Test
                 ImportLogDataSleepTimeUnit = LogDataImportIntervalUnit.Minutes
             };
 
-            List<(object Service, TimeSpan Interval, string Suffix)> services =
+            List<(object Service, TimeSpan Interval, string Suffix, int SleepTime, bool IsActive, bool HasStartAtScheduleKey)> services =
             [
-                (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h"),
-                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), " m"),
-                (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s"),
-                (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h"),
-                (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s"),
-                (new ImportIpDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(7), "h"),
-                (new ImportLogDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(8), "m"),
-                (new UpdateRuleOwnerMappingSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(9), "s"),
-                (new VarianceAnalysisSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(10), "m"),
-                (new WhileSetActionSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime), "m")
+                (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h", 2, true, true),
+                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), " m", 3, true, true),
+                (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s", 4, true, true),
+                (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h", 5, true, true),
+                (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s", 6, false, true),
+                (new ImportIpDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(7), "h", 7, true, true),
+                (new ImportLogDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(8), "m", 8, true, true),
+                (new UpdateRuleOwnerMappingSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(9), "s", 9, true, false),
+                (new VarianceAnalysisSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(10), "m", 10, true, true),
+                (new WhileSetActionSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime), "m", globalConfig.WhileSetActionSleepTime, true, true)
             ];
 
             try
             {
-                foreach ((object service, TimeSpan expectedInterval, string expectedSuffix) in services)
+                foreach ((object service, TimeSpan expectedInterval, string expectedSuffix, int expectedSleepTime, bool expectedIsActive, bool hasStartAtScheduleKey) in services)
                 {
                     Assert.Multiple(() =>
                     {
                         Assert.That(ReadProtectedProperty<TimeSpan>(service, "Interval"), Is.EqualTo(expectedInterval));
                         Assert.That(ReadProtectedProperty<string>(service, "IntervalLogSuffix"), Is.EqualTo(expectedSuffix));
-                        Assert.That(ReadProtectedProperty<int>(service, "SleepTime"), Is.GreaterThanOrEqualTo(0));
+                        Assert.That(ReadProtectedProperty<int>(service, "SleepTime"), Is.EqualTo(expectedSleepTime));
                         Assert.That(ReadProtectedProperty<DateTime>(service, "StartAt"), Is.Not.EqualTo(default(DateTime)));
-                        Assert.That(ReadProtectedProperty<bool>(service, "IsActive"), Is.AnyOf(true, false));
-                        _ = ReadProtectedProperty<object?>(service, "StartAtScheduleKey");
+                        Assert.That(ReadProtectedProperty<bool>(service, "IsActive"), Is.EqualTo(expectedIsActive));
+                        Assert.That(ReadProtectedProperty<object?>(service, "StartAtScheduleKey") is not null, Is.EqualTo(hasStartAtScheduleKey));
                         Assert.That(ReadProtectedProperty<string>(service, "DisabledLogMessage"), Is.Not.Empty);
                     });
                 }
             }
             finally
             {
-                foreach ((object service, _, _) in services)
+                foreach ((object service, _, _, _, _, _) in services)
                 {
                     await ((IAsyncDisposable)service).DisposeAsync();
                 }

@@ -118,17 +118,38 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_UnsupportedNameAndNullManagementDoNotConnect()
+        public async Task Run_UnsupportedAliasReturnsEmptyAndCanonicalNameConnects()
         {
-            Management management = CreateManagement(typeName: "CheckPoint");
-            DiscoveryApi api = new();
-            DiscoveryHttpHandler handler = new();
-            TestDiscovery discovery = CreateDiscovery(management, api, handler);
-            Assert.That(await discovery.Run(), Is.Empty);
-            Assert.That(handler.Requests, Is.Empty);
+            Management unsupportedAlias = CreateManagement(typeName: "CheckPoint");
+            DiscoveryHttpHandler unsupportedHandler = new();
+            TestDiscovery unsupportedDiscovery = CreateDiscovery(unsupportedAlias, new DiscoveryApi(), unsupportedHandler);
+            Assert.That(await unsupportedDiscovery.Run(), Is.Empty);
+            Assert.That(unsupportedHandler.Requests, Is.Empty);
 
-            discovery.SuperManagement = null!;
-            Assert.That(await discovery.Run(), Is.Null);
+            Management canonicalName = CreateManagement(typeName: "Check Point");
+            DiscoveryHttpHandler canonicalHandler = new();
+            EnqueueSuccessfulMdsResponses(canonicalHandler);
+            TestDiscovery canonicalDiscovery = CreateDiscovery(canonicalName, new DiscoveryApi(), canonicalHandler);
+            Assert.That(await canonicalDiscovery.Run(), Is.Not.Null);
+            Assert.That(canonicalHandler.Requests, Is.Not.Empty);
+
+            Management nullManagement = CreateManagement();
+            TestDiscovery nullDiscovery = CreateDiscovery(nullManagement, new DiscoveryApi(), new DiscoveryHttpHandler());
+            nullDiscovery.SuperManagement = null!;
+            Assert.That(await nullDiscovery.Run(), Is.Empty);
+        }
+
+        private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)
+        {
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"system\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"mds\",\"uid\":\"mds-uid\"}]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"domain\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
         }
 
         [Test]

@@ -27,7 +27,7 @@ namespace FWO.Test
         [
             OwnerQueries.getOwners
         ];
-        internal static readonly string[] expected = new[] { "A" };
+        internal static readonly string[] kExpectedRecertRuleUids = ["A"];
 
         [Test]
         public async Task CheckRecertifications_ReturnsZeroWhenInternalGroupsAreMissing()
@@ -531,7 +531,7 @@ namespace FWO.Test
 
             List<Rule> rules = await recertCheck.GenerateRulesForTest(apiConnection, new FwoOwner { Id = 7, Name = "Owner A" });
 
-            Assert.That(rules.Select(rule => rule.Uid), Is.EqualTo(expected));
+            Assert.That(rules.Select(rule => rule.Uid), Is.EqualTo(kExpectedRecertRuleUids));
         }
 
         [Test]

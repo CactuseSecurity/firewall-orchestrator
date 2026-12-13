@@ -11,6 +11,9 @@ namespace FWO.Middleware.Server
     /// </summary>
     public partial class AppDataImport
     {
+        /// <summary>Builds the normalized responsible list for an imported application.</summary>
+        /// <param name="incomingApp">Application data received from the import source.</param>
+        /// <returns>Distinct responsibles mapped to active responsible types.</returns>
         private List<OwnerResponsible> BuildOwnerResponsibles(ModellingImportAppData incomingApp)
         {
             List<OwnerResponsible> responsibles = [];
@@ -49,6 +52,11 @@ namespace FWO.Middleware.Server
             return responsibles;
         }
 
+        /// <summary>Adds a responsible unless its type and normalized distinguished name are already present.</summary>
+        /// <param name="responsibles">Destination responsible list.</param>
+        /// <param name="seenTypeDn">Keys already added to the destination.</param>
+        /// <param name="dn">Distinguished name to add.</param>
+        /// <param name="responsibleTypeId">Responsible type identifier.</param>
         private static void TryAddResponsible(List<OwnerResponsible> responsibles, HashSet<string> seenTypeDn, string dn, int responsibleTypeId)
         {
             if (string.IsNullOrWhiteSpace(dn))
@@ -67,6 +75,9 @@ namespace FWO.Middleware.Server
             }
         }
 
+        /// <summary>Checks whether all imported responsible keys are numeric.</summary>
+        /// <param name="incomingResponsibles">Responsible values grouped by imported key.</param>
+        /// <returns><see langword="true"/> when every key can be parsed as an integer.</returns>
         private static bool AreResponsibleKeysNumeric(Dictionary<string, List<string>> incomingResponsibles)
         {
             return incomingResponsibles.Keys
@@ -74,6 +85,9 @@ namespace FWO.Middleware.Server
                 .All(key => int.TryParse(key, out _));
         }
 
+        /// <summary>Maps imported numeric keys to active responsible types in sort order.</summary>
+        /// <param name="incomingResponsibles">Responsible values grouped by imported key.</param>
+        /// <returns>Mapping from normalized imported key to responsible type identifier.</returns>
         private Dictionary<string, int> BuildResponsibleTypeIdByIncomingKey(Dictionary<string, List<string>> incomingResponsibles)
         {
             Dictionary<string, int> result = [];
@@ -93,11 +107,18 @@ namespace FWO.Middleware.Server
             return result;
         }
 
+        /// <summary>Determines whether a responsible type is configured and active.</summary>
+        /// <param name="typeId">Responsible type identifier.</param>
+        /// <returns><see langword="true"/> when the type exists and is active.</returns>
         private bool IsResponsibleTypeActive(int typeId)
         {
             return ownerResponsibleTypeById.TryGetValue(typeId, out OwnerResponsibleType? type) && type.Active;
         }
 
+        /// <summary>Synchronizes imported responsibles with the existing owner records.</summary>
+        /// <param name="ownerId">Owner identifier.</param>
+        /// <param name="responsibles">Responsibles from the import.</param>
+        /// <param name="existingResponsibles">Responsibles currently stored for the owner.</param>
         private async Task UpdateOwnerResponsibles(int ownerId, List<OwnerResponsible> responsibles, List<OwnerResponsible> existingResponsibles)
         {
             (List<OwnerResponsible> responsiblesToInsert, List<OwnerResponsible> responsiblesToDelete) =
@@ -128,6 +149,10 @@ namespace FWO.Middleware.Server
             await apiConnection.SendQueryAsync<object>(OwnerQueries.newOwnerResponsibles, new { responsibles = objects });
         }
 
+        /// <summary>Calculates responsible records to insert and delete.</summary>
+        /// <param name="existingResponsibles">Responsibles currently stored.</param>
+        /// <param name="incomingResponsibles">Responsibles supplied by the import.</param>
+        /// <returns>Records that should be inserted and deleted.</returns>
         private (List<OwnerResponsible> toInsert, List<OwnerResponsible> toDelete) CheckResponsibles(List<OwnerResponsible> existingResponsibles, List<OwnerResponsible> incomingResponsibles)
         {
             Dictionary<string, OwnerResponsible> existingByKey = BuildResponsiblesByKey(existingResponsibles);
@@ -144,6 +169,9 @@ namespace FWO.Middleware.Server
             return (responsiblesToInsert, responsiblesToDelete);
         }
 
+        /// <summary>Indexes responsibles by type and normalized distinguished name.</summary>
+        /// <param name="responsibles">Responsibles to index.</param>
+        /// <returns>Distinct responsible records keyed for comparison.</returns>
         private static Dictionary<string, OwnerResponsible> BuildResponsiblesByKey(List<OwnerResponsible> responsibles)
         {
             Dictionary<string, OwnerResponsible> responsiblesByKey = new(StringComparer.Ordinal);
@@ -163,26 +191,42 @@ namespace FWO.Middleware.Server
             return responsiblesByKey;
         }
 
+        /// <summary>Builds the comparison key for a responsible.</summary>
+        /// <param name="responsible">Responsible to key.</param>
+        /// <returns>A key containing type and normalized distinguished name.</returns>
         private static string BuildResponsibleKey(OwnerResponsible responsible)
         {
             return $"{responsible.ResponsibleTypeId}|{NormalizeDn(responsible.Dn)}";
         }
 
+        /// <summary>Normalizes a distinguished name for comparison.</summary>
+        /// <param name="dn">Distinguished name to normalize.</param>
+        /// <returns>Canonical comparison form of the distinguished name.</returns>
         private static string NormalizeDn(string dn)
         {
             return DistName.NormalizeDnForComparison(dn);
         }
 
+        /// <summary>Applies configured roles to imported responsibles.</summary>
+        /// <param name="responsibles">Responsibles receiving roles.</param>
+        /// <param name="rolesByType">Roles configured for each responsible type.</param>
         private async Task ApplyRolesToResponsibles(List<OwnerResponsible> responsibles, Dictionary<int, List<string>> rolesByType)
         {
             await ForEachResponsibleRoleAssignment(responsibles, rolesByType, UpdateRoles);
         }
 
+        /// <summary>Removes configured roles from deleted responsibles.</summary>
+        /// <param name="responsibles">Responsibles losing roles.</param>
+        /// <param name="rolesByType">Roles configured for each responsible type.</param>
         private async Task RemoveRolesFromResponsibles(List<OwnerResponsible> responsibles, Dictionary<int, List<string>> rolesByType)
         {
             await ForEachResponsibleRoleAssignment(responsibles, rolesByType, RemoveRoles);
         }
 
+        /// <summary>Runs a role operation for each responsible after applying type permissions.</summary>
+        /// <param name="responsibles">Responsibles to process.</param>
+        /// <param name="rolesByType">Roles configured for each responsible type.</param>
+        /// <param name="roleHandler">Operation to run for each filtered role assignment.</param>
         private async Task ForEachResponsibleRoleAssignment(
             List<OwnerResponsible> responsibles,
             Dictionary<int, List<string>> rolesByType,

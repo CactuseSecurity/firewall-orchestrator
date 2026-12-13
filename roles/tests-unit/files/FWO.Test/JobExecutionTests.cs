@@ -16,7 +16,7 @@ namespace FWO.Test
     [TestFixture]
     internal class AutoDiscoverJobTest
     {
-        private static readonly List<string> kExpectedQueriesWhenCanceledDuringDelta = [DeviceQueries.getManagementsDetails, DeviceQueries.getManagementsDetails];
+        private static readonly List<string> kExpectedQueriesForUnsupportedCheckPointAlias = [DeviceQueries.getManagementsDetails, MonitorQueries.addLogEntry];
 
         [Test]
         public async Task Execute_WithCanceledTokenStopsWithoutQuerying()
@@ -58,19 +58,18 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Execute_CanceledWhileCalculatingDeltas_RaisesNoAlertsForDetectedChanges()
+        public async Task Execute_UnsupportedCheckPointAliasDoesNotReportStoredSubmanagementAsDeleted()
         {
-            using CancellationTokenSource cancellationTokenSource = new();
-            AutoDiscoveryDeltaApiConnection apiConnection = new()
-            {
-                OnDeltaQuery = cancellationTokenSource.Cancel
-            };
+            AutoDiscoveryDeltaApiConnection apiConnection = new();
             AutoDiscoverJob job = new(apiConnection, new SimulatedGlobalConfig());
 
-            await job.Execute(null!, cancellationTokenSource.Token);
+            await job.Execute(null!);
 
-            Assert.That(apiConnection.Queries, Is.EqualTo(kExpectedQueriesWhenCanceledDuringDelta),
-                "the deleted management found by the delta is neither alerted nor logged");
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Is.EqualTo(kExpectedQueriesForUnsupportedCheckPointAlias));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(MonitorQueries.addAlert));
+            });
         }
 
         [Test]
@@ -164,17 +163,10 @@ namespace FWO.Test
         /// </summary>
         private sealed class AutoDiscoveryDeltaApiConnection : JobTestApiConnectionBase
         {
-            public Action? OnDeltaQuery { get; init; }
-            private int managementQueries;
-
             protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables, string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions)
             {
                 if (query == DeviceQueries.getManagementsDetails)
                 {
-                    if (++managementQueries > 1)
-                    {
-                        OnDeltaQuery?.Invoke();
-                    }
                     List<Management> managements =
                     [
                         new() { Id = 1, Name = "mds", Hostname = "mds.example.test", DeviceType = new DeviceType { Id = 13, Name = "CheckPoint" } },

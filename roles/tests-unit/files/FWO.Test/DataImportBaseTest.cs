@@ -332,13 +332,14 @@ namespace FWO.Test
             }
 
             string shell = Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
-            TestDataImportBase importer = CreateImporter(TimeSpan.FromMilliseconds(100));
+            TestDataImportBase importer = CreateImporter(TimeSpan.FromSeconds(5));
+            TestDataImportBase timeoutImporter = CreateImporter(TimeSpan.FromMilliseconds(100));
 
             Assert.Multiple(() =>
             {
                 Assert.That(importer.ExecuteScript(shell, "/c echo ready", validateImportFile: false), Is.True);
                 Assert.That(importer.ExecuteScript(shell, "/c exit /b 7", validateImportFile: false), Is.False);
-                Assert.That(importer.ExecuteScript(shell, "/c ping -n 10 127.0.0.1", validateImportFile: false), Is.False);
+                Assert.That(timeoutImporter.ExecuteScript(shell, "/c ping -n 10 127.0.0.1", validateImportFile: false), Is.False);
             });
         }
 

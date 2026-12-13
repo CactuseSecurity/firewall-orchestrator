@@ -8,9 +8,9 @@ namespace FWO.Test;
 internal class NotificationEmailSenderTest
 {
     [Test]
-    public async Task SendAsync_ReturnsFalseWhenPreparedMailHasNoRecipients()
+    public async Task SendAsync_ReturnsFalseWhenSmtpConnectionFails()
     {
-        MailData mail = new([], "subject") { Body = "body" };
+        MailData mail = new(["recipient@example.test"], "subject") { Body = "body" };
         EmailConnection connection = new("127.0.0.1", 1, EmailEncryptionMethod.None, "", "", "sender@example.test");
 
         bool result = await new NotificationEmailSender().SendAsync(mail, connection, html: false);

@@ -15,7 +15,7 @@ namespace FWO.Test
 
         private readonly HttpListener listener = new();
         private readonly Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses;
-        private Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody;
+        private readonly Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody;
         private readonly Task serveTask;
 
         /// <summary>
@@ -32,9 +32,15 @@ namespace FWO.Test
         /// Starts the server on a free port.
         /// </summary>
         /// <param name="responses">Response status and body per path (relative to the base url, without query).</param>
-        public AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses)
+        public AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses) : this(responses, null)
+        {
+        }
+
+        private AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses,
+            Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody)
         {
             this.responses = responses;
+            this.responseForBody = responseForBody;
             BaseUrl = $"http://127.0.0.1:{GetFreePort()}/";
             listener.Prefixes.Add(BaseUrl);
             listener.Start();
@@ -46,9 +52,7 @@ namespace FWO.Test
         /// </summary>
         public static AuthorizationCaptureServer ForBody(Func<string, (HttpStatusCode StatusCode, string Content)> responseForBody)
         {
-            AuthorizationCaptureServer server = new([]);
-            server.responseForBody = responseForBody;
-            return server;
+            return new AuthorizationCaptureServer([], responseForBody);
         }
 
         private static int GetFreePort()

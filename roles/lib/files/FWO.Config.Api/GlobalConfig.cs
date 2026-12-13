@@ -23,13 +23,21 @@ namespace FWO.Config.Api
         /// <summary>
         /// create a config collection (used centrally once in a UI server for all users)
         /// </summary>
-        public static async Task<GlobalConfig> ConstructAsync(string jwt, bool loadLanguageData = true, bool withSubscription = false)
+        public static async Task<GlobalConfig> ConstructAsync(string jwt, bool loadLanguageData = true, bool withSubscription = false, bool exitOnFailure = true)
         {
             ApiConnection apiConnection = new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
-            return await ConstructAsync(apiConnection, loadLanguageData, withSubscription, owningApiConnection: true);
+            try
+            {
+                return await ConstructAsync(apiConnection, loadLanguageData, withSubscription, owningApiConnection: true, exitOnFailure: exitOnFailure);
+            }
+            catch
+            {
+                apiConnection.Dispose();
+                throw;
+            }
         }
 
-        public static async Task<GlobalConfig> ConstructAsync(ApiConnection apiConnection, bool loadLanguageData = true, bool withSubscription = false, bool owningApiConnection = false)
+        public static async Task<GlobalConfig> ConstructAsync(ApiConnection apiConnection, bool loadLanguageData = true, bool withSubscription = false, bool owningApiConnection = false, bool exitOnFailure = true)
         {
             string productVersion = ConfigFile.ProductVersion;
 
@@ -47,7 +55,11 @@ namespace FWO.Config.Api
                 catch (Exception exception)
                 {
                     Log.WriteError("ApiConfig connection", $"Could not connect to API server to get languages.", exception);
-                    Environment.Exit(1); // Exit with error
+                    if (exitOnFailure)
+                    {
+                        Environment.Exit(1); // Exit with error
+                    }
+                    throw;
                 }
                 try
                 {
@@ -61,7 +73,11 @@ namespace FWO.Config.Api
                 catch (Exception exception)
                 {
                     Log.WriteError("ApiConfig connection", $"Could not connect to API server.", exception);
-                    Environment.Exit(1); // Exit with error
+                    if (exitOnFailure)
+                    {
+                        Environment.Exit(1); // Exit with error
+                    }
+                    throw;
                 }
             }
 

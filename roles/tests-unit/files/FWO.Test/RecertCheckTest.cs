@@ -569,7 +569,7 @@ namespace FWO.Test
         private sealed class RuleByRuleRecertCheck(RecertCheckApiConnection apiConnection, GlobalConfig globalConfig, List<Rule> rules)
             : RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider())
         {
-            protected override ApiConnection CreateReporterConnection() => apiConnection;
+            protected override ApiConnection CreateReporterConnection() => new RecertCheckApiConnection();
 
             protected override Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection reporterConnection, FwoOwner owner) =>
                 Task.FromResult(rules);

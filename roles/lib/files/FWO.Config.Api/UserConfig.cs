@@ -16,6 +16,7 @@ namespace FWO.Config.Api
     {
         public GlobalConfig? GlobalConfig => globalConfig;
         private readonly GlobalConfig? globalConfig;
+        private readonly bool owningGlobalConfig;
 
         /// <summary>
         /// Indicates whether the administrator is allowed to perform a full rollback
@@ -47,7 +48,7 @@ namespace FWO.Config.Api
             return new UserConfig(globalConfig, apiConnection, new UiUser { DbId = 0, Language = language }, owningApiConnection);
         }
 
-        public static async Task<UserConfig> ConstructAsync(GlobalConfig globalConfig, ApiConnection apiConnection, int userId, bool owningApiConnection = false)
+        public static async Task<UserConfig> ConstructAsync(GlobalConfig globalConfig, ApiConnection apiConnection, int userId, bool owningApiConnection = false, bool owningGlobalConfig = false)
         {
             UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getOwnUser, new { userId });
             UiUser? user = users.FirstOrDefault();
@@ -56,15 +57,16 @@ namespace FWO.Config.Api
                 Log.WriteError("Load user config", $"User with id {userId} could not be found in database.");
                 throw new KeyNotFoundException();
             }
-            return new UserConfig(globalConfig, apiConnection, user, owningApiConnection);
+            return new UserConfig(globalConfig, apiConnection, user, owningApiConnection, owningGlobalConfig);
         }
 
-        public UserConfig(GlobalConfig globalConfig, ApiConnection apiConnection, UiUser user, bool owningApiConnection = false) : base(apiConnection, user.DbId, withSubscription: false, owningApiConnection)
+        public UserConfig(GlobalConfig globalConfig, ApiConnection apiConnection, UiUser user, bool owningApiConnection = false, bool owningGlobalConfig = false) : base(apiConnection, user.DbId, withSubscription: false, owningApiConnection)
         {
             User = user;
             Translate = GetLanguageDictionary(globalConfig.LangDict, user.Language!);
             Overwrite = Task.Run(async () => await GetCustomDict(user.Language!)).Result;
             this.globalConfig = globalConfig;
+            this.owningGlobalConfig = owningGlobalConfig;
             OnGlobalConfigChange(globalConfig, globalConfig.RawConfigItems);
             globalConfig.OnChange += OnGlobalConfigChange;
         }
@@ -572,6 +574,10 @@ namespace FWO.Config.Api
             if (disposing && globalConfig != null)
             {
                 globalConfig.OnChange -= OnGlobalConfigChange;
+                if (owningGlobalConfig)
+                {
+                    globalConfig.Dispose();
+                }
             }
 
             base.Dispose(disposing); // Call base class dispose

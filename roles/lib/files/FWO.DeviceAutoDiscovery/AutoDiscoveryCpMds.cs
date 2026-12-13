@@ -50,7 +50,7 @@ namespace FWO.DeviceAutoDiscovery
                     // update manager Uid in existing management; typically triggered in daily scheduler
                     await UpdateMgmUids(SuperManagement, restClientCP, @sessionId);
                 }
-                List<Domain> domainList = [];
+                List<Domain>? domainList = null;
 
                 if (SuperManagement.DeviceType.Id == 13)    // 13=MDS
                 {
@@ -58,7 +58,13 @@ namespace FWO.DeviceAutoDiscovery
                 }
                 else if (SuperManagement.DeviceType.Id == DeviceTypeIds.kCheckPointR8x)
                 {
-                    domainList.Add(new Domain() { DomainType = "standalone", Name = "", Uid = "" });
+                    domainList = [new Domain() { DomainType = "standalone", Name = "", Uid = "" }];
+                }
+                // A failed or empty MDS domain query must not be interpreted as a complete deletion.
+                // Unsupported Check Point types likewise have no reliable discovery result.
+                if (domainList == null || domainList.Count == 0)
+                {
+                    return [];
                 }
                 discoveredDevices = await DiscoverDomainDevices(domainList, restClientCP, cancellationToken);
             }
@@ -117,14 +123,23 @@ namespace FWO.DeviceAutoDiscovery
                 currentManagement.IsSupermanager = false;
                 // session id pins this session to a specific domain (if domain is given during login)
                 string sessionIdPerDomain = await LoginCp(currentManagement, restClientCP);
-                currentManagement.Uid = await GetMgmUid(restClientCP, @sessionIdPerDomain, currentManagement.Hostname);
-
-                if (sessionIdPerDomain != "")
+                try
                 {
-                    currentManagement.Devices = await GetGateways(restClientCP, @sessionIdPerDomain);
-                    await LogoutCp(restClientCP, @sessionIdPerDomain);
+                    currentManagement.Uid = await GetMgmUid(restClientCP, @sessionIdPerDomain, currentManagement.Hostname);
+
+                    if (sessionIdPerDomain != "")
+                    {
+                        currentManagement.Devices = await GetGateways(restClientCP, @sessionIdPerDomain);
+                    }
+                    discoveredDevices.Add(currentManagement);
                 }
-                discoveredDevices.Add(currentManagement);
+                finally
+                {
+                    if (sessionIdPerDomain != "")
+                    {
+                        await LogoutCp(restClientCP, @sessionIdPerDomain);
+                    }
+                }
             }
             return discoveredDevices;
         }

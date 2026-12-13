@@ -637,6 +637,9 @@
         }
     }
 
+    /// <summary>Creates the autodiscovery service for the selected supermanager.</summary>
+    /// <param name="superManagement">The supermanager whose domains and gateways should be discovered.</param>
+    /// <returns>The autodiscovery service to execute.</returns>
     protected virtual AutoDiscoveryBase CreateAutoDiscovery(Management superManagement)
     {
         return AutoDiscoveryFactory?.Invoke(superManagement)

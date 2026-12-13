@@ -56,7 +56,7 @@ namespace FWO.DeviceAutoDiscovery
             return await restClient.ExecuteAsync<CpSessionAuthInfo>(request);
         }
 
-        public async Task<List<Domain>> GetDomains(string session)
+        public async Task<List<Domain>?> GetDomains(string session)
         {
             RestRequest request = new("show-domains", Method.Post);
             request.AddHeader(CPSidHeaderKey, session);
@@ -70,15 +70,9 @@ namespace FWO.DeviceAutoDiscovery
 
             if (domainResponse.StatusCode == HttpStatusCode.OK && domainResponse.IsSuccessful && domainResponse.Data?.DomainList != null)
             {
-                List<Domain> domainList = domainResponse.Data.DomainList;
-                if (domainList.Count == 0)
-                {
-                    Log.WriteDebug(Autodiscovery, $"found no domains - assuming this is a standard management, adding dummy domain with empty name");
-                    domainList.Add(new Domain { Name = "" });
-                }
-                return domainList;
+                return domainResponse.Data.DomainList;
             }
-            return [];
+            return null;
         }
 
         public async Task<List<CpDevice>> GetAllCpDevices(string session)

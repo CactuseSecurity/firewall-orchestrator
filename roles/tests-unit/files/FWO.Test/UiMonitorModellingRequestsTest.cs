@@ -810,16 +810,18 @@ namespace FWO.Test
             appRoleTask.SetAddInfo(AdditionalInfoKeys.AppRoleId, "200");
             WfReqTask serviceGroupTask = new() { Id = 3, TicketId = 77, TaskType = WfTaskType.group_modify.ToString() };
             serviceGroupTask.SetAddInfo(AdditionalInfoKeys.SvcGrpId, "300");
+            AssignTaskOwner(kTaskOwnerId, accessTask, appRoleTask, serviceGroupTask);
             WfTicket ticket = new() { Id = 77, Tasks = [accessTask, appRoleTask, serviceGroupTask] };
-            ModellingConnection connection = new() { Id = 100 };
+            ModellingConnection connection = new() { Id = 100, AppId = kTaskOwnerId };
             connection.AddProperty("keep", "value");
             apiConn.WorkflowConnectionsById[100] = connection;
             apiConn.AppRoles[200] = new ModellingAppRole
             {
                 Id = 200,
+                AppId = kTaskOwnerId,
                 Comment = $"{marker}: Old | 2026-05-01T10:00:00Z{Environment.NewLine}keep"
             };
-            apiConn.ServiceGroupsById[300] = new ModellingServiceGroup { Id = 300, Comment = "before" };
+            apiConn.ServiceGroupsById[300] = new ModellingServiceGroup { Id = 300, AppId = kTaskOwnerId, Comment = "before" };
             SetInjectedApiConnection(component, apiConn);
             SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
 
@@ -850,6 +852,47 @@ namespace FWO.Test
                 Assert.That(GetVariable<string>(serviceGroupUpdate, "comment"), Does.Contain("before"));
                 Assert.That(GetVariable<string>(serviceGroupUpdate, "comment"), Does.Contain($"{marker}: Done"));
             });
+        }
+
+        [Test]
+        public async Task SetTicketImplementationStatus_SkipsObjectsOfOtherOwners()
+        {
+            MonitorModellingRequests component = new();
+            MonitorModellingRequestsApiConn apiConn = new();
+            WfReqTask accessTask = new() { Id = 1, TicketId = 77, TaskType = WfTaskType.access.ToString() };
+            accessTask.SetAddInfo(AdditionalInfoKeys.ConnId, "100");
+            WfReqTask appRoleTask = new() { Id = 2, TicketId = 77, TaskType = WfTaskType.group_modify.ToString() };
+            appRoleTask.SetAddInfo(AdditionalInfoKeys.AppRoleId, "200");
+            WfReqTask serviceGroupTask = new() { Id = 3, TicketId = 77, TaskType = WfTaskType.group_modify.ToString() };
+            serviceGroupTask.SetAddInfo(AdditionalInfoKeys.SvcGrpId, "300");
+            AssignTaskOwner(kTaskOwnerId, accessTask, appRoleTask, serviceGroupTask);
+            WfTicket ticket = new() { Id = 77, Tasks = [accessTask, appRoleTask, serviceGroupTask] };
+            apiConn.WorkflowConnectionsById[100] = new ModellingConnection { Id = 100, AppId = kOtherOwnerId };
+            apiConn.AppRoles[200] = new ModellingAppRole { Id = 200, AppId = kOtherOwnerId, Comment = "foreign" };
+            apiConn.ServiceGroupsById[300] = new ModellingServiceGroup { Id = 300, AppId = kOtherOwnerId, Comment = "foreign" };
+            SetInjectedApiConnection(component, apiConn);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+
+            Task task = (Task)GetPrivateMethod("SetTicketImplementationStatus").Invoke(component, [ticket, "Done"])!;
+            await task;
+
+            Assert.That(apiConn.Queries, Is.EqualTo(new List<string>
+            {
+                ModellingQueries.getWorkflowConnectionById,
+                ModellingQueries.getAppRoleById,
+                ModellingQueries.getServiceGroupById
+            }));
+        }
+
+        private const int kTaskOwnerId = 42;
+        private const int kOtherOwnerId = 43;
+
+        private static void AssignTaskOwner(int ownerId, params WfReqTask[] tasks)
+        {
+            foreach (WfReqTask task in tasks)
+            {
+                task.Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = ownerId } }];
+            }
         }
 
         [Test]

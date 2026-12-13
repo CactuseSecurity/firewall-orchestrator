@@ -60,6 +60,21 @@ Of these users it sees directory fields only: id, user name, first and last name
 
 A user whose tenant cannot be resolved at login gets the tenant id 0 in its JWT, which no tenant has, so tenant-scoped permissions match nothing for that user.
 
+### Visibility of owners and rules
+For the roles modeller, recertifier and reporter, the API limits owner data and rule data as follows:
+- Owners and their recertifications, responsibles, rule assignments and networks are visible if the owner belongs to the user's tenant or has no tenant.
+- Recertifications and owner changes can be written only for the owners in the JWT claims x-hasura-editable-owners (modeller) or x-hasura-recertifiable-owners (recertifier).
+- The rules of an owner, and the resolved objects of a rule, are returned only for the user's own owners and only for rules that are relevant for the user's tenant. The roles admin, auditor and reporter-viewall see all of them.
+- Rule metadata and rulebases are limited to the visible managements.
+- A recertification report generated through the REST API is limited to the caller's owners, whatever owners the request names.
+
+These limits do not apply to the following data, so it stays visible across owners and tenants:
+- Modelling data (applications, interfaces, app roles, service groups): interfaces are published to be used by other applications.
+- The network objects, services and users of a visible management, also those that only rules of other tenants use.
+- The change history of workflow objects, for the workflow roles.
+
+Queries are not limited in their number of rows, and aggregations are allowed, because reports read large result sets in chunks. Use the role reporter-viewall only for users who may see all data.
+
 ## LDAP - remote vs. local
 - When using only the local LDAP server, the user <--> role matching is implemented with LDAP groups managed via the web user interface.
 - When using a remote LDAP server, the user <--> role matching is done on the local ldap.

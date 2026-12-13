@@ -26,7 +26,10 @@ namespace FWO.Report
         public ReportComplianceDiff(DynGraphqlQuery query, UserConfig userConfig, ReportType reportType, ReportParams reportParams) : base(query, userConfig, reportType, reportParams)
         {
             DiffReferenceInDays = reportParams.ComplianceFilter.DiffReferenceInDays;
+            filterOutInitialViolations = reportParams.ComplianceFilter.FilterOutInitialViolations;
         }
+
+        private readonly bool filterOutInitialViolations;
 
         /// <summary>
         /// A diff row is relevant only when its rule accepts traffic and is enabled.
@@ -309,7 +312,7 @@ namespace FWO.Report
                 }
             };
 
-            if (GlobalConfig.ComplianceFilterOutInitialViolations)
+            if (filterOutInitialViolations || GlobalConfig.ComplianceFilterOutInitialViolations)
             {
                 violationsWhere["is_initial"] = new Dictionary<string, object>
                 {

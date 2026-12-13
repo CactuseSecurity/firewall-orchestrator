@@ -872,6 +872,7 @@
             template.ReportParams.ModellingFilter.SelectedTemplateOwner = actReportFilters.ModellingFilter.SelectedOwner;
         }
         template.ReportParams.ComplianceFilter.ShowNonImpactRules = _showAnyRulesInComplianceReport;
+        template.ReportParams.ComplianceFilter.FilterOutInitialViolations = _filterInitialViolations;
         return template;
     }
 
@@ -903,10 +904,7 @@
 
     private void ToggleFilterInitialViolations(ChangeEventArgs e)
     {
+        // a report option of this session (see ConstructReportTemplate), never written to the shared global config
         _filterInitialViolations = (bool)e.Value!;
-        if (userConfig.GlobalConfig?.ComplianceFilterOutInitialViolations != null)
-        {
-            userConfig.GlobalConfig.ComplianceFilterOutInitialViolations = _filterInitialViolations;
-        }
     }
 }

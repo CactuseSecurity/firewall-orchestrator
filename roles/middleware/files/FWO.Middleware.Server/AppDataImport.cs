@@ -846,7 +846,26 @@ namespace FWO.Middleware.Server
             return rolesToSetByType.TryGetValue(typeId, out List<string>? roles) ? roles : [];
         }
 
-        private static Dictionary<int, List<string>> ParseRolesWithImport(string rolesJson)
+        /// <summary>
+        /// Reads the roles the import grants per responsible type, without the roles an import must never grant
+        /// (see <see cref="OwnerResponsibleRoleHelper.IsImportAssignableRole"/>); such roles are neither granted nor removed.
+        /// </summary>
+        internal static Dictionary<int, List<string>> ParseRolesWithImport(string rolesJson)
+        {
+            Dictionary<int, List<string>> rolesByType = ParseConfiguredRolesWithImport(rolesJson);
+            foreach (int typeId in rolesByType.Keys.ToList())
+            {
+                List<string> refusedRoles = [.. rolesByType[typeId].Where(role => !OwnerResponsibleRoleHelper.IsImportAssignableRole(role))];
+                if (refusedRoles.Count > 0)
+                {
+                    Log.WriteWarning("Import App Data", $"Roles {string.Join(", ", refusedRoles)} configured for responsible type {typeId} are not granted by the import.");
+                    rolesByType[typeId] = [.. rolesByType[typeId].Where(OwnerResponsibleRoleHelper.IsImportAssignableRole)];
+                }
+            }
+            return rolesByType;
+        }
+
+        private static Dictionary<int, List<string>> ParseConfiguredRolesWithImport(string rolesJson)
         {
             Dictionary<int, List<string>> rolesByType = [];
             if (string.IsNullOrWhiteSpace(rolesJson))

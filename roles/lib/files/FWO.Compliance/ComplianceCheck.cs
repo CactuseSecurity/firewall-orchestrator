@@ -397,6 +397,8 @@ namespace FWO.Compliance
         /// <param name="cancellationToken">Stops the comparison.</param>
         public Task PostProcessRulesAsync(List<Rule> ruleFromDb, bool isInitial = false, CancellationToken cancellationToken = default)
         {
+            // violations of other managements with the same rule uid are neither removed nor kept by this check
+            ComplianceViolationScope.KeepViolationsOfOwnManagement(ruleFromDb, Managements);
             List<(ComplianceViolation Violation, string Key)> dbViolationsWithKeys = ruleFromDb
                 .SelectMany(rule => rule.Violations)
                 .Select(violation => (violation, CreateUniqueViolationKey(violation)))

@@ -491,6 +491,16 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ParseRolesWithImport_DropsRolesBeyondOwnerScope()
+        {
+            Dictionary<int, List<string>> parsed = AppDataImport.ParseRolesWithImport(
+                "{\"1\":[\"admin\",\"modeller\",\"auditor\"],\"2\":[\"reporter-viewall\",\"reporter\"]}");
+
+            Assert.That(parsed[1], Is.EqualTo(new List<string> { Roles.Modeller }));
+            Assert.That(parsed[2], Is.EqualTo(new List<string> { Roles.Reporter }));
+        }
+
+        [Test]
         public void ParseRolesWithImport_ReturnsEmptyForWhitespaceInput()
         {
             Dictionary<int, List<string>> parsed = InvokeParseRolesWithImport("   ");

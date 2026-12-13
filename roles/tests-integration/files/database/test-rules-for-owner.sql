@@ -32,13 +32,28 @@ DECLARE
 BEGIN
     SELECT coalesce(array_agg(r.rule_name ORDER BY r.rule_name), '{}'), count(*), count(DISTINCT r.rule_id)
         INTO v_actual, v_rows, v_distinct_rules
-        FROM rulebase rb, get_rulebase_for_owner(rb, pg_temp.probe('owner_' || p_owner_key)::integer) r
+        FROM rulebase rb, get_rulebase_for_owner(rb, pg_temp.probe('owner_' || p_owner_key)::integer,
+            '{"x-hasura-role": "admin"}'::json) r
         WHERE rb.id = pg_temp.probe('rulebase');
     IF v_actual IS DISTINCT FROM (SELECT coalesce(array_agg(e ORDER BY e), '{}') FROM unnest(p_expected) e) THEN
         RAISE EXCEPTION 'get_rulebase_for_owner: owner % - expected %, got %', p_owner_key, p_expected, v_actual;
     END IF;
     IF v_rows != v_distinct_rules THEN
         RAISE EXCEPTION 'get_rulebase_for_owner: owner % - % rows for % rules', p_owner_key, v_rows, v_distinct_rules;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- checks whether get_rulebase_for_owner lists any rule of the owner for the given Hasura session
+CREATE FUNCTION pg_temp.expect_owner_visible(p_owner_key text, p_session json, p_visible boolean) RETURNS void AS $$
+DECLARE
+    v_rows bigint;
+BEGIN
+    SELECT count(*) INTO v_rows
+        FROM rulebase rb, get_rulebase_for_owner(rb, pg_temp.probe('owner_' || p_owner_key)::integer, p_session) r
+        WHERE rb.id = pg_temp.probe('rulebase');
+    IF (v_rows > 0) != p_visible THEN
+        RAISE EXCEPTION 'get_rulebase_for_owner: owner % for session % - % rows', p_owner_key, p_session, v_rows;
     END IF;
 END;
 $$ LANGUAGE plpgsql;
@@ -179,5 +194,15 @@ SELECT pg_temp.expect_rules('a', ARRAY['src_host', 'dst_host', 'src_network', 's
 -- objects that cover every network but their own
 SELECT pg_temp.expect_rules('b', ARRAY['other_owner', 'src_negated_host', 'src_side_negated_host', 'src_any',
     'dst_any']);
+
+-- a tenant-scoped role gets the rules only of owners it is responsible for
+SELECT pg_temp.expect_owner_visible('a', json_build_object('x-hasura-role', 'modeller',
+    'x-hasura-editable-owners', '{ ' || pg_temp.probe('owner_a') || ' }'), true);
+SELECT pg_temp.expect_owner_visible('a', json_build_object('x-hasura-role', 'recertifier',
+    'x-hasura-editable-owners', '{  }', 'x-hasura-recertifiable-owners', '{ ' || pg_temp.probe('owner_a') || ' }'), true);
+SELECT pg_temp.expect_owner_visible('a', json_build_object('x-hasura-role', 'modeller',
+    'x-hasura-editable-owners', '{ ' || pg_temp.probe('owner_b') || ' }'), false);
+SELECT pg_temp.expect_owner_visible('a', json_build_object('x-hasura-role', 'reporter'), false);
+SELECT pg_temp.expect_owner_visible('a', json_build_object('x-hasura-role', 'reporter-viewall'), true);
 
 ROLLBACK;

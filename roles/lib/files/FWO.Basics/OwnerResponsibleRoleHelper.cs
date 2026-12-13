@@ -20,6 +20,17 @@ namespace FWO.Basics
             return IsModellingRole(role) || IsRecertificationRole(role);
         }
 
+        /// <summary>
+        /// Tells whether the app data import may grant a role to the responsibles of an owner. Roles that reach the
+        /// data of all owners or tenants (admin, auditor, reporter-viewall) and technical roles are never granted by
+        /// an import, whatever the configuration says.
+        /// </summary>
+        public static bool IsImportAssignableRole(string role)
+        {
+            return !RoleGroups.IsTechnicalOrAnonymous(role)
+                && role != Roles.Admin && role != Roles.Auditor && role != Roles.ReporterViewAll;
+        }
+
         public static List<string> FilterRoles(IEnumerable<string> roles, bool allowModelling, bool allowRecertification)
         {
             List<string> roleList = roles.ToList();

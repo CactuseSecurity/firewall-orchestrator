@@ -40,7 +40,7 @@
                             <button type="button" class="btn btn-sm btn-danger" @onclick="() => RequestDelete(context)">@(userConfig.GetText("delete"))</button>
                             @if (context.DeviceType.CanBeSupermanager() || context.DeviceType.CanBeAutodiscovered(context))
                             {
-                                <button type="button" class="btn btn-sm btn-secondary" @onclick="() => AutoDiscover(context)">@(userConfig.GetText("autodiscover"))</button>
+                                <button type="button" class="btn btn-sm btn-secondary" disabled="@(!userConfig.CanUseAnyRole(Roles.Admin))" @onclick="() => AutoDiscover(context)">@(userConfig.GetText("autodiscover"))</button>
                             }
                         </Authorized>
                     </ExecutionModeAuthorizeView>
@@ -605,6 +605,11 @@
 
     private async Task AutoDiscover(Management superManagement)
     {
+        // the discovery logs in to the firewall management with its import credential, so only admins may start it
+        if (!userConfig.CanUseAnyRole(Roles.Admin))
+        {
+            return;
+        }
         try
         {
             workInProgress = true;

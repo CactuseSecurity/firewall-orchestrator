@@ -270,6 +270,7 @@ namespace FWO.Report
 
                     try
                     {
+                        ComplianceViolationScope.KeepViolationsOfOwnManagement(chunk, Managements);
                         foreach (Rule rule in chunk)
                         {
                             SetComplianceDataForRule(rule);

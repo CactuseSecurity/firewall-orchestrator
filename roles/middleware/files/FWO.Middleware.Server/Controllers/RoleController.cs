@@ -5,7 +5,9 @@ using FWO.Data.Middleware;
 using FWO.Logging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 
 namespace FWO.Middleware.Server.Controllers
 {
@@ -31,12 +33,35 @@ namespace FWO.Middleware.Server.Controllers
 
         // GET: api/<ValuesController>
         /// <summary>
-        /// Get all roles
+        /// Get all roles with their members. Callers other than admin and auditor get the workflow roles only, whose
+        /// members they assign tickets to.
         /// </summary>
         /// <returns>List of roles</returns>
         [HttpGet]
+        [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
         [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.WorkflowRolesList}")]
         public async Task<List<RoleGetReturnParameters>> Get()
+        {
+            List<RoleGetReturnParameters> roles = await GetAllRoles();
+            if (User.IsInRole(Roles.Admin) || User.IsInRole(Roles.Auditor))
+            {
+                return roles;
+            }
+            return FilterWorkflowRoles(roles);
+        }
+
+        /// <summary>
+        /// Keeps the workflow roles (requester, approver, planner, implementer, reviewer) of a role list.
+        /// </summary>
+        internal static List<RoleGetReturnParameters> FilterWorkflowRoles(List<RoleGetReturnParameters> roles)
+        {
+            return [.. roles.Where(role => kWorkflowRoles.Contains(new DistName(role.Role).Role))];
+        }
+
+        private static readonly FrozenSet<string> kWorkflowRoles =
+            new[] { Roles.Requester, Roles.Approver, Roles.Planner, Roles.Implementer, Roles.Reviewer }.ToFrozenSet();
+
+        private async Task<List<RoleGetReturnParameters>> GetAllRoles()
         {
             // No parameters
             ConcurrentBag<RoleGetReturnParameters> allRoles = [];

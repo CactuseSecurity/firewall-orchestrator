@@ -448,8 +448,14 @@ else
             ? await LoadWorkflowConnectionsByIds(requestedConnectionIds)
             : await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getWorkflowConnectionsByTicketId, new { ticketId = ticket.Id });
 
+        HashSet<int> taskOwnerIds = WorkflowTaskOwners.GetTaskOwnerIds(ticket.Tasks);
         foreach (ModellingConnection connection in connections)
         {
+            if (!WorkflowTaskOwners.BelongsToTaskOwner(connection.AppId ?? connection.ProposedAppId, taskOwnerIds))
+            {
+                Log.WriteWarning("Modelling request state", $"Connection {connection.Id} of ticket {ticket.Id} does not belong to its task owners and is not marked.");
+                continue;
+            }
             connection.RemoveProperty(stateMarker);
             connection.RemoveProperty(ModIntegrationStateConfig.TimestampMarker(stateMarker));
             connection.AddProperty(stateMarker, ModIntegrationStateConfig.BuildStateValue(status, stateSetAt));
@@ -484,9 +490,15 @@ else
     private async Task SetGroupImplementationStatus(WfTicket ticket, string stateMarker, string status, string stateSetAt)
     {
         string markedState = $"{stateMarker}: {ModIntegrationStateConfig.BuildStateValue(status, stateSetAt)}";
+        HashSet<int> taskOwnerIds = WorkflowTaskOwners.GetTaskOwnerIds(ticket.Tasks);
         foreach (long appRoleId in RequestedAppRoleIds(ticket))
         {
             ModellingAppRole appRole = await apiConnection.SendQueryAsync<ModellingAppRole>(ModellingQueries.getAppRoleById, new { id = appRoleId });
+            if (!WorkflowTaskOwners.BelongsToTaskOwner(appRole.AppId, taskOwnerIds))
+            {
+                Log.WriteWarning("Modelling request state", $"App role {appRoleId} of ticket {ticket.Id} does not belong to its task owners and is not marked.");
+                continue;
+            }
             string comment = ModIntegrationStateConfig.ReplaceMarkedComment(appRole.Comment, stateMarker, markedState);
             await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateNwGroupComment, new { id = appRoleId, comment });
         }
@@ -494,6 +506,11 @@ else
         foreach (int serviceGroupId in RequestedServiceGroupIds(ticket))
         {
             ModellingServiceGroup serviceGroup = await apiConnection.SendQueryAsync<ModellingServiceGroup>(ModellingQueries.getServiceGroupById, new { id = serviceGroupId });
+            if (!WorkflowTaskOwners.BelongsToTaskOwner(serviceGroup.AppId, taskOwnerIds))
+            {
+                Log.WriteWarning("Modelling request state", $"Service group {serviceGroupId} of ticket {ticket.Id} does not belong to its task owners and is not marked.");
+                continue;
+            }
             string comment = ModIntegrationStateConfig.ReplaceMarkedComment(serviceGroup.Comment, stateMarker, markedState);
             await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateServiceGroupComment, new { id = serviceGroupId, comment });
         }

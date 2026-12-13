@@ -255,7 +255,7 @@ else
                 .ThenBy(type => type.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             availableRoles = (await RoleAccess.GetRolesFromInternalLdap(middlewareClient)).Select(r => r.Name).Where(n =>
-!RoleGroups.IsTechnicalOrAnonymous(n)).OrderBy(s => s).ToList();
+OwnerResponsibleRoleHelper.IsImportAssignableRole(n)).OrderBy(s => s).ToList();
             rolesByTypeDict = BuildRolesByTypeDict(ownerResponsibleTypes, availableRoles, RolesToSetByType);
 
             initComplete = true;

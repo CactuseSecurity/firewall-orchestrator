@@ -81,7 +81,9 @@ namespace FWO.Middleware.Server.Controllers
                 using UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, targetUser.DbId);
                 apiConnectionUserContext.SetBestRoleForReport(User, reportType, userConfig.GetExplicitlyDeniedRoles(reportType));
 
-                ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, apiConnectionUserContext, userConfig, DefaultInit.DoNothing);
+                // generation stops when the caller disconnects
+                ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, apiConnectionUserContext, userConfig, DefaultInit.DoNothing,
+                    HttpContext?.RequestAborted ?? CancellationToken.None);
 
                 return report?.ExportToJson() ?? "";
             }

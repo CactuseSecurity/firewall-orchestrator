@@ -309,6 +309,21 @@ internal class FlowControllerValidationTest
     }
 
     [Test]
+    public async Task FlowController_ResolveGroupMembers_RejectsOverlongGroupNames()
+    {
+        using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());
+        FlowCatalogController controller = new(service, new SimulatedGlobalConfig());
+
+        ActionResult<FlowGroupResolutionResult> result = await controller.ResolveGroupMembers(new ResolveFlowGroupsRequest
+        {
+            ServiceGroupNames = [new string('g', FlowGroupResolutionParameters.MaxNameLength + 1)]
+        });
+
+        Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+        Assert.That(((BadRequestObjectResult)result.Result!).Value?.ToString(), Does.Contain("must not be longer"));
+    }
+
+    [Test]
     public async Task FlowController_ResolveGroupMembers_RejectsUnknownFields()
     {
         using FlowCatalogService service = new(new ValidationApiConnection(), new GlobalConfig());

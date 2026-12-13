@@ -57,20 +57,29 @@ public class FlowComplianceController : ControllerBase
     /// Returns the policy identifiers for the current dataset.
     /// This lookup is not scoped to a modeller or owner.
     /// </summary>
+    /// <remarks>
+    /// Policies are ordered by name and id, so <c>limit</c> and <c>offset</c> page them deterministically. Without a limit
+    /// a page of at most the configured <c>maxRestResponseObjectLimit</c> policies is returned, and the <c>X-Has-More</c>
+    /// response header tells whether further policies follow.
+    /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getPolicyIds")]
     [ProducesResponseType(typeof(RequestValidationErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<GetPolicyIdsResponse>> GetPolicyIds([FromBody] GetPolicyIdsRequest request)
     {
-        RequestValidationErrorResponse validationErrors = FlowComplianceRequestValidator.ValidatePolicyIds(request);
+        int maxLimit = flowComplianceService.MaxPolicyIdLimit;
+        RequestValidationErrorResponse validationErrors = FlowComplianceRequestValidator.ValidatePolicyIds(request, maxLimit);
         if (validationErrors.Errors.Count > 0)
         {
             return BadRequest(validationErrors);
         }
 
+        ListPage<PolicyIdResponse> page = await flowComplianceService.GetPolicyIdsAsync(
+            ListPaging.GetPageSize(request?.Limit, maxLimit), request?.Offset);
+        ListPaging.SetHasMoreHeader(HttpContext, page.HasMore);
         return Ok(new GetPolicyIdsResponse
         {
-            Policies = await flowComplianceService.GetPolicyIdsAsync()
+            Policies = page.Items
         });
     }
 }

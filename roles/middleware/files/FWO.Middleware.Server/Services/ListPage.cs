@@ -197,7 +197,25 @@ public static class ListPaging
     /// <returns>True if both paging keys are valid.</returns>
     public static bool TryValidate(PagingParameters paging, int maxLimit, out ActionResult? errorResult)
     {
+        return TryValidate(paging, maxLimit, [], out errorResult);
+    }
+
+    /// <summary>
+    /// Validates the paging keys of a request together with errors already found in its other keys, so that one
+    /// response names every invalid key.
+    /// </summary>
+    /// <param name="paging">Requested page.</param>
+    /// <param name="maxLimit">Maximum page size.</param>
+    /// <param name="inputErrors">Errors of the other request keys, by request path.</param>
+    /// <param name="errorResult">The bad request result naming every invalid key, or null if all keys are valid.</param>
+    /// <returns>True if all keys are valid.</returns>
+    public static bool TryValidate(PagingParameters paging, int maxLimit, Dictionary<string, string[]> inputErrors, out ActionResult? errorResult)
+    {
         Dictionary<string, string[]> errors = ValidatePaging(paging.Limit, paging.Offset, maxLimit);
+        foreach (KeyValuePair<string, string[]> inputError in inputErrors)
+        {
+            errors[inputError.Key] = inputError.Value;
+        }
         errorResult = errors.Count == 0
             ? null
             : new BadRequestObjectResult(new ValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest });

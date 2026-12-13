@@ -135,7 +135,7 @@ namespace FWO.Test
         [Test]
         public async Task InitialComplianceCheck_ReturnsTrueWhenExecutionCompletes()
         {
-            ComplianceCheckExecutionController controller = new(new DummyApiConnection());
+            ComplianceCheckExecutionController controller = new(new DummyApiConnection(), new ComplianceCheckStatusTracker());
 
             bool result = await controller.InitialComplianceCheck();
 
@@ -145,11 +145,44 @@ namespace FWO.Test
         [Test]
         public async Task InitialComplianceCheck_ReturnsFalseWhenExecutionThrows()
         {
-            ComplianceCheckExecutionController controller = new(new DummyApiConnection(throwOnViolationCount: true));
+            ComplianceCheckExecutionController controller = new(new DummyApiConnection(throwOnViolationCount: true), new ComplianceCheckStatusTracker());
 
             bool result = await controller.InitialComplianceCheck();
 
             Assert.That(result, Is.False);
+        }
+
+        [Test]
+        public async Task InitialComplianceCheck_DoesNotRunWhileAnotherCheckIsActive()
+        {
+            ComplianceCheckStatusTracker tracker = new();
+            ComplianceCheckJobStatus activeJob = tracker.CreateQueuedJob();
+            DummyApiConnection apiConnection = new(throwOnViolationCount: true);
+            ComplianceCheckExecutionController controller = new(apiConnection, tracker);
+
+            bool result = await controller.InitialComplianceCheck();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(tracker.GetActiveJob()?.JobId, Is.EqualTo(activeJob.JobId));
+                Assert.That(tracker.Get(activeJob.JobId)?.Status, Is.EqualTo(ComplianceCheckExecutionStatus.Queued));
+            });
+        }
+
+        [Test]
+        public async Task InitialComplianceCheck_RegistersItsJobInTheTracker()
+        {
+            ComplianceCheckStatusTracker tracker = new();
+            ComplianceCheckExecutionController controller = new(new DummyApiConnection(), tracker);
+
+            bool result = await controller.InitialComplianceCheck();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(tracker.GetActiveJob(), Is.Null);
+            });
         }
 
         [Test]

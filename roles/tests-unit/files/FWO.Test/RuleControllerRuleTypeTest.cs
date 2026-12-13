@@ -299,6 +299,7 @@ namespace FWO.Test
                     _ when query == ConfigQueries.getLanguages => kLanguages,
                     _ when query == ConfigQueries.getTextsPerLanguage || query == ConfigQueries.getCustomTextsPerLanguage => new List<UiText>(),
                     _ when query == RuleQueries.getRuleIdsByRuleOwner || query == RuleQueries.getRuleIdsByRuleUid
+                        || query == RuleQueries.getRuleIdsByAction
                         => SelectRules(variables).Select(rule => new RuleOwnerItem { RuleId = rule.Id }).ToList(),
                     _ when query == RuleQueries.getRuleDetailsById => SelectRuleDetails(variables),
                     _ => throw new NotImplementedException($"Unexpected query: {query}")

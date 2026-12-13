@@ -336,6 +336,33 @@ namespace FWO.Test
                 Throws.InvalidOperationException.With.Message.Contains("Rulebase 999"));
         }
 
+        [TestCase(RuleTreeBuilder.kMaxNestingDepth, false)]
+        [TestCase(RuleTreeBuilder.kMaxNestingDepth + 1, true)]
+        public void BuildRuleTree_RefusesInlineLayersNestedTooDeeply(int nestedLayerCount, bool expectRefusal)
+        {
+            List<RulebaseReport> rulebases = [];
+            List<RulebaseLink> links = [OrderedLayerInitialLink(gatewayId: 1, nextRulebaseId: 1)];
+            for (int level = 1; level <= nestedLayerCount + 1; level++)
+            {
+                rulebases.Add(Rulebase(level, $"Layer-{level}", level * 10));
+                if (level <= nestedLayerCount)
+                {
+                    links.Add(InlineLayerLink(gatewayId: 1, fromRulebaseId: level, fromRuleId: level * 10, nextRulebaseId: level + 1));
+                }
+            }
+
+            TestDelegate build = () => _ruleTreeBuilder.BuildRuleTree([.. rulebases], [.. links], 1, 1);
+
+            if (expectRefusal)
+            {
+                Assert.That(build, Throws.InvalidOperationException.With.Message.Contains($"deeper than {RuleTreeBuilder.kMaxNestingDepth}"));
+            }
+            else
+            {
+                Assert.That(build, Throws.Nothing);
+            }
+        }
+
         [Test]
         public void BuildRuleTree_MissingInlineRulebase_Throws()
         {

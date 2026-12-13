@@ -62,6 +62,21 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AFailureIsAnsweredWithoutItsDetails()
+        {
+            NormalizedConfigController controller = CreateController(new RecordingApiConnection());
+
+            IActionResult result = await controller.Get(new NormalizedConfigGetParameters { ManagementIds = [1] });
+
+            ObjectResult error = (ObjectResult)result;
+            Assert.Multiple(() =>
+            {
+                Assert.That(error.StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+                Assert.That(error.Value, Is.EqualTo(NormalizedConfigController.kGenericErrorMessage));
+            });
+        }
+
+        [Test]
         public async Task AnInvalidRequestIsRejectedWithAllErrorsBeforeAnyQuery()
         {
             RecordingApiConnection apiConnection = new();

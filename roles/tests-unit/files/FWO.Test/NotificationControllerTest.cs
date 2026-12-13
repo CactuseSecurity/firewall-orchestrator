@@ -447,6 +447,49 @@ internal class NotificationControllerTest
         Assert.That(apiConnection.LastSentUpdateCount, Is.EqualTo(1));
     }
 
+    [Test]
+    public async Task SendInterfaceDecommission_SuppressesARepeatedRequestForTheSameInterface()
+    {
+        ControllerApiConnection apiConnection = ConfiguredNoRecipientConnection();
+        apiConnection.Connection = DecommissionedConnection();
+        apiConnection.InterfaceUsers = [new ModellingConnection
+        {
+            Id = 11,
+            AppId = 9,
+            App = new FwoOwner { Id = 9, ExtAppId = "APP-9" },
+            Name = "Using interface"
+        }];
+        NotificationController.ReplayGates gates = new();
+        NotificationController first = CreateController(apiConnection, new GlobalConfig(), replayGates: gates);
+        NotificationController second = CreateController(apiConnection, new GlobalConfig(), replayGates: gates);
+        InterfaceDecommissionNotificationParameters parameters = new() { ConnectionId = 10, Reason = "reason" };
+
+        ActionResult<NotificationDeliveryResult> firstResult = await first.SendInterfaceDecommission(parameters);
+        ActionResult<NotificationDeliveryResult> secondResult = await second.SendInterfaceDecommission(parameters);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GetResult(firstResult), Is.EqualTo(NotificationDeliveryResult.NoRecipients));
+            Assert.That(GetResult(secondResult), Is.EqualTo(NotificationDeliveryResult.Suppressed));
+            Assert.That(apiConnection.InsertCount, Is.EqualTo(1));
+            Assert.That(apiConnection.LastSentUpdateCount, Is.EqualTo(1));
+        });
+    }
+
+    [TestCase(InterfaceDecommissionNotificationParameters.kMaxReasonLength, false)]
+    [TestCase(InterfaceDecommissionNotificationParameters.kMaxReasonLength + 1, true)]
+    public async Task SendInterfaceDecommission_RejectsAnOverlongReason(int reasonLength, bool expectRejected)
+    {
+        ControllerApiConnection apiConnection = ConfiguredNoRecipientConnection();
+        apiConnection.Connection = DecommissionedConnection();
+        NotificationController controller = CreateController(apiConnection, new GlobalConfig());
+
+        ActionResult<NotificationDeliveryResult> result = await controller.SendInterfaceDecommission(
+            new InterfaceDecommissionNotificationParameters { ConnectionId = 10, Reason = new string('r', reasonLength) });
+
+        Assert.That(result.Result is BadRequestObjectResult, Is.EqualTo(expectRejected));
+    }
+
     [TestCase(10, false, true, "Public", false, null)]
     [TestCase(11, false, true, "Public", false, null)]
     [TestCase(11, true, false, "Public", false, null)]
@@ -735,7 +778,8 @@ internal class NotificationControllerTest
     }
 
     private static NotificationController CreateController(ApiConnection apiConnection, GlobalConfig globalConfig,
-        string role = Roles.Admin, string? editableOwners = null, string? userId = null)
+        string role = Roles.Admin, string? editableOwners = null, string? userId = null,
+        NotificationController.ReplayGates? replayGates = null)
     {
         List<Claim> claims = [new Claim(ClaimTypes.Role, role)];
         if (editableOwners != null)
@@ -746,7 +790,7 @@ internal class NotificationControllerTest
         {
             claims.Add(new Claim("x-hasura-user-id", userId));
         }
-        return new NotificationController(apiConnection, globalConfig)
+        return new NotificationController(apiConnection, globalConfig, replayGates ?? new NotificationController.ReplayGates())
         {
             ControllerContext = new ControllerContext
             {

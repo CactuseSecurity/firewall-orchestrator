@@ -71,14 +71,15 @@ namespace FWO.DeviceAutoDiscovery
             }
             finally
             {
-                RestResponse<SessionAuthInfo> logoutResponse = await restClientFM.DeAuthenticateUser(sessionId);
-                if (logoutResponse.StatusCode == HttpStatusCode.OK)
+                RestResponse<FmApiLogoutResponse> logoutResponse = await restClientFM.DeAuthenticateUser(sessionId);
+                if (FortiManagerClient.IsSuccessfulLogout(logoutResponse))
                 {
                     Log.WriteDebug(Autodiscovery, $"successful FortiManager logout");
                 }
                 else
                 {
-                    Log.WriteWarning(Autodiscovery, $"error while logging out from FortiManager: {logoutResponse.ErrorMessage}");
+                    string reason = logoutResponse.Data?.Result.FirstOrDefault()?.Status.Message ?? logoutResponse.ErrorMessage ?? "";
+                    Log.WriteWarning(Autodiscovery, $"error while logging out from FortiManager: {reason}");
                 }
             }
             // an incomplete discovery would report all managements it did not reach as deleted

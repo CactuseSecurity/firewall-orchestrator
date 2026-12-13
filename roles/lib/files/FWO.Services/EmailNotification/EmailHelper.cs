@@ -713,13 +713,19 @@ namespace FWO.Services
 
             try
             {
-                var response = await middlewareClient.ResolveGroupMembers(new GroupResolveParameters { Dns = dnsList });
-                if (response.IsSuccessful && response.Data != null)
+                List<string> resolvedDns = [];
+                // the middleware takes a bounded number of dns per request
+                foreach (string[] dnsChunk in dnsList.Chunk(GroupLookupLimits.kMaxResolveDns))
                 {
-                    return [.. response.Data.Where(dn => !string.IsNullOrWhiteSpace(dn)).Distinct(DistName.DnComparer)];
+                    var response = await middlewareClient.ResolveGroupMembers(new GroupResolveParameters { Dns = [.. dnsChunk] });
+                    if (!response.IsSuccessful || response.Data == null)
+                    {
+                        DisplayResolveGroupMembersError(null);
+                        return [];
+                    }
+                    resolvedDns.AddRange(response.Data);
                 }
-
-                DisplayResolveGroupMembersError(null);
+                return [.. resolvedDns.Where(dn => !string.IsNullOrWhiteSpace(dn)).Distinct(DistName.DnComparer)];
             }
             catch (Exception exception)
             {

@@ -30,16 +30,13 @@ public class ComplianceCheckController(
     [Authorize(Roles = $"{Roles.Admin}")]
     public ActionResult<ComplianceCheckStartResult> StartInitialComplianceCheck()
     {
-        ComplianceCheckJobStatus? activeJob = complianceCheckStatusTracker.GetActiveJob();
-        if (activeJob is not null)
+        if (!complianceCheckStatusTracker.TryCreateQueuedJob(out ComplianceCheckJobStatus jobStatus))
         {
             return Conflict(new ComplianceCheckStartResult
             {
-                JobId = activeJob.JobId
+                JobId = jobStatus.JobId
             });
         }
-
-        ComplianceCheckJobStatus jobStatus = complianceCheckStatusTracker.CreateQueuedJob();
 
         _ = Task.Run(async () =>
         {

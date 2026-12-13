@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import fwo_globals
 import requests
-from fwo_const import FWO_HTTP_TIMEOUT
+from fwo_const import FWO_HTTP_TIMEOUT, MAX_PAGINATION_PAGES
 from fwo_exceptions import (
     FwApiCallFailedError,
     FwLoginFailedError,
@@ -119,9 +119,14 @@ def update_config_with_fortinet_api_call(
         payload = {}
     offset = 0
     limit = int(limit)
+    if limit < 1:
+        raise FwoImporterError(f"invalid page size {limit} for fortinet api call {api_path}")
     returned_new_objects = True
     full_result: list[Any] = []
+    pages_read = 0
     while returned_new_objects:
+        if pages_read >= MAX_PAGINATION_PAGES:
+            raise FwoImporterError(f"pagination of fortinet api call {api_path} exceeded {MAX_PAGINATION_PAGES} pages")
         range_ = [offset, limit]
         if payload == {}:
             payload = {"params": [{"range": range_}]}
@@ -133,6 +138,11 @@ def update_config_with_fortinet_api_call(
             payload["params"][0].update({"option": options})
 
         result = fortinet_api_call(sid, api_base_url, api_path, payload=payload, method=method)
+        pages_read += 1
+        if len(result) > limit:
+            raise FwoImporterError(
+                f"fortinet api call {api_path} returned {len(result)} objects for a page of {limit}; the range was ignored"
+            )
         full_result.extend(result)
         offset += limit
         if len(result) < limit:

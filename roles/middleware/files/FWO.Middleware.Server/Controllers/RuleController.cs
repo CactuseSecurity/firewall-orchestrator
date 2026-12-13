@@ -36,6 +36,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
 {
     private const int OwnerMappingIdCustomField = 2;
     private const int UnsetPortEnd = 0;
+    private const int kRuleDetailChunkSize = 500;
     private const string kSiemLogTitle = "Log type: portal-application";
     private const string kSiemResultOk = "ok";
     private const string kSiemResultRejected = "rejected";
@@ -488,27 +489,35 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             .ToList();
     }
 
+    /// <summary>
+    /// Finds the rules matching an ip filter. Only the ids of the candidate rules are loaded at once; their details are
+    /// loaded in chunks of <see cref="kRuleDetailChunkSize"/> rules, and loading stops as soon as the requested page and
+    /// one further match are found.
+    /// </summary>
     private async Task<ListPage<RuleDetail>> FilterRules(IPAddress ipAddress, string action, int minPrefix,
         string inField, RulePage page, UserConfig userConfig)
     {
         IpFilterHelper ipHelper = new IpFilterHelper();
-
-        var query = RuleQueries.getRuleDetailsById;
         string? ruleAction = SanitizeRuleAction(action);
-        var variables = new { rule_action = ruleAction, rule_type_filters = page.RuleTypeFilters };
+        List<RuleOwnerItem> candidates = await apiConnection.SendQueryAsync<List<RuleOwnerItem>>(RuleQueries.getRuleIdsByAction,
+            new { rule_action = ruleAction, rule_type_filters = page.RuleTypeFilters });
+        List<long> candidateIds = [.. candidates.Select(candidate => candidate.RuleId).Distinct().Order()];
+        int neededMatches = (page.Offset ?? 0) + page.PageSize + 1;
+        List<Rule> matches = [];
 
-        var result = await apiConnection.SendQueryAsync<List<Rule>>(query, variables);
-        List<Rule> ruleItems = [];
-
-        foreach (var rule in result)
+        foreach (long[] idChunk in candidateIds.Chunk(kRuleDetailChunkSize))
         {
-            if (MatchesRuleIpFilter(rule, ipAddress, minPrefix, inField, ipHelper))
+            List<Rule> chunkRules = await apiConnection.SendQueryAsync<List<Rule>>(RuleQueries.getRuleDetailsById,
+                new { rule_ids = idChunk.ToList(), rule_action = ruleAction, rule_type_filters = page.RuleTypeFilters });
+            matches.AddRange(chunkRules.Where(rule => MatchesRuleIpFilter(rule, ipAddress, minPrefix, inField, ipHelper))
+                .OrderBy(rule => rule.Id));
+            if (matches.Count >= neededMatches)
             {
-                ruleItems.Add(rule);
+                break;
             }
         }
 
-        ListPage<Rule> rulePage = ListPage<Rule>.FromOrderedItems(ruleItems.OrderBy(rule => rule.Id), page.PageSize, page.Offset);
+        ListPage<Rule> rulePage = ListPage<Rule>.FromOrderedItems(matches, page.PageSize, page.Offset);
         return new ListPage<RuleDetail>(ConvertRuleList(rulePage.Items, userConfig), rulePage.HasMore);
     }
 

@@ -40,6 +40,14 @@ namespace FWO.Services.RuleTreeBuilder
         private const int PolicyLinkType = RulebaseLinkTypes.Policy;
 
         /// <summary>
+        /// Maximum nesting of inline layers and NAT rulebases. The traversal recurses once per level, so a deeper
+        /// imported link chain is refused instead of overflowing the stack.
+        /// </summary>
+        public const int kMaxNestingDepth = 100;
+
+        private int nestingDepth;
+
+        /// <summary>
         /// Gets or sets the root node of the most recently built rule tree. The root itself is
         /// never rendered. Its direct children are ordered-layer header nodes and it serves as
         /// the anchor for collapse/expand handling in the UI.
@@ -211,6 +219,7 @@ namespace FWO.Services.RuleTreeBuilder
             InlineLinkByFromRuleId = BuildInlineLinkLookup(links);
             StructuralLinksByFromRulebaseId = BuildStructuralLinkLookup(links);
             SeenRuleIds = [];
+            nestingDepth = 0;
             NextDisplayOrderNumber = 1;
             NextRuleNumber = 1;
             RuleTree = new RuleTreeItem
@@ -402,7 +411,15 @@ namespace FWO.Services.RuleTreeBuilder
             foreach (RulebaseLink natLink in candidates.Where(link => link.LinkType == NatLinkType).Where(LinksToBeProcessed.Contains).ToList())
             {
                 RemoveLinkFromProcessingQueue(natLink);
-                ProcessOrderedLayer(natLink.NextRulebaseId, parentNode);
+                EnterNestedRulebase(natLink.NextRulebaseId);
+                try
+                {
+                    ProcessOrderedLayer(natLink.NextRulebaseId, parentNode);
+                }
+                finally
+                {
+                    nestingDepth--;
+                }
             }
         }
 
@@ -520,9 +537,30 @@ namespace FWO.Services.RuleTreeBuilder
             RuleTreeItem inlineLayerNode = CreateInlineLayerNode(rulebase);
             AttachChild(parentNode, inlineLayerNode);
 
-            EmitRules(rulebase, inlineLayerNode);
-            TraverseSections(rulebase.Id, inlineLayerNode);
-            TraverseNatRulebases(rulebase.Id, inlineLayerNode);
+            EnterNestedRulebase(rulebase.Id);
+            try
+            {
+                EmitRules(rulebase, inlineLayerNode);
+                TraverseSections(rulebase.Id, inlineLayerNode);
+                TraverseNatRulebases(rulebase.Id, inlineLayerNode);
+            }
+            finally
+            {
+                nestingDepth--;
+            }
+        }
+
+        /// <summary>
+        /// Counts one more nesting level and refuses levels beyond <see cref="kMaxNestingDepth"/>.
+        /// </summary>
+        /// <param name="rulebaseId">The rulebase entered, for the error message.</param>
+        private void EnterNestedRulebase(int rulebaseId)
+        {
+            if (nestingDepth >= kMaxNestingDepth)
+            {
+                throw new InvalidOperationException($"Rulebase {rulebaseId} is nested deeper than {kMaxNestingDepth} levels of inline layers or NAT rulebases.");
+            }
+            nestingDepth++;
         }
 
         /// <summary>

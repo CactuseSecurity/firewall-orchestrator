@@ -12,6 +12,7 @@ public static class ResolveZonesForObjectsRequestValidator
     private const int MaximumObjectDepth = 32;
     private const int MaximumObjectCount = 4096;
     private const int MaximumIpRangeCount = 2048;
+    private const int MaximumTextLength = 1024;
 
     private static readonly RequestRootValidationSchema RootSchema = new(
         EndpointName,
@@ -106,6 +107,15 @@ public static class ResolveZonesForObjectsRequestValidator
         ValidationStatistics validationStatistics,
         out ActionResult? errorResult)
     {
+        string? overlongKey = (node.Name?.Length ?? 0) > MaximumTextLength ? "name"
+            : node is ResolveZonesForObjectsRequest.LeafObjectRequest { Type.Length: > MaximumTextLength } ? "type"
+            : null;
+        if (overlongKey != null)
+        {
+            errorResult = new BadRequestObjectResult($"'{context}' has a '{overlongKey}' longer than {MaximumTextLength} characters.");
+            return false;
+        }
+
         switch (node)
         {
             case ResolveZonesForObjectsRequest.GroupObjectRequest group:

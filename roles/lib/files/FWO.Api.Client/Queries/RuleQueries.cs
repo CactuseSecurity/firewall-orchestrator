@@ -48,6 +48,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getRulesForRuleOwnerNameField;
         public static readonly string getRulesForRuleOwnerIpBased;
         public static readonly string getRuleDetailsById;
+        public static readonly string getRuleIdsByAction;
         public static readonly string getTimeBasedRulesByOwner;
         public static readonly string getRuleIdsByRuleOwner;
         public static readonly string getRuleIdsByRuleUid;
@@ -180,6 +181,7 @@ namespace FWO.Api.Client.Queries
                 getRulesForRuleOwnerNameField = GetQueryText("rule/getRulesForRuleOwnerNameField.graphql");
                 getRulesForRuleOwnerIpBased = GetQueryText("rule/getRulesForRuleOwnerIpBased.graphql");
                 getRuleDetailsById = GetQueryText("rule/getRuleDetailByID.graphql");
+                getRuleIdsByAction = GetQueryText("rule/getRuleIdsByAction.graphql");
                 getTimeBasedRulesByOwner = GetQueryText("rule/getTimeBasedRulesByOwner.graphql");
                 getRuleIdsByRuleOwner = GetQueryText("rule/getRuleIdsByRuleOwner.graphql");
                 getRuleIdsByRuleUid = GetQueryText("rule/getRuleIdsByRuleUid.graphql");

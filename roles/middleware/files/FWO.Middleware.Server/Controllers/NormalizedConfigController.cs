@@ -22,6 +22,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public class NormalizedConfigController(JwtWriter jwtWriter, List<Ldap> ldaps, ApiConnection apiConnection) : ControllerBase
     {
+        /// <summary>Answer to the caller when the normalized config could not be built.</summary>
+        internal const string kGenericErrorMessage = "The normalized config could not be built.";
+
         private readonly ApiConnection apiConnection = apiConnection;
         private readonly JwtWriter jwtWriter = jwtWriter;
         private readonly List<Ldap> ldaps = ldaps;
@@ -69,9 +72,9 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception)
             {
-                string errorString = $"Error while getting normalized config: {exception.Message}.";
-                Log.WriteError("Get NormalizedConfig", errorString, exception);
-                return StatusCode(500, errorString);
+                // the details (api errors, role names) are only logged, the caller gets a generic message
+                Log.WriteError("Get NormalizedConfig", "Error while getting normalized config.", exception);
+                return StatusCode(StatusCodes.Status500InternalServerError, kGenericErrorMessage);
             }
         }
     }

@@ -216,6 +216,35 @@ namespace FWO.Test
 
             Assert.That(resolved, Is.EquivalentTo(kResolvedUsersExpected));
             Assert.That(client.ReadCalls, Is.EqualTo(new List<string> { kRootGroupDn, kNestedGroupDn }));
+            Assert.That(ldap.ConnectCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ResolveUsersFromDns_StopsExpandingAfterTheGroupLimit()
+        {
+            RecordingLdapClient client = new();
+            int chainLength = FWO.Middleware.Server.Ldap.kMaxResolvedGroups + 5;
+            for (int index = 0; index < chainLength; index++)
+            {
+                string groupDn = $"cn=g{index},{kGroupSearchPath}";
+                string nextGroupDn = $"cn=g{index + 1},{kGroupSearchPath}";
+                client.ReadResultsByDn[groupDn] = LdapTestSupport.CreateEntry(groupDn,
+                    new LdapAttribute("uniqueMember", [nextGroupDn, $"uid=u{index},{kUserSearchPath}"]));
+            }
+            TestableLdap ldap = new(client)
+            {
+                UserSearchPath = kUserSearchPath,
+                GroupSearchPath = kGroupSearchPath
+            };
+
+            List<string> resolved = await ldap.ResolveUsersFromDns([$"cn=g0,{kGroupSearchPath}"]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(client.ReadCalls, Has.Count.EqualTo(FWO.Middleware.Server.Ldap.kMaxResolvedGroups));
+                Assert.That(resolved, Has.Count.EqualTo(FWO.Middleware.Server.Ldap.kMaxResolvedGroups));
+                Assert.That(ldap.ConnectCount, Is.EqualTo(1));
+            });
         }
 
         [Test]

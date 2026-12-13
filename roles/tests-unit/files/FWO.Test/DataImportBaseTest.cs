@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using FWO.Api.Client;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Logging;
@@ -272,6 +273,28 @@ namespace FWO.Test
                 importer.ReadImportFile(tempFile, validateImportFile: false);
 
                 Assert.That(importer.ImportFile, Is.EqualTo("sample text"));
+            }
+            finally
+            {
+                File.Delete(tempFile);
+            }
+        }
+
+        [Test]
+        public void ReadFileRefusesFileAboveSizeLimit()
+        {
+            TestDataImportBase importer = new(new SimulatedApiConnection(), new SimulatedGlobalConfig());
+            string tempFile = Path.GetTempFileName();
+            try
+            {
+                // a sparse file: the size is checked before anything is read
+                using (FileStream stream = new(tempFile, FileMode.Open, FileAccess.Write))
+                {
+                    stream.SetLength(GlobalConst.kMaxImportFileBytes + 1);
+                }
+
+                Assert.Throws<SizeLimitExceededException>(() => importer.ReadImportFile(tempFile, validateImportFile: false));
+                Assert.That(importer.ImportFile, Is.Empty);
             }
             finally
             {

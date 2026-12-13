@@ -156,7 +156,9 @@ namespace FWO.Services.Modelling
         private string ConstructCreateTaskTitle(ModellingConnection conn)
         {
             string commentString = $" ({userConfig.ModModelledMarker + conn.Id.ToString()})";
-            return (conn.IsCommonService ? userConfig.GetText("new_common_service") : userConfig.GetText("new_connection")) + ": " + (conn.Name ?? "") + commentString;
+            // the marker is only taken from the connection id: one in the user-chosen name would point to another connection
+            string name = ModelledMarkerText.Strip(conn.Name, userConfig.ModModelledMarker);
+            return (conn.IsCommonService ? userConfig.GetText("new_common_service") : userConfig.GetText("new_connection")) + ": " + name + commentString;
         }
 
         private WfReqTask ConstructRuleTask(Management mgt, Rule rule, ModellingConnection conn, bool delete, List<WfReqElement> elements)

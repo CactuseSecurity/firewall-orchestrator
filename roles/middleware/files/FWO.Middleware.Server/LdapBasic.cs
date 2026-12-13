@@ -348,6 +348,32 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Finds the users whose name attributes (those of the user search) equal the identifier. Wildcards are not
+        /// allowed, so an identifier with '*' or an empty one finds nothing.
+        /// </summary>
+        /// <param name="identifier">User identifier, e.g. from an import.</param>
+        /// <returns>The distinct distinguished names of the matching users; empty if none matches or the search fails.</returns>
+        public async Task<List<string>> GetUserDnsByExactName(string identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('*'))
+            {
+                return [];
+            }
+            try
+            {
+                using ILdapClient connection = await GetBoundConnection(SearchUser, SearchUserPwd, followReferrals: true);
+                List<LdapEntry> entries = [];
+                await SearchUserName(identifier.Trim(), entries, connection, false, CancellationToken.None);
+                return [.. entries.Select(entry => entry.Dn).Distinct(StringComparer.OrdinalIgnoreCase)];
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError($"Non-LDAP exception \"{Host()}\"", "Unexpected error while trying to find users by name", exception);
+                return [];
+            }
+        }
+
+        /// <summary>
         /// Builds an exact filter for the canonical login attribute.
         /// </summary>
         private string GetLoginSearchFilter(string userName)

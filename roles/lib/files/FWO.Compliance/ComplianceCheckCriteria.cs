@@ -102,9 +102,13 @@ namespace FWO.Compliance
                     .Select(to => to.Object)
                     .ToList();
 
+                // objects that no zone can stand for (e.g. "any") are reported by the assessability criterion if the
+                // policy has one, else by the matrix criterion, so that the matrix does not pass them silently
+                bool policyChecksAssessability = criteria.Any(criterion => criterion.CriterionType == nameof(CriterionType.Assessability));
                 foreach (ComplianceCriterion criterion in criteria)
                 {
-                    ruleIsCompliant &= await CheckCriterionFailClosed(rule, criterion, resolvedSources, resolvedDestinations, duplicateIndex);
+                    ruleIsCompliant &= await CheckCriterionFailClosed(rule, criterion, resolvedSources, resolvedDestinations, duplicateIndex,
+                        policyChecksAssessability);
                 }
             }
 
@@ -121,8 +125,10 @@ namespace FWO.Compliance
         /// <param name="resolvedSources">Resolved source objects.</param>
         /// <param name="resolvedDestinations">Resolved destination objects.</param>
         /// <param name="duplicateIndex">Optional index for reverse-direction duplicate checks.</param>
+        /// <param name="policyChecksAssessability">Whether the policy has an assessability criterion.</param>
         /// <returns>True if the rule is compliant with the criterion.</returns>
-        private async Task<bool> CheckCriterionFailClosed(Rule rule, ComplianceCriterion criterion, List<NetworkObject> resolvedSources, List<NetworkObject> resolvedDestinations, RuleBidirectionalDuplicateIndex? duplicateIndex)
+        private async Task<bool> CheckCriterionFailClosed(Rule rule, ComplianceCriterion criterion, List<NetworkObject> resolvedSources, List<NetworkObject> resolvedDestinations,
+            RuleBidirectionalDuplicateIndex? duplicateIndex, bool policyChecksAssessability)
         {
             try
             {
@@ -131,7 +137,7 @@ namespace FWO.Compliance
                     case nameof(CriterionType.Assessability):
                         return await CheckAssessability(rule, resolvedSources, resolvedDestinations, criterion);
                     case nameof(CriterionType.Matrix):
-                        return CheckMatrixCompliance(rule, criterion, resolvedSources, resolvedDestinations);
+                        return CheckMatrixCompliance(rule, criterion, resolvedSources, resolvedDestinations, policyChecksAssessability);
                     case nameof(CriterionType.ForbiddenService):
                         return CheckForForbiddenService(rule, criterion);
                     case nameof(CriterionType.MinimumCIDRLength):
@@ -183,21 +189,31 @@ namespace FWO.Compliance
         /// <param name="criterion">Matrix criterion.</param>
         /// <param name="resolvedSources">Resolved source objects.</param>
         /// <param name="resolvedDestinations">Resolved destination objects.</param>
-        private bool CheckMatrixCompliance(Rule rule, ComplianceCriterion criterion, List<NetworkObject> resolvedSources, List<NetworkObject> resolvedDestinations)
+        /// <param name="policyChecksAssessability">Whether an assessability criterion of the policy reports the objects that no
+        /// zone can stand for; otherwise the matrix criterion reports them as not assessable.</param>
+        private bool CheckMatrixCompliance(Rule rule, ComplianceCriterion criterion, List<NetworkObject> resolvedSources, List<NetworkObject> resolvedDestinations,
+            bool policyChecksAssessability)
         {
             List<NetworkZone> networkZones = GetNetworkZonesForCriterion(criterion);
 
             List<(NetworkObject networkObject, List<IPAddressRange> ipRanges)> froms = GetNetworkObjectsWithIpRanges(resolvedSources, out List<NetworkObject> unparseableSources);
             List<(NetworkObject networkObject, List<IPAddressRange> ipRanges)> tos = GetNetworkObjectsWithIpRanges(resolvedDestinations, out List<NetworkObject> unparseableDestinations);
 
-            List<(NetworkObject networkObject, List<NetworkZone> networkZones)> sourceZones = MapZonesToNetworkObjects(froms, networkZones, out List<NetworkObject> notAssessableSources);
-            List<(NetworkObject networkObject, List<NetworkZone> networkZones)> destinationZones = MapZonesToNetworkObjects(tos, networkZones, out List<NetworkObject> notAssessableDestinations);
+            List<(NetworkObject networkObject, List<NetworkZone> networkZones)> sourceZones = MapZonesToNetworkObjects(froms, networkZones,
+                out List<NetworkObject> notAssessableSources, out List<(NetworkObject networkObject, AssessabilityIssue issue)> sourcesWithIssue);
+            List<(NetworkObject networkObject, List<NetworkZone> networkZones)> destinationZones = MapZonesToNetworkObjects(tos, networkZones,
+                out List<NetworkObject> notAssessableDestinations, out List<(NetworkObject networkObject, AssessabilityIssue issue)> destinationsWithIssue);
 
             // Objects of an address family that no zone of this criterion covers, and objects whose IP cannot be
             // parsed, cannot be compared against the matrix at all. They are reported as not assessable, while
             // every object that could be assigned to a zone is still checked below.
             bool ruleIsCompliant = CreateZoneAssessabilityViolations(rule, criterion, notAssessableSources, notAssessableDestinations);
             ruleIsCompliant &= CreateZoneAssessabilityViolations(rule, criterion, unparseableSources, unparseableDestinations, AssessabilityIssue.InvalidIp);
+            if (!policyChecksAssessability)
+            {
+                ruleIsCompliant &= CreateIssueAssessabilityViolations(rule, criterion, sourcesWithIssue, true);
+                ruleIsCompliant &= CreateIssueAssessabilityViolations(rule, criterion, destinationsWithIssue, false);
+            }
 
             Dictionary<NetworkZone, List<NetworkObject>> sourceObjectsByZone = MapObjectsByZone(sourceZones);
             Dictionary<NetworkZone, List<NetworkObject>> destinationObjectsByZone = MapObjectsByZone(destinationZones);

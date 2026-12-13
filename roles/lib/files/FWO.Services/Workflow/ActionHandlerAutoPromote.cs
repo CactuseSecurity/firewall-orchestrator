@@ -254,6 +254,14 @@ namespace FWO.Services.Workflow
                 List<WfReqTask> policyCheckTasks = ticket == null ? [] : PolicyCheckTasks(ticket);
                 List<WfReqTask> decidingTasks = ticket == null ? [] : DecidingPolicyCheckTasks(ticket, policyCheckTasks, statefulObject, scope);
                 List<WfReqTask> decidingRuleTasks = [.. decidingTasks.Where(IsPolicyCheckRuleTask)];
+                List<WfReqTask> uncheckedWideningTasks = UncheckedWideningTasks(decidingTasks, decidingRuleTasks);
+                if (uncheckedWideningTasks.Count > 0)
+                {
+                    Log.WriteWarning("Policy Check", $"Request tasks {string.Join(", ", uncheckedWideningTasks.Select(task => task.Id))} add group members " +
+                        "or change objects that existing rules may use, which the policy check cannot assess; treating it as not compliant.");
+                    await AttachCheckResultLabel(decidingRuleTasks, checkResultLabel, false);
+                    return false;
+                }
                 if (!decidingRuleTasks.Any(RequestTaskCompliance.IsCheckedTask))
                 {
                     if (decidingTasks.Count > 0)
@@ -327,6 +335,43 @@ namespace FWO.Services.Workflow
                 return [];
             }
             return bundledTasks;
+        }
+
+        /// <summary>
+        /// Returns the deciding tasks that can widen rules outside the check: members added to an existing group, or changed
+        /// objects, change every rule using that group or object. Only a group change whose group is used by an assessed
+        /// rule task of the check is covered, as far as that rule goes.
+        /// </summary>
+        private static List<WfReqTask> UncheckedWideningTasks(List<WfReqTask> decidingTasks, List<WfReqTask> decidingRuleTasks)
+        {
+            // the policy checker resolves a group of a requested rule by its name, which group tasks carry in GrpName
+            HashSet<string> checkedGroupNames = new(decidingRuleTasks
+                .Where(RequestTaskCompliance.IsCheckedTask)
+                .SelectMany(task => task.Elements)
+                .Select(element => element.GroupName ?? "")
+                .Where(groupName => groupName != ""), StringComparer.OrdinalIgnoreCase);
+            return [.. decidingTasks.Where(task => WidensExistingRules(task)
+                && (task.TaskType != WfTaskType.group_modify.ToString()
+                    || !checkedGroupNames.Contains(task.GetAddInfoValue(AdditionalInfoKeys.GrpName))))];
+        }
+
+        private static bool AddsToGroup(WfReqElement element)
+        {
+            return element.RequestAction == RequestAction.create.ToString() || element.RequestAction == RequestAction.modify.ToString();
+        }
+
+        /// <summary>
+        /// Whether the task changes a group or object that existing rules may use, so that these rules allow more:
+        /// a group change adding members, or an object change. New groups and objects are used by no existing rule, and
+        /// removals only narrow the rules.
+        /// </summary>
+        private static bool WidensExistingRules(WfReqTask task)
+        {
+            if (task.TaskType == WfTaskType.object_modify.ToString())
+            {
+                return true;
+            }
+            return task.TaskType == WfTaskType.group_modify.ToString() && task.Elements.Any(AddsToGroup);
         }
 
         /// <summary>

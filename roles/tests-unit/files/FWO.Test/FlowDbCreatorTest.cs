@@ -1351,6 +1351,46 @@ namespace FWO.Test
             Assert.That(((SvcGroupRef)apiConn.InsertedAccess.AccessServiceGroups!.Data.Single()).SvcGroupId, Is.EqualTo(201));
         }
 
+        [TestCase(true, false, false, true)]
+        [TestCase(false, false, false, false)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, false, true, false)]
+        public async Task CreateFlowInFlowDb_ResolvesGroupNameOnlyForAUniqueLiveGroup(bool showInRequestModule, bool removed, bool duplicateName, bool expectResolved)
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            apiConn.ExistingNetworkObjects.Add(new FlowNwObject { Id = 10, Hash = "src-member", ShowInRequestModule = true });
+            apiConn.ExistingNetworkGroups.Add(new FlowNwGroup
+            {
+                Id = 101,
+                Name = "AR-Source",
+                Hash = "src-group",
+                ShowInRequestModule = showInRequestModule,
+                RemovedDate = removed ? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null,
+                NwGroupMembers = [new FlowNwGroupMember { NwGroupId = 101, NwObjectId = 10 }]
+            });
+            if (duplicateName)
+            {
+                apiConn.ExistingNetworkGroups.Add(new FlowNwGroup
+                {
+                    Id = 103,
+                    Name = "ar-source",
+                    Hash = "other-src-group",
+                    ShowInRequestModule = true,
+                    NwGroupMembers = [new FlowNwGroupMember { NwGroupId = 103, NwObjectId = 10 }]
+                });
+            }
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask task = CreateAccessTask(11, "", "10.0.1.1", 443);
+            WfReqElement source = task.Elements.Single(element => element.Field == ElemFieldType.source.ToString());
+            source.GroupName = "AR-Source";
+
+            await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);
+
+            List<long> sourceGroupIds = apiConn.InsertedAccess?.AccessSourceGroups?.Data.Select(groupRef => ((NwGroupRef)groupRef).NwGroupId).ToList() ?? [];
+            Assert.That(sourceGroupIds.Contains(101), Is.EqualTo(expectResolved));
+            Assert.That(sourceGroupIds, Does.Not.Contain(103));
+        }
+
         [Test]
         public async Task CreateFlowInFlowDb_DeduplicatesDirectAndGroupMemberDestinations()
         {

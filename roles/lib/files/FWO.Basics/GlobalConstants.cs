@@ -30,6 +30,8 @@ namespace FWO.Basics
         public const int kDefaultLogTimeRangeInSeconds = kDaysPerWeek * (int)TimeSpan.SecondsPerDay;
         // an import script is waited for with a timeout in milliseconds which has to fit into an int
         public const int kMaxImportScriptTimeoutMinutes = int.MaxValue / kMinutesToMilliseconds;
+        // largest data import file (app, area, log data) read into the middleware: 256 MiB
+        public const long kMaxImportFileBytes = 256L * 1024 * 1024;
         // page size of the REST list endpoints, configurable as maxRestResponseObjectLimit
         public const int kDefaultMaxRestResponseObjectLimit = 10000;
         // lowest configurable page size, so clients reading a whole list (e.g. the UI) need few requests per list

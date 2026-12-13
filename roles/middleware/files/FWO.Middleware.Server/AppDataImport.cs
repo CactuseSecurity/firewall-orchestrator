@@ -459,6 +459,11 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved distinguished name if found; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedResponsibleIdentifierToDn(string identifier)
         {
+            if (identifier.Contains('*'))
+            {
+                Log.WriteWarning(LogMessageTitle, $"Imported user id \"{identifier}\" contains a wildcard and is not resolved.");
+                return null;
+            }
             string? userDn = await ResolveImportedUserIdentifierToDn(identifier);
             if (!string.IsNullOrWhiteSpace(userDn))
             {
@@ -474,21 +479,12 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved user distinguished name if found in any connected LDAP; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedUserIdentifierToDn(string userIdentifier)
         {
-            UiUser userToResolve = new() { Name = userIdentifier };
-            foreach (Ldap ldap in connectedLdaps)
+            List<string> matches = [];
+            foreach (Ldap ldap in connectedLdaps.Where(ldap => !string.IsNullOrWhiteSpace(ldap.UserSearchPath)))
             {
-                if (string.IsNullOrWhiteSpace(ldap.UserSearchPath))
-                {
-                    continue;
-                }
-
-                LdapEntry? ldapUser = await ldap.GetLdapEntry(userToResolve, false);
-                if (!string.IsNullOrWhiteSpace(ldapUser?.Dn))
-                {
-                    return ldapUser.Dn;
-                }
+                matches.AddRange(await ldap.GetUserDnsByExactName(userIdentifier));
             }
-            return null;
+            return SingleDirectoryMatch(userIdentifier, matches, "user");
         }
 
         /// <summary>
@@ -498,15 +494,28 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved group distinguished name if found; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedGroupIdentifierToDn(string groupIdentifier)
         {
-            foreach (Ldap ldap in connectedLdaps)
+            List<string> matches = [];
+            foreach (Ldap ldap in connectedLdaps.Where(ldap => !string.IsNullOrWhiteSpace(ldap.GroupSearchPath)))
             {
-                List<string> matches = await ldap.GetAllGroups(groupIdentifier);
-                if (matches.Count > 0)
-                {
-                    return matches[0];
-                }
+                matches.AddRange(await ldap.GetGroupDnsByExactName(groupIdentifier));
             }
-            return null;
+            return SingleDirectoryMatch(groupIdentifier, matches, "group");
+        }
+
+        /// <summary>
+        /// Takes the one directory entry an imported identifier names exactly. An identifier matching several entries
+        /// is ambiguous: granting the owner rights and roles to whichever comes first would depend on the directory
+        /// order, so it is not resolved.
+        /// </summary>
+        private static string? SingleDirectoryMatch(string identifier, List<string> matches, string entryKind)
+        {
+            List<string> distinctMatches = [.. matches.Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (distinctMatches.Count > 1)
+            {
+                Log.WriteWarning(LogMessageTitle, $"Imported id \"{identifier}\" matches {distinctMatches.Count} {entryKind} entries and is not resolved.");
+                return null;
+            }
+            return distinctMatches.FirstOrDefault();
         }
 
         /// <summary>

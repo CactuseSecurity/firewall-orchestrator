@@ -212,6 +212,22 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Finds the groups whose name equals the identifier. Wildcards are not allowed, so an identifier with '*' or an
+        /// empty one finds nothing.
+        /// </summary>
+        /// <param name="identifier">Group identifier, e.g. from an import.</param>
+        /// <returns>The distinct distinguished names of the matching groups.</returns>
+        public async Task<List<string>> GetGroupDnsByExactName(string identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('*'))
+            {
+                return [];
+            }
+            List<string> groups = await GetAllGroups(identifier.Trim());
+            return [.. groups.Distinct(StringComparer.OrdinalIgnoreCase)];
+        }
+
+        /// <summary>
         /// Search all groups with search pattern
         /// </summary>
         /// <returns>list of groups</returns>

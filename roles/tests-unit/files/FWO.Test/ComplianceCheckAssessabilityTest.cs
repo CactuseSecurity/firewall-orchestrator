@@ -213,6 +213,29 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// Without an assessability criterion in the policy, the matrix criterion reports an "any" object as not
+        /// assessable instead of passing the rule.
+        /// </summary>
+        [Test]
+        public async Task AreRulesCompliant_MatrixOnlyPolicyWithAnySource_ReportsNotAssessable()
+        {
+            await SetUpBasic(setupRelevantManagements: true);
+            SetUpSingleCriterionPolicy(nameof(CriterionType.Matrix), "", criterionId: 1);
+
+            Rule anyRule = CreateSimpleRule(63);
+            anyRule.Uid = "rule-63";
+            anyRule.Froms[0].Object.IP = "0.0.0.0/32";
+            anyRule.Froms[0].Object.IpEnd = "255.255.255.255/32";
+            List<Rule> rulesToCheck = [anyRule];
+
+            bool compliant = await ComplianceCheck.AreRulesCompliant(SelectedPolicyIds, rulesToCheck);
+
+            Assert.That(compliant, Is.False);
+            Assert.That(ComplianceCheck.CurrentViolationsInCheck.Any(violation =>
+                violation.Type == ComplianceViolationType.NotAssessable && violation.Details.Contains("source-uid-rule63")), Is.True);
+        }
+
+        /// <summary>
         /// Mocks a policy that holds exactly one criterion, so that violations can be attributed unambiguously.
         /// </summary>
         /// <param name="criterionType">Type of the single criterion.</param>

@@ -144,6 +144,12 @@ namespace FWO.Services.Modelling
 
         private string? ParseFromString(string FieldString)
         {
+            // names and comments are partly chosen by users, so a second marker may be another app's: no match then
+            if (ModelledMarkerText.CountMarkedIds(FieldString, userConfig.ModModelledMarker) > 1)
+            {
+                Log.WriteDebug("Variance Analysis", $"Marker '{userConfig.ModModelledMarker}' occurs more than once in '{FieldString}'; the rule is treated as not modelled.");
+                return null;
+            }
             int idx = FieldString.IndexOf(userConfig.ModModelledMarker) + userConfig.ModModelledMarker.Length;
             if (idx >= 0 && idx < FieldString.Length)
             {

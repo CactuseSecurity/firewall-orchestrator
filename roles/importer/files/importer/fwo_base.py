@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import time
 import traceback
@@ -184,6 +185,17 @@ def compute_min_moves(source: list[Any], target: list[Any]) -> dict[str, Any]:
     }
 
 
+PRIVATE_FILE_MODE = 0o600
+
+
+def write_private_text_file(path: str, text: str) -> None:
+    """Write a debug dump readable only by the importer account; firewall configs may hold secrets."""
+    file_descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
+    os.fchmod(file_descriptor, PRIVATE_FILE_MODE)  # an older dump may have been created with a wider mode
+    with os.fdopen(file_descriptor, "w") as dump_file:
+        dump_file.write(text)
+
+
 def write_native_config_to_file(import_state: ImportState, config_native: dict[str, Any] | None) -> None:
     if FWOLogger.is_debug_level(7):
         debug_start_time = int(time.time())
@@ -191,8 +203,7 @@ def write_native_config_to_file(import_state: ImportState, config_native: dict[s
             full_native_config_filename = (
                 f"{IMPORT_TMP_PATH}/mgm_id_{import_state.mgm_details.mgm_id!s}_config_native.json"
             )
-            with open(full_native_config_filename, "w") as json_data:
-                json_data.write(json.dumps(config_native, indent=2))
+            write_private_text_file(full_native_config_filename, json.dumps(config_native, indent=2))
         except Exception:
             FWOLogger.error(
                 f"import_management - unspecified error while dumping config to json file: {traceback.format_exc()!s}"

@@ -3,6 +3,7 @@ import time
 import traceback
 from copy import deepcopy
 
+from fwo_base import write_private_text_file
 from fwo_const import IMPORT_TMP_PATH
 from fwo_enums import ConfFormat
 from fwo_log import FWOLogger
@@ -122,8 +123,9 @@ class FwConfigManagerListController(FwConfigManagerList):
                 config_copy_without_native = deepcopy(self)
                 config_copy_without_native.native_config = {}
 
-                with open(normalized_config_filename, "w") as json_data:
-                    json_data.write(config_copy_without_native.to_json_string(pretty_print=True))
+                write_private_text_file(
+                    normalized_config_filename, config_copy_without_native.to_json_string(pretty_print=True)
+                )
                 time_write_debug_json = int(time.time()) - debug_start_time
                 FWOLogger.debug(
                     f"storeFullNormalizedConfigToFile - writing normalized config json files duration {time_write_debug_json!s}s"

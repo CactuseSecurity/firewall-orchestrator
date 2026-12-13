@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from pytest_mock import MockerFixture
+
 CONFIG_URL = "https://config.example/config.json"
 SMALL_CONFIG = b'{"ManagerSet": []}'
 TRICKLE_INTERVAL = 0.2
@@ -163,6 +165,56 @@ def read(file_name: str) -> tuple[dict[str, Any], MagicMock]:
     import_state = ImportState()
     import_state.import_file_name = file_name
     return fwo_file_import.read_file(api_call, import_state), api_call
+
+
+CREDENTIAL_URL = "https://reader:s3cr3t-pw@config.example/config.json"
+
+
+class FailingResponse(FakeResponse):
+    """Fails like requests does: the error message names the url, including its user info."""
+
+    def raise_for_status(self) -> None:
+        raise requests.exceptions.HTTPError(f"404 Client Error: Not Found for url: {CREDENTIAL_URL}")
+
+
+class TestCredentialsInConfigUrl:
+    @pytest.mark.parametrize(
+        "response",
+        [
+            FailingResponse(status_code=404),
+            FakeResponse(status_code=302, headers={"Location": "https://reader:s3cr3t-pw@elsewhere.example/"}),
+        ],
+    )
+    def test_failed_download_reports_no_credentials(self, response: FakeResponse, mocker: MockerFixture) -> None:
+        FakeSession.response = response
+        log_error = mocker.patch.object(fwo_file_import.FWOLogger, "error")
+        api_call = MagicMock()
+        import_state = ImportState()
+        import_state.import_file_name = CREDENTIAL_URL
+
+        with pytest.raises(ConfigFileNotFoundError) as raised:
+            fwo_file_import.read_file(api_call, import_state)
+
+        reported_error = api_call.complete_import.call_args.args[1]
+        logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
+        for text in (str(raised.value), str(reported_error), logged):
+            assert "s3cr3t-pw" not in text
+        assert "config.example" in logged
+
+    def test_unexpected_error_reports_no_credentials(self, mocker: MockerFixture) -> None:
+        mocker.patch.object(fwo_file_import, "download_config_file", side_effect=ValueError(CREDENTIAL_URL))
+        log_error = mocker.patch.object(fwo_file_import.FWOLogger, "error")
+        api_call = MagicMock()
+        import_state = ImportState()
+        import_state.import_file_name = CREDENTIAL_URL
+
+        with pytest.raises(ConfigFileNotFoundError) as raised:
+            fwo_file_import.read_file(api_call, import_state)
+
+        reported_error = api_call.complete_import.call_args.args[1]
+        logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
+        for text in (str(raised.value), str(reported_error), logged):
+            assert "s3cr3t-pw" not in text
 
 
 class TestDownload:

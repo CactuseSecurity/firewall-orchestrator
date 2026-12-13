@@ -161,20 +161,21 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task SaveTicket_WhenSavingThrows_ReportsErrorAndReturnsZero()
+        public async Task SaveTicket_TicketNotInTicketList_SavesWithoutError()
         {
             WfHandler handler = CreateHandler(new EdgeCaseApiConn());
             List<string> messages = CaptureMessages(handler);
-            // The ticket is not in the ticket list, so replacing it there fails.
+            // A direct-link ticket saved before the ticket list has loaded is not in the list yet.
             handler.ActTicket = new WfTicket { Id = kTicketId, StateId = 1 };
+            handler.TicketList = [];
 
             long ticketId = await handler.SaveTicket(new WfStatefulObject { StateId = 1 });
 
             Assert.Multiple(() =>
             {
-                Assert.That(ticketId, Is.EqualTo(0));
-                Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0], Does.StartWith(nameof(ArgumentOutOfRangeException)));
+                Assert.That(ticketId, Is.EqualTo(kTicketId));
+                Assert.That(messages, Is.Empty);
+                Assert.That(handler.TicketList, Is.Empty);
             });
         }
 

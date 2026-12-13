@@ -59,7 +59,7 @@ namespace FWO.Services.Workflow
 
             payloads = new FlowPayloadMerger().MergeBundled(payloads);
 
-            return await PersistFlowCreationPayloads(payloads);
+            return await PersistFlowCreationPayloads(payloads, scope);
         }
 
         public static List<FlowCreationPayload> BuildFlowCreationPayloads(WfStatefulObject statefulObject, WfObjectScopes scope,
@@ -186,6 +186,7 @@ namespace FWO.Services.Workflow
                 ManagementId = task.ManagementId,
                 BundleId = task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId),
                 GroupName = task.GetAddInfoValue(AdditionalInfoKeys.GrpName),
+                ReplacedGroupId = GetReplacedGroupId(task),
                 TimeStart = timeStart,
                 TimeEnd = timeEnd,
                 TimeName = GetTimeObjectName(task, timeStart, timeEnd, timeObjectPrecision, suffixes),
@@ -272,13 +273,39 @@ namespace FWO.Services.Workflow
             ];
         }
 
-        private async Task<bool?> PersistFlowCreationPayloads(List<FlowCreationPayload> payloads)
+        private async Task<bool?> PersistFlowCreationPayloads(List<FlowCreationPayload> payloads, WfObjectScopes scope)
         {
             int persistedPayloads = 0;
 
-            foreach (IGrouping<int, FlowCreationPayload> managementPayloads in payloads.GroupBy(GetManagementGroupId))
+            if (payloads.Any(payload => payload.ReplacedGroupId.HasValue))
             {
-                persistedPayloads += await PersistManagementPayloads([.. managementPayloads], managementPayloads.Key);
+                // Flow groups and access hashes are global, including when a ticket spans managements.
+                FlowSyncFlowDataInput input = await LoadReplacementData(payloads);
+                FlowPreview preview = new(input);
+                if (scope == WfObjectScopes.RequestTask && await TryLinkCompletedGroupChange(payloads[0], preview))
+                {
+                    return true;
+                }
+                if (!ValidateReplacementTargets(payloads, preview)
+                    || await ProcessPayloads(payloads, preview) != payloads.Count)
+                {
+                    return false;
+                }
+                persistedPayloads = await ProcessPayloads(payloads, new FlowSyncFlowData(input));
+            }
+            else
+            {
+                foreach (IGrouping<int, FlowCreationPayload> managementPayloads in payloads.GroupBy(GetManagementGroupId))
+                {
+                    FlowSyncFlowDataInput input = await LoadFlowSyncData(managementPayloads.Key);
+                    FlowSyncFlowData context = new(input);
+                    if (scope == WfObjectScopes.RequestTask && await ResolvePriorGroupChanges(payloads[0], context)
+                        && await ProcessPayloads(payloads, new FlowPreview(input)) != payloads.Count)
+                    {
+                        return false;
+                    }
+                    persistedPayloads += await ProcessPayloads([.. managementPayloads], context);
+                }
             }
 
             Log.WriteInfo(LogMessageTitle, $"Persisted {persistedPayloads} of {payloads.Count} prepared Flow DB payloads.");
@@ -286,16 +313,26 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Persists the payloads of one management and returns how many of them were stored.
+        /// Resolves objects, groups and rules in dependency order. A preview performs validation without writes.
         /// </summary>
-        private async Task<int> PersistManagementPayloads(List<FlowCreationPayload> payloads, int managementId)
+        private async Task<int> ProcessPayloads(List<FlowCreationPayload> payloads, FlowSyncFlowData context)
         {
-            FlowSyncFlowData context = await LoadFlowSyncData(managementId);
             FlowGroupMaps groupMaps = BuildGroupMaps(context);
 
             // single objects first, so that groups and accesses of the same run can already use them
             int persisted = await CountPersisted(payloads.Where(IsObjectTask), payload => PersistObjectPayload(payload, context, groupMaps));
             persisted += await CountPersisted(payloads.Where(IsGroupTask), payload => PersistGroupPayload(payload, context, groupMaps));
+            if (context is FlowPreview preview)
+            {
+                if (!CanStoreAccessVersions(preview, groupMaps))
+                {
+                    return 0;
+                }
+            }
+            else
+            {
+                await StoreGroupReplacements(context, groupMaps);
+            }
             persisted += await CountPersisted(payloads.Where(payload => !IsGroupTask(payload) && !IsObjectTask(payload)),
                 payload => PersistAccessPayload(payload, context, groupMaps));
             return persisted;
@@ -322,7 +359,7 @@ namespace FWO.Services.Workflow
             return payload.ManagementId ?? 0;
         }
 
-        private async Task<FlowSyncFlowData> LoadFlowSyncData(int mgmId)
+        private async Task<FlowSyncFlowDataInput> LoadFlowSyncData(int mgmId)
         {
             List<FlowNwObject> nwObjects = await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowSyncNwObjects, new { mgmId }) ?? [];
             List<FlowNwGroup> nwGroups = await apiConnection.SendQueryAsync<List<FlowNwGroup>>(FlowQueries.getFlowSyncNwGroups, new { mgmId }) ?? [];
@@ -333,7 +370,7 @@ namespace FWO.Services.Workflow
             List<IpProtocol> ipProtocols = await apiConnection.SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols) ?? [];
             List<RuleAction> ruleActions = await apiConnection.SendQueryAsync<List<RuleAction>>(StmQueries.getRuleActions) ?? [];
 
-            return new FlowSyncFlowData(new FlowSyncFlowDataInput
+            return new FlowSyncFlowDataInput
             {
                 NwObjects = nwObjects,
                 NwGroups = nwGroups,
@@ -343,7 +380,7 @@ namespace FWO.Services.Workflow
                 Accesses = accesses,
                 IpProtocols = ipProtocols,
                 RuleActions = ruleActions
-            });
+            };
         }
 
         private async Task<bool> PersistGroupPayload(FlowCreationPayload payload, FlowSyncFlowData context, FlowGroupMaps groupMaps)
@@ -385,6 +422,10 @@ namespace FWO.Services.Workflow
                 (0, 0, 1) => await PersistSingleTimeObject(timeSnapshots[0], context),
                 _ => false
             };
+            if (context is FlowPreview)
+            {
+                return persisted;
+            }
             if (!persisted)
             {
                 Log.WriteWarning(LogMessageTitle, $"Skipping object Flow DB payload for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)} because it holds no single resolvable object.");
@@ -401,7 +442,10 @@ namespace FWO.Services.Workflow
             {
                 return false;
             }
-            await UpdateNetworkElementFlowIds(snapshots, references);
+            if (context is not FlowPreview)
+            {
+                await UpdateNetworkElementFlowIds(snapshots, references);
+            }
             return true;
         }
 
@@ -412,7 +456,10 @@ namespace FWO.Services.Workflow
             {
                 return false;
             }
-            await UpdateServiceElementFlowIds(snapshots, references);
+            if (context is not FlowPreview)
+            {
+                await UpdateServiceElementFlowIds(snapshots, references);
+            }
             return true;
         }
 
@@ -427,7 +474,7 @@ namespace FWO.Services.Workflow
             {
                 return false;
             }
-            if (snapshot.WorkflowElementId > 0)
+            if (context is not FlowPreview && snapshot.WorkflowElementId > 0)
             {
                 await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateRequestElementFlowTimeObjId, new
                 {
@@ -468,37 +515,20 @@ namespace FWO.Services.Workflow
             List<long> memberObjectIds = [.. members.SelectMany(member => member.ObjectIds).Distinct()];
             List<string> memberHashes = [.. members.SelectMany(member => member.Hashes).Distinct()];
             string hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
-            FlowNwGroup group;
-            if (context.NwGroups.TryGetValue(hash, out FlowNwGroup? existingGroup))
+            FlowNwGroup? group = await ResolveOrInsertNetworkGroup(payload, groupName, hash, memberObjectIds, context);
+            if (group == null)
             {
-                // the group hash is derived from the member hashes, so an existing group holds exactly
-                // the members resolved above, no matter whether it was loaded or created in this run
-                group = existingGroup!;
-            }
-            else
-            {
-                FlowNwGroupInsert insert = new()
-                {
-                    Name = groupName,
-                    NwGrpHash = hash,
-                    State = FlowState.Requested,
-                    RemovedDate = null,
-                    ShowInRequestModule = true,
-                    NwGroupMembers = new FlowNwGroupInsertMembersContainer
-                    {
-                        Data = [.. memberObjectIds.Select(id => new FlowNwGroupMemberInsert { NwObjId = id })]
-                    }
-                };
-                group = (await apiConnection.SendQueryAsync<FlowNwGroupInsertResult>(FlowQueries.insertFlowNwGroups, new { objects = new[] { insert } })).Returning.First();
-                group.Name = groupName;
-                group.Hash = hash;
-                group.NwGroupMembers = BuildNwGroupMembers(group.Id, memberObjectIds, context);
-                context.Add(group);
+                return false;
             }
 
             FlowNetworkReference groupReference = FlowNetworkReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.NetworkGroups[groupName] = groupReference;
+            RegisterNetworkGroupReplacement(payload.ReplacedGroupId, groupReference, groupMaps);
+            if (context is FlowPreview)
+            {
+                return true;
+            }
             await UpdateNetworkElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB network group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;
@@ -519,37 +549,20 @@ namespace FWO.Services.Workflow
             List<long> memberObjectIds = [.. members.SelectMany(member => member.ObjectIds).Distinct()];
             List<string> memberHashes = [.. members.SelectMany(member => member.Hashes).Distinct()];
             string hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
-            FlowSvcGroup group;
-            if (context.SvcGroups.TryGetValue(hash, out FlowSvcGroup? existingGroup))
+            FlowSvcGroup? group = await ResolveOrInsertServiceGroup(payload, groupName, hash, memberObjectIds, context);
+            if (group == null)
             {
-                // the group hash is derived from the member hashes, so an existing group holds exactly
-                // the members resolved above, no matter whether it was loaded or created in this run
-                group = existingGroup!;
-            }
-            else
-            {
-                FlowSvcGroupInsert insert = new()
-                {
-                    Name = groupName,
-                    SvcGrpHash = hash,
-                    State = FlowState.Requested,
-                    RemovedDate = null,
-                    ShowInRequestModule = true,
-                    SvcGroupMembers = new FlowSvcGroupInsertMembersContainer
-                    {
-                        Data = [.. memberObjectIds.Select(id => new FlowSvcGroupMemberInsert { SvcObjId = id })]
-                    }
-                };
-                group = (await apiConnection.SendQueryAsync<FlowSvcGroupInsertResult>(FlowQueries.insertFlowSvcGroups, new { objects = new[] { insert } })).Returning.First();
-                group.Name = groupName;
-                group.Hash = hash;
-                group.SvcGroupMembers = BuildSvcGroupMembers(group.Id, memberObjectIds, context);
-                context.Add(group);
+                return false;
             }
 
             FlowServiceReference groupReference = FlowServiceReference.FromGroup(group, memberObjectIds, memberHashes);
 
             groupMaps.ServiceGroups[groupName] = groupReference;
+            RegisterServiceGroupReplacement(payload.ReplacedGroupId, groupReference, groupMaps);
+            if (context is FlowPreview)
+            {
+                return true;
+            }
             await UpdateServiceElementFlowIds(memberSnapshots, members, groupReference.GroupId);
             Log.WriteInfo(LogMessageTitle, $"Persisted Flow DB service group {groupReference.GroupId} for requestTaskIds={string.Join(",", payload.OriginRequestTaskIds)}.");
             return true;
@@ -568,7 +581,21 @@ namespace FWO.Services.Workflow
                 return false;
             }
 
-            long accessId = await ResolveAccessId(payload, sources, destinations, services, context);
+            FlowTimeObject? timeObject = await ResolveOrCreateTimeObject(payload, context);
+            FlowAccessContent content = FlowAccessContent.FromRule(sources, destinations, services, timeObject);
+            FlowAccess origin = new() { OwnerId = payload.OwnerId, AllowsTraffic = AllowsTraffic(payload, context) };
+            string? hash = TryHashAccessContent(content, origin.AllowsTraffic, context);
+            if (hash == null)
+            {
+                return RefuseAccessVersion($"#{string.Join(", #", payload.OriginRequestTaskIds)}");
+            }
+            AccessVersion version = new(origin, content, hash);
+            if (context is FlowPreview preview)
+            {
+                return TryPlanVersion(version, preview, out _)
+                    || RefuseAccessVersion($"#{string.Join(", #", payload.OriginRequestTaskIds)}");
+            }
+            long accessId = await ResolveAccessId(version, context);
             await UpdateNetworkElementFlowIds(payload.Sources, sources);
             await UpdateNetworkElementFlowIds(payload.Destinations, destinations);
             await UpdateServiceElementFlowIds(payload.Services, services);
@@ -582,42 +609,15 @@ namespace FWO.Services.Workflow
             return true;
         }
 
-        private async Task<long> ResolveAccessId(FlowCreationPayload payload, List<FlowNetworkReference> sources,
-            List<FlowNetworkReference> destinations, List<FlowServiceReference> services, FlowSyncFlowData context)
+        /// <summary>Reuse the validated access or insert the same content used to compute its hash.</summary>
+        private async Task<long> ResolveAccessId(AccessVersion version, FlowSyncFlowData context)
         {
-            FlowTimeObject? timeObject = await ResolveOrCreateTimeObject(payload, context);
-            List<string> timeObjectHashes = timeObject == null ? [] : [timeObject.Hash];
-            bool allowsTraffic = AllowsTraffic(payload, context);
-            string hash = FlowHashGenerator.GenerateAccessHash(
-                sources.SelectMany(reference => reference.Hashes).Distinct(),
-                destinations.SelectMany(reference => reference.Hashes).Distinct(),
-                services.SelectMany(reference => reference.Hashes).Distinct(),
-                timeObjectHashes: timeObjectHashes,
-                allowsTraffic: allowsTraffic
-                );
-
-            if (context.Accesses.TryGetValue(hash, out FlowAccess? existingAccess))
+            if (context.Accesses.TryGetValue(version.Hash, out FlowAccess? existingAccess))
             {
-                return existingAccess!.Id;
+                return existingAccess.Id;
             }
 
-            FlowAccessInsert insert = new()
-            {
-                AccessHash = hash,
-                RequesterId = null,
-                OwnerId = payload.OwnerId,
-                State = FlowState.Requested,
-                RemovedDate = null,
-                AllowsTraffic = allowsTraffic,
-                AccessSources = FlowAccessInsertHelper.BuildMembersContainer(sources.SelectMany(reference => reference.ObjectIds).Distinct().Select(id => new NwRef { NwObjId = id })),
-                AccessSourceGroups = FlowAccessInsertHelper.BuildMembersContainer(sources.Where(reference => reference.GroupId.HasValue).Select(reference => reference.GroupId!.Value).Distinct().Select(id => new NwGroupRef { NwGroupId = id })),
-                AccessDestinations = FlowAccessInsertHelper.BuildMembersContainer(destinations.SelectMany(reference => reference.ObjectIds).Distinct().Select(id => new NwRef { NwObjId = id })),
-                AccessDestinationGroups = FlowAccessInsertHelper.BuildMembersContainer(destinations.Where(reference => reference.GroupId.HasValue).Select(reference => reference.GroupId!.Value).Distinct().Select(id => new NwGroupRef { NwGroupId = id })),
-                AccessServices = FlowAccessInsertHelper.BuildMembersContainer(services.SelectMany(reference => reference.ObjectIds).Distinct().Select(id => new SvcRef { SvcObjId = id })),
-                AccessServiceGroups = FlowAccessInsertHelper.BuildMembersContainer(services.Where(reference => reference.GroupId.HasValue).Select(reference => reference.GroupId!.Value).Distinct().Select(id => new SvcGroupRef { SvcGroupId = id })),
-                AccessTimeObjects = FlowAccessInsertHelper.BuildMembersContainer(BuildTimeRefs(timeObject))
-            };
-
+            FlowAccessInsert insert = BuildAccessVersionInsert(version.Origin, version.Content, version.Hash);
             FlowAccess inserted = (await apiConnection.SendQueryAsync<FlowAccessInsertResult>(FlowQueries.insertFlowAccesses, new { objects = new[] { insert } })).Returning.First();
             context.Add(inserted);
             return inserted.Id;
@@ -672,7 +672,9 @@ namespace FWO.Services.Workflow
                 ShowInRequestModule = true
             };
 
-            FlowTimeObject inserted = (await apiConnection.SendQueryAsync<FlowTimeObjectInsertResult>(FlowQueries.insertFlowTimeObjects, new { objects = new[] { insert } })).Returning.First();
+            FlowTimeObject inserted = context is FlowPreview preview
+                ? new FlowTimeObject { Id = preview.NextId() }
+                : (await apiConnection.SendQueryAsync<FlowTimeObjectInsertResult>(FlowQueries.insertFlowTimeObjects, new { objects = new[] { insert } })).Returning.First();
             inserted.Name = timeName;
             inserted.StartTime = utcStartTime;
             inserted.EndTime = utcEndTime;
@@ -681,11 +683,6 @@ namespace FWO.Services.Workflow
             inserted.ShowInRequestModule = true;
             context.Add(inserted);
             return inserted;
-        }
-
-        private static TimeRef[] BuildTimeRefs(FlowTimeObject? timeObject)
-        {
-            return timeObject == null ? [] : [new TimeRef { TimeObjId = timeObject.Id }];
         }
 
         private async Task UpdateNetworkElementFlowIds(List<FlowObjectSnapshot> snapshots, List<FlowNetworkReference> references, long? parentGroupId = null)
@@ -948,6 +945,12 @@ namespace FWO.Services.Workflow
         {
             public Dictionary<string, FlowNetworkReference> NetworkGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, FlowServiceReference> ServiceGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>The new group of each network group a group_modify task of this run replaced, by the old id.</summary>
+            public Dictionary<long, FlowNetworkReference> ReplacedNetworkGroups { get; } = [];
+
+            /// <summary>The new group of each service group a group_modify task of this run replaced, by the old id.</summary>
+            public Dictionary<long, FlowServiceReference> ReplacedServiceGroups { get; } = [];
         }
     }
 }

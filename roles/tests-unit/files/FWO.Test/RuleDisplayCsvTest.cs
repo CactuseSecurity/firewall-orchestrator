@@ -13,6 +13,7 @@ namespace FWO.Test
     internal class RuleDisplayCsvTest
     {
         private const string kNextCell = "\"next\"";
+        private const string kFormulaZone = "=1+1";
         private static readonly string[] kParsedZoneCells = ["ZONE-A,ZONE-\"B\"", "ZONE-C,ZONE-D", "next"];
         private static readonly string[] kParsedChangedZoneCell = [" deleted: ZONE-A,ZONE-B added: ZONE-A,ZONE-C", "next"];
 
@@ -56,6 +57,31 @@ namespace FWO.Test
             string[] fields = ParseCsvLine(line);
 
             Assert.That(fields, Is.EqualTo(kParsedZoneCells));
+        }
+
+        [Test]
+        public void DisplaySourceZoneCsv_FormulaZoneName_IsNeutralized()
+        {
+            RuleDisplayCsv display = new(new SimulatedUserConfig());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(display.DisplaySourceZoneCsv(RuleWithZones([kFormulaZone], [])), Is.EqualTo("\"'=1+1\","));
+                Assert.That(display.DisplayDestinationZoneCsv(RuleWithZones([], [kFormulaZone, "ZONE-B"])), Is.EqualTo("\"'=1+1,ZONE-B\","));
+            });
+        }
+
+        [Test]
+        public void ChangeDisplaySourceZone_FormulaZoneName_IsNeutralized()
+        {
+            RuleChangeDisplayCsv display = new(new SimulatedUserConfig());
+            RuleChange ruleChange = new()
+            {
+                ChangeAction = 'I',
+                NewRule = RuleWithZones([kFormulaZone, "ZONE-B"], [])
+            };
+
+            Assert.That(display.DisplaySourceZone(ruleChange), Is.EqualTo("\"'=1+1,ZONE-B\","));
         }
 
         [Test]

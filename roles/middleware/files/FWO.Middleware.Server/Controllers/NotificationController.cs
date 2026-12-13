@@ -6,6 +6,7 @@ using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using FWO.Services;
@@ -379,6 +380,19 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         return CombineDeliveryResults(delivered, failed, noRecipients);
     }
 
+    /// <summary>
+    /// Lists the names of the owner's connections that use the decommissioned interface, one per line.
+    /// For an HTML mail body the names are HTML-encoded, because modellers choose them freely.
+    /// </summary>
+    internal static string BuildUsingConnectionList(List<ModellingConnection> usingConnections, int ownerId, NotificationLayout layout)
+    {
+        bool isHtmlBody = layout == NotificationLayout.HtmlInBody;
+        string separator = isHtmlBody ? "<br>" : Environment.NewLine;
+        IEnumerable<string?> names = usingConnections.Where(usingConnection => usingConnection.AppId == ownerId)
+            .Select(usingConnection => isHtmlBody ? HtmlOutputEncoder.EncodeText(usingConnection.Name) : usingConnection.Name);
+        return string.Join(separator, names);
+    }
+
     private async Task<NotificationDeliveryResult> SendInterfaceDecommissionNotifications(NotificationService service,
         List<FwoNotification> notifications, ModellingConnection connection, ModellingConnection? replacement,
         List<ModellingConnection> usingConnections, List<FwoOwner> usingOwners, string reason)
@@ -396,9 +410,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         {
             foreach (FwoNotification notification in notifications.Where(notification => notification.OwnerId == null || notification.OwnerId == owner.Id))
             {
-                string separator = notification.Layout == NotificationLayout.HtmlInBody ? "<br>" : Environment.NewLine;
-                string connectionList = string.Join(separator, usingConnections.Where(usingConnection => usingConnection.AppId == owner.Id)
-                    .Select(usingConnection => usingConnection.Name));
+                string connectionList = BuildUsingConnectionList(usingConnections, owner.Id, notification.Layout);
                 NotificationPlaceholderResolver.NotificationPlaceholderValues values = BuildInterfaceDecommissionPlaceholderValues(
                     connection, replacement, interfaceOwner, reason);
                 NotificationDeliveryResult result = await service.SendNotificationWithResult(notification, owner, connectionList,

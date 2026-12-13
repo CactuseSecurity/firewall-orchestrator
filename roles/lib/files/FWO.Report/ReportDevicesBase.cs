@@ -12,6 +12,7 @@ using Newtonsoft.Json;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using FWO.Encoders;
 
 namespace FWO.Report
 {
@@ -249,17 +250,25 @@ namespace FWO.Report
         /// </summary>
         private string HeaderFilterLabel => Query.ManagementRulebaseView ? "rulebase filter" : "device filter";
 
+        /// <summary>
+        /// Names of the selected managements with their devices or rulebases, as listed in the report headers.
+        /// </summary>
+        private string SelectedDeviceNames()
+        {
+            return string.Join(" ", ReportData.ManagementData.Where(mgt => !mgt.Ignore).Select(m => m.NameAndRulebaseNames(" ")));
+        }
+
         public string DisplayReportHeaderJson()
         {
             StringBuilder report = new();
-            report.AppendLine($"\"report type\": \"{userConfig.GetText(ReportType.ToString())}\",");
+            report.AppendLine($"\"report type\": {JsonOutputEncoder.EncodeString(userConfig.GetText(ReportType.ToString()))},");
             report.AppendLine($"\"report generation date\": \"{DateTime.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)\",");
             if (!ReportType.IsChangeReport())
             {
                 report.AppendLine($"\"date of configuration shown\": \"{DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)\",");
             }
-            report.AppendLine($"\"{HeaderFilterLabel}\": \"{string.Join(" ", ReportData.ManagementData.Where(mgt => !mgt.Ignore).Select(m => m.NameAndRulebaseNames(" ")))}\",");
-            report.AppendLine($"\"other filters\": \"{Query.RawFilter}\",");
+            report.AppendLine($"\"{HeaderFilterLabel}\": {JsonOutputEncoder.EncodeString(SelectedDeviceNames())},");
+            report.AppendLine($"\"other filters\": {JsonOutputEncoder.EncodeString(Query.RawFilter)},");
             report.AppendLine($"\"report generator\": \"Firewall Orchestrator - https://fwo.cactus.de/en\",");
             report.AppendLine($"\"data protection level\": \"For internal use only\",");
             return $"{report}";
@@ -273,12 +282,12 @@ namespace FWO.Report
 
             foreach (var management in ReportData.ManagementData.Where(m => !m.Ignore && m.Devices != null && m.Devices.Any(hasItems)))
             {
-                report.AppendLine($"{{\"{management.Name}\": {{");
+                report.AppendLine($"{{{JsonOutputEncoder.EncodeString(management.Name)}: {{");
                 report.AppendLine("\"gateways\": [");
 
                 foreach (var gateway in management.Devices.Where(hasItems))
                 {
-                    report.Append($"{{\"{gateway.Name}\": {{\n\"{itemsPropertyName}\": [");
+                    report.Append($"{{{JsonOutputEncoder.EncodeString(gateway.Name)}: {{\n\"{itemsPropertyName}\": [");
 
                     var items = getItems(gateway, management).ToList();
                     if (items.Count != 0)
@@ -316,8 +325,8 @@ namespace FWO.Report
             {
                 report.AppendLine($"# date of configuration shown: {DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)");
             }
-            report.AppendLine($"# {HeaderFilterLabel}: {string.Join(" ", ReportData.ManagementData.Where(mgt => !mgt.Ignore).Select(m => m.NameAndRulebaseNames(" ")))}");
-            report.AppendLine($"# other filters: {Query.RawFilter}");
+            report.AppendLine($"# {HeaderFilterLabel}: {CsvOutputEncoder.EncodeCommentText(SelectedDeviceNames())}");
+            report.AppendLine($"# other filters: {CsvOutputEncoder.EncodeCommentText(Query.RawFilter)}");
             report.AppendLine($"# report generator: Firewall Orchestrator - https://fwo.cactus.de/en");
             report.AppendLine($"# data protection level: For internal use only");
             report.AppendLine($"#");

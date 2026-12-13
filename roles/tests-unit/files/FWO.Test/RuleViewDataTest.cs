@@ -254,6 +254,27 @@ namespace FWO.Test
 
 
         [Test]
+        public void RuleViewData_UnresolvedObjectsFallbackEncodesRuleText()
+        {
+            Rule rule = new()
+            {
+                Source = "<img src=x onerror=alert(1)>,a\"b",
+                Destination = "<b title='x'>dst</b>"
+            };
+
+            RuleViewData viewData = new(rule, new NatRuleDisplayHtml(new UserConfig()), OutputLocation.report, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(viewData.Source, Does.Not.Contain("<img"));
+                Assert.That(viewData.Source, Does.Contain("&lt;img src=x onerror=alert(1)&gt;"));
+                Assert.That(viewData.Source, Does.Not.Contain("a\"b"));
+                Assert.That(viewData.Destination, Does.Not.Contain("<b"));
+                Assert.That(viewData.Destination, Does.Not.Contain("'x'"));
+            });
+        }
+
+        [Test]
         public void RuleViewData_LastModified_UsesRemovedImportStartTime()
         {
             Rule rule = new Rule

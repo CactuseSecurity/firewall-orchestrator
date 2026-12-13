@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Basics.Interfaces;
 using FWO.Data;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Ui.Display;
 using System.Text.Json;
@@ -137,7 +138,7 @@ namespace FWO.Report.Data.ViewData
                         objects = rule.Destination;
                     }
 
-                    displayString = $"Silent error while resolving objects: {objects}";
+                    displayString = $"Silent error while resolving objects: {HtmlOutputEncoder.EncodeText(objects)}";
                 }
 
                 return displayString;

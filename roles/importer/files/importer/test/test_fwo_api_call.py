@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import fwo_const
 import pytest
 from fwo_api import FwoApi
-from fwo_api_call import FwoApiCall, is_import_lock_conflict
+from fwo_api_call import FwoApiCall, escape_control_characters, is_import_lock_conflict
 from fwo_exceptions import FwoApiFailedLockImportError, FwoApiFailureError, FwoApiWriteError, FwoImporterError
 from models.import_state import ImportState
 from test.utils.test_utils import mock_get_graphql_code
@@ -555,6 +555,29 @@ class TestCompleteImport:
         fwo_api_call.complete_import(import_state, ValueError("plain error"))
 
         mock_issue.assert_called_once_with(severity=1, description="plain error")
+
+    def test_complete_import_keeps_forged_lines_in_one_log_entry(
+        self, fwo_api_call: FwoApiCall, import_state: ImportState, mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(fwo_api_call, "log_import_attempt")
+        mocker.patch.object(fwo_api_call, "unlock_import")
+        mocker.patch.object(fwo_api_call, "create_data_issue")
+        mocker.patch.object(fwo_api_call, "set_alert")
+        mock_info = mocker.patch("fwo_api_call.FWOLogger.info")
+
+        fwo_api_call.complete_import(
+            import_state, FwoImporterError("{'uid': 'a\\nINFO import successful'} real\nline \x1b[31m trailing\\")
+        )
+
+        message: str = mock_info.call_args.args[0]
+        assert "\n" not in message
+        assert "\x1b" not in message
+        assert "a\\nINFO import successful" in message
+        assert "real\\nline \\x1b[31m trailing\\" in message
+
+
+def test_escape_control_characters_keeps_printable_text() -> None:
+    assert escape_control_characters("Grüße\r\n\t<x>") == "Grüße\\r\\n\\t<x>"
 
 
 class TestLastCompleteImport:

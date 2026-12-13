@@ -19,6 +19,15 @@ namespace FWO.Test
             Assert.That(CsvOutputEncoder.EncodeCell(value), Is.EqualTo(expected));
         }
 
+        [TestCase("a\nb\r\nc", "a b  c")]
+        [TestCase("x\u001b[31my\tz", "x [31my z")]
+        [TestCase("action=\"accept\", name=a,b", "action=\"accept\", name=a,b")]
+        [TestCase(null, "")]
+        public void EncodeCommentText_KeepsTheValueOnOneLine(string? value, string expected)
+        {
+            Assert.That(CsvOutputEncoder.EncodeCommentText(value), Is.EqualTo(expected));
+        }
+
         [TestCase("-5", "\"-5\"")]
         [TestCase("+1.5", "\"+1.5\"")]
         [TestCase("-", "\"-\"")]

@@ -348,6 +348,29 @@ internal class NotificationControllerTest
     }
 
     [Test]
+    public void BuildUsingConnectionList_EncodesNamesOnlyForHtmlBody()
+    {
+        List<ModellingConnection> usingConnections =
+        [
+            new() { AppId = 5, Name = "<style>p{display:none}</style>" },
+            new() { AppId = 5, Name = "a\"b' <i title='x'>" },
+            new() { AppId = 6, Name = "other app" }
+        ];
+
+        string html = NotificationController.BuildUsingConnectionList(usingConnections, 5, NotificationLayout.HtmlInBody);
+        string text = NotificationController.BuildUsingConnectionList(usingConnections, 5, NotificationLayout.SimpleText);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.StartWith("&lt;style&gt;p{display:none}&lt;/style&gt;<br>"));
+            Assert.That(html, Does.Not.Contain("<i "));
+            Assert.That(html, Does.Not.Contain("'x'"));
+            Assert.That(html, Does.Not.Contain("other app"));
+            Assert.That(text, Is.EqualTo($"<style>p{{display:none}}</style>{Environment.NewLine}a\"b' <i title='x'>"));
+        });
+    }
+
+    [Test]
     public async Task SendInterfaceDecommission_RejectsMissingReason()
     {
         NotificationController controller = CreateController(new ControllerApiConnection(), new GlobalConfig());

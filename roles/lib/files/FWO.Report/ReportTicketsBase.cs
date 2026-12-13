@@ -88,7 +88,7 @@ namespace FWO.Report
             }
             if (HasAddInfoColumn())
             {
-                report.Append($",\"{workflowFilter.AddInfoFilter.Name}\"");
+                report.Append($",{CsvOutputEncoder.EncodeCell(workflowFilter.AddInfoFilter.Name)}");
             }
             report.AppendLine("");
 
@@ -500,11 +500,11 @@ namespace FWO.Report
             string workflowFilters = BuildWorkflowFilterSummary();
             if (!string.IsNullOrWhiteSpace(workflowFilters))
             {
-                report.AppendLine($"# workflow filter: {workflowFilters}");
+                report.AppendLine($"# workflow filter: {CsvOutputEncoder.EncodeCommentText(workflowFilters)}");
             }
             if (!string.IsNullOrWhiteSpace(Query.RawFilter))
             {
-                report.AppendLine($"# other filters: {Query.RawFilter}");
+                report.AppendLine($"# other filters: {CsvOutputEncoder.EncodeCommentText(Query.RawFilter)}");
             }
             report.AppendLine($"# report generator: Firewall Orchestrator - https://fwo.cactus.de/en");
             report.AppendLine($"# data protection level: For internal use only");

@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import time
 import traceback
+import unicodedata
 from typing import TYPE_CHECKING, Any, cast
 
 import fwo_const
@@ -28,6 +29,14 @@ def is_import_lock_conflict(lock_result: dict[str, Any]) -> bool:
     if not isinstance(errors, list):
         return False
     return any(fwo_const.IMPORT_LOCK_INDEX_NAME in str(error) for error in cast("list[Any]", errors))
+
+
+def escape_control_characters(text: str) -> str:
+    """Return the text on one log line: control characters such as CR, LF or ESC are written as escape sequences."""
+    return "".join(
+        character.encode("unicode_escape").decode("ascii") if unicodedata.category(character) == "Cc" else character
+        for character in text
+    )
 
 
 class FwoApiCall:
@@ -474,7 +483,7 @@ class FwoApiCall:
                 mgm_details=import_state.mgm_details,
             )
 
-        FWOLogger.info(import_result.encode().decode("unicode_escape"))
+        FWOLogger.info(escape_control_characters(import_result))
 
     def get_last_complete_import(self, query_vars: dict[str, Any]) -> tuple[int, str]:
         mgm_query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "import/getLastCompleteImport.graphql"])

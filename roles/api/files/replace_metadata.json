@@ -21880,7 +21880,8 @@
                       "created_at",
                       "expires_at",
                       "revoked_at",
-                      "session_started_at"
+                      "session_started_at",
+                      "rotated_at"
                     ],
                     "filter": {}
                   },
@@ -21892,7 +21893,8 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
-                      "revoked_at"
+                      "revoked_at",
+                      "rotated_at"
                     ],
                     "filter": {},
                     "check": {}

@@ -5,5 +5,6 @@ CREATE TABLE refresh_token (
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     revoked_at TIMESTAMP WITH TIME ZONE NULL,
-    session_started_at TIMESTAMP WITH TIME ZONE NULL
+    session_started_at TIMESTAMP WITH TIME ZONE NULL,
+    rotated_at TIMESTAMP WITH TIME ZONE NULL
 );

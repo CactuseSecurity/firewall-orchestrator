@@ -67,6 +67,12 @@
         - not (testkeys | default(false) | bool)
         - installation_mode == 'new'
 
+    - name: refuse test secrets left over from an earlier run with testkeys=true
+      include_tasks: check-test-secrets.yml
+      when:
+        - installation_mode == 'upgrade'
+        - not (testkeys | default(false) | bool)
+
     # PostgreSQL and slapd are bound to loopback unless distributed_install is set,
     # and those listener settings are rewritten on every run, upgrades included. On an
     # inventory that spreads FWO over several hosts that would silently cut the

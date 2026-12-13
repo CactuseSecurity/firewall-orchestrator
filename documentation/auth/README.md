@@ -120,6 +120,16 @@ of the affected local users are ended at once instead of when their access token
 | Reset a password (`PATCH api/User/ResetPassword`) | the user's |
 
 Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
+
+Each refresh consumes its refresh token and marks it as rotated (`refresh_token.rotated_at`). If a rotated token is
+presented again more than 60 seconds after its rotation, it was copied or stolen, or the client is broken: the refresh
+is refused and all live refresh tokens of that session (same user and login time) are revoked, which is written to the
+audit log. Within the 60 seconds the refresh is only refused, as concurrent refreshes of one client present the same
+token.
+
+The UI keeps the token pair of a session encrypted in the browser's session storage, so that a page reload does not
+need a new login. The encryption is bound to a random secret in the HttpOnly cookie `fwo_session_binding`, which page
+scripts cannot read: a copy of the stored data is useless in another browser.
 Every UI session asks the middleware every 30 seconds whether its refresh token is still live
 (`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
 server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
@@ -153,13 +163,21 @@ unauthenticated requests from turning into a flood of directory operations, the 
 | LDAP operations running at the same time (user searches, password checks, group and role lookups of all logins) | 4 | queued until a slot is free |
 | Time for all directory work of one login | 10 s | `503` with `A0007` |
 
-Anonymous token requests (no user name or password) cause no LDAP work and are never limited. When a login runs out
+Anonymous token requests (no user name or password) cause no LDAP work and are not limited by the login limits, but by
+the per-client limit of the token endpoints described below. When a login runs out
 of time or its HTTP request is cancelled, the middleware closes the login's LDAP connections, and every directory
 operation of a login waits at most 10 s for an answer (the LDAP library does not stop a waiting operation otherwise).
 So a directory that does not answer cannot keep the LDAP slots occupied for longer than that. A directory that needs
 more than 10 s for a login cannot be used for logins.
-Token refreshes are not rate limited, as they require a valid refresh token, but share the deadline; a refresh that
-runs out of time answers `503` without consuming the token.
+Token refreshes are not counted by the login limits, as they require a valid refresh token, but share the deadline; a
+refresh that runs out of time answers `503` without consuming the token.
+
+The token endpoints that are called without a user token (`GetTokenPair`, `Get`, `GetTokenPairForUser`, `GetForUser`,
+`Refresh` and `Revoke`) are also limited per client address: each address may send at most
+`rate_limit_anonymous_requests_per_minute` requests (default 120) within any minute. The middleware host itself and the
+UI hosts (`login_trusted_client_hosts`) are not limited by this, as they act for many users. The request bodies of all
+`AuthenticationToken` endpoints are limited to 16 KiB (`413` above). User names and passwords longer than 1024
+characters and refresh tokens longer than 88 characters are refused with `400` before any directory or database work.
 
 The address of the calling host is the one the local Apache reverse proxy appends to `X-Forwarded-For`. The
 middleware host itself and the UI hosts (`login_trusted_client_hosts`) are trusted callers:
@@ -246,7 +264,7 @@ of one user at the same time; up to 4 further requests wait, the rest are reject
 to 1 MiB (`413` above). Rejected requests get `429` with `Retry-After: 60`.
 
 Service identities (`importer`, `middleware-server`), anonymous login tokens and unauthenticated requests are not
-counted here; logins are limited as described above.
+counted here; logins and the other token endpoints are limited per client as described above.
 
 The limits can be changed in `/etc/fworch/fworch.json`; the middleware reads them at startup, and values of a wrong
 type are ignored like the login limits:
@@ -254,7 +272,8 @@ type are ignored like the login limits:
 ```json
 {
   "rate_limit_requests_per_minute": 600,
-  "rate_limit_concurrent_expensive_requests": 2
+  "rate_limit_concurrent_expensive_requests": 2,
+  "rate_limit_anonymous_requests_per_minute": 120
 }
 ```
 

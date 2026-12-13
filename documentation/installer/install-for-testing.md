@@ -13,6 +13,11 @@ This includes:
 These secrets are fixed and publicly known in the source tree. They must never be used for production installations.
 Note: the installer writes these secrets into the etc/secrets directory and prints only the file paths at the end of the installation.
 
+A testkeys installation must not be turned into a production system by upgrading it with testkeys=no: some of the
+fixed secrets are kept on upgrade. On such an upgrade the installer replaces the fixed JWT signing key (all users log in
+again), and it stops when the main key, the importer password or the UI admin password still hold their test values.
+Install a new system instead; `-e accept_test_secrets=true` continues knowingly with the test secrets.
+
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "testkeys=yes"
 ```

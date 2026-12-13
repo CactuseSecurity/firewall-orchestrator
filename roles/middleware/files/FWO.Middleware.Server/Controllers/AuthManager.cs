@@ -32,6 +32,12 @@ namespace FWO.Middleware.Server.Controllers
         private const string kValidationLogCategory = "Token Validation";
 
         /// <summary>
+        /// Time after a rotation during which presenting the consumed token again is answered as invalid only, without
+        /// ending the session: concurrent refreshes of one client with the same token are not an attack.
+        /// </summary>
+        internal static readonly TimeSpan kRefreshReuseGracePeriod = TimeSpan.FromSeconds(60);
+
+        /// <summary>
         /// Deadline for all directory work of one login (authentication, groups and roles); shorter in tests.
         /// </summary>
         internal TimeSpan LoginTimeout { get; set; } = LdapAuthenticationGate.kTotalTimeout;
@@ -484,6 +490,51 @@ namespace FWO.Middleware.Server.Controllers
                 Log.WriteError("Token Revocation", "Error revoking refresh token", ex);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Consumes a refresh token for a rotation: revokes it and marks it as rotated, so that presenting it again is
+        /// recognized as reuse (see <see cref="EndSessionOnReuse"/>).
+        /// </summary>
+        /// <param name="refreshToken">The refresh token to consume.</param>
+        /// <returns>The number of refresh-token rows that were consumed.</returns>
+        public async Task<int> RotateRefreshToken(string refreshToken)
+        {
+            var mutationVariables = new
+            {
+                tokenHash = GenerateTokenHash(refreshToken),
+                rotatedAt = DateTime.UtcNow
+            };
+            ReturnId rotateResult = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.rotateRefreshToken, mutationVariables);
+            return rotateResult.AffectedRows;
+        }
+
+        /// <summary>
+        /// Ends the session of a refresh token that was presented again after a rotation had consumed it: either the
+        /// token was stolen or the client is broken, and the live token of the session may be in the wrong hands.
+        /// Within <see cref="kRefreshReuseGracePeriod"/> after the rotation the session is kept, as concurrent refreshes
+        /// of one client present the same token.
+        /// </summary>
+        /// <param name="refreshToken">The refresh token that was presented and is not live.</param>
+        /// <returns>The owner of the token if its session was ended; null if the token was not rotated or the reuse is within the grace period.</returns>
+        public async Task<int?> EndSessionOnReuse(string refreshToken)
+        {
+            RefreshTokenInfo[] rotated = await apiConnection.SendQueryAsync<RefreshTokenInfo[]>(AuthQueries.getRotatedRefreshToken,
+                new { tokenHash = GenerateTokenHash(refreshToken) });
+            RefreshTokenInfo? tokenInfo = rotated?.FirstOrDefault();
+            DateTime now = DateTime.UtcNow;
+            if (tokenInfo?.RotatedAt == null || now - tokenInfo.RotatedAt.Value < kRefreshReuseGracePeriod)
+            {
+                return null;
+            }
+            var mutationVariables = new
+            {
+                userId = tokenInfo.UserId,
+                sessionStartedAt = tokenInfo.SessionStart,
+                revokedAt = now
+            };
+            await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokenFamily, mutationVariables);
+            return tokenInfo.UserId;
         }
 
         /// <summary>

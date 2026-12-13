@@ -26,19 +26,22 @@ namespace FWO.Middleware.Server.Controllers
         private readonly ApiConnection apiConnection;
         private readonly UserSessionRevocation sessionRevocation;
         private readonly GlobalConfig globalConfig;
+        private readonly LoginThrottle loginThrottle;
         private readonly string WrongUserId = "Wrong UserId";
         private const string kWrongLdapId = "The LDAP connection does not belong to the user.";
         private const string kCurrentRefreshTokenKey = "currentRefreshToken";
         private static readonly string[] kCurrentRefreshTokenErrors = [UserChangePasswordParameters.kCurrentRefreshTokenDescription];
 
         /// <summary>
-        /// Constructor needing ldap list, connection and the global configuration holding the maximum page size
+        /// Constructor needing ldap list, connection, the global configuration holding the maximum page size and the
+        /// login throttle, which also limits wrong old passwords of password changes
         /// </summary>
-        public UserController(List<Ldap> ldaps, ApiConnection apiConnection, GlobalConfig globalConfig)
+        public UserController(List<Ldap> ldaps, ApiConnection apiConnection, GlobalConfig globalConfig, LoginThrottle loginThrottle)
         {
             this.ldaps = ldaps;
             this.apiConnection = apiConnection;
             this.globalConfig = globalConfig;
+            this.loginThrottle = loginThrottle;
             sessionRevocation = new UserSessionRevocation(apiConnection, ldaps);
         }
 
@@ -244,10 +247,13 @@ namespace FWO.Middleware.Server.Controllers
         /// NewPassword (required) &#xA;
         /// CurrentRefreshToken (optional): see <see cref="UserChangePasswordParameters.kCurrentRefreshTokenDescription"/> &#xA;
         /// A successful change ends the other sessions of the user by revoking their refresh tokens.
+        /// A wrong old password counts as a failed login of the user; after the login failure limit further changes are refused with 429.
+        /// The anonymous login token cannot change passwords.
         /// </remarks>
         /// <param name="parameters">UserChangePasswordParameters</param>
         /// <returns>error message, empty if Ok</returns>
         /// <response code="400">The current refresh token is too long.</response>
+        /// <response code="429">Too many wrong old passwords of the user; retry after the time given in Retry-After.</response>
         [HttpPatch("EditPassword")]
         [Authorize]
         public async Task<ActionResult<string>> ChangePassword([FromBody] UserChangePasswordParameters parameters)
@@ -290,7 +296,25 @@ namespace FWO.Middleware.Server.Controllers
 
             if (userLdap.IsWritable())
             {
+                // counted like the logins of the user; the throttle does not count attempts without a name, so the
+                // DN stands in for a user whose name is not known
+                string throttleKey = string.IsNullOrWhiteSpace(user.Name) ? user.Dn : user.Name;
+                using LoginAttempt? attempt = loginThrottle.BeginAttempt(throttleKey, HttpContext?.Connection.RemoteIpAddress);
+                if (attempt == null)
+                {
+                    Log.WriteWarning("ChangePassword", $"Password change of user {user.DbId} refused: login limit exceeded.");
+                    if (HttpContext != null)
+                    {
+                        HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
+                    }
+                    return StatusCode(StatusCodes.Status429TooManyRequests, "Too many failed attempts, please retry later.");
+                }
                 errorMsg = await userLdap.ChangePassword(user.Dn, parameters.OldPassword, parameters.NewPassword);
+                if (errorMsg == Ldap.kWrongOldPassword)
+                {
+                    attempt.RecordFailure();
+                    Log.WriteAudit("ChangePassword", $"Wrong old password for the password change of user {user.DbId}.");
+                }
                 if (errorMsg == "")
                 {
                     // a session of the old password must not survive the change; only the caller's own session is kept
@@ -333,8 +357,9 @@ namespace FWO.Middleware.Server.Controllers
         /// </summary>
         private static bool IsCallerUser(ClaimsPrincipal caller, int userId)
         {
+            // the anonymous login token carries user id 0, which is no user that can change a password
             string? userIdClaim = caller.FindFirstValue("x-hasura-user-id");
-            return int.TryParse(userIdClaim, out int callerUserId) && callerUserId == userId;
+            return int.TryParse(userIdClaim, out int callerUserId) && callerUserId > 0 && callerUserId == userId;
         }
         private static bool CallerCanUseRole(ClaimsPrincipal user, string executionMode, string role)
         {

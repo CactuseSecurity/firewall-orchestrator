@@ -53,6 +53,11 @@ namespace FWO.Middleware.Server
         /// </summary>
         Task ModifyAsync(string distinguishedName, LdapModification[] mods);
         /// <summary>
+        /// Sets the password of a user with the Password Modify extended operation (RFC 3062), so that the server stores
+        /// it hashed. Throws an <see cref="LdapException"/> if the server refuses or does not support the operation.
+        /// </summary>
+        Task SetPasswordAsync(string userDn, string newPassword);
+        /// <summary>
         /// Renames an LDAP entry.
         /// </summary>
         Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn);
@@ -170,6 +175,16 @@ namespace FWO.Middleware.Server
         public Task ModifyAsync(string distinguishedName, LdapModification[] mods)
         {
             return connection.ModifyAsync(distinguishedName, mods, CancellationToken.None);
+        }
+
+        public async Task SetPasswordAsync(string userDn, string newPassword)
+        {
+            LdapExtendedOperation operation = new(LdapPasswordModify.kOid, LdapPasswordModify.EncodeSetPasswordRequest(userDn, newPassword));
+            LdapExtendedResponse response = await connection.ExtendedOperationAsync(operation, CancellationToken.None);
+            if (response.ResultCode != LdapException.Success)
+            {
+                throw new LdapException(response.ErrorMessage, response.ResultCode, response.MatchedDn);
+            }
         }
 
         public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)

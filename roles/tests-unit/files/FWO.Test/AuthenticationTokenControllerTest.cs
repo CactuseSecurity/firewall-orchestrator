@@ -198,7 +198,140 @@ namespace FWO.Test
             ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest());
 
             Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
-            Assert.That(((BadRequestObjectResult)result.Result!).Value, Is.EqualTo("Refresh token is required"));
+            Assert.That(((BadRequestObjectResult)result.Result!).Value, Is.EqualTo("Refresh token is required and must be a token issued by this server"));
+        }
+
+        [TestCase(120, true)]
+        [TestCase(5, false)]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_EndsTheSessionWhenARotatedTokenIsPresentedAgain(int secondsSinceRotation, bool sessionEnded)
+        {
+            DateTime sessionStart = DateTime.UtcNow.AddHours(-2);
+            RefreshTokenInfo rotatedToken = new()
+            {
+                UserId = 7,
+                CreatedAt = sessionStart,
+                SessionStartedAt = sessionStart,
+                RotatedAt = DateTime.UtcNow.AddSeconds(-secondsSinceRotation)
+            };
+            List<string> queries = [];
+            List<object?> familyVariables = [];
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, variables, _) =>
+                {
+                    queries.Add(query);
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        return Array.Empty<RefreshTokenInfo>();
+                    }
+                    if (query == AuthQueries.getRotatedRefreshToken)
+                    {
+                        return new[] { rotatedToken };
+                    }
+                    familyVariables.Add(variables);
+                    return new ReturnId { AffectedRows = 1 };
+                }
+            };
+            AuthenticationTokenController controller = CreateController(apiConnection);
+
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "reused-token" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
+                Assert.That(queries.Contains(AuthQueries.revokeRefreshTokenFamily), Is.EqualTo(sessionEnded));
+                if (sessionEnded)
+                {
+                    Assert.That(GetVariable<int>(familyVariables.Single(), "userId"), Is.EqualTo(7));
+                    Assert.That(GetVariable<DateTime>(familyVariables.Single(), "sessionStartedAt"), Is.EqualTo(sessionStart));
+                }
+            });
+        }
+
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshToken_UnknownTokenEndsNoSession()
+        {
+            List<string> queries = [];
+            RecordingApiConnection apiConnection = new()
+            {
+                Responder = (query, _, _) =>
+                {
+                    queries.Add(query);
+                    return Array.Empty<RefreshTokenInfo>();
+                }
+            };
+            AuthenticationTokenController controller = CreateController(apiConnection);
+
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "unknown-token" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
+                Assert.That(queries, Does.Not.Contain(AuthQueries.revokeRefreshTokenFamily));
+            });
+        }
+
+        [Test]
+        [CancelAfter(kRefreshTestTimeoutMs)]
+        public async Task RefreshAndRevoke_RefuseOverlongTokensWithoutApiCall()
+        {
+            RecordingApiConnection apiConnection = new();
+            AuthenticationTokenController controller = CreateController(apiConnection);
+            RefreshTokenRequest request = new() { RefreshToken = new string('a', SessionCheckParameters.kMaxRefreshTokenLength + 1) };
+
+            ActionResult<TokenPair> refreshed = await RefreshAsync(controller, request);
+            ActionResult revoked = await controller.RevokeToken(request);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(refreshed.Result, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(revoked, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(apiConnection.CallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public void ValidateLogin_RefusesOverlongCredentials()
+        {
+            AuthenticationTokenGetParameters valid = new() { Username = "user", Password = "secret" };
+            AuthenticationTokenGetParameters tooLong = new()
+            {
+                Username = new string('u', AuthenticationTokenGetParameters.kMaxUsernameLength + 1),
+                Password = new string('p', AuthenticationTokenGetParameters.kMaxPasswordLength + 1)
+            };
+
+            Dictionary<string, string[]> validErrors = AuthenticationTokenController.ValidateLogin(valid, out _);
+            Dictionary<string, string[]> tooLongErrors = AuthenticationTokenController.ValidateLogin(tooLong, out _);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(validErrors, Is.Empty);
+                Assert.That(tooLongErrors.Keys, Is.EquivalentTo(["username", "password"]));
+            });
+        }
+
+        [Test]
+        public async Task GetTokenPairForUser_RefusesOverlongTargetBeforeLogin()
+        {
+            RecordingApiConnection apiConnection = new();
+            AuthenticationTokenController controller = CreateController(apiConnection);
+            AuthenticationTokenGetForUserParameters parameters = new()
+            {
+                AdminUsername = "admin",
+                AdminPassword = "secret",
+                TargetUserDn = new string('d', AuthenticationTokenGetParameters.kMaxUsernameLength + 1)
+            };
+
+            ActionResult<TokenPair> result = await controller.GetTokenPairForUser(parameters);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<BadRequestObjectResult>());
+                Assert.That(AuthenticationTokenController.ValidateLoginForUser(parameters).Keys, Is.EquivalentTo(["targetUserDn"]));
+                Assert.That(apiConnection.CallCount, Is.Zero);
+            });
         }
 
         [Test]
@@ -308,7 +441,7 @@ namespace FWO.Test
                         }
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if ((query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken))
                     {
                         Interlocked.Increment(ref revokeCount);
                         return new ReturnId { AffectedRows = Interlocked.Exchange(ref tokenIsLive, 0) };
@@ -387,7 +520,7 @@ namespace FWO.Test
                             : kLoginUserResult;
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if ((query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken))
                     {
                         return new ReturnId { AffectedRows = 1 };
                     }
@@ -574,7 +707,7 @@ namespace FWO.Test
                     {
                         return kLoginUserResult;
                     }
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if ((query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken))
                     {
                         return new ReturnId { AffectedRows = 1 };
                     }
@@ -617,7 +750,7 @@ namespace FWO.Test
                         revokedUserIds.AddRange(userIds as IEnumerable<int> ?? []);
                         return new ReturnId { AffectedRows = 1 };
                     }
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if ((query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken))
                     {
                         return new ReturnId { AffectedRows = 1 };
                     }
@@ -745,7 +878,7 @@ namespace FWO.Test
                         return kLoginUserResult;
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if ((query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken))
                     {
                         string tokenHash = GetVariableValue<string>(variables, "tokenHash");
                         lock (tokenLock)
@@ -1010,7 +1143,7 @@ namespace FWO.Test
         {
             RecordingApiConnection apiConnection = new()
             {
-                Responder = (query, _, resultType) => query == AuthQueries.revokeRefreshToken
+                Responder = (query, _, resultType) => (query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken)
                     ? throw new HttpRequestException("connection reset by peer")
                     : QueryResponse(query, resultType)
             };
@@ -1037,7 +1170,7 @@ namespace FWO.Test
         {
             RecordingApiConnection apiConnection = new()
             {
-                Responder = (query, _, resultType) => query == AuthQueries.revokeRefreshToken
+                Responder = (query, _, resultType) => (query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken)
                     ? throw new HttpRequestException("connection reset by peer")
                     : QueryResponse(query, resultType)
             };
@@ -2287,7 +2420,7 @@ namespace FWO.Test
                     return new ReturnId { PasswordMustBeChanged = false };
                 }
 
-                if (query == AuthQueries.revokeRefreshToken)
+                if (query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken)
                 {
                     return new ReturnId { AffectedRows = 1 };
                 }

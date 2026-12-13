@@ -144,6 +144,7 @@ jobs:
       # Demo data is off by default since GHSA-3v53-q5h9-pvfh, but the tests rely on it: sample-auth-data
       # creates the LDAP user of the JWT integration tests (integration_user_jwt_refresh_test), and the
       # integration tests use the sample devices, tenants and users. So every run requests it explicitly.
+      # That user gets a random password unless integration_test_user_pw is passed, as the install below does.
       #
       # unittests_run is skipped in both playbook runs: the C# unit tests run in the Sonar workflows and
       # the Python unit tests in python-unit-tests. The test project is still deployed, the JWT step
@@ -151,7 +152,7 @@ jobs:
       - name: Run Ansible test install
         run: |
           cd ${{ github.workspace }}
-          ./scripts/run-playbook-with-sudo.sh site.yml -e force_install=true -e add_demo_data=yes --skip-tags integrationtests,unittests_run
+          ./scripts/run-playbook-with-sudo.sh site.yml -e force_install=true -e add_demo_data=yes -e integration_test_user_pw="$FWO_TEST_PASSWORD" --skip-tags integrationtests,unittests_run
 
       # Runs inside the installation, below the global.json the installer writes to
       # /usr/local/fworch (dotnet_sdk_global_json_file): dotnet looks for global.json from the current

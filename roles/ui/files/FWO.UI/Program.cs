@@ -81,6 +81,7 @@ builder.Services.AddSingleton<IInternalCaCertificateProvider, InternalCaCertific
 // system usage monitoring: track the open circuits and sample the resource usage of this UI server
 builder.Services.AddSingleton<UiSessionTracker>();
 builder.Services.AddScoped<UiClientAddress>();
+builder.Services.AddScoped<UiSessionBinding>();
 builder.Services.AddScoped<CircuitHandler, UiSessionCircuitHandler>();
 builder.Services.AddSingleton<ISystemUsageSource, ProcSystemUsageSource>();
 builder.Services.AddSingleton<ISystemUsageCollector, SystemUsageCollector>();

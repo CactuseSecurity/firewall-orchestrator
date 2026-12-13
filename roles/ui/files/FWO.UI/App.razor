@@ -2,6 +2,7 @@
 @using FWO.Ui.Services
 
 @inject UiClientAddress clientAddress
+@inject UiSessionBinding sessionBinding
 
 <ThemeStyle />
 
@@ -46,8 +47,15 @@
     [Parameter]
     public string? ClientAddress { get; set; }
 
+    /// <summary>
+    /// Secret of the browser's session binding cookie, see <see cref="UiSessionBinding"/>.
+    /// </summary>
+    [Parameter]
+    public string? SessionBinding { get; set; }
+
     protected override void OnInitialized()
     {
         clientAddress.Set(ClientAddress);
+        sessionBinding.Set(SessionBinding);
     }
 }

@@ -208,18 +208,21 @@ z2cAR6HkNFB63sh2qZwtC0utP3i3yXlDSxD8lQ7A7NYlifRszw==
         [Test]
         public void RateLimitSettingsAcceptNumbersAndIgnoreInvalidValues()
         {
-            CreateAndReadConfigFile(11, WithEntries(@"""rate_limit_requests_per_minute"": ""120"", ""rate_limit_concurrent_expensive_requests"": 3"));
+            CreateAndReadConfigFile(11, WithEntries(@"""rate_limit_requests_per_minute"": ""120"", ""rate_limit_concurrent_expensive_requests"": 3, ""rate_limit_anonymous_requests_per_minute"": 90"));
             int? requestsPerMinute = ConfigFile.RateLimitRequestsPerMinute;
             int? concurrentExpensiveRequests = ConfigFile.RateLimitConcurrentExpensiveRequests;
+            int? anonymousRequestsPerMinute = ConfigFile.RateLimitAnonymousRequestsPerMinute;
 
-            CreateAndReadConfigFile(12, WithEntries(@"""rate_limit_requests_per_minute"": ""many"", ""rate_limit_concurrent_expensive_requests"": 1.5"));
+            CreateAndReadConfigFile(12, WithEntries(@"""rate_limit_requests_per_minute"": ""many"", ""rate_limit_concurrent_expensive_requests"": 1.5, ""rate_limit_anonymous_requests_per_minute"": ""few"""));
 
             Assert.Multiple(() =>
             {
                 Assert.That(requestsPerMinute, Is.EqualTo(120));
                 Assert.That(concurrentExpensiveRequests, Is.EqualTo(3));
+                Assert.That(anonymousRequestsPerMinute, Is.EqualTo(90));
                 Assert.That(ConfigFile.RateLimitRequestsPerMinute, Is.Null);
                 Assert.That(ConfigFile.RateLimitConcurrentExpensiveRequests, Is.Null);
+                Assert.That(ConfigFile.RateLimitAnonymousRequestsPerMinute, Is.Null);
             });
         }
 

@@ -462,6 +462,10 @@ in `inventory/group_vars/all.yml`, which restricts PostgreSQL and internal LDAP
 to the IPv4 and IPv6 localhost interfaces. Hasura retains its existing IPv4
 localhost listener.
 
+The internal LDAP is used only by the middleware on the same host. In a distributed
+setup it therefore listens only on the address in `openldap_server` (default
+`127.0.0.1`), not on all interfaces.
+
 Before placing FWO components on separate servers, enable their existing network
 listener behavior in `inventory/group_vars/all.yml`:
 

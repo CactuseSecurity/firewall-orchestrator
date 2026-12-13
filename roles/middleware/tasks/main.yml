@@ -66,6 +66,22 @@
     name: "{{ middleware_ldap_packages }}"
   become: true
 
+# earlier versions wrote passwords set in the UI as plain modification of userPassword, which slapd stores as given;
+# they are set again with the Password Modify extended operation, so that slapd stores them hashed (idempotent)
+- name: hash the passwords that the internal LDAP still stores in clear text
+  script:
+    cmd: >-
+      rehash_cleartext_ldap_passwords.py "{{ openldap_url }}" "{{ openldap_superuser_dn }}" "{{ openldap_path }}"
+      "{{ internalca_trust_bundle if ldap_verify_certs | bool else '' }}"
+    executable: "{{ ansible_facts['python']['executable'] }}"
+  environment:
+    FWO_LDAP_BIND_PW: "{{ ldap_manager_pwd }}"
+  register: rehashed_ldap_passwords
+  changed_when: rehashed_ldap_passwords.stdout | trim != '0'
+  become: true
+  no_log: true
+  when: installation_mode == "upgrade"
+
 - name: make sure {{ fworch_secrets_dir }} exists
   file:
     path: "{{ fworch_secrets_dir }}"

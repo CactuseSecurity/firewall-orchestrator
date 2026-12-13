@@ -96,9 +96,16 @@ namespace FWO.Test
         /// <summary>Raised by every modification, if set.</summary>
         public Exception? ModifyException { get; set; }
 
+        /// <summary>Users whose bind fails with invalid credentials, like a wrong password on a real server.</summary>
+        public HashSet<string> RejectedBindUsers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         public Task BindAsync(string user, string password)
         {
             BindCalls.Add((user, password));
+            if (RejectedBindUsers.Contains(user))
+            {
+                return Task.FromException(new LdapException("Invalid Credentials", LdapException.InvalidCredentials, ""));
+            }
             BoundUsers.Add(user);
             Bound = true;
             return Task.CompletedTask;
@@ -163,6 +170,25 @@ namespace FWO.Test
         {
             ModifyCalls.Add((distinguishedName, mods));
             return ModifyException == null ? Task.CompletedTask : Task.FromException(ModifyException);
+        }
+
+        /// <summary>Password Modify extended operations, by user DN and new password.</summary>
+        public List<(string UserDn, string NewPassword)> SetPasswordCalls { get; } = [];
+
+        /// <summary>Raised by the Password Modify extended operation instead of <see cref="ModifyException"/>, if set.</summary>
+        public Exception? SetPasswordException { get; set; }
+
+        /// <summary>
+        /// Records a password set as extended operation and, as it modifies the entry, also as replacement of userPassword.
+        /// </summary>
+        public Task SetPasswordAsync(string userDn, string newPassword)
+        {
+            SetPasswordCalls.Add((userDn, newPassword));
+            if (SetPasswordException != null)
+            {
+                return Task.FromException(SetPasswordException);
+            }
+            return ModifyAsync(userDn, [new LdapModification(LdapModification.Replace, new LdapAttribute("userPassword", newPassword))]);
         }
 
         public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)

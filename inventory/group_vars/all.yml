@@ -536,8 +536,11 @@ openldap_server_enable_ssl: true
 # there would only test that two copies of the same expression agree.
 #
 # slapd treats a failed bind as fatal (-h takes the whole list), so [::1] is listed
-# only where it can actually be bound. A single-host installation stays on loopback;
-# a distributed one keeps the wildcard ldaps:/// form.
+# only where it can actually be bound. A single-host installation stays on loopback.
+# A distributed one listens only on openldap_server, the address the middleware (the
+# only LDAP client) connects to: slapd has no bind throttling of its own, so a
+# wildcard listener would let other hosts guess passwords past the middleware's
+# login throttle.
 openldap_loopback_listeners: >-
   {{
     (['ldap://' ~ ipv4_loopback_address ~ '/']
@@ -549,7 +552,7 @@ openldap_loopback_listeners: >-
   }}
 openldap_server_services: >-
   {{
-    ("ldap://" ~ openldap_server ~ "/ ldaps:///"
+    ("ldap://" ~ openldap_server ~ "/ ldaps://" ~ openldap_server ~ "/"
       if openldap_server_enable_ssl else "ldap://" ~ openldap_server ~ "/")
     if distributed_install | default(false) | bool
     else openldap_loopback_listeners
@@ -700,6 +703,9 @@ ui_admin_testonly_password: "fworch.1"
 importer_password_file: "{{ fworch_secrets_dir }}/importer_pwd"
 # only used when installing with testkeys=true - never reaches a production installation
 importer_testonly_password: "not4production"
+# hasura admin secret (and with it the main key) of testkeys installations; defined for all hosts, as every host
+# checks on upgrade that no test secret survived a switch to testkeys=false (roles/common/tasks/check-test-secrets.yml)
+api_hasura_admin_test_password: "not4production"
 
 ### dotnet
 dotnet_deb_name: "packages-microsoft-prod.deb"

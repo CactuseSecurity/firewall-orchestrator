@@ -4,7 +4,9 @@ using FWO.Middleware.Server.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Net;
 using System.Reflection;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -17,7 +19,10 @@ namespace FWO.Test
         private const string kUserDn = "uid=user,ou=users,dc=test";
         private const string kOtherUserDn = "uid=other,ou=users,dc=test";
         private static readonly List<bool> kTwoGrantedThenRejected = [true, true, false];
-        private static readonly ApiRateLimitSettings kSmallBudget = new() { RequestsPerMinute = 2, ConcurrentExpensiveRequests = 1 };
+        private static readonly ApiRateLimitSettings kSmallBudget = new() { RequestsPerMinute = 2, ConcurrentExpensiveRequests = 1, AnonymousRequestsPerMinute = 2 };
+        private static readonly IPAddress kClientAddress = IPAddress.Parse("203.0.113.5");
+        private static readonly IPAddress kOtherClientAddress = IPAddress.Parse("203.0.113.6");
+        private static readonly IPAddress kFrontendAddress = IPAddress.Parse("203.0.113.9");
         private static readonly List<(Type Controller, string Method)> kExpensiveEndpoints =
         [
             (typeof(FlowComplianceController), nameof(FlowComplianceController.GetFlowComplianceState)),
@@ -55,12 +60,21 @@ namespace FWO.Test
             Assert.That(ApiRateLimiting.GetPartitionKey(User(kUserDn, Roles.Reporter)), Is.EqualTo("user:" + kUserDn));
         }
 
-        [TestCase(Roles.Anonymous)]
         [TestCase(Roles.Importer)]
         [TestCase(Roles.MiddlewareServer)]
-        public void ServiceAndAnonymousIdentitiesAreNotLimited(string role)
+        public void ServiceIdentitiesAreNotLimited(string role)
         {
             Assert.That(ApiRateLimiting.GetPartitionKey(User(kUserDn, role)), Is.Null);
+        }
+
+        [Test]
+        public void AnonymousLoginTokenIsNotLimitedButUsersWithoutRolesAre()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(ApiRateLimiting.GetPartitionKey(User(Roles.Anonymous, Roles.Anonymous)), Is.Null);
+                Assert.That(ApiRateLimiting.GetPartitionKey(User(kUserDn, Roles.Anonymous)), Is.EqualTo("user:" + kUserDn));
+            });
         }
 
         [Test]
@@ -220,6 +234,8 @@ namespace FWO.Test
             {
                 Assert.That(settings.RequestsPerMinute, Is.EqualTo(ApiRateLimitSettings.kDefaultRequestsPerMinute));
                 Assert.That(settings.ConcurrentExpensiveRequests, Is.EqualTo(ApiRateLimitSettings.kDefaultConcurrentExpensiveRequests));
+                Assert.That(settings.AnonymousRequestsPerMinute, Is.EqualTo(ApiRateLimitSettings.kDefaultAnonymousRequestsPerMinute));
+                Assert.That(ApiRateLimitSettings.FromConfigFile().AnonymousRequestsPerMinute, Is.Positive);
                 Assert.That(ApiRateLimitSettings.FromConfigFile().RequestsPerMinute, Is.Positive);
                 Assert.That(ApiRateLimitSettings.FromConfigFile().ConcurrentExpensiveRequests, Is.Positive);
             });
@@ -245,6 +261,78 @@ namespace FWO.Test
                     });
                 }
             }
+        }
+
+        [Test]
+        public void AnonymousClientPartitionLimitsRequestsPerClientAddress()
+        {
+            RateLimitPartition<string> partition = ApiRateLimiting.CreateAnonymousClientPartition(AnonymousContext(kClientAddress), kSmallBudget);
+            RateLimitPartition<string> otherPartition = ApiRateLimiting.CreateAnonymousClientPartition(AnonymousContext(kOtherClientAddress), kSmallBudget);
+            using RateLimiter limiter = partition.Factory(partition.PartitionKey);
+
+            List<bool> granted = [.. Enumerable.Range(0, 3).Select(_ => AcquireOne(limiter))];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(granted, Is.EqualTo(kTwoGrantedThenRejected));
+                Assert.That(partition.PartitionKey, Is.EqualTo("client:203.0.113.5"));
+                Assert.That(otherPartition.PartitionKey, Is.Not.EqualTo(partition.PartitionKey));
+            });
+        }
+
+        [Test]
+        public void AnonymousClientPartitionDoesNotLimitTrustedFrontends()
+        {
+            using LoginThrottle loginThrottle = new(new LoginThrottleSettings { TrustedClientAddresses = [kFrontendAddress] });
+            using ServiceProvider services = new ServiceCollection().AddSingleton(loginThrottle).BuildServiceProvider();
+            DefaultHttpContext frontend = AnonymousContext(kFrontendAddress);
+            frontend.RequestServices = services;
+            DefaultHttpContext client = AnonymousContext(kClientAddress);
+            client.RequestServices = services;
+
+            RateLimitPartition<string> frontendPartition = ApiRateLimiting.CreateAnonymousClientPartition(frontend, kSmallBudget);
+            RateLimitPartition<string> clientPartition = ApiRateLimiting.CreateAnonymousClientPartition(client, kSmallBudget);
+            using RateLimiter frontendLimiter = frontendPartition.Factory(frontendPartition.PartitionKey);
+            using RateLimiter clientLimiter = clientPartition.Factory(clientPartition.PartitionKey);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Enumerable.Range(0, 3).All(_ => AcquireOne(frontendLimiter)), Is.True);
+                Assert.That(Enumerable.Range(0, 3).All(_ => AcquireOne(clientLimiter)), Is.False);
+            });
+        }
+
+        [Test]
+        public void TokenEndpointsWithoutUserTokenUseTheAnonymousClientPolicyAndABodySizeLimit()
+        {
+            List<MethodInfo> endpoints = [.. typeof(AuthenticationTokenController).GetMethods()
+                .Where(method => method.GetCustomAttribute<HttpPostAttribute>() != null)
+                .Where(method => method.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>() == null)];
+            RequestSizeLimitAttribute? sizeLimit = typeof(AuthenticationTokenController).GetCustomAttribute<RequestSizeLimitAttribute>();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(endpoints, Has.Count.EqualTo(6));
+                Assert.That(sizeLimit, Is.Not.Null);
+                foreach (MethodInfo endpoint in endpoints)
+                {
+                    Assert.That(endpoint.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName,
+                        Is.EqualTo(ApiRateLimiting.kAnonymousClientPolicy), endpoint.Name);
+                }
+            });
+        }
+
+        private static bool AcquireOne(RateLimiter limiter)
+        {
+            using RateLimitLease lease = limiter.AttemptAcquire();
+            return lease.IsAcquired;
+        }
+
+        private static DefaultHttpContext AnonymousContext(IPAddress address)
+        {
+            DefaultHttpContext context = new();
+            context.Connection.RemoteIpAddress = address;
+            return context;
         }
 
         private static bool Acquire(PartitionedRateLimiter<HttpContext> limiter, HttpContext context)

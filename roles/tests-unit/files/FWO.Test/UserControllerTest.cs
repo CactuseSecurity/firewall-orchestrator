@@ -96,7 +96,7 @@ namespace FWO.Test
         {
             UserApiConnection apiConnection = new() { Users = [user] };
             List<Ldap> readOnlyLdapOfUser = [new Ldap { Id = kUserLdapId }];
-            UserController controller = new(readOnlyLdapOfUser, apiConnection, new SimulatedGlobalConfig())
+            UserController controller = new(readOnlyLdapOfUser, apiConnection, new SimulatedGlobalConfig(), new LoginThrottle(new LoginThrottleSettings()))
             {
                 ControllerContext = new ControllerContext
                 {
@@ -575,6 +575,49 @@ namespace FWO.Test
                 Assert.That(result.Value, Is.Not.Empty);
                 Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeRefreshTokensOfUsers));
                 Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeOtherRefreshTokensOfUser));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordRejectsTheAnonymousLoginTokenBeforeUserLookup()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(0)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection,
+                CreatePrincipal(0, Roles.Anonymous));
+
+            ActionResult<string> result = await controller.ChangePassword(CreateParameters(0));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<ForbidResult>());
+                Assert.That(apiConnection.UserQueryCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordLimitsWrongOldPasswordsLikeFailedLogins()
+        {
+            RecordingLdapClient ldapClient = new();
+            ldapClient.RejectedBindUsers.Add(CreateUser(42).Dn);
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            using LoginThrottle loginThrottle = new(new LoginThrottleSettings { UserFailuresPerMinute = 2 });
+            UserController controller = new([CreateWritableLdap(kUserLdapId, ldapClient)], apiConnection, new SimulatedGlobalConfig(), loginThrottle)
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = CreatePrincipal(42) } }
+            };
+
+            List<ActionResult<string>> results = [];
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                results.Add(await controller.ChangePassword(CreateParameters(42)));
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results[0].Value, Is.EqualTo(Ldap.kWrongOldPassword));
+                Assert.That(results[1].Value, Is.EqualTo(Ldap.kWrongOldPassword));
+                Assert.That((results[2].Result as ObjectResult)?.StatusCode, Is.EqualTo(StatusCodes.Status429TooManyRequests));
+                Assert.That(ldapClient.BindCalls.Count(call => call.User == CreateUser(42).Dn), Is.EqualTo(2));
             });
         }
 
@@ -1166,7 +1209,7 @@ namespace FWO.Test
 
         private static UserController CreateController(List<Ldap> ldaps, ApiConnection apiConnection, ClaimsPrincipal user)
         {
-            return new UserController(ldaps, apiConnection, new SimulatedGlobalConfig())
+            return new UserController(ldaps, apiConnection, new SimulatedGlobalConfig(), new LoginThrottle(new LoginThrottleSettings()))
             {
                 ControllerContext = new ControllerContext
                 {

@@ -9,6 +9,7 @@ using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Novell.Directory.Ldap;
 using System.Data;
 using System.IdentityModel.Tokens.Jwt;
@@ -24,6 +25,7 @@ namespace FWO.Middleware.Server.Controllers
     /// </summary>
     [ApiController]
     [Route("api/[controller]")]
+    [RequestSizeLimit(ApiRateLimiting.kMaxAnonymousRequestBodyBytes)]
     public class AuthenticationTokenController : ControllerBase
     {
         private readonly JwtWriter jwtWriter;
@@ -43,6 +45,15 @@ namespace FWO.Middleware.Server.Controllers
         private const string kSessionExpiredMessage = "The session has reached its maximum lifetime, please log in again";
         private static readonly string[] kClientAddressErrors = [AuthenticationTokenGetOptions.kClientAddressDescription];
         private const string kClientAddressPath = "options.clientAddress";
+        private const string kUsernamePath = "username";
+        private const string kPasswordPath = "password";
+        private const string kAdminUsernamePath = "adminUsername";
+        private const string kAdminPasswordPath = "adminPassword";
+        private const string kTargetUserNamePath = "targetUserName";
+        private const string kTargetUserDnPath = "targetUserDn";
+        private static readonly string[] kUsernameTooLongErrors = [AuthenticationTokenGetParameters.kUsernameTooLong];
+        private static readonly string[] kPasswordTooLongErrors = [AuthenticationTokenGetParameters.kPasswordTooLong];
+        private const string kRefreshTokenMalformed = "Refresh token is required and must be a token issued by this server";
         private const string kLoginLogCategory = "User Authentication";
         private const string kTokenGenerationLogCategory = "Token Generation";
         private const string kLoginParametersRequired = "Login parameters are required.";
@@ -120,7 +131,49 @@ namespace FWO.Middleware.Server.Controllers
             {
                 errors.Add(kClientAddressPath, kClientAddressErrors);
             }
+            AddCredentialErrors(errors, kUsernamePath, parameters?.Username, kPasswordPath, parameters?.Password);
             return errors;
+        }
+
+        /// <summary>
+        /// Validates the lengths of the credentials of a delegated-token request and returns all errors found, keyed by their request path.
+        /// </summary>
+        /// <param name="parameters">The request.</param>
+        /// <returns>The errors; empty if the request is valid.</returns>
+        internal static Dictionary<string, string[]> ValidateLoginForUser(AuthenticationTokenGetForUserParameters parameters)
+        {
+            Dictionary<string, string[]> errors = [];
+            AddCredentialErrors(errors, kAdminUsernamePath, parameters.AdminUsername, kAdminPasswordPath, parameters.AdminPassword);
+            AddTooLongError(errors, kTargetUserNamePath, parameters.TargetUserName, AuthenticationTokenGetParameters.kMaxUsernameLength, kUsernameTooLongErrors);
+            AddTooLongError(errors, kTargetUserDnPath, parameters.TargetUserDn, AuthenticationTokenGetParameters.kMaxUsernameLength, kUsernameTooLongErrors);
+            return errors;
+        }
+
+        /// <summary>
+        /// Adds an error for a user name or password above its maximum length, so that oversized values are refused
+        /// before they reach the login limits or a directory.
+        /// </summary>
+        private static void AddCredentialErrors(Dictionary<string, string[]> errors, string usernamePath, string? username, string passwordPath, string? password)
+        {
+            AddTooLongError(errors, usernamePath, username, AuthenticationTokenGetParameters.kMaxUsernameLength, kUsernameTooLongErrors);
+            AddTooLongError(errors, passwordPath, password, AuthenticationTokenGetParameters.kMaxPasswordLength, kPasswordTooLongErrors);
+        }
+
+        private static void AddTooLongError(Dictionary<string, string[]> errors, string path, string? value, int maxLength, string[] messages)
+        {
+            if (value != null && value.Length > maxLength)
+            {
+                errors.Add(path, messages);
+            }
+        }
+
+        /// <summary>
+        /// Tells whether a refresh token is missing or longer than any token the middleware issues; such a token is
+        /// refused before it is hashed or looked up.
+        /// </summary>
+        internal static bool IsMalformedRefreshToken(string? refreshToken)
+        {
+            return string.IsNullOrEmpty(refreshToken) || refreshToken.Length > SessionCheckParameters.kMaxRefreshTokenLength;
         }
 
         /// <summary>
@@ -229,6 +282,7 @@ namespace FWO.Middleware.Server.Controllers
         /// <returns>An <see cref="ActionResult{TokenPair}"/> containing the generated access and refresh tokens if
         /// authentication is successful; otherwise, a bad request result with an error message.</returns>
         [HttpPost("GetTokenPair")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult<TokenPair>> GetTokenPair([FromBody] AuthenticationTokenGetParameters parameters)
         {
             Dictionary<string, string[]> errors = ValidateLogin(parameters, out IPAddress? reportedClient);
@@ -295,11 +349,17 @@ namespace FWO.Middleware.Server.Controllers
         /// operation succeeds; otherwise, a bad request result with an error message.</returns>
         /// <exception cref="AuthenticationException">Thrown if the provided administrator credentials do not correspond to a user with the admin role.</exception>
         [HttpPost("GetTokenPairForUser")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult<TokenPair>> GetTokenPairForUser([FromBody] AuthenticationTokenGetForUserParameters parameters)
         {
             if (parameters == null)
             {
                 return BadRequest(kLoginParametersRequired);
+            }
+            Dictionary<string, string[]> errors = ValidateLoginForUser(parameters);
+            if (errors.Count > 0)
+            {
+                return ValidationResult(errors);
             }
 
             try
@@ -361,6 +421,7 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="parameters">Credentials</param>
         /// <returns>Jwt, if credentials are vaild.</returns>
         [HttpPost("Get")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult<string>> GetAsync([FromBody] AuthenticationTokenGetParameters parameters)
         {
             Dictionary<string, string[]> errors = ValidateLogin(parameters, out IPAddress? reportedClient);
@@ -429,11 +490,17 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="parameters">Admin credentials and target user identity.</param>
         /// <returns>User jwt, if credentials are valid.</returns>
         [HttpPost("GetForUser")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult<string>> GetAsyncForUser([FromBody] AuthenticationTokenGetForUserParameters parameters)
         {
             if (parameters == null)
             {
                 return BadRequest(kLoginParametersRequired);
+            }
+            Dictionary<string, string[]> errors = ValidateLoginForUser(parameters);
+            if (errors.Count > 0)
+            {
+                return ValidationResult(errors);
             }
 
             try
@@ -503,14 +570,15 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="request">Refresh token request</param>
         /// <returns>New token pair if refresh token is valid</returns>
         [HttpPost("Refresh")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult<TokenPair>> RefreshToken([FromBody] RefreshTokenRequest request)
         {
             CancellationToken requestAborted = RequestAborted;
             try
             {
-                if (string.IsNullOrEmpty(request.RefreshToken))
+                if (IsMalformedRefreshToken(request.RefreshToken))
                 {
-                    return BadRequest("Refresh token is required");
+                    return BadRequest(kRefreshTokenMalformed);
                 }
 
                 using IDisposable? refreshTokenLock = await RefreshTokenLockRegistry.TryAcquireAsync(
@@ -575,6 +643,12 @@ namespace FWO.Middleware.Server.Controllers
 
                 if (tokenInfo == null)
                 {
+                    int? reusedTokenUserId = await authManager.EndSessionOnReuse(refreshToken);
+                    if (reusedTokenUserId != null)
+                    {
+                        WriteAudit(nameof(RefreshToken), $"Refresh token of local user id {reusedTokenUserId} was presented again after its rotation; "
+                            + "the session of the token was ended.");
+                    }
                     return Unauthorized("Invalid or expired refresh token");
                 }
                 tokenUserId = tokenInfo.UserId;
@@ -606,7 +680,7 @@ namespace FWO.Middleware.Server.Controllers
 
                 // Consume the old refresh token exactly once before minting a new pair.
                 consumptionState = RefreshTokenConsumptionState.MayBeConsumed;
-                int revokedTokens = await authManager.RevokeRefreshToken(refreshToken);
+                int revokedTokens = await authManager.RotateRefreshToken(refreshToken);
 
                 if (revokedTokens != 1)
                 {
@@ -700,13 +774,14 @@ namespace FWO.Middleware.Server.Controllers
         /// otherwise, a bad request or unauthorized result with an error message.
         /// </returns>
         [HttpPost("Revoke")]
+        [EnableRateLimiting(ApiRateLimiting.kAnonymousClientPolicy)]
         public async Task<ActionResult> RevokeToken([FromBody] RefreshTokenRequest request)
         {
             try
             {
-                if (string.IsNullOrEmpty(request.RefreshToken))
+                if (IsMalformedRefreshToken(request.RefreshToken))
                 {
-                    return BadRequest("Refresh token is required");
+                    return BadRequest(kRefreshTokenMalformed);
                 }
 
                 AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);

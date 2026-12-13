@@ -7,6 +7,10 @@
     argv:
       - openssl
       - verify
+      # only the configured root counts: without these, openssl also accepts an anchor from the
+      # operating system's trust store and the preflight could pass a chain FWO clients reject
+      - -no-CApath
+      - -no-CAstore
       - -CAfile
       - "{{ internalca_apache_chain_root_path | default(internalca_peer_ca_certificate) }}"
       - -untrusted

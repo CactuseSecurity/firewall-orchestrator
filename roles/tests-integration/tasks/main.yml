@@ -231,6 +231,10 @@
   import_tasks: test-ldap-password-acl.yml
   when: "'middlewareserver' in group_names"
 
+- name: Systemd hardening testing
+  import_tasks: test-systemd-hardening.yml
+  when: "['frontends', 'middlewareserver', 'importers'] | intersect(group_names) | length > 0"
+
 - name: Installer-only password file testing
   import_tasks: test-secret-file-owners.yml
   when: "['databaseserver', 'middlewareserver'] | intersect(group_names) | length > 0"

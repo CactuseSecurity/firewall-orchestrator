@@ -9446,10 +9446,14 @@ INSERT INTO txt VALUES ('H6101', 'English', 'GraphQL uses a slightly different a
     Instead you are free to use a custom query specifying exactly which level of detail you want to return each time.
 ');
 INSERT INTO txt VALUES ('H6102', 'German',  'GraphQL bietet eine interaktive Web-Oberfl&auml;che, die genutzt werden kann, um Querys und Mutations zu erstellen und zu testen.<br>
-    Sie kann unter folgendem Link erreicht werden: <code>https://"Name ihrer Firewall Orchestrator-Instanz":9443/api/</code>.
+    Sie kann unter folgendem Link erreicht werden: <code>https://"Name ihrer Firewall Orchestrator-Instanz":9443/api/</code>.<br>
+    Die Oberfl&auml;che ist standardm&auml;&szlig;ig ausgeschaltet, weil sie mit dem Admin-Kennwort die Metadaten &auml;ndern und SQL ausf&uuml;hren kann.
+    Sie wird mit dem Installationsparameter <code>-e "api_hasura_console=true"</code> eingeschaltet.
 ');
 INSERT INTO txt VALUES ('H6102', 'English', 'GraphQL provides you with an interactive web user interface that can be used to construct and test queries as well as mutations.<br>
-    It can be accesses via the following link: <code>https://"name of your firewall orchestrator instance":9443/api/</code>.
+    It can be accesses via the following link: <code>https://"name of your firewall orchestrator instance":9443/api/</code>.<br>
+    The interface is switched off by default, because with the admin secret it can change the metadata and run SQL.
+    Switch it on with the installer parameter <code>-e "api_hasura_console=true"</code>.
 ');
 INSERT INTO txt VALUES ('H6103', 'German',  'Das Admin Kennwort kann auf dem API-Server in folgender Datei gefunden werden:');
 INSERT INTO txt VALUES ('H6103', 'English', 'Note that the admin secret can be found on the API server in the following file:');

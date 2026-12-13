@@ -367,7 +367,7 @@
   set_fact:
     hasura_env:
       HASURA_GRAPHQL_DATABASE_URL: "postgres://{{ api_user }}:{{ api_user_password }}@{{ fworch_db_connect_host }}:{{ fworch_db_port }}/{{ fworch_db_name }}"
-      HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
+      HASURA_GRAPHQL_ENABLE_CONSOLE: "{{ api_hasura_console | bool | string | lower }}"
       HASURA_GRAPHQL_ENABLE_TELEMETRY: "false"
       HASURA_GRAPHQL_ADMIN_SECRET: "{{ api_hasura_admin_secret }}"
       HASURA_GRAPHQL_SERVER_HOST: "{{ api_local_listening_ip_address }}"
@@ -376,7 +376,8 @@
       HASURA_GRAPHQL_ENABLED_LOG_TYPES: "{{ api_HASURA_GRAPHQL_ENABLED_LOG_TYPES }}"
       HASURA_GRAPHQL_CONSOLE_ASSETS_DIR: "/srv/console-assets"
       HASURA_GRAPHQL_V1_BOOLEAN_NULL_COLLAPSE: "true"
-      HASURA_GRAPHQL_CORS_DOMAIN: "*"
+      # all clients run server side (Blazor, middleware, importer) and the console is served from the same origin
+      HASURA_GRAPHQL_DISABLE_CORS: "true"
       HASURA_GRAPHQL_INFER_FUNCTION_PERMISSIONS: "{{ api_HASURA_GRAPHQL_INFER_FUNCTION_PERMISSIONS }}"
       HASURA_GRAPHQL_JWT_SECRET: "{{ {'type': api_hasura_jwt_alg, 'key': api_hasura_jwt_secret | regex_replace('\n', '\\n'), 'claims_namespace_path': '$'} | to_json }}"
       HTTP_PROXY: "{{ http_proxy }}"
@@ -385,6 +386,13 @@
       https_proxy: "{{ https_proxy }}"
       no_proxy: "{{ no_proxy }}"
       NO_PROXY: "{{ no_proxy }}"
+  no_log: true
+
+# the installer needs the metadata api (on loopback); config and pgdump are only needed by the console
+- name: restrict the hasura apis when the console is off
+  set_fact:
+    hasura_env: "{{ hasura_env | combine({'HASURA_GRAPHQL_ENABLED_APIS': 'graphql,metadata'}) }}"
+  when: not (api_hasura_console | bool)
   no_log: true
 
 - name: show hasura env for debugging

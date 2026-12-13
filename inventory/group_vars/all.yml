@@ -164,6 +164,17 @@ fworch_systemd_unit_names: >-
 # restart delay for all fworch services - long enough to keep a service that waits for a
 # dependency from running into the default systemd start rate limit
 fworch_systemd_restart_sec: 10
+# hardening shared by all fworch services: no privilege gain (setuid, file capabilities), no new setuid
+# files, and no access to kernel tunables, modules, logs, cgroups, personality or realtime scheduling
+fworch_systemd_hardening:
+  - NoNewPrivileges=true
+  - RestrictSUIDSGID=true
+  - ProtectKernelTunables=true
+  - ProtectKernelModules=true
+  - ProtectKernelLogs=true
+  - ProtectControlGroups=true
+  - LockPersonality=true
+  - RestrictRealtime=true
 
 # The unit states in which systemd knows a unit name but cannot stop or restart it. A unit name is
 # not a unit: systemd lists every name a loaded unit merely references - the ui and importer units

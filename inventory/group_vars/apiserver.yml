@@ -17,6 +17,12 @@ api_hasura_cli_sha256:
 api_hasura_startup_timeout: 180
 api_project_name: api
 api_no_metadata: false
+# The Hasura console (https://<api server>:9443/api/) can change the metadata and run SQL with the admin secret.
+# It is off by default; with it off, Apache only forwards the GraphQL, version and health endpoints of Hasura.
+api_hasura_console: false
+# optional API documentation (api_docu=true): graphdoc version and its install directory
+api_graphdoc_version: "2.4.0"
+api_graphdoc_dir: "{{ fworch_home }}/graphdoc"
 api_rollback_is_running: false
 # debug > info > warn > error
 api_HASURA_GRAPHQL_ENABLED_LOG_TYPES: "startup, http-log, websocket-log"

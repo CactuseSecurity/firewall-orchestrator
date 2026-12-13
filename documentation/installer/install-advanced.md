@@ -283,6 +283,17 @@ rsyslog config
         }
 ```
 
+### Parameter "api_hasura_console" to switch on the Hasura console
+
+Default value is api_hasura_console=false. The Hasura console can change the API metadata and run SQL with the admin
+secret, so it is off by default. Apache then only forwards the GraphQL endpoint (`/api/v1/graphql`) and the version and
+health checks (`/api/v1/version`, `/api/healthz`) of Hasura; the metadata, query and config APIs stay on the loopback
+interface, where the installer uses them. To use the console at `https://<api server>:9443/api/`, run:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "installation_mode=upgrade api_hasura_console=true"
+```
+
 ### Parameter "api_docu" to install API documentation
 
 Generating a full hasura (all tables, etc. tracked) API documentation  currently requires

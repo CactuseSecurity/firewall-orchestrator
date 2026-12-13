@@ -191,6 +191,18 @@
                  | map(attribute='url') | first }}
             chrome_dest: "{{ chrome_root_dir }}/Linux-{{ chrome_for_testing_stable.version }}"
 
+        # the version list comes from mutable metadata (and a GitHub API fallback); the browser renders every
+        # report, so the archive is only taken from Google's Chrome for Testing storage over https
+        - name: require the chrome archive from the chrome for testing storage
+          assert:
+            that:
+              - chrome_url is string
+              - chrome_url.startswith(chrome_for_testing_download_prefix)
+              - "'..' not in chrome_url"
+            fail_msg: "refusing to download chrome from {{ chrome_url }}: expected a url below {{ chrome_for_testing_download_prefix }}"
+          vars:
+            chrome_for_testing_download_prefix: "https://storage.googleapis.com/chrome-for-testing-public/"
+
         - name: set chrome archive path
           set_fact:
             chrome_archive: >-
@@ -247,7 +259,7 @@
                 url: "{{ chrome_url }}"
                 dest: "{{ chrome_archive }}"
                 mode: "0644"
-                force: no
+                force: false
                 timeout: 60
               register: chrome_pkg
               when: not chrome_target_bin.stat.exists
@@ -256,7 +268,7 @@
               unarchive:
                 src: "{{ chrome_archive }}"
                 dest: "{{ chrome_dest }}"
-                remote_src: yes
+                remote_src: true
               when: (chrome_pkg is defined and chrome_pkg.changed) or not chrome_target_bin.stat.exists
 
             # some archives (seen with 152) unpack with root only permissions; the browser must be

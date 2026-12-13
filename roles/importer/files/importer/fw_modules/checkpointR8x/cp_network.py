@@ -15,6 +15,10 @@ from models.networkobject import NETWORK_OBJECT_TYPES_WITHOUT_STATIC_IP
 from models.time_object import TimeObject
 from services.service_provider import ServiceProvider
 
+# object types whose addresses are only known at runtime or cannot be expressed as members; importing them as
+# member-less groups would make rules that use them look as if they match nothing
+OBJECT_TYPES_WITHOUT_STATIC_MEMBERS = frozenset({"updatable-object", "dynamic-object", "group-with-exclusion"})
+
 
 def normalize_network_objects(
     full_config: dict[str, Any], config2import: dict[str, Any], import_id: int, mgm_id: int = 0
@@ -162,21 +166,21 @@ def handle_object_type_and_ip(obj: dict[str, Any], ip_addr: str | None) -> tuple
     if "type" in obj:
         obj_type = obj["type"]
 
-    if obj_type == "updatable-object":
+    if obj_type in OBJECT_TYPES_WITHOUT_STATIC_MEMBERS:
+        if obj_type == "group-with-exclusion":
+            FWOLogger.warning(
+                f"group with exclusion '{obj['name']}' imported as dynamic object, its members are not resolved"
+            )
         first_ip = None
         last_ip = None
         obj_type = "dynamic_net_obj"
-
-    if obj_type in ["group-with-exclusion", "security-zone", "dynamic-object"]:
-        obj_type = "group"
-        # TODO: handle exclusion groups correctly
 
     if obj_type == "dns-domain":
         obj_type = "domain"
         first_ip = None
         last_ip = None
 
-    if obj_type == "security-zone":
+    if obj_type == "security-zone":  # the zone's addresses depend on the gateway topology
         first_ip = ANY_IP_START
         last_ip = ANY_IP_END
         obj_type = "network"

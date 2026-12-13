@@ -527,10 +527,11 @@ def process_mixed_protocol_range_ports(
 ) -> list[str]:
     """Process port ranges for mixed protocol groups."""
     obj_names: list[str] = []
-    for proto, ranges in group.ports_range.items():
-        for pr in ranges:
-            obj_name = create_service_for_port_range(pr, proto, service_objects)
-            obj_names.append(obj_name)
+    for protos, ranges in group.ports_range.items():
+        for proto in protos.split("-"):  # handles "tcp-udp"
+            for pr in ranges:
+                obj_name = create_service_for_port_range(pr, proto, service_objects)
+                obj_names.append(obj_name)
     return obj_names
 
 

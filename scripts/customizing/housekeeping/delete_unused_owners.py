@@ -4,16 +4,16 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import sys
 from dataclasses import dataclass
 from typing import Any, cast
 
 from scripts.customizing.customizing import CustomizingError, call, login
-from scripts.customizing.fwo_custom_lib.basic_helpers import FWOLogger, get_logger
+from scripts.customizing.fwo_custom_lib.basic_helpers import FWOLogger, get_logger, read_secret
 
 DEFAULT_FWORCH_CONFIG: str = "/etc/fworch/fworch.json"
+PASSWORD_ENV_VAR: str = "FWO_PASSWORD"  # noqa: S105 - name of the environment variable, not a password
 DEFAULT_REQUEST_TIMEOUT_ROLE: str = "admin"
 EXIT_CODE_REFERENCES_FOUND: int = 2
 OPTIONAL_REFERENCE_RELATIONS: tuple[str, ...] = ("owner_networks",)
@@ -114,7 +114,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(description="Delete inactive owners that have no remaining references.")
     parser.add_argument("-u", "--user", help="Username for FWO login")
-    parser.add_argument("-p", "--password", help="Password for FWO login")
+    parser.add_argument(
+        "-p", "--password", help=f"Password for FWO login (visible in the process list, prefer {PASSWORD_ENV_VAR})"
+    )
+    parser.add_argument("--password-file", help="File holding the password for FWO login (mode 0600)")
     parser.add_argument(
         "-c",
         "--config-file",
@@ -163,10 +166,14 @@ def read_json_file(filename: str) -> dict[str, Any]:
         return json.load(file_handle)
 
 
-def resolve_credentials(args: argparse.Namespace) -> tuple[str, str]:
-    """Resolve username and password from args or interactive prompts."""
+def resolve_credentials(args: argparse.Namespace, logger: FWOLogger) -> tuple[str, str]:
+    """Resolve username and password from args, a password file, the environment or interactive prompts."""
     username: str = args.user or input("Enter your username: ")
-    password: str = args.password or getpass.getpass("Enter your password: ")
+    password: str | None = read_secret(
+        args.password, args.password_file, PASSWORD_ENV_VAR, "Enter your password: ", logger
+    )
+    if not password:
+        raise CustomizingError(f"no FWO password given, use --password-file or {PASSWORD_ENV_VAR}")
     return username, password
 
 
@@ -367,7 +374,7 @@ def run_cleanup(args: argparse.Namespace, logger: FWOLogger) -> int:
     graphql_url: str = str(fwo_config["api_uri"])
     username: str
     password: str
-    username, password = resolve_credentials(args)
+    username, password = resolve_credentials(args, logger)
 
     jwt: str = login(username, password, middleware_url, method="api/AuthenticationToken/Get")
     candidates: list[InactiveOwnerCandidate] = fetch_inactive_owner_candidates(

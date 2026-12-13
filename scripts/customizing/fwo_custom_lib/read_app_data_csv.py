@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.customizing.fwo_custom_lib.app_ip_line_parser import parse_single_ip_line
 from scripts.customizing.fwo_custom_lib.app_server_labels import find_label_columns, get_line_labels, is_label_column
+from scripts.customizing.fwo_custom_lib.basic_helpers import resolve_path_inside
 
 if TYPE_CHECKING:
     import logging
@@ -813,7 +814,7 @@ def extract_app_data_from_csv(
     ):
         return
 
-    csv_file_path: str = resolved_options.base_dir + "/" + csv_file  # add directory to csv files
+    csv_file_path: str = str(resolve_path_inside(resolved_options.base_dir, csv_file))
 
     csv_data: (
         tuple[
@@ -940,7 +941,7 @@ def extract_ip_data_from_csv(
     if valid_app_id_prefixes is None:
         valid_app_id_prefixes = DEFAULT_VALID_APP_ID_PREFIXES
 
-    csv_file_path: str = base_dir + "/" + csv_filename  # add directory to csv files
+    csv_file_path: str = str(resolve_path_inside(base_dir, csv_filename))
 
     ip_data_result: tuple[list[list[str]], int, int, dict[int, str]] | None = read_ip_data_from_csv(
         csv_file_path, logger, column_patterns, csv_separator

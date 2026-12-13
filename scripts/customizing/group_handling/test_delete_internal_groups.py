@@ -1,6 +1,7 @@
 # ruff: noqa: INP001
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import logging
@@ -233,3 +234,47 @@ def test_read_tls_identity_raises_on_a_corrupt_config(tmp_path: Path) -> None:
     # a missing file is tolerated, an unparsable one must not degrade silently
     with pytest.raises(json.JSONDecodeError):
         module.read_tls_identity(str(corrupt))
+
+
+def build_password_args(password: str | None = None, password_file: str | None = None) -> Any:
+    return argparse.Namespace(password=password, password_file=password_file)
+
+
+def test_resolve_password_warns_about_command_line_password(caplog: pytest.LogCaptureFixture) -> None:
+    module = load_module()
+
+    with caplog.at_level(logging.WARNING):
+        password = module.resolve_password(build_password_args(password="cli"), logging.getLogger("delete-groups"))  # noqa: S106
+
+    assert password == "cli"
+    assert "process list" in caplog.text
+
+
+def test_resolve_password_reads_file_then_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = load_module()
+    logger = logging.getLogger("delete-groups")
+    password_file = tmp_path / "pw"
+    password_file.write_text("from-file\n", encoding="utf-8")
+
+    assert module.resolve_password(build_password_args(password_file=str(password_file)), logger) == "from-file"
+
+    monkeypatch.setenv(module.PASSWORD_ENV_VAR, "from-env")
+    assert module.resolve_password(build_password_args(), logger) == "from-env"
+
+
+def test_resolve_password_prompts_on_terminal_and_fails_without_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = load_module()
+    logger = logging.getLogger("delete-groups")
+    monkeypatch.delenv(module.PASSWORD_ENV_VAR, raising=False)
+    monkeypatch.setattr(module.getpass, "getpass", fake_getpass)
+
+    monkeypatch.setattr(module.sys.stdin, "isatty", lambda: True)
+    assert module.resolve_password(build_password_args(), logger) == "typed"
+
+    monkeypatch.setattr(module.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(ValueError, match=module.PASSWORD_ENV_VAR):
+        module.resolve_password(build_password_args(), logger)
+
+
+def fake_getpass(_prompt: str) -> str:
+    return "typed"

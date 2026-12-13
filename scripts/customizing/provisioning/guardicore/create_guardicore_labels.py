@@ -23,12 +23,14 @@ try:
         GuardicoreConfig,
         JsonDict,
         JsonList,
+        add_secret_argument,
         apply_ssl_settings,
         build_policy_label_value,
         extract_label_items,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
+        resolve_secret_argument,
         resolve_ssl_verification_settings,
         run_graphql_query,
     )
@@ -39,12 +41,14 @@ except ModuleNotFoundError:
         GuardicoreConfig,
         JsonDict,
         JsonList,
+        add_secret_argument,
         apply_ssl_settings,
         build_policy_label_value,
         extract_label_items,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
+        resolve_secret_argument,
         resolve_ssl_verification_settings,
         run_graphql_query,
     )
@@ -122,12 +126,12 @@ query getARsAndAZs($groupTypes: [Int!]!__APPIDS_DECL__) {
     app_id_external
     name
     common_service_possible
-    nwgroups {
+    nwgroups(where: { is_deleted: { _eq: false } }) {
       name
       id_string
       app_id
       group_type
-      nwobject_nwgroups {
+      nwobject_nwgroups(where: { owner_network: { is_deleted: { _eq: false } } }) {
         owner_network {
           name
           ip
@@ -156,7 +160,7 @@ query getOwnerlessAreas {
     id_string
     app_id
     group_type
-    nwobject_nwgroups {
+    nwobject_nwgroups(where: { owner_network: { is_deleted: { _eq: false } } }) {
       owner_network {
         name
         ip
@@ -205,9 +209,9 @@ class LabelItem:
 def parse_args() -> argparse.Namespace:  # pragma: no cover
     parser = argparse.ArgumentParser(description="Create Guardicore labels from FWO GraphQL output")
     parser.add_argument("--fwo-graphql-url", required=True, help="Hasura GraphQL endpoint URL")
-    parser.add_argument("--fwo-jwt", help="JWT for FWO GraphQL calls (skips login if provided)")
+    add_secret_argument(parser, "--fwo-jwt", "FWO_JWT", "JWT for FWO GraphQL calls (skips login if provided)")
     parser.add_argument("--fwo-user", help="FWO username (used if --fwo-jwt not provided)")
-    parser.add_argument("--fwo-password", help="FWO password (used if --fwo-jwt not provided)")
+    add_secret_argument(parser, "--fwo-password", "FWO_PASSWORD", "FWO password (used if --fwo-jwt not provided)")
     parser.add_argument("--fwo-middleware-url", help="FWO middleware base URL for login")
     parser.add_argument("--fwo-role", default="reporter", help="Hasura role for the GraphQL call")
     parser.add_argument(
@@ -216,7 +220,7 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
         help="Guardicore base URL, e.g. https://x.y.z",
     )
     parser.add_argument("--guardicore-user", required=True, help="Guardicore username")
-    parser.add_argument("--guardicore-password", required=True, help="Guardicore password")
+    add_secret_argument(parser, "--guardicore-password", "GUARDICORE_PASSWORD", "Guardicore password")
     parser.add_argument(
         "--guardicore-ca-cert",
         help="Path to a CA bundle for the Guardicore API (useful for self-signed certs)",
@@ -273,6 +277,13 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
     )
     parser.add_argument("--timeout", type=int, default=60, help="HTTP timeout in seconds")
     return parser.parse_args()
+
+
+def resolve_secret_arguments(args: argparse.Namespace) -> None:
+    """Read the secrets from their files, environment variables or a prompt when not given on the command line."""
+    fwo_jwt = resolve_secret_argument(args, "--fwo-jwt", "FWO_JWT")
+    resolve_secret_argument(args, "--fwo-password", "FWO_PASSWORD", None if fwo_jwt else "FWO password: ")
+    resolve_secret_argument(args, "--guardicore-password", "GUARDICORE_PASSWORD", "Guardicore password: ")
 
 
 def require_login_fields(args: argparse.Namespace) -> None:
@@ -521,6 +532,12 @@ def _has_next_label_page(result_dict: JsonDict, object_count: int, offset: int) 
 
 
 def fetch_existing_guardicore_labels(config: GuardicoreConfig) -> set[tuple[str, str]]:
+    """Return the key/value pairs of all labels in Guardicore."""
+    return parse_existing_label_pairs(fetch_existing_guardicore_label_items(config))
+
+
+def fetch_existing_guardicore_label_items(config: GuardicoreConfig) -> list[JsonDict]:
+    """Return all labels in Guardicore, page by page, with their key, value and criteria."""
     headers = {
         "Authorization": f"Bearer {config.token}",
         "accept": HTTP_CONTENT_TYPE_JSON,
@@ -532,7 +549,7 @@ def fetch_existing_guardicore_labels(config: GuardicoreConfig) -> set[tuple[str,
         # Keep legacy alias for compatibility with older Guardicore releases.
         "limit": DEFAULT_GUARDICORE_LABELS_PAGE_SIZE,
     }
-    existing_pairs: set[tuple[str, str]] = set()
+    label_items: list[JsonDict] = []
     offset = 0
 
     with requests.Session() as session:
@@ -554,7 +571,7 @@ def fetch_existing_guardicore_labels(config: GuardicoreConfig) -> set[tuple[str,
             except ValueError as exc:
                 raise GuardicoreProvisioningError("Guardicore label query response was not valid JSON.") from exc
 
-            existing_pairs.update(parse_existing_label_pairs(result))
+            label_items.extend(extract_label_items(result))
             result_dict, objects = _extract_label_result_page(result)
             if result_dict is None or not objects:
                 break
@@ -563,7 +580,74 @@ def fetch_existing_guardicore_labels(config: GuardicoreConfig) -> set[tuple[str,
                 break
             offset += len(objects)
 
-    return existing_pairs
+    return label_items
+
+
+def _criteria_from_guardicore(criteria_value: Any) -> frozenset[Criteria] | None:
+    if not isinstance(criteria_value, list):
+        return None
+    criteria: set[Criteria] = set()
+    for item in cast("JsonList", criteria_value):
+        if not isinstance(item, dict):
+            return None
+        criteria_item = cast("JsonDict", item)
+        field, op, argument = criteria_item.get("field"), criteria_item.get("op"), criteria_item.get("argument")
+        if not (isinstance(field, str) and isinstance(op, str) and isinstance(argument, str)):
+            return None
+        criteria.add(Criteria(field=field, op=op, argument=argument))
+    return frozenset(criteria)
+
+
+def parse_existing_label_criteria(payload: Any) -> dict[tuple[str, str], frozenset[Criteria]]:
+    """Return the criteria of each Guardicore label by key/value; labels without readable criteria are left out."""
+    existing_criteria: dict[tuple[str, str], frozenset[Criteria]] = {}
+    for label_item in extract_label_items(payload):
+        nested_label = label_item.get("label")
+        source: JsonDict = cast("JsonDict", nested_label) if isinstance(nested_label, dict) else label_item
+        key, value = source.get("key"), source.get("value")
+        criteria = _criteria_from_guardicore(source.get("dynamic_criteria"))
+        if isinstance(key, str) and isinstance(value, str) and criteria is not None:
+            existing_criteria[(key.strip(), value.strip())] = criteria
+    return existing_criteria
+
+
+def find_labels_with_changed_criteria(
+    labels: list[LabelItem], existing_criteria: dict[tuple[str, str], frozenset[Criteria]]
+) -> list[LabelItem]:
+    """
+    Return the labels that exist in Guardicore with other criteria than FWO has now.
+
+    Such a label still matches IPs that were removed from the app role in FWO, so they keep its access.
+    """
+    changed: list[LabelItem] = []
+    for label in labels:
+        current = existing_criteria.get((label.key.strip(), label.value.strip()))
+        if current is not None and current != frozenset(label.criteria):
+            changed.append(label)
+    return changed
+
+
+def log_labels_with_changed_criteria(
+    logger: logging.Logger,
+    labels: list[LabelItem],
+    existing_criteria: dict[tuple[str, str], frozenset[Criteria]],
+) -> None:
+    changed_labels = find_labels_with_changed_criteria(labels, existing_criteria)
+    for label in changed_labels:
+        current = existing_criteria[(label.key.strip(), label.value.strip())]
+        logger.warning(
+            "Guardicore label %s=%s differs from FWO: %s criteria only in Guardicore, %s only in FWO",
+            label.key,
+            label.value,
+            len(current - frozenset(label.criteria)),
+            len(frozenset(label.criteria) - current),
+        )
+    if changed_labels:
+        logger.warning(
+            "%s Guardicore label(s) have other criteria than FWO; update them in Guardicore, "
+            "this script only creates missing labels.",
+            len(changed_labels),
+        )
 
 
 def filter_missing_labels(labels: list[LabelItem], existing_pairs: set[tuple[str, str]]) -> list[LabelItem]:
@@ -708,6 +792,7 @@ def main() -> int:  # pragma: no cover
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     logger = logging.getLogger(__name__)
     args = parse_args()
+    resolve_secret_arguments(args)
 
     try:
         require_login_fields(args)
@@ -745,7 +830,9 @@ def main() -> int:  # pragma: no cover
             return 0
 
         guardicore_config = build_guardicore_config(args, guardicore_verify)
-        existing_label_pairs = fetch_existing_guardicore_labels(guardicore_config)
+        existing_label_items = fetch_existing_guardicore_label_items(guardicore_config)
+        existing_label_pairs = parse_existing_label_pairs(existing_label_items)
+        log_labels_with_changed_criteria(logger, labels, parse_existing_label_criteria(existing_label_items))
         existing_by_key = count_existing_pairs_by_key(existing_label_pairs)
         logger.info(
             "Existing Guardicore labels summary: total_pairs=%s, AppRole=%s, AppZone=%s, NetworkArea=%s.",

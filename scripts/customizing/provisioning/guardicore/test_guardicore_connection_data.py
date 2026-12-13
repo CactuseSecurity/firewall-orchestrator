@@ -144,3 +144,36 @@ def test_collect_ports_and_protocols_by_protocol_uses_protocol_object_id_fallbac
     by_protocol = module.collect_ports_and_protocols_by_protocol(services, "TCP")
 
     assert by_protocol["UDP"] == ([53], [])
+
+
+def test_is_decommissioned_reads_conn_prop_json():
+    module = load_module()
+
+    assert module.is_decommissioned('{"Decommissioned": ""}') is True
+    assert module.is_decommissioned('{"Rejected": ""}') is False
+    assert module.is_decommissioned("not json") is False
+    assert module.is_decommissioned("[]") is False
+    assert module.is_decommissioned("") is False
+    assert module.is_decommissioned(None) is False
+
+
+def test_get_provisioning_skip_reason_allows_requested_connection_with_active_interface():
+    module = load_module()
+    connection: dict[str, Any] = {"requested_on_fw": True, "used_interface": {"removed": False, "conn_prop": "{}"}}
+
+    assert module.get_provisioning_skip_reason(connection, include_unrequested=False) is None
+
+
+def test_get_provisioning_skip_reason_requires_request_unless_included():
+    module = load_module()
+    connection: dict[str, Any] = {"requested_on_fw": False, "used_interface": None}
+
+    assert "not requested" in module.get_provisioning_skip_reason(connection, include_unrequested=False)
+    assert module.get_provisioning_skip_reason(connection, include_unrequested=True) is None
+
+
+def test_build_graphql_query_selects_used_interface_state():
+    module = load_module()
+    query: str = module.build_graphql_query(filter_by_app_ids=False)
+
+    assert "used_interface: connection { removed conn_prop" in " ".join(query.split())

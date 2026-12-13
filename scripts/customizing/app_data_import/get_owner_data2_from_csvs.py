@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 import urllib3
 
-from scripts.customizing.fwo_custom_lib.basic_helpers import get_logger, read_custom_config
+from scripts.customizing.fwo_custom_lib.basic_helpers import get_logger, read_custom_config, resolve_path_inside
 from scripts.customizing.fwo_custom_lib.git_helpers import update_git_repo
 
 if TYPE_CHECKING:
@@ -127,7 +127,7 @@ def extract_app_data_from_csv_file(csv_file: str, app_data: dict[str, dict[str, 
     app_name_column, app_id_column, app_owner_biso_column, app_owner_tiso_column, app_server_ip_column = (
         _get_csv_columns(contains_ip)
     )
-    csv_file_name: str = repo_target_dir + "/" + csv_file  # add directory to csv files
+    csv_file_name: str = str(resolve_path_inside(repo_target_dir, csv_file))
     app_data_from_csv: list[list[str]] = _read_csv_rows(csv_file_name)
 
     count_skips: int = 0

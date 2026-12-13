@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -159,3 +160,55 @@ def test_publish_posts_revision(monkeypatch: MonkeyPatch):
             "timeout": 15,
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("insecure", "guardicore_insecure", "ca_cert", "expected"),
+    [
+        (False, False, None, True),
+        (False, False, "/etc/ssl/gc.pem", "/etc/ssl/gc.pem"),
+        (True, False, "/etc/ssl/gc.pem", False),
+        (False, True, None, False),
+    ],
+)
+def test_resolve_guardicore_verify_checks_certificates_by_default(
+    insecure: bool, guardicore_insecure: bool, ca_cert: str | None, expected: bool | str
+):
+    module = load_module()
+    args = SimpleNamespace(insecure=insecure, guardicore_insecure=guardicore_insecure, guardicore_ca_cert=ca_cert)
+
+    assert module.resolve_guardicore_verify(args) == expected
+    assert (
+        module.build_guardicore_config(
+            SimpleNamespace(guardicore_url="https://gc", timeout=5, **vars(args)), "t"
+        ).verify_ssl
+        == expected
+    )
+
+
+def test_auth_passes_verification_setting_and_requires_password(monkeypatch: MonkeyPatch):
+    module = load_module()
+    seen: dict[str, Any] = {}
+
+    def fake_login(user: str, password: str, url: str, verify_ssl: bool | str, timeout: int, error_cls: Any) -> str:
+        del user, password, url, timeout, error_cls
+        seen["verify_ssl"] = verify_ssl
+        return "token"
+
+    monkeypatch.setattr(module, "login_guardicore", fake_login)
+    args = SimpleNamespace(
+        guardicore_user="u",
+        guardicore_password="p",  # noqa: S106
+        guardicore_url="https://gc",
+        timeout=5,
+        insecure=False,
+        guardicore_insecure=False,
+        guardicore_ca_cert=None,
+    )
+
+    assert module.auth(args) == "token"
+    assert seen["verify_ssl"] is True
+
+    args.guardicore_password = None
+    with pytest.raises(module.GuardicoreLoadTestError):
+        module.auth(args)

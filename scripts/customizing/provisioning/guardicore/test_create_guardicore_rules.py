@@ -829,6 +829,7 @@ def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch)
         action="ALLOW",
         section_position="ALLOW",
         publish_comments="publish",
+        include_unrequested=False,
     )
 
     class FakeLogger:
@@ -863,6 +864,7 @@ def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch)
 
     connection = {
         "id": 1,
+        "requested_on_fw": True,
         "source_approles": [{"nwgroup": {"name": "Src", "id_string": "AR-SRC"}}],
         "destination_approles": [{"nwgroup": {"name": "Dst", "id_string": "AR-DST"}}],
         "services": [{"service": {"port": 443, "port_end": 443, "protocol": {"name": "tcp"}}}],
@@ -873,7 +875,14 @@ def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch)
         logger,
         [
             connection,
-            {"id": 2, "source_approles": [], "destination_approles": [], "services": [], "service_groups": []},
+            {
+                "id": 2,
+                "requested_on_fw": True,
+                "source_approles": [],
+                "destination_approles": [],
+                "services": [],
+                "service_groups": [],
+            },
         ],
         {"Src (AR-SRC)": ["src"], "Dst (AR-DST)": ["dst"]},
         guardicore_config,
@@ -882,3 +891,83 @@ def test_runtime_config_logging_and_processing_helpers(monkeypatch: MonkeyPatch)
     assert created == 1
     assert skipped == 1
     assert rulesets == ["FWOC1"]
+
+
+def build_requested_connection(connection_id: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": connection_id,
+        "requested_on_fw": True,
+        "source_approles": [{"nwgroup": {"name": "Src", "id_string": "AR-SRC"}}],
+        "destination_approles": [{"nwgroup": {"name": "Dst", "id_string": "AR-DST"}}],
+        "services": [{"service": {"port": 443, "port_end": 443, "protocol": {"name": "tcp"}}}],
+        "service_groups": [],
+        **extra,
+    }
+
+
+def run_process_connections(
+    connections: list[dict[str, Any]], include_unrequested: bool
+) -> tuple[int, int, list[str], list[str]]:
+    module = load_module()
+    args = SimpleNamespace(
+        dry_run=True,
+        default_ip_protocol="TCP",
+        action="ALLOW",
+        section_position="ALLOW",
+        include_unrequested=include_unrequested,
+    )
+    skip_reasons: list[str] = []
+
+    class RecordingLogger:
+        def info(self, message: str, *args: Any, **kwargs: Any) -> None:
+            del message, args, kwargs
+
+        def warning(self, message: str, *args: Any, **kwargs: Any) -> None:
+            del message, kwargs
+            skip_reasons.append(str(args[2]))
+
+    created, skipped, rulesets = module.process_connections(
+        args,
+        RecordingLogger(),
+        connections,
+        {"Src (AR-SRC)": ["src"], "Dst (AR-DST)": ["dst"]},
+        SimpleNamespace(),
+    )
+    return created, skipped, rulesets, skip_reasons
+
+
+def test_process_connections_skips_connections_not_requested_on_firewalls():
+    unrequested = build_requested_connection(2, requested_on_fw=False)
+
+    created, skipped, rulesets, skip_reasons = run_process_connections(
+        [build_requested_connection(1), unrequested], include_unrequested=False
+    )
+
+    assert (created, skipped, rulesets) == (1, 1, ["FWOC1"])
+    assert "not requested" in skip_reasons[0]
+
+
+def test_process_connections_include_unrequested_restores_previous_behaviour():
+    unrequested = build_requested_connection(2, requested_on_fw=False)
+
+    created, skipped, rulesets, _ = run_process_connections([unrequested], include_unrequested=True)
+
+    assert (created, skipped, rulesets) == (1, 0, ["FWOC2"])
+
+
+@pytest.mark.parametrize(
+    ("used_interface", "expected_reason"),
+    [
+        ({"removed": True, "conn_prop": None}, "removed"),
+        ({"removed": False, "conn_prop": '{"Decommissioned": ""}'}, "decommissioned"),
+    ],
+)
+def test_process_connections_skips_connections_using_withdrawn_interfaces(
+    used_interface: dict[str, Any], expected_reason: str
+):
+    connection = build_requested_connection(3, used_interface=used_interface)
+
+    created, skipped, _, skip_reasons = run_process_connections([connection], include_unrequested=True)
+
+    assert (created, skipped) == (0, 1)
+    assert expected_reason in skip_reasons[0]

@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import functools
+import getpass
 import json
+import logging
+import os
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlparse
 
@@ -107,6 +112,43 @@ def resolve_fwo_client_identity(args: Any, error_cls: type[Exception]) -> tuple[
             "Provide --fwo-client-cert and --fwo-client-key when no local fworch.json is available."
         )
     return client_identity
+
+
+def add_secret_argument(parser: Any, flag: str, env_var: str, description: str) -> None:
+    """
+    Add a secret option, its file variant and environment variable to an argparse parser.
+
+    A secret on the command line is visible to every local user in the process list, so the plain option
+    only stays for compatibility; FLAG-file (a file of mode 0600) or the environment variable is preferred.
+    """
+    parser.add_argument(flag, help=f"{description} (visible in the process list, prefer {flag}-file or {env_var})")
+    parser.add_argument(f"{flag}-file", help=f"File holding the {description.lower()} (mode 0600)")
+
+
+def resolve_secret_argument(args: Any, flag: str, env_var: str, prompt: str | None = None) -> str | None:
+    """
+    Resolve a secret added by add_secret_argument: command line, then file, then environment, then prompt.
+
+    The resolved value is stored back in args, so the rest of the script reads it as before.
+    """
+    dest = flag.lstrip("-").replace("-", "_")
+    value: str | None = getattr(args, dest, None)
+    if value:
+        logging.getLogger(__name__).warning(
+            "%s on the command line is visible to other users in the process list, use %s-file or %s",
+            flag,
+            flag,
+            env_var,
+        )
+    elif getattr(args, f"{dest}_file", None):
+        lines = Path(getattr(args, f"{dest}_file")).read_text(encoding="utf-8").splitlines()
+        value = lines[0].strip() if lines else ""
+    elif os.environ.get(env_var):
+        value = os.environ[env_var]
+    elif prompt is not None and sys.stdin.isatty():
+        value = getpass.getpass(prompt)
+    setattr(args, dest, value)
+    return value
 
 
 def resolve_ssl_verification_settings(args: Any) -> tuple[bool | str, bool | str]:

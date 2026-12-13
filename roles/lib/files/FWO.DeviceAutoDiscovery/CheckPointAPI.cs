@@ -70,7 +70,13 @@ namespace FWO.DeviceAutoDiscovery
 
             if (domainResponse.StatusCode == HttpStatusCode.OK && domainResponse.IsSuccessful && domainResponse.Data?.DomainList != null)
             {
-                return domainResponse.Data.DomainList;
+                List<Domain> domainList = domainResponse.Data.DomainList;
+                if (domainList.Count == 0)
+                {
+                    Log.WriteDebug(Autodiscovery, $"found no domains - assuming this is a standard management, adding dummy domain with empty name");
+                    domainList.Add(new Domain { Name = "" });
+                }
+                return domainList;
             }
             return null;
         }

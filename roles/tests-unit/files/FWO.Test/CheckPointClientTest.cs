@@ -40,7 +40,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Domains_EmptyListStaysEmptyAndErrorsReturnNull()
+        public async Task Domains_EmptyListBecomesStandaloneAndErrorsReturnNull()
         {
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[],"total":0}"""));
@@ -54,7 +54,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(standalone, Is.Empty);
+                Assert.That(standalone.Single().Name, Is.Empty);
                 Assert.That(domains.Single().Uid, Is.EqualTo("uid-1"));
                 Assert.That(domains.Single().DomainType, Is.EqualTo("domain"));
                 Assert.That(failed, Is.Null);

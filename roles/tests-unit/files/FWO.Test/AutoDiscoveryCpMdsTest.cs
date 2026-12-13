@@ -119,7 +119,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_AcceptsBothCheckPointNames()
+        public async Task Run_AcceptsCheckPointNamesAndIgnoresUnsupportedNames()
         {
             foreach (string typeName in new[] { "CheckPoint", "Check Point" })
             {
@@ -128,14 +128,42 @@ namespace FWO.Test
                 EnqueueSuccessfulMdsResponses(handler);
                 TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
 
-                Assert.That(await discovery.Run(), Is.Not.Null);
-                Assert.That(handler.Requests, Is.Not.Empty);
+                List<Management> changes = await discovery.Run();
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(changes.Single().Name, Is.EqualTo("mds__domain-1"));
+                    Assert.That(handler.Requests, Is.Not.Empty);
+                });
             }
+
+            Management unsupportedManagement = CreateManagement(typeName: "FortiManager");
+            DiscoveryHttpHandler unsupportedHandler = new();
+            TestDiscovery unsupportedDiscovery = CreateDiscovery(unsupportedManagement, new DiscoveryApi(), unsupportedHandler);
+            Assert.That(await unsupportedDiscovery.Run(), Is.Empty);
+            Assert.That(unsupportedHandler.Requests, Is.Empty);
 
             Management nullManagement = CreateManagement();
             TestDiscovery nullDiscovery = CreateDiscovery(nullManagement, new DiscoveryApi(), new DiscoveryHttpHandler());
             nullDiscovery.SuperManagement = null!;
             Assert.That(await nullDiscovery.Run(), Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_SkipsDeltasWhenAllReturnedDomainsAreRejected()
+        {
+            Management management = CreateManagement();
+            management.Uid = "known-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryApi api = new();
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"https://invalid.example\",\"uid\":\"rejected\"}]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            Assert.That(await discovery.Run(), Is.Empty);
+            Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
         }
 
         private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)
@@ -144,7 +172,7 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"system\"}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"mds\",\"uid\":\"mds-uid\"}]}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
-            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"domain-1\",\"uid\":\"domain-uid\"}]}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"domain\"}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));

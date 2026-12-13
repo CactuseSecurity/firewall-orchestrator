@@ -46,7 +46,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ConstructAsync_WithJwt_DisposesConnectionWhenLanguageQueryFails()
+        public void ConstructAsync_WithJwt_RethrowsWhenLanguageQueryFails()
         {
             using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(_ =>
                 (HttpStatusCode.InternalServerError, "{}"));

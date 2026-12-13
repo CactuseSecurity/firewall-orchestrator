@@ -35,6 +35,7 @@ namespace FWO.DeviceAutoDiscovery
 
             if (SuperManagement.DeviceType.Name is not ("Check Point" or "CheckPoint"))
             {
+                Log.WriteWarning(Autodiscovery, $"skipping Check Point autodiscovery for unsupported device type '{SuperManagement.DeviceType.Name}'");
                 return [];
             }
 
@@ -60,13 +61,18 @@ namespace FWO.DeviceAutoDiscovery
                 {
                     domainList = [new Domain() { DomainType = "standalone", Name = "", Uid = "" }];
                 }
-                // A failed or empty MDS domain query must not be interpreted as a complete deletion.
-                // Unsupported Check Point types likewise have no reliable discovery result.
-                if (domainList == null || domainList.Count == 0)
+                // A failed MDS domain query must not be interpreted as a complete deletion.
+                if (domainList == null)
                 {
+                    Log.WriteWarning(Autodiscovery, $"could not retrieve domains for {SuperManagement.Name}; skipping delta calculation");
                     return [];
                 }
                 discoveredDevices = await DiscoverDomainDevices(domainList, restClientCP, cancellationToken);
+                if (domainList.Count > 0 && discoveredDevices.Count == 0)
+                {
+                    Log.WriteWarning(Autodiscovery, $"none of the discovered domains for {SuperManagement.Name} were accepted; skipping delta calculation");
+                    return [];
+                }
             }
             finally
             {

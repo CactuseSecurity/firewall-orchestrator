@@ -43,6 +43,9 @@ namespace FWO.Ui.Shared
                 case ActionCode.DeleteGateway:
                     AnalyzeDeleteGateway(action);
                     break;
+                case ActionCode.DiscoveryQueryFailed:
+                    DisplayMessageInUi(null, "AutoDiscovery", action.JsonData?.ToString() ?? "Discovery failed.", true);
+                    break;
                 default:
                     // WaitForTempLoginFailureToPass: nothing to display
                     break;

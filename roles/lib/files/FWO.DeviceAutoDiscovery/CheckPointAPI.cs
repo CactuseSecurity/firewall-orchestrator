@@ -12,6 +12,7 @@ namespace FWO.DeviceAutoDiscovery
 {
     public class CheckPointClient : RestApiClient
     {
+        private const int kPageSize = 500;
         private readonly string CPSidHeaderKey = "X-chkp-sid";
         private readonly string Autodiscovery = "Autodiscovery";
         private readonly string ContentType = "Content-Type";
@@ -63,27 +64,28 @@ namespace FWO.DeviceAutoDiscovery
         /// <returns>The returned domains, including a dummy standalone domain when the successful response is empty; <see langword="null"/> when the query fails. A null result must not be interpreted as no domains.</returns>
         public async Task<List<Domain>?> GetDomains(string session)
         {
-            RestRequest request = new("show-domains", Method.Post);
-            request.AddHeader(CPSidHeaderKey, session);
-            request.AddHeader(ContentType, ApplicationJson);
-            Dictionary<string, string> body = new()
+            List<Domain> domainList = [];
+            while (true)
             {
-                { "details-level", "full" }
-            };
-            request.AddJsonBody(body);
-            RestResponse<CpDomainHelper> domainResponse = await restClient.ExecuteAsync<CpDomainHelper>(request);
-
-            if (domainResponse.StatusCode == HttpStatusCode.OK && domainResponse.IsSuccessful && domainResponse.Data?.DomainList != null)
-            {
-                List<Domain> domainList = domainResponse.Data.DomainList;
-                if (domainList.Count == 0)
-                {
-                    Log.WriteDebug(Autodiscovery, $"found no domains - assuming this is a standard management, adding dummy domain with empty name");
-                    domainList.Add(new Domain { Name = "" });
-                }
-                return domainList;
+                RestRequest request = new("show-domains", Method.Post);
+                request.AddHeader(CPSidHeaderKey, session);
+                request.AddHeader(ContentType, ApplicationJson);
+                request.AddJsonBody(new Dictionary<string, object> { ["details-level"] = "full", ["limit"] = kPageSize, ["offset"] = domainList.Count });
+                RestResponse<CpDomainHelper> response = await restClient.ExecuteAsync<CpDomainHelper>(request);
+                if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DomainList == null)
+                    return null;
+                domainList.AddRange(response.Data.DomainList);
+                if (domainList.Count >= response.Data.Total)
+                    break;
+                if (response.Data.DomainList.Count == 0)
+                    return null;
             }
-            return null;
+            if (domainList.Count == 0)
+            {
+                Log.WriteDebug(Autodiscovery, "found no domains - assuming this is a standard management, adding dummy domain with empty name");
+                domainList.Add(new Domain { Name = "" });
+            }
+            return domainList;
         }
 
         /// <summary>
@@ -94,23 +96,23 @@ namespace FWO.DeviceAutoDiscovery
         public async Task<List<CpDevice>?> GetAllCpDevices(string session)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
-            RestRequest request = new("show-gateways-and-servers", Method.Post);
-            request.AddHeader(CPSidHeaderKey, session);
-            request.AddHeader(ContentType, ApplicationJson);
-            Dictionary<string, string> body = new()
+            List<CpDevice> allDevices = [];
+            while (true)
             {
-                { "details-level", "full" }
-            };
-            request.AddJsonBody(body);
-            Log.WriteDebug(Autodiscovery, $"using CP REST API call 'show-gateways-and-servers'");
-
-            // getting all devices of this management 
-            RestResponse<CpDeviceHelper> devices = await restClient.ExecuteAsync<CpDeviceHelper>(request);
-            if (devices.StatusCode == HttpStatusCode.OK && devices.IsSuccessful && devices.Data?.DeviceList != null)
-            {
-                return devices.Data.DeviceList;
+                RestRequest request = new("show-gateways-and-servers", Method.Post);
+                request.AddHeader(CPSidHeaderKey, session);
+                request.AddHeader(ContentType, ApplicationJson);
+                request.AddJsonBody(new Dictionary<string, object> { ["details-level"] = "full", ["limit"] = kPageSize, ["offset"] = allDevices.Count });
+                Log.WriteDebug(Autodiscovery, "using CP REST API call 'show-gateways-and-servers'");
+                RestResponse<CpDeviceHelper> response = await restClient.ExecuteAsync<CpDeviceHelper>(request);
+                if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DeviceList == null)
+                    return null;
+                allDevices.AddRange(response.Data.DeviceList);
+                if (allDevices.Count >= response.Data.Total)
+                    return allDevices;
+                if (response.Data.DeviceList.Count == 0)
+                    return null;
             }
-            return null;
         }
 
         public async Task<List<CpDevice>> GetManagers(string session, string ManagementType)
@@ -295,6 +297,9 @@ namespace FWO.DeviceAutoDiscovery
     {
         [JsonProperty("objects"), JsonPropertyName("objects")]
         public List<CpDevice> DeviceList { get; set; } = [];
+
+        [JsonProperty("total"), JsonPropertyName("total")]
+        public int Total { get; set; }
     }
 
     public class CpDevice

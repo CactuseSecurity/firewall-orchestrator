@@ -2,6 +2,7 @@ using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.DeviceAutoDiscovery;
 using FWO.Middleware.Server.Jobs;
+using MailKit.Security;
 using NUnit.Framework;
 
 
@@ -115,6 +116,18 @@ namespace FWO.Test
 
             Assert.That(apiConnection.Queries, Does.Contain(MonitorQueries.addAlert));
             Assert.That(apiConnection.Queries, Does.Contain(MonitorQueries.addLogEntry));
+            Assert.That(apiConnection.AlertDescriptions, Does.Contain(ActionCode.DiscoveryQueryFailed.ToString()));
+        }
+
+        [Test]
+        public async Task Execute_AuthenticationFailureKeepsLoginFailureAction()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new();
+            ScriptedAutoDiscoverJob job = new(apiConnection, [], new AuthenticationException("login rejected"));
+
+            await job.Execute(null!);
+
+            Assert.That(apiConnection.AlertDescriptions, Does.Contain(ActionCode.WaitForTempLoginFailureToPass.ToString()));
         }
 
         private sealed class ScriptedAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection,
@@ -145,6 +158,8 @@ namespace FWO.Test
 
         private sealed class ScriptedDiscoveryApiConnection : JobTestApiConnectionBase
         {
+            public List<string> AlertDescriptions { get; } = [];
+
             protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
                 string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions)
             {
@@ -159,6 +174,8 @@ namespace FWO.Test
                 }
                 if (query == MonitorQueries.addAlert)
                 {
+                    object? description = variables?.GetType().GetProperty("description")?.GetValue(variables);
+                    AlertDescriptions.Add(description?.ToString() ?? "");
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
                     {
                         ReturnIds = [new ReturnId { NewIdLong = 42 }]

@@ -205,6 +205,67 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void Run_ThrowsWhenSecondGatewayQueryFailsWithoutLeakingSession()
+        {
+            Management management = CreateManagement();
+            management.Uid = "known-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"secret-domain-session"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            InvalidOperationException? error = Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(error?.Message, Does.Contain("mds__domain-1"));
+                Assert.That(error?.Message, Does.Not.Contain("secret-domain-session"));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+            });
+        }
+
+        [Test]
+        public async Task Run_UnsupportedCheckPointDeviceTypeSkipsDeltaCalculation()
+        {
+            Management management = CreateManagement(typeId: 999);
+            management.Uid = "known-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+
+            List<Management> changes = await CreateDiscovery(management, api, handler).Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changes, Is.Empty);
+                Assert.That(handler.Requests.Select(request => request.Path),
+                    Is.EqualTo(new List<string> { "/web_api/login", "/web_api/logout" }));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+            });
+        }
+
+        [Test]
+        public async Task Managers_ReturnsNoManagersWhenDeviceQueryFails()
+        {
+            Management management = CreateManagement();
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
+            TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
+
+            Assert.That(await discovery.Managers("session"), Is.Empty);
+        }
+
         private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)
         {
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));

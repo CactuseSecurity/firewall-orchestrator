@@ -250,7 +250,7 @@ namespace FWO.DeviceAutoDiscovery
             List<CpDevice>? devList = await restClientCP.GetGateways(sessionIdPerDomain);
             if (devList == null)
             {
-                throw new InvalidOperationException($"Could not retrieve gateways for Check Point domain session '{sessionIdPerDomain}'.");
+                throw new InvalidOperationException($"Could not retrieve gateways for Check Point management '{mgmHostname}'.");
             }
 
             string mgmIp = await IpOperations.DnsLookUp(mgmHostname);

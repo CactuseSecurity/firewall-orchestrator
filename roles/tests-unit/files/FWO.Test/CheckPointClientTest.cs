@@ -64,6 +64,36 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Domains_LoadsAllPagesAndRejectsAnIncompleteResult()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one","uid":"1"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"two","uid":"2"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one","uid":"1"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That((await client.GetDomains("session"))?.Select(domain => domain.Name), Is.EqualTo(new List<string> { "one", "two" }));
+            Assert.That(await client.GetDomains("session"), Is.Null);
+            Assert.That(handler.Requests[1].Body, Does.Contain("\"offset\":1"));
+        }
+
+        [Test]
+        public async Task Devices_LoadsAllPagesAndRejectsAnIncompleteResult()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"two"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[],"total":2}"""));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That((await client.GetAllCpDevices("session"))?.Select(device => device.Name), Is.EqualTo(new List<string> { "one", "two" }));
+            Assert.That(await client.GetAllCpDevices("session"), Is.Null);
+            Assert.That(handler.Requests[1].Body, Does.Contain("\"offset\":1"));
+        }
+
+        [Test]
         public async Task DevicesAndGlobalDomain_ParseVendorResponses()
         {
             DiscoveryHttpHandler handler = new();

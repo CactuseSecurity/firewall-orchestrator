@@ -82,7 +82,9 @@ namespace FWO.Middleware.Server.Jobs
                         ActionItem actionException = new()
                         {
                             Number = 0,
-                            ActionType = ActionCode.WaitForTempLoginFailureToPass.ToString(),
+                            ActionType = (excMgm is MailKit.Security.AuthenticationException
+                                ? ActionCode.WaitForTempLoginFailureToPass
+                                : ActionCode.DiscoveryQueryFailed).ToString(),
                             ManagementId = superManagement.Id,
                             Supermanager = superManagement.Name,
                             JsonData = excMgm.Message

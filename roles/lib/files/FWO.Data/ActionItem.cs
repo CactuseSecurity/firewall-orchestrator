@@ -9,7 +9,8 @@ namespace FWO.Data
         AddGatewayToExistingManagement,
         ReactivateManagement,
         ReactivateGateway,
-        WaitForTempLoginFailureToPass
+        WaitForTempLoginFailureToPass,
+        DiscoveryQueryFailed
     }
 
     public class ActionItem

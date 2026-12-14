@@ -397,6 +397,17 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task AnalyzeActions_DiscoveryQueryFailure_ShowsError()
+        {
+            Harness h = new();
+            h.SetActions(Action(ActionCode.DiscoveryQueryFailed, json: "Could not retrieve domains"));
+
+            await h.Call("AnalyzeActions");
+
+            Assert.That(h.Messages.Single().Message, Does.Contain("Could not retrieve domains"));
+        }
+
         [TestCase(null)]
         [TestCase("NotAnActionCode")]
         public async Task AnalyzeActions_InvalidActionType_ShowsErrorInsteadOfThrowing(string? actionType)

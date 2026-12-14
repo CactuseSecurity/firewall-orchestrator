@@ -272,10 +272,6 @@
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
-    /// <summary>Optional factory used to create the autodiscovery implementation.</summary>
-    [Parameter]
-    public Func<Management, AutoDiscoveryBase>? AutoDiscoveryFactory { get; set; }
-
     private List<ActionItem> actActions = [];
     private List<Management> managements = [];
     private List<Management> sampleManagements = [];
@@ -642,8 +638,7 @@
     /// <returns>The autodiscovery service to execute.</returns>
     protected virtual AutoDiscoveryBase CreateAutoDiscovery(Management superManagement)
     {
-        return AutoDiscoveryFactory?.Invoke(superManagement)
-            ?? new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
+        return new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
     }
 
     public async Task AddAutoDiscoverLogEntry(int severity, string cause, string description, int? mgmtId = null)

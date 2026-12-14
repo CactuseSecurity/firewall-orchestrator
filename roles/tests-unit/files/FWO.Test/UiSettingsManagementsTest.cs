@@ -35,6 +35,11 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsManagementsTest
     {
+        private sealed class TestSettingsManagements : SettingsManagements
+        {
+            protected override AutoDiscoveryBase CreateAutoDiscovery(Management management) => new EmptyAutoDiscovery(management);
+        }
+
         private sealed class EmptyAutoDiscovery : AutoDiscoveryBase
         {
             public EmptyAutoDiscovery(Management management) : base(management, new SimulatedApiConnection(), true) { }
@@ -714,7 +719,11 @@ namespace FWO.Test
             RecordingManagementsApiConnection apiConnection = CreatePageApiConnection();
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
-            IRenderedComponent<SettingsManagements> page = RenderPage(context, messages, management => new EmptyAutoDiscovery(management));
+            IRenderedComponent<SettingsManagements> page = context.Render<TestSettingsManagements>(parameters =>
+            {
+                parameters.AddCascadingValue((Action<Exception?, string, string, bool>)((exception, title, message, isError) => messages.Add((exception, title, message, isError))));
+                parameters.AddCascadingValue(context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync());
+            });
 
             await ClickRowButton(page, "mds", userConfig.GetText("autodiscover"));
             Stub<AutoDiscovery> discovery = page.FindComponent<Stub<AutoDiscovery>>().Instance;
@@ -823,8 +832,7 @@ namespace FWO.Test
 
         private static IRenderedComponent<SettingsManagements> RenderPage(
             BunitContext context,
-            List<(Exception? Exception, string Title, string Message, bool IsError)> messages,
-            Func<Management, AutoDiscoveryBase>? autoDiscoveryFactory = null)
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
         {
             Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
             Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
@@ -832,10 +840,6 @@ namespace FWO.Test
             {
                 parameters.AddCascadingValue(displayMessage);
                 parameters.AddCascadingValue(authState);
-                if (autoDiscoveryFactory != null)
-                {
-                    parameters.Add(p => p.AutoDiscoveryFactory, autoDiscoveryFactory);
-                }
             });
         }
 

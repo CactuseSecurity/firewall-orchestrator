@@ -15,6 +15,10 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>a rule step replaces the existing rule of the connection with the same protocol (PUT on its path) unless it
     /// already is as requested, and creates the rule otherwise; the labels the sides name by "key: value" are replaced by
     /// their ids, and a label that does not exist fails the step and is named,</item>
+    /// <item>while new rules are provisioned disabled (<see cref="KeepsRuleEnabledState"/>), a rule step never changes the
+    /// enabled state: a replaced rule keeps its state, and a rule created for a connection that already has rules takes
+    /// their state (enabled if one of them is); only the first rules of a connection are created disabled. Otherwise the
+    /// body, i.e. the template, sets the state,</item>
     /// <item>the delete step deletes the rules of the connection the rule steps did not write (all of them for rule_delete),</item>
     /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing;
     /// the revision only holds the rulesets the task changed, with all their unpublished changes (also those others made in
@@ -87,9 +91,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return MissingLabelsFailure(request, missingLabels);
             }
-            request.Body = body.ToJsonString();
             List<JsonObject> rules = await ConnectionRules(request, marker);
             JsonObject? existing = rules.FirstOrDefault(rule => !writtenRuleIds.Contains(GuardicoreRules.Id(rule)) && GuardicoreRules.HasOnlyProtocol(rule, protocol));
+            if (KeepsRuleEnabledState)
+            {
+                KeepEnabledState(body, existing, rules);
+            }
+            request.Body = body.ToJsonString();
             if (existing == null)
             {
                 FirewallStepResult created = await base.Execute(request);
@@ -118,6 +126,24 @@ namespace FWO.ExternalSystems.FirewallWrite
                 undoSteps.Add(ReplaceUndo(existing, ruleId));
             }
             return replaced;
+        }
+
+        /// <summary>
+        /// Keeps the enabled state of the connection while new rules are provisioned disabled: a replaced rule keeps its own
+        /// state, a rule created for a connection
+        /// that already has rules takes theirs (enabled if one of them is). The first rules of a connection keep the state
+        /// of the body.
+        /// </summary>
+        private static void KeepEnabledState(JsonObject body, JsonObject? existing, List<JsonObject> connectionRules)
+        {
+            if (existing != null)
+            {
+                body[GuardicoreRules.kEnabled] = GuardicoreRules.IsEnabled(existing);
+            }
+            else if (connectionRules.Count > 0)
+            {
+                body[GuardicoreRules.kEnabled] = connectionRules.Any(GuardicoreRules.IsEnabled);
+            }
         }
 
         /// <summary>

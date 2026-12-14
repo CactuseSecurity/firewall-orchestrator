@@ -3,6 +3,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using FWO.Logging;
 using FWO.Services;
 using FWO.Services.Modelling;
@@ -54,6 +55,43 @@ namespace FWO.Middleware.Server
         /// <summary>Whether an implementation task reached the end state of the implementation phase of its task type.</summary>
         private bool IsImplTaskFinished(WfImplTask implTask) =>
             implTask.StateId >= wfHandler.StateMatrix(implTask.TaskType).ImplementationLowestEndState;
+
+        /// <summary>
+        /// Stores the uids of the rules the firewall write wrote for the implementation task loaded by
+        /// <see cref="LoadImplTaskOfRequest"/> in its additional info, where the review phase shows them; replaces those
+        /// of an earlier write. A write without uids (e.g. the firewall answered none) removes those of an earlier write,
+        /// as they no longer describe the task; a task without stored uids is then left unchanged. The write is done
+        /// already, so a failure is only logged.
+        /// </summary>
+        /// <param name="implTask">Implementation task of the request.</param>
+        /// <param name="ruleUids">Uids of the written rules, see <see cref="ModifyFirewallResult.GetRuleUids"/>.</param>
+        public async Task StoreImplementedRuleUids(WfImplTask implTask, IReadOnlyCollection<string> ruleUids)
+        {
+            try
+            {
+                (_, WfImplTask? ticketImplTask) = FindImplTask(firewallWriteTicket, implTask.Id);
+                if (ruleUids.Count == 0 && (ticketImplTask == null || ticketImplTask.GetImplementedRuleUids().Count == 0))
+                {
+                    return;
+                }
+                if (ticketImplTask == null)
+                {
+                    Log.WriteWarning(kFirewallWriteLogTitle, $"The rule uids of implementation task {implTask.Id} could not be stored: the task is not loaded.");
+                    return;
+                }
+                // a copy, so that the loaded ticket keeps the previous state for the history entry until the write succeeded
+                WfImplTask updatedImplTask = new(ticketImplTask);
+                updatedImplTask.SetImplementedRuleUids(ruleUids);
+                if (await wfHandler.UpdateImplTaskAdditionalInfo(updatedImplTask, firewallWriteTicket))
+                {
+                    ticketImplTask.AdditionalInfo = updatedImplTask.AdditionalInfo;
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kFirewallWriteLogTitle, $"The rule uids could not be stored in implementation task {implTask.Id}.", exception);
+            }
+        }
 
         /// <summary>
         /// Takes over the result of a finished firewall write: the implementation task gets the internal state of the

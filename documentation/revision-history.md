@@ -33,6 +33,7 @@
   - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
 - dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.20.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, PuppeteerSharp to 26.1.0, Quartz to 4.10.0, Scalar.AspNetCore to 3.5.0, SonarAnalyzer.CSharp to 10.38.0.16364)
 - dependencies: pin Microsoft.Bcl.Cryptography and Microsoft.Extensions.Validation to 10.0.16 (clears the NuGet advisories for CVE-2026-128145, CVE-2026-136568); the fix also needs the host's .NET runtime at 10.0.16 or later (OS package update)
+- dependencies: update NuGet packages (Microsoft.Agents.AI to 1.28.0, SoPro.FancyTable to 1.8.0)
 - flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)
   - Settings > Flow > Network, Service and Time Objects: a table of the objects without flow object per management, also those that can be mapped and that no rule uses yet (they are needed for future rules and flow requests), most blocked rules first, with reason, number of blocked rules, number of rules only this object blocks, status ("not mapped", "mapped, rules follow with the next flow sync", "cannot be mapped") and the blocked rules; objects that cannot be mapped and objects that block no rule can be hidden; all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
   - "Assign to existing" maps the object to an existing custom object with matching technical data (for services the same protocol); "Create new" opens the custom object dialog with the object selected for its management and its name, and objects with the same name and technical data in other managements selected as suggestions; time objects without start and end can now be mapped as well
@@ -62,6 +63,9 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+- Workflow review: the firewall write reads the uid of every rule it creates, changes or deletes from the answer of the firewall and stores it in the implementation task (#5980)
+  - new column `additional_info` (JSON object of strings) of `request.impltask`, key `ImplementedRuleUids`; written only by the middleware
+  - the list view of the review phase shows the uids as the left column of the table; tasks implemented manually or before the upgrade show none
 
 ## 10.2.0 - 09.12.2026
 

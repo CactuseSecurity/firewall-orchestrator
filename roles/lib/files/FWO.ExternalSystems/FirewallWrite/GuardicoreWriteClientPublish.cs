@@ -43,11 +43,14 @@ namespace FWO.ExternalSystems.FirewallWrite
             }
             string? unrestrictedBody = request.Body;
             (string rulesetsNote, bool restricted) = RestrictToChangedRulesets(request);
-            FirewallStepResult published = await base.Execute(request);
-            if (!published.Success && restricted && RejectsRulesetsField(published))
+            FirewallStepResult published;
+            if (restricted)
             {
-                request.Body = unrestrictedBody;
-                (published, rulesetsNote) = await PublishAllWithoutForeignDrafts(request, published);
+                (published, rulesetsNote) = await PublishRestricted(request, unrestrictedBody, rulesetsNote);
+            }
+            else
+            {
+                published = await base.Execute(request);
             }
             if (!published.Success)
             {
@@ -58,6 +61,29 @@ namespace FWO.ExternalSystems.FirewallWrite
                 ? $"Published revision {revision}{rulesetsNote}."
                 : $"Published a revision{rulesetsNote}. {published.Message}".Trim();
             return published with { Message = message };
+        }
+
+        /// <summary>
+        /// Publishes a revision restricted to the changed rulesets. If Centra does not know the rulesets field, the answer
+        /// is not logged as a failure: all unpublished changes are published instead, see
+        /// <see cref="PublishAllWithoutForeignDrafts"/>, and only that step is logged.
+        /// </summary>
+        /// <param name="request">The publish step, with the body restricted to the changed rulesets.</param>
+        /// <param name="unrestrictedBody">The body without the rulesets field, for the fallback.</param>
+        /// <param name="rulesetsNote">The note on the restricted rulesets.</param>
+        /// <returns>The result of the publish and the note on what it published.</returns>
+        private async Task<(FirewallStepResult Result, string Note)> PublishRestricted(RenderedFirewallRequest request, string? unrestrictedBody, string rulesetsNote)
+        {
+            await ResolveRuntimeValues(request);
+            FirewallTemplateRenderer.EnsureResolved(request);
+            RestResponse response = await SendRendered(request);
+            bool success = IsSuccess(response);
+            if (!success && RejectsRulesetsField(response))
+            {
+                request.Body = unrestrictedBody;
+                return await PublishAllWithoutForeignDrafts(request, (int)response.StatusCode);
+            }
+            return (ToResult(request, response, success), rulesetsNote);
         }
 
         /// <summary>
@@ -85,13 +111,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// Whether Centra rejected the publish because it does not know the rulesets field, i.e. answered 400 with a
         /// validation error for it, e.g. {"message":{"json":{"rulesets":["Unknown field."]}}}.
         /// </summary>
-        private static bool RejectsRulesetsField(FirewallStepResult published)
+        private static bool RejectsRulesetsField(RestResponse response)
         {
-            if (published.StatusCode != kStatusBadRequest)
+            if ((int)response.StatusCode != kStatusBadRequest)
             {
                 return false;
             }
-            JsonObject? validation = (ParseJson(published.Message) as JsonObject)?[kValidationMessageField] as JsonObject;
+            JsonObject? validation = (ParseJson(response.Content) as JsonObject)?[kValidationMessageField] as JsonObject;
             JsonObject? invalidFields = validation?[kValidationFieldsField] as JsonObject;
             return invalidFields?.ContainsKey(GuardicoreWriteDefaults.kRulesetsField) == true;
         }
@@ -103,14 +129,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// check and the publish would still be published.
         /// </summary>
         /// <param name="request">The publish step, with the body without the rulesets field.</param>
-        /// <param name="rejected">The answer that rejected the rulesets field.</param>
+        /// <param name="rejectedStatus">The HTTP status of the answer that rejected the rulesets field.</param>
         /// <returns>The result of the publish and the note on what it published.</returns>
-        private async Task<(FirewallStepResult Result, string Note)> PublishAllWithoutForeignDrafts(RenderedFirewallRequest request, FirewallStepResult rejected)
+        private async Task<(FirewallStepResult Result, string Note)> PublishAllWithoutForeignDrafts(RenderedFirewallRequest request, int rejectedStatus)
         {
             ForeignDrafts foreignDrafts = await FindForeignDrafts(request);
             if (foreignDrafts.Any)
             {
-                return (ForeignDraftsFailure(request, rejected, foreignDrafts), "");
+                return (ForeignDraftsFailure(request, rejectedStatus, foreignDrafts), "");
             }
             string rulesets = string.Join(", ", changedRulesets);
             Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': this Centra cannot publish single rulesets " +
@@ -155,7 +181,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// The failure of a publish that would also publish the unpublished changes of others. It is a conflict, so the
         /// task is tried again later, when the changes may have been published or discarded in the Centra UI.
         /// </summary>
-        private static FirewallStepResult ForeignDraftsFailure(RenderedFirewallRequest request, FirewallStepResult rejected, ForeignDrafts foreignDrafts)
+        private static FirewallStepResult ForeignDraftsFailure(RenderedFirewallRequest request, int rejectedStatus, ForeignDrafts foreignDrafts)
         {
             List<string> changed = [];
             if (foreignDrafts.Rulesets.Count > 0)
@@ -170,8 +196,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 $"so a revision would also publish the unpublished changes in {string.Join(" and ", changed)}. " +
                 "Publish or discard these changes in the Centra UI; the rule changes of this task are undone, and the task is tried again.";
             Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
-            FirewallWriteError error = new(FirewallWriteErrorKind.Conflict, message, rejected.StatusCode, null, request.Operation);
-            return new FirewallStepResult(request.Operation, request.Step.TargetName, false, rejected.StatusCode, message, error);
+            FirewallWriteError error = new(FirewallWriteErrorKind.Conflict, message, rejectedStatus, null, request.Operation);
+            return new FirewallStepResult(request.Operation, request.Step.TargetName, false, rejectedStatus, message, error);
         }
 
         /// <summary>Asks the label groups list for the page that starts after the objects read so far; it knows offset and limit only.</summary>

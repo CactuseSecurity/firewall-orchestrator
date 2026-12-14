@@ -717,14 +717,29 @@ namespace FWO.Test
         /// <summary>
         /// A Centra that does not know the rulesets field publishes all changes once more without it, as only the ruleset
         /// of the task (in any case) has unpublished changes; the label groups list is paged with offset and limit only.
+        /// The rejected restricted publish is not logged as a failure, only the fallback warning is. The test captures the
+        /// console log, so it must not run in parallel with tests that log.
         /// </summary>
         [Test]
+        [NonParallelizable]
         public async Task Publish_CentraWithoutRulesetsField_PublishesAllIfOnlyTheTaskRulesetsHaveChanges()
         {
             FirewallSimulation simulation = CentraWithoutRulesetsField(
                 [ForeignRule("r-own", "app-1", "MODIFIED"), ForeignRule("r-published", "OTHER-APP", "UNCHANGED")], [LabelGroup("Web", "UNCHANGED")]);
 
-            ModifyFirewallResult result = await Write(simulation, AccessTask());
+            StringWriter logOutput = new();
+            TextWriter originalOutput = Console.Out;
+            ModifyFirewallResult result;
+            try
+            {
+                Console.SetOut(logOutput);
+                result = await Write(simulation, AccessTask());
+            }
+            finally
+            {
+                Console.SetOut(originalOutput);
+            }
+            string log = logOutput.ToString();
 
             List<RecordedFirewallRequest> publishes = Calls(simulation, Method.Post, kRevisionsPath);
             RecordedFirewallRequest groupList = Calls(simulation, Method.Get, kLabelGroupsPath).Single();
@@ -738,6 +753,8 @@ namespace FWO.Test
                     Is.EqualTo("Published revision 22 of all unpublished changes, which only the rulesets APP-1 had (this Centra cannot publish single rulesets)."));
                 Assert.That(groupList.QueryParameters, Is.EquivalentTo(new Dictionary<string, string> { ["offset"] = "0", ["limit"] = "1000" }));
                 Assert.That(RuleActions(simulation, kRuleDeletePath), Is.Empty, "nothing is undone");
+                Assert.That(log, Does.Contain("this Centra cannot publish single rulesets"), "the fallback is logged");
+                Assert.That(log, Does.Not.Contain(" failed ("), "the rejected restricted publish is no failure in the log");
             });
         }
 

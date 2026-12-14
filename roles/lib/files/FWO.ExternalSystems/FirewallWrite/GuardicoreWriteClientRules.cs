@@ -112,7 +112,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             writtenRuleIds.Add(ruleId);
             if (GuardicoreRules.Matches(existing, body))
             {
-                return Succeeded(request, $"{kAlreadyPresentNote} The rule {ruleId} is unchanged.");
+                return Succeeded(request, $"{kAlreadyPresentNote} The rule {ruleId} is unchanged.", [ruleId]);
             }
             RestRequest replaceRequest = new(RulePath(ruleId), Method.Put);
             AddJsonContent(replaceRequest, request.Body);
@@ -124,6 +124,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 RecordPolicyChange(existing);
                 RecordPolicyChange(body);
                 undoSteps.Add(ReplaceUndo(existing, ruleId));
+                return replaced with { RuleUids = [ruleId] };
             }
             return replaced;
         }
@@ -194,7 +195,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 RecordPolicyChange(rule);
                 undoSteps.Add(new RuleUndo(Method.Post, RuleActionPath(GuardicoreWriteDefaults.kRuleUndeletePath, ruleId), null, $"undelete the rule {ruleId}"));
             }
-            return Succeeded(request, $"Deleted the rules {string.Join(", ", ruleIds)}.");
+            return Succeeded(request, $"Deleted the rules {string.Join(", ", ruleIds)}.", ruleIds);
         }
 
         /// <summary>Records that a rule of the given ruleset (as written or as read) was changed, so the next publish includes the ruleset.</summary>

@@ -128,9 +128,18 @@ after a change on the same UI server. If the token is no longer live, the UI red
 
 If the directory accepts a password change or reset but revocation fails, the middleware retries revocation
 once. **HTTP 424 means the password has changed and other sessions may still be renewable.** Do not resend
-the password request. Notify the administrator. After restoring API connectivity, the administrator can use
-the middleware's `revokeRefreshTokensOfUsers` mutation with the affected local user ID and the current UTC time
-to end all renewals for that user. Check the result for errors. Zero affected rows means no live tokens remained.
+the same request. Once the API can be reached again, an FWO administrator ends the remaining sessions by
+resetting the user's password again (Settings - Users, or `PATCH api/User/ResetPassword`): every reset revokes
+all refresh tokens of the user, and answers 424 again if that still fails. As after every reset, the user has to
+change the password at the next login.
+
+Operators with access to the database can end the sessions without a password reset instead. Only the Hasura role
+`middleware-server` may change `refresh_token`, so this needs the Hasura admin secret (e.g. the
+`revokeRefreshTokensOfUsers` mutation in the Hasura console) or SQL as database administrator:
+
+```sql
+UPDATE refresh_token SET revoked_at = now() WHERE user_id = <local user id> AND revoked_at IS NULL;
+```
 
 A refresh also reads the account state of the user's directory entry. If the directory marks the account as
 disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by an administrator (OpenLDAP

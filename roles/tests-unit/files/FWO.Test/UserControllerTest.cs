@@ -591,7 +591,9 @@ namespace FWO.Test
                 Assert.Multiple(() =>
                 {
                     Assert.That(warning.StatusCode, Is.EqualTo(StatusCodes.Status424FailedDependency));
-                    Assert.That(warning.Value, Does.Contain("password was changed").And.Contain("sessions may still be active"));
+                    Assert.That(warning.Value, Does.Contain(reset ? "password was reset" : "password was changed")
+                        .And.Contain("may still be active")
+                        .And.Contain(reset ? "Resetting the password again ends them" : "by resetting the password"));
                     Assert.That(warning.Value, Does.Not.Contain("current-session-token"));
                 });
             }

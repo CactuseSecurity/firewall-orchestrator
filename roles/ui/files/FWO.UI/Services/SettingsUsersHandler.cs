@@ -888,7 +888,7 @@ namespace FWO.Ui.Services
                     else
                     {
                         errorMsg = middlewareServerResponse.StatusCode == HttpStatusCode.FailedDependency
-                            ? userConfig.GetText("E5416")
+                            ? userConfig.GetText("E5417")
                             : middlewareServerResponse.Data ?? "";
                         if (errorMsg != "")
                         {

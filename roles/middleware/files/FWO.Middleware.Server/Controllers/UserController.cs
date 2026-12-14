@@ -28,7 +28,8 @@ namespace FWO.Middleware.Server.Controllers
         private readonly GlobalConfig globalConfig;
         private readonly string WrongUserId = "Wrong UserId";
         private const string kWrongLdapId = "The LDAP connection does not belong to the user.";
-        private const string kRevocationWarning = "The password was changed, but other sessions may still be active. Contact an administrator to end them.";
+        private const string kChangeRevocationWarning = "The password was changed, but other sessions may still be active. An administrator can end them by resetting the password.";
+        private const string kResetRevocationWarning = "The password was reset, but other sessions of the user may still be active. Resetting the password again ends them.";
         private const string kCurrentRefreshTokenKey = "currentRefreshToken";
         private static readonly string[] kCurrentRefreshTokenErrors = [UserChangePasswordParameters.kCurrentRefreshTokenDescription];
 
@@ -301,7 +302,7 @@ namespace FWO.Middleware.Server.Controllers
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId);
                     if (revoked == null)
                     {
-                        return StatusCode(StatusCodes.Status424FailedDependency, kRevocationWarning);
+                        return StatusCode(StatusCodes.Status424FailedDependency, kChangeRevocationWarning);
                     }
                 }
             }
@@ -359,7 +360,7 @@ namespace FWO.Middleware.Server.Controllers
         /// </remarks>
         /// <param name="parameters">UserResetPasswordParameters</param>
         /// <returns>error message or Ok</returns>
-        /// <response code="424">The password was changed, but session revocation could not be confirmed. Do not retry the password write.</response>
+        /// <response code="424">The password was reset, but session revocation could not be confirmed. Resetting the password again retries the revocation.</response>
         [HttpPatch("ResetPassword")]
         [Authorize(Roles = $"{Roles.Admin}")]
         public async Task<ActionResult<string>> ResetPassword([FromBody] UserResetPasswordParameters parameters)
@@ -390,7 +391,7 @@ namespace FWO.Middleware.Server.Controllers
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId, passwordMustBeChanged);
                     if (revoked == null)
                     {
-                        return StatusCode(StatusCodes.Status424FailedDependency, kRevocationWarning);
+                        return StatusCode(StatusCodes.Status424FailedDependency, kResetRevocationWarning);
                     }
                 }
             }

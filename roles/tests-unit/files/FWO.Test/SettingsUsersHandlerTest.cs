@@ -970,7 +970,7 @@ namespace FWO.Test
         }
 
         [TestCase(200, "ldap warning")]
-        [TestCase(424, "E5416")]
+        [TestCase(424, "E5417")]
         public async Task ResetPasswordAcceptsInternalUsersAndSurfacesMiddlewareWarnings(int statusCode, string expectedMessage)
         {
             await using TestMiddlewareServer server = new(request =>

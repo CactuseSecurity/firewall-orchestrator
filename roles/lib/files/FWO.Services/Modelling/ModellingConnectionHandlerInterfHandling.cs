@@ -87,7 +87,7 @@ namespace FWO.Services.Modelling
             MiddlewareClient middlewareClient)
         {
             ActConn.Removed = true;
-            ActConn.Reason += $"<br>{DateTime.Now:dd.MM.yyyy} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
+            ActConn.Reason += $"<br>{DateTime.UtcNow:dd.MM.yyyy} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
             await Save(true, true);
             await RemoveFromAllSelections();
 
@@ -429,7 +429,7 @@ namespace FWO.Services.Modelling
                     id = ActConn.Id,
                     reason = ActConn.Reason,
                     connProp = ActConn.Properties,
-                    removalDate = DateTime.Now
+                    removalDate = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionDecommission, Variables);
                 await LogChange(ModellingTypes.ChangeType.Decommission, ModellingTypes.ModObjectType.Connection, ActConn.Id,

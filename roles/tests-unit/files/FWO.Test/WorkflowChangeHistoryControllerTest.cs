@@ -741,13 +741,13 @@ internal class WorkflowChangeHistoryControllerTest
         // offset is converted to local time while binding, so both have to be reduced to the wall
         // clock of the installation before they are compared.
         DateTime utcInstant = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Utc);
-        DateTime storedWallClock = DateTime.SpecifyKind(utcInstant.ToLocalTime(), DateTimeKind.Unspecified);
+        DateTime localTime = utcInstant.ToLocalTime();
 
         AuditProofCriticalChangesApiConnection apiConnection = new()
         {
             Entries =
             [
-                new ModellingHistoryEntry { ChangeTime = storedWallClock, Changer = "abc", ChangerId = 42, ChangeText = "Updated workflow ticket" }
+                new ModellingHistoryEntry { ChangeTime = utcInstant, Changer = "abc", ChangerId = 42, ChangeText = "Updated workflow ticket" }
             ]
         };
         WorkflowChangeHistoryService service = new(apiConnection);
@@ -755,9 +755,9 @@ internal class WorkflowChangeHistoryControllerTest
         GetAuditProofCriticalChangesResponse fromUtcForm = (await service.GetAuditProofCriticalChangesAsync(
             1234, new AuditProofCriticalChangeFilter { ChangeTime = utcInstant }))!;
         GetAuditProofCriticalChangesResponse fromOffsetForm = (await service.GetAuditProofCriticalChangesAsync(
-            1234, new AuditProofCriticalChangeFilter { ChangeTime = DateTime.SpecifyKind(storedWallClock, DateTimeKind.Local) }))!;
+            1234, new AuditProofCriticalChangeFilter { ChangeTime = localTime }))!;
         GetAuditProofCriticalChangesResponse fromNaiveForm = (await service.GetAuditProofCriticalChangesAsync(
-            1234, new AuditProofCriticalChangeFilter { ChangeTime = storedWallClock }))!;
+            1234, new AuditProofCriticalChangeFilter { ChangeTime = DateTime.SpecifyKind(utcInstant, DateTimeKind.Unspecified) }))!;
 
         Assert.Multiple(() =>
         {
@@ -771,13 +771,12 @@ internal class WorkflowChangeHistoryControllerTest
     public async Task ADifferentInstantStillSelectsNothing()
     {
         DateTime utcInstant = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Utc);
-        DateTime storedWallClock = DateTime.SpecifyKind(utcInstant.ToLocalTime(), DateTimeKind.Unspecified);
 
         AuditProofCriticalChangesApiConnection apiConnection = new()
         {
             Entries =
             [
-                new ModellingHistoryEntry { ChangeTime = storedWallClock, Changer = "abc", ChangerId = 42, ChangeText = "Updated workflow ticket" }
+                new ModellingHistoryEntry { ChangeTime = utcInstant, Changer = "abc", ChangerId = 42, ChangeText = "Updated workflow ticket" }
             ]
         };
 
@@ -811,12 +810,12 @@ internal class WorkflowChangeHistoryControllerTest
     }
 
     [Test]
-    public async Task StoredTimestampsAreReportedWithoutAKind()
+    public async Task StoredTimestampsAreReportedAsUtc()
     {
         // F6: the endpoint must not advertise an offset it does not have.
         GetAuditProofCriticalChangesResponse response = await AllChanges();
 
-        Assert.That(response.Changes[0].ChangeTime!.Value.Kind, Is.EqualTo(DateTimeKind.Unspecified));
+        Assert.That(response.Changes[0].ChangeTime!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
     }
 
     private static async Task<GetAuditProofCriticalChangesResponse> AllChanges(AuditProofCriticalChangesApiConnection? apiConnection = null)

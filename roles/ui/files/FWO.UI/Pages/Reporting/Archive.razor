@@ -72,7 +72,7 @@
             <Column TableItem="ReportFile" Title="@(userConfig.GetText("template"))" Field="@(reportFile => reportFile.Template.Name)" Filterable="true"/>
             <Column TableItem="ReportFile" Title="@(userConfig.GetText("generation_date"))" Field="@(reportFile => reportFile.GenerationDateStart)" Sortable="true" Filterable="true">
                 <Template>
-                    @(context.GenerationDateStart.ToString("yyyy-MM-dd HH:mm:ssK"))
+                    @(userConfig.FormatTime(context.GenerationDateStart))
                 </Template>
             </Column>
             <Column TableItem="ReportFile" Title="@(userConfig.GetText("user"))" Field="@(reportFile => reportFile.ReportOwningUser.Name)" Sortable="true" Filterable="true"/>

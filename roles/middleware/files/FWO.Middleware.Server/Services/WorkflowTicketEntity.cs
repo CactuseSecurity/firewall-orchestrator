@@ -70,10 +70,10 @@ internal sealed record WorkflowTicketEntity(
         return new WorkflowTicketEntity(request.Id, WorkflowTicketEntityKind.ServiceGroup, request.Name);
     }
 
-    public static WorkflowTicketEntity FromTimeObject(long id, CreateTicketRequest.CreateTimeObjectRequest request)
+    public static WorkflowTicketEntity FromTimeObject(long id, CreateTicketRequest.CreateTimeObjectRequest request, TimeZoneInfo zone)
     {
-        DateTime? startTime = ParseDateTime(request.StartTime, "startTime", false);
-        DateTime? endTime = ParseDateTime(request.EndTime, "endTime", true);
+        DateTime? startTime = ParseDateTime(request.StartTime, "startTime", false, zone);
+        DateTime? endTime = ParseDateTime(request.EndTime, "endTime", true, zone);
         return new WorkflowTicketEntity(id, WorkflowTicketEntityKind.TimeObject, request.Name, TimeStart: startTime, TimeEnd: endTime);
     }
 
@@ -83,7 +83,7 @@ internal sealed record WorkflowTicketEntity(
             TimeStart: flowObject.StartTime, TimeEnd: flowObject.EndTime);
     }
 
-    private static DateTime? ParseDateTime(string value, string fieldName, bool dateOnlyMeansEndOfDay)
+    private static DateTime? ParseDateTime(string value, string fieldName, bool dateOnlyMeansEndOfDay, TimeZoneInfo zone)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -92,19 +92,17 @@ internal sealed record WorkflowTicketEntity(
 
         if (DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dateOnly))
         {
-            return dateOnlyMeansEndOfDay ? dateOnly.Date.AddDays(1).AddTicks(-1) : dateOnly.Date;
+            DateTime boundary = dateOnlyMeansEndOfDay ? dateOnly.Date.AddDays(1) : dateOnly.Date;
+            DateTime utc = FWO.Basics.FwoTime.ToInstant(boundary, zone).UtcDateTime;
+            return dateOnlyMeansEndOfDay ? utc.AddTicks(-1) : utc;
         }
 
         try
         {
             DateTime parsedDateTime = DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-            if (parsedDateTime.Kind == DateTimeKind.Unspecified)
-            {
-                TimeSpan utcOffset = TimeZoneInfo.Local.GetUtcOffset(parsedDateTime);
-                Log.WriteWarning("Flow Request", $"Time object {fieldName} '{value}' has no timezone offset. Interpreting it as middleware local time with UTC offset {utcOffset}.");
-            }
-
-            return parsedDateTime;
+            return parsedDateTime.Kind == DateTimeKind.Unspecified
+                ? FWO.Basics.FwoTime.ToInstant(parsedDateTime, zone).UtcDateTime
+                : parsedDateTime.ToUniversalTime();
         }
         catch (FormatException exception)
         {

@@ -676,7 +676,6 @@ namespace FWO.Middleware.Server
             await apiConnection.SendQueryAsync<object>(ImportQueries.completeLogImport, new
             {
                 controlId,
-                stopTime = DateTime.UtcNow,
                 successful
             });
         }

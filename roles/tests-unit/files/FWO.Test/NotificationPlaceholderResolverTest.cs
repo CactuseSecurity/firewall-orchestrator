@@ -187,6 +187,24 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ReplaceWorkflowPlaceholders_UsesTheCalendarDayOfTheGivenZoneForTheRequestDate()
+        {
+            WfTicket ticket = new() { Id = 7, CreationDate = new DateTime(2026, 6, 30, 22, 30, 0, DateTimeKind.Utc) };
+            TimeZoneInfo berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+
+            string inBerlin = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, ticket, null, zone: berlin);
+            string inUtc = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, ticket, null);
+            string withoutDate = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, new WfTicket(), null, zone: berlin);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(inBerlin, Is.EqualTo("01.07.2026"));
+                Assert.That(inUtc, Is.EqualTo("30.06.2026"));
+                Assert.That(withoutDate, Is.Empty);
+            });
+        }
+
+        [Test]
         public void RestrictCallerPlaceholderData_KeepsStateChangeCommentAndLimitsItsLength()
         {
             NotificationPlaceholderData callerData = new() { StateChangeComment = "interface is obsolete" };

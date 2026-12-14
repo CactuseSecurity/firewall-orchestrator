@@ -2,6 +2,10 @@
 
 ## system requirements
 
+### Time synchronization
+
+Synchronize every host with a reliable time source using NTP, chrony or an equivalent service. Verify synchronization on database, API, middleware, UI and importer hosts before installation and after changes. Keep IANA time zone data current. Hosts may use different OS time zones. The installation time zone determines schedule times and calendar dates. See [time zone configuration and upgrades](developer-docs/time-zones.md).
+
 ### Hardware Requirements
 
 Both physical and virtual systems are supported

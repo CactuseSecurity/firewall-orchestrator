@@ -206,27 +206,23 @@ else
             (MarkupString)$"<span class=\"text-muted text-center\">—</span>" : (MarkupString)$"{userConfig.GetText("scheduler_interval_description")} {intervalDescription}";
     }
 
-    private MarkupString FormatRunTime(DateTimeOffset? fireTimeUtc, bool isNextRun)
+    private string FormatRunTime(DateTimeOffset? fireTimeUtc, bool isNextRun)
     {
         if (fireTimeUtc == null)
         {
-            return (MarkupString)$"<span class=\"text-muted\">—</span>";
+            return "—";
         }
 
         if (isNextRun)
         {
-            TimeSpan timeUntil = fireTimeUtc.Value - DateTimeOffset.Now;
+            TimeSpan timeUntil = fireTimeUtc.Value - DateTimeOffset.UtcNow;
             if (timeUntil.TotalSeconds <= 5 && timeUntil.TotalSeconds >= 0)
             {
-                return (MarkupString)userConfig.GetText("scheduler_now");
+                return userConfig.GetText("scheduler_now");
             }
         }
 
-        DateTime localTime = fireTimeUtc.Value.LocalDateTime;
-
-        return localTime.Second != 0 ?
-           (MarkupString)localTime.ToString("G") :
-           (MarkupString)localTime.ToString("g");
+        return userConfig.FormatTime(fireTimeUtc.Value);
     }
 
     private MarkupString FormatExecutionStatus(SchedulerJobInfo job)

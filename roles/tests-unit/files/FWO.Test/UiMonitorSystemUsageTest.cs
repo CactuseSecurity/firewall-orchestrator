@@ -437,8 +437,8 @@ namespace FWO.Test
             InvokePrivateMethod(page.Instance, "Refresh");
             page.Render();
 
-            string expectedStart = firstSnapshot.CollectedAt.ToLocalTime().ToString("T");
-            string expectedEnd = secondSnapshot.CollectedAt.ToLocalTime().ToString("T");
+            string expectedStart = firstSnapshot.CollectedAt.ToUniversalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            string expectedEnd = secondSnapshot.CollectedAt.ToUniversalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
             IReadOnlyList<IElement> timeRanges = page.FindAll(".usage-sparkline-time");
             Assert.Multiple(() =>
             {

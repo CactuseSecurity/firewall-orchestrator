@@ -6,8 +6,7 @@ namespace FWO.Middleware.Server.Responses;
 /// Represents a workflow ticket with all of its details as returned by the getTicket endpoint.
 /// </summary>
 /// <remarks>
-/// Timestamps come from timezone-naive columns: they carry the wall clock of the installation and no
-/// UTC offset. Workflow state names are the internal FWO state names; <see cref="Status"/> additionally
+/// Timestamps are UTC instants. Deadlines are calendar dates. Workflow state names are the internal FWO state names; <see cref="Status"/> additionally
 /// carries the externally mapped status that getTicketStatus reports.
 /// </remarks>
 public sealed class GetTicketResponse
@@ -42,7 +41,7 @@ public sealed class GetTicketResponse
 
     /// <summary>Gets or sets the ticket deadline; null when none is set.</summary>
     [JsonPropertyName("deadline")]
-    public DateTime? Deadline { get; set; }
+    public DateOnly? Deadline { get; set; }
 
     /// <summary>Gets or sets the numeric ticket priority; null when none is set.</summary>
     [JsonPropertyName("priority")]
@@ -256,7 +255,7 @@ public sealed class TicketApprovalResponse
 
     /// <summary>Gets or sets the approval deadline; null when none is set.</summary>
     [JsonPropertyName("deadline")]
-    public DateTime? Deadline { get; set; }
+    public DateOnly? Deadline { get; set; }
 
     /// <summary>Gets or sets the approver group (LDAP DN); empty when none is set.</summary>
     [JsonPropertyName("approverGroup")]

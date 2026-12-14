@@ -1,0 +1,136 @@
+-- The installer validates these IANA names before passing them as connection settings.
+-- One transaction, one rewrite per table. An unknown dependent object aborts the upgrade.
+DO $migration$
+DECLARE
+    installation_zone text := COALESCE(NULLIF(current_setting('fwo.installation_zone', true), ''), current_setting('TimeZone'));
+    database_zone text := COALESCE(NULLIF(current_setting('fwo.database_zone', true), ''), installation_zone);
+    importer_zone text := COALESCE(NULLIF(current_setting('fwo.importer_zone', true), ''), installation_zone);
+    obj record;
+    statement text;
+BEGIN
+    IF EXISTS (SELECT 1 FROM unnest(ARRAY[installation_zone, database_zone, importer_zone]) z
+               WHERE NOT EXISTS (SELECT FROM pg_timezone_names WHERE name = z)) THEN
+        RAISE EXCEPTION 'Invalid installation or historical time zone';
+    END IF;
+    INSERT INTO public.config (config_key, config_value, config_user)
+        VALUES ('installationTimeZone', installation_zone, 0), ('userTimeZone', '', 0), ('dateTimeFormat', 'iso', 0)
+        ON CONFLICT DO NOTHING;
+    INSERT INTO public.config_user_key (config_key) VALUES ('userTimeZone'), ('dateTimeFormat') ON CONFLICT DO NOTHING;
+
+    -- The report schedule seed is a wall-clock rule interpreted in installationTimeZone.
+    CREATE TEMP TABLE fwo_time_columns ON COMMIT DROP AS
+    SELECT attrelid::regclass AS target, attname AS col, mapping.source
+    FROM (VALUES
+        ('public.device', 'dev_create', 'database'),
+        ('public.device', 'dev_update', 'database'),
+        ('public.management', 'mgm_create', 'database'),
+        ('public.management', 'mgm_update', 'database'),
+        ('public.management', 'last_import_attempt', 'importer'),
+        ('public.tenant', 'tenant_create', 'database'),
+        ('public.tenant_network', 'tenant_net_create', 'database'),
+        ('public.import_control', 'start_time', 'database'),
+        ('public.import_control', 'stop_time', 'mixed'),
+        ('public.log_data_issue', 'issue_timestamp', 'database'),
+        ('public.alert', 'alert_timestamp', 'database'),
+        ('public.alert', 'ack_timestamp', 'installation'),
+        ('public.notification', 'last_sent', 'installation'),
+        ('public.change_history', 'change_time', 'database'),
+        ('public.import_changelog', 'change_time', 'importer'),
+        ('public.changelog_object', 'docu_time', 'installation'),
+        ('public.changelog_object', 'change_time', 'importer'),
+        ('public.changelog_service', 'docu_time', 'installation'),
+        ('public.changelog_service', 'change_time', 'importer'),
+        ('public.changelog_user', 'docu_time', 'installation'),
+        ('public.changelog_user', 'change_time', 'importer'),
+        ('public.changelog_rule', 'docu_time', 'installation'),
+        ('public.changelog_rule', 'change_time', 'importer'),
+        ('compliance.policy', 'created_date', 'database'),
+        ('firewall.rule_metadata', 'rule_first_hit', 'UTC'),
+        ('firewall.rule_metadata', 'rule_last_hit', 'UTC'),
+        ('modelling.nwgroup', 'creation_date', 'database'),
+        ('modelling.connection', 'creation_date', 'database'),
+        ('modelling.connection', 'removal_date', 'installation'),
+        ('modelling.service_group', 'creation_date', 'database'),
+        ('public.owner', 'last_recert_check', 'installation'),
+        ('public.owner', 'last_recertified', 'installation'),
+        ('public.owner', 'next_recert_date', 'date'),
+        ('public.owner', 'decomm_date', 'date'),
+        ('public.recertification', 'recert_date', 'installation'),
+        ('public.recertification', 'next_recert_date', 'date'),
+        ('public.owner_recertification', 'recert_date', 'installation'),
+        ('public.owner_recertification', 'next_recert_date', 'date'),
+        ('public.ext_request', 'create_date', 'database'),
+        ('public.ext_request', 'finish_date', 'installation'),
+        ('public.report_template', 'report_template_create', 'installation'),
+        ('public.report', 'report_start_time', 'installation'),
+        ('public.report', 'report_end_time', 'installation'),
+        ('request.reqtask', 'start', 'installation'),
+        ('request.reqtask', 'stop', 'installation'),
+        ('request.reqtask', 'last_recert_date', 'installation'),
+        ('request.reqtask', 'target_begin_date', 'installation'),
+        ('request.reqtask', 'target_end_date', 'installation'),
+        ('request.approval', 'date_opened', 'database'),
+        ('request.approval', 'approval_date', 'installation'),
+        ('request.approval', 'approval_deadline', 'date'),
+        ('request.ticket', 'date_created', 'database'),
+        ('request.ticket', 'date_completed', 'installation'),
+        ('request.ticket', 'ticket_deadline', 'date'),
+        ('request.comment', 'creation_date', 'installation'),
+        ('request.impltask', 'start', 'installation'),
+        ('request.impltask', 'stop', 'installation'),
+        ('request.impltask', 'target_begin_date', 'installation'),
+        ('request.impltask', 'target_end_date', 'installation')
+    ) AS mapping(target, col, source)
+    JOIN pg_attribute ON attrelid = to_regclass(mapping.target) AND attname = mapping.col
+    WHERE atttypid = 'timestamp'::regtype AND NOT attisdropped;
+    IF NOT EXISTS (SELECT FROM fwo_time_columns) THEN
+        DROP TABLE fwo_time_columns;
+        RETURN;
+    END IF;
+
+    -- Capture the installed FWO view definitions, indexes, owners and grants in dependency order.
+    -- No CASCADE: unrelated customer objects must survive, or the transaction must roll back.
+    CREATE TEMP TABLE fwo_time_views ON COMMIT DROP AS
+    SELECT seq, c.oid::regclass::text AS target, pg_get_viewdef(c.oid) AS definition,
+        CASE relkind WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'VIEW' END AS kind,
+        pg_get_userbyid(relowner) AS owner_name,
+        ARRAY(SELECT pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid = c.oid) AS indexes,
+        ARRAY(SELECT format('GRANT %s ON %s TO %s%s', privilege_type, c.oid::regclass,
+                   CASE WHEN grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END,
+                   CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+              FROM aclexplode(relacl) WHERE grantee <> relowner) AS grants
+    FROM unnest(ARRAY['view_obj_changes','view_rule_changes','view_svc_changes','view_user_changes',
+         'view_changes','view_reportable_changes','v_rule_with_rule_owner','v_excluded_src_ips',
+         'v_excluded_dst_ips','v_rule_with_src_owner','v_rule_with_dst_owner','v_rule_with_ip_owner',
+         'view_rule_with_owner']) WITH ORDINALITY AS names(name, seq)
+    JOIN pg_class c ON c.oid = to_regclass('public.' || names.name) AND relkind IN ('v','m');
+    FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq DESC LOOP
+        EXECUTE format('DROP %s %s', obj.kind, obj.target);
+    END LOOP;
+
+    FOR obj IN
+        SELECT target, string_agg(
+            CASE source
+            WHEN 'date' THEN format('ALTER COLUMN %I TYPE date USING %I::date', col, col)
+            WHEN 'mixed' THEN format(
+                'ALTER COLUMN %I TYPE timestamptz USING %I AT TIME ZONE (CASE
+                    WHEN import_type_id IN (2,3,4) THEN ''UTC''
+                    WHEN import_type_id IN (1,5) THEN %L ELSE %L END)', col, col, importer_zone, installation_zone)
+            ELSE format('ALTER COLUMN %I TYPE timestamptz USING %I AT TIME ZONE %L', col, col,
+                CASE source WHEN 'UTC' THEN 'UTC' WHEN 'database' THEN database_zone
+                     WHEN 'importer' THEN importer_zone ELSE installation_zone END)
+            END, ', ' ORDER BY col) AS changes
+        FROM fwo_time_columns GROUP BY target ORDER BY target
+    LOOP
+        EXECUTE format('ALTER TABLE %s %s', obj.target, obj.changes);
+    END LOOP;
+
+    FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq LOOP
+        EXECUTE format('CREATE %s %s AS %s', obj.kind, obj.target, obj.definition);
+        FOREACH statement IN ARRAY obj.indexes LOOP EXECUTE statement; END LOOP;
+        EXECUTE format('ALTER %s %s OWNER TO %I', obj.kind, obj.target, obj.owner_name);
+        FOREACH statement IN ARRAY obj.grants LOOP EXECUTE statement; END LOOP;
+    END LOOP;
+    DROP TABLE fwo_time_views, fwo_time_columns;
+END;
+$migration$;

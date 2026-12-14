@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 
@@ -26,6 +27,8 @@ namespace FWO.Test
         private static readonly Regex kKeyCondition = new(@"\bconfig_key\s*:", RegexOptions.None, kRegexTimeout);
         private static readonly Regex kGlobalRowCondition = new(@"\bconfig_user\s*:\s*\{\s*_eq\s*:\s*0\s*\}", RegexOptions.None, kRegexTimeout);
         private static readonly Regex kUserVariableCondition = new(@"\bconfig_user\s*:\s*\{\s*_eq\s*:\s*\$\w+\s*\}", RegexOptions.None, kRegexTimeout);
+        private static readonly Regex kSelectedKey = new(@"\bconfig_key\s*:\s*\{\s*_eq\s*:\s*""[^""]+""", RegexOptions.None, kRegexTimeout);
+        private static readonly Regex kLimit = new(@"\blimit\s*:\s*(\d+)", RegexOptions.None, kRegexTimeout);
 
         /// <summary>
         /// Calls reading the settings of the user given as variable.
@@ -75,6 +78,39 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// API calls reading global settings that cap their result with a limit.
+        /// </summary>
+        private static IEnumerable<TestCaseData> LimitedConfigReaderFiles()
+        {
+            foreach (string filePath in GetConfigReaderFiles().Where(filePath => kLimit.IsMatch(File.ReadAllText(filePath))))
+            {
+                yield return new TestCaseData(filePath).SetName($"GlobalConfigReader_{Path.GetFileNameWithoutExtension(filePath)}_LimitCoversKeys");
+            }
+        }
+
+        /// <summary>
+        /// A limit below the number of selected config keys drops rows. A subscriber then never sees a change of a
+        /// dropped key, e.g. a scheduler is not rescheduled when installationTimeZone changes.
+        /// </summary>
+        [TestCaseSource(nameof(LimitedConfigReaderFiles))]
+        public void GlobalConfigReader_LimitCoversEverySelectedKey(string filePath)
+        {
+            Assert.That(LimitCoversSelectedKeys(File.ReadAllText(filePath)), Is.True,
+                $"{Path.GetFileName(filePath)} selects more config keys than its limit returns.");
+        }
+
+        /// <summary>
+        /// The limit check fails as soon as the limit is below the number of selected keys.
+        /// </summary>
+        [TestCase("subscription { config(where: {config_user: {_eq: 0}, _or: [{config_key: {_eq: \"x\"}} {config_key: {_eq: \"y\"}}]}, limit: 1) { config_key } }", false)]
+        [TestCase("subscription { config(where: {config_user: {_eq: 0}, _or: [{config_key: {_eq: \"x\"}} {config_key: {_eq: \"y\"}}]}, limit: 2) { config_key } }", true)]
+        [TestCase(kFilteredForAllKeys, true)]
+        public void LimitCheck_FailsWhenTheLimitDropsKeys(string apiCall, bool expectedCovered)
+        {
+            Assert.That(LimitCoversSelectedKeys(apiCall), Is.EqualTo(expectedCovered));
+        }
+
+        /// <summary>
         /// The API calls reading the settings of one user are exactly the known ones, and each filters on the user
         /// given as variable.
         /// </summary>
@@ -111,6 +147,8 @@ namespace FWO.Test
         /// <summary>
         /// The filter check accepts only calls restricting every config key to config_user 0.
         /// </summary>
+        [TestCase("query { config(where: {config_user: {_eq: 0}}) { config_value } other(where: {config_key: {_eq: 1}}) { id } }", true)]
+        [TestCase("query { config(where: {config_user: {_eq: 0}}) { config_value } other: config { config_key } }", false)]
         [TestCase(kFilteredPerKey, true)]
         [TestCase(kFilteredForAllKeys, true)]
         [TestCase(kOneKeyUnfiltered, false)]
@@ -144,6 +182,18 @@ namespace FWO.Test
         /// </summary>
         private static bool IsRestrictedToGlobalRows(string apiCall)
         {
+            // Other root fields can filter their own config_key column in the same operation.
+            return kConfigRootField.Matches(apiCall).All(field =>
+            {
+                int start = field.Index + field.Length;
+                int stop = apiCall.IndexOf(')', start);
+                return field.Value.EndsWith('(') && stop > start && IsGlobalFilter(apiCall[start..stop]);
+            });
+        }
+
+        /// <summary>Check all conditions inside one config root field's arguments.</summary>
+        private static bool IsGlobalFilter(string apiCall)
+        {
             HashSet<int> filteredObjects = [];
             foreach (Match globalRowCondition in kGlobalRowCondition.Matches(apiCall))
             {
@@ -176,6 +226,15 @@ namespace FWO.Test
                 }
             }
             return openObjects;
+        }
+
+        /// <summary>
+        /// True when the call has no limit or a limit of at least the number of config keys it selects.
+        /// </summary>
+        private static bool LimitCoversSelectedKeys(string apiCall)
+        {
+            Match limit = kLimit.Match(apiCall);
+            return !limit.Success || int.Parse(limit.Groups[1].Value, CultureInfo.InvariantCulture) >= kSelectedKey.Matches(apiCall).Count;
         }
 
         /// <summary>

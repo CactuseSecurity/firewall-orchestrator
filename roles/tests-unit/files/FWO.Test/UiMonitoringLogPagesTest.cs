@@ -80,7 +80,7 @@ namespace FWO.Test
             return new MonitorTestApiConn();
         }
 
-        private static TestSetup<TComponent> RenderComponent<TComponent>(MonitorTestApiConn apiConn)
+        private static TestSetup<TComponent> RenderComponent<TComponent>(MonitorTestApiConn apiConn, UserConfig? userConfig = null)
             where TComponent : class, IComponent
         {
             BunitContext context = new();
@@ -92,7 +92,7 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<TComponent>());
@@ -159,6 +159,30 @@ namespace FWO.Test
                 dropdown.Find("input").Focus();
             }
             Assert.That(setup.Rendered.FindAll("button.dropdown-item"), Is.Not.Empty);
+        }
+
+        [Test]
+        public void MonitorEmailLog_ShowsTimestampAndDeadlineInTheZoneAndFormatOfTheUser()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            NotificationLogEntry entry = CreateNotificationLogEntry("InterfaceRequest", "to@example.test");
+            entry.Timestamp = new DateTimeOffset(2026, 12, 14, 16, 30, 0, TimeSpan.Zero);
+            entry.Deadline = new DateTimeOffset(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
+            apiConn.NotificationLogEntries.Add(entry);
+            SimulatedUserConfig userConfig = new()
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            };
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn, userConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.Rendered.Markup, Does.Contain("12/14/2026 11:30:00 AM -05:00"));
+                Assert.That(setup.Rendered.Markup, Does.Contain("12/15/2026 12:00:00 AM -05:00"));
+            });
         }
 
         [Test]

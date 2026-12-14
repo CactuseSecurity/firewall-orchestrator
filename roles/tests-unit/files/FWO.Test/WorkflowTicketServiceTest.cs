@@ -216,7 +216,7 @@ internal class WorkflowTicketServiceTest
     }
 
     [TestCase("2026-07-01T08:00:00Z", "2026-07-01T18:00:00Z", DateTimeKind.Utc, "tcp", 6)]
-    [TestCase("2026-07-01T08:00:00", "2026-07-01T18:00:00", DateTimeKind.Unspecified, "tcp", 6)]
+    [TestCase("2026-07-01T08:00:00", "2026-07-01T18:00:00", DateTimeKind.Utc, "tcp", 6)]
     [TestCase("2026-07-01T08:00:00Z", "2026-07-01T18:00:00Z", DateTimeKind.Utc, "0", 0)]
     [TestCase("2026-07-01T08:00:00Z", "2026-07-01T18:00:00Z", DateTimeKind.Utc, "HOPOPT", 0)]
     public async Task CreateTicket_ReturnsCreatedTicketAndResolvesTemporaryIds(
@@ -454,7 +454,7 @@ internal class WorkflowTicketServiceTest
             Assert.That(apiConnection.LastTicketWriter, Is.Not.Null);
             Assert.That(accessTask.TargetBeginDate, Is.Null);
             Assert.That(accessTask.TargetEndDate,
-                Is.EqualTo(new DateTime(2026, 12, 31, 23, 59, 59, 999, DateTimeKind.Unspecified).AddTicks(9999)));
+                Is.EqualTo(new DateTime(2026, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc).AddTicks(9999)));
         });
     }
 

@@ -358,7 +358,7 @@ namespace FWO.Services.Modelling
                         .FirstOrDefault(ticket => extStateHandler.IsDone(ticket.StateId));
                     if (newestDoneTicket != null)
                     {
-                        return $"{userConfig.GetText("last_successful")}: {newestDoneTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {newestDoneTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {newestDoneTicket.Requester?.Name}";
+                        return $"{userConfig.GetText("last_successful")}: {userConfig.FormatTime(newestDoneTicket.CreationDate)}, {userConfig.GetText("implemented")}: {userConfig.FormatTime(newestDoneTicket.CompletionDate)}, {newestDoneTicket.Requester?.Name}";
                     }
                 }
                 return userConfig.GetText("never_succ_req");

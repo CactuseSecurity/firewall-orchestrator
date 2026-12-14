@@ -153,7 +153,7 @@ namespace FWO.Middleware.Server.Services
 
         private ScheduleFingerprint GetScheduleFingerprint()
         {
-            return new ScheduleFingerprint(IsActive, SleepTime, StartAtScheduleKey, Interval);
+            return new ScheduleFingerprint(IsActive, SleepTime, StartAtScheduleKey, Interval, globalConfig.InstallationTimeZone);
         }
 
         private async Task ScheduleJob()
@@ -181,6 +181,7 @@ namespace FWO.Middleware.Server.Services
             await ScheduleAdditionalTriggersAsync(scheduler, jobKey);
 
             // Remove existing trigger (if any) but keep the job
+            await scheduler.UnscheduleJob(WallClockSchedule.FirstRunKey(triggerKey));
             bool unscheduled = await scheduler.UnscheduleJob(triggerKey);
             if (unscheduled)
             {
@@ -194,14 +195,19 @@ namespace FWO.Middleware.Server.Services
             }
 
             DateTimeOffset now = timeProvider.GetUtcNow();
-            TimeZoneInfo zone = timeProvider.LocalTimeZone;
+            TimeZoneInfo zone = globalConfig.InstallationZone(timeProvider.LocalTimeZone);
             ITrigger trigger = WallClockSchedule.CreateTrigger(triggerKey, jobKey, StartAt, Interval, now, zone);
 
             await scheduler.ScheduleJob(trigger);
+            ITrigger? firstRun = WallClockSchedule.FirstRunInGap(trigger, StartAt, Interval, now, zone);
+            if (firstRun != null)
+            {
+                await scheduler.ScheduleJob(firstRun);
+            }
 
             Log.WriteInfo(
                 options.SchedulerName,
-                $"Trigger scheduled. Start: {WallClockSchedule.FormatNextFireTime(trigger, now, zone)}, " +
+                $"Trigger scheduled. Start: {WallClockSchedule.FormatNextFireTime(firstRun ?? trigger, now, zone)}, " +
                 $"Interval: {SleepTime}{IntervalLogSuffix}, Schedule: {WallClockSchedule.GetScheduleKind(Interval)}");
         }
 
@@ -241,6 +247,6 @@ namespace FWO.Middleware.Server.Services
             return ValueTask.CompletedTask;
         }
 
-        private readonly record struct ScheduleFingerprint(bool IsActive, int SleepTime, DateTime? StartAt, TimeSpan Interval);
+        private readonly record struct ScheduleFingerprint(bool IsActive, int SleepTime, DateTime? StartAt, TimeSpan Interval, string Zone);
     }
 }

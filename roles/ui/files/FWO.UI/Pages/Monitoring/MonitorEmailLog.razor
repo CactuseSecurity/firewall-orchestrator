@@ -55,7 +55,9 @@
             <button type="button" class="btn btn-sm btn-secondary" disabled="@(!HasNextPage)" @onclick="NextPage">&gt;</button>
         </div>
         <Table PageSize="0" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="NotificationLogEntry" Items="notificationLogEntries">
-            <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.Timestamp)" Sortable="false" Filterable="false"/>
+            <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.Timestamp)" Sortable="false" Filterable="false">
+                <Template>@userConfig.FormatTime(context.Timestamp)</Template>
+            </Column>
             <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("id"))" Field="@(x => x.NotificationId)" Sortable="false" Filterable="false"/>
             <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("notification"))" Field="@(x => x.NotificationType)" Sortable="false" Filterable="false">
                 <Template>
@@ -67,7 +69,9 @@
                     @(userConfig.GetText(context.DeadlineType.ToString()))
                 </Template>
             </Column>
-            <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("deadline"))" Field="@(x => x.Deadline)" Sortable="false" Filterable="false"/>
+            <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("deadline"))" Field="@(x => x.Deadline)" Sortable="false" Filterable="false">
+                <Template>@(context.Deadline.HasValue ? userConfig.FormatTime(context.Deadline.Value) : "")</Template>
+            </Column>
             <Column TableItem="NotificationLogEntry" Title="@(userConfig.GetText("state"))" Field="@(x => x.Status)" Sortable="false" Filterable="false">
                 <Template>
                     @(userConfig.GetText(context.Status.ToString()))

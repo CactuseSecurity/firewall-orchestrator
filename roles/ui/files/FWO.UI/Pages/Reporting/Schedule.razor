@@ -33,7 +33,7 @@
         <Column TableItem="ReportSchedule" Title="@(userConfig.GetText("name"))" Field="@(reportSchedule => reportSchedule.Name)" Sortable="true" Filterable="true"/>
         <Column TableItem="ReportSchedule" Title="@(userConfig.GetText("start_time"))" Field="@(reportSchedule => reportSchedule.StartTime)" Sortable="true" Filterable="true">
             <Template>
-                @(context.StartTime.ToString("yyyy-MM-dd HH:mm:ssK"))
+                @userConfig.FormatWallClock(context.StartTime) @userConfig.InstallationZone().Id
             </Template>
         </Column>
         <Column TableItem="ReportSchedule" Title="@(userConfig.GetText("repeat_interval"))" Field="@(reportSchedule => reportSchedule.RepeatOffset)">
@@ -71,7 +71,7 @@
                 </div>
             </div>
             <div class="form-group row mt-2">
-                <label for="scheduleStartTime" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("start_time")):</label>
+                <label for="scheduleStartTime" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("start_time")) (@userConfig.InstallationZone().Id)</label>
                 <div class="col-sm-4">
                     <input id="scheduleStartTime" type="time" step="60" class="form-control form-control-sm" @bind="actTime" />
                 </div>
@@ -229,8 +229,8 @@
     private List<ReportSchedule> reportSchedules = [];
     private List<ReportSchedule> visibleReportSchedules => FilterVisibleReportSchedules(reportSchedules);
     private ReportSchedule reportScheduleInEdit = new ();
-    private DateTime actDate = DateTime.Today;
-    private DateTime actTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+    private DateTime actDate;
+    private DateTime actTime;
     private bool ShowAddReportScheduleDialog = false;
     private bool ShowEditReportScheduleDialog = false;
     private bool ShowDeleteReportScheduleDialog = false;
@@ -284,6 +284,8 @@
 
     private async Task OnAddReportScheduleButtonClick()
     {
+        DateTime local = FwoTime.Local(DateTime.UtcNow, userConfig.InstallationZone());
+        actDate = actTime = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0);
         reportScheduleInEdit = new ReportSchedule()
         {
             RepeatInterval = SchedulerInterval.Never,

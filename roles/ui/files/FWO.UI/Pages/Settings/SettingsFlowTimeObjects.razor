@@ -42,7 +42,7 @@
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("objects"))" Field="@(group => group.TimeObjects.Count)" Sortable="true" Filterable="false" Context="group">
             <Template>
-                @FlowAdminHelper.FormatDuplicateObjectSummary(group.TimeObjects, 5, userConfig.GetText("none"), userConfig.GetText("duplicate_objects_more"))
+                @FlowAdminHelper.FormatDuplicateObjectSummary(group.TimeObjects, 5, userConfig.GetText("none"), userConfig.GetText("duplicate_objects_more"), FormatBound)
             </Template>
         </Column>
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
@@ -116,7 +116,7 @@ else
         </Column>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("time_span"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
-                @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject)
+                @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject, FormatBound)
             </Template>
         </Column>
         <FlowManagementCoverageColumn TItem="FlowTimeObject" Coverage="coverage" />
@@ -188,7 +188,7 @@ else
         <Column TableItem="TimeObject" Title="@(userConfig.GetText("time_span_uid"))" Field="@(timeObject => timeObject.Name)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
                 <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(timeObject) ? "bg-warning-subtle fw-bold" : "")">
-                    @FlowAdminHelper.FormatTimeObjectTechnicalDetails(timeObject)
+                    @FlowAdminHelper.FormatTimeObjectTechnicalDetails(timeObject, FormatBound)
                 </span>
             </Template>
         </Column>
@@ -496,10 +496,13 @@ else
         ]).ToLowerInvariant();
     }
 
+    /// <summary>A bound of a time span in the zone and format of the user.</summary>
+    private string FormatBound(DateTime instant) => userConfig.FormatTime(instant);
+
     private string BuildFlowTimeObjectTechnicalDetails(long flowTimeObjectId)
     {
         FlowTimeObject? flowTimeObject = flowTimeObjects.FirstOrDefault(item => item.Id == flowTimeObjectId);
-        string details = flowTimeObject == null ? "" : FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(flowTimeObject);
+        string details = flowTimeObject == null ? "" : FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(flowTimeObject, FormatBound);
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
@@ -620,7 +623,7 @@ else
             {
                 FlowObjectId = flowObject.Id,
                 Name = flowObject.Name ?? "",
-                Details = FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(flowObject),
+                Details = FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(flowObject, FormatBound),
                 ShowInRequestModule = flowObject.ShowInRequestModule
             }),
             customTimeManagements.SelectMany(management => management.TimeObjects

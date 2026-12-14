@@ -219,7 +219,7 @@ namespace FWO.Config.Api.Data
         public int VarianceAnalysisSleepTime { get; set; } = 0;
 
         [JsonProperty("varianceAnalysisStartAt"), JsonPropertyName("varianceAnalysisStartAt")]
-        public DateTime VarianceAnalysisStartAt { get; set; } = DateTime.Now;
+        public DateTime VarianceAnalysisStartAt { get; set; }
 
         [JsonProperty("varianceAnalysisSync"), JsonPropertyName("varianceAnalysisSync")]
         public bool VarianceAnalysisSync { get; set; } = false;

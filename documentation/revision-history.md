@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.0 - Unreleased
+- Installation and personal time zones, independent display formats and DST-aware schedules.
+- Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
+
 ## 10.2.1 - Unreleased
 - README: the build status badge works again; it pointed to the workflow by its former name "Build" and showed nothing since the workflow was renamed; it now refers to the workflow file `test-install.yml` and links to its runs (#5872)
 - modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)

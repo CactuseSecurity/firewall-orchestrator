@@ -59,8 +59,7 @@ class TestToTimeObject:
     def _expected_as_utc(date_part: str, time_part: str) -> str:
         return (
             datetime.strptime(f"{date_part} {time_part}", "%Y/%m/%d %H:%M")
-            .astimezone()
-            .astimezone(timezone.utc)
+            .replace(tzinfo=timezone.utc)
             .isoformat(timespec="seconds")
         )
 

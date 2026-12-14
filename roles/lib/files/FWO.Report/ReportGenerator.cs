@@ -117,12 +117,12 @@ namespace FWO.Report
                 {
                     continue;
                 }
-                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod);
-                if (effectiveNextRecertDate < DateTime.Now)
+                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod, report.userConfig.InstallationZone());
+                if (FwoTime.CalendarDate(effectiveNextRecertDate) < report.userConfig.Today())
                 {
                     owner.RecertOverdue = true;
                 }
-                else if (effectiveNextRecertDate < DateTime.Now.AddDays(reportTemplate.ReportParams.RecertFilter.RecertificationDisplayPeriod))
+                else if (FwoTime.CalendarDate(effectiveNextRecertDate) < report.userConfig.Today().AddDays(reportTemplate.ReportParams.RecertFilter.RecertificationDisplayPeriod))
                 {
                     owner.RecertUpcoming = true;
                 }

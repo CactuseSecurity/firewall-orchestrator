@@ -60,14 +60,16 @@ namespace FWO.Services.Workflow
         {
             if (dbAcc != null)
             {
+                DateTime localMidnight = userConfig.Today().ToDateTime(TimeOnly.MinValue);
                 DateTime createdFrom = interval switch
                 {
-                    SchedulerInterval.Days => DateTime.Now.Date.AddDays(-cutOffPeriod),
-                    SchedulerInterval.Weeks => DateTime.Now.Date.AddDays(-cutOffPeriod * GlobalConst.kDaysPerWeek),
-                    SchedulerInterval.Months => DateTime.Now.Date.AddMonths(-cutOffPeriod),
+                    SchedulerInterval.Days => localMidnight.AddDays(-cutOffPeriod),
+                    SchedulerInterval.Weeks => localMidnight.AddDays(-cutOffPeriod * GlobalConst.kDaysPerWeek),
+                    SchedulerInterval.Months => localMidnight.AddMonths(-cutOffPeriod),
                     _ => throw new NotSupportedException("Time interval is not supported."),
                 };
-                return await dbAcc.GetTicketsByParameters(taskType, StateMatrix(taskType).LowestInputState, StateMatrix(taskType).LowestEndState, createdFrom, null, null);
+                return await dbAcc.GetTicketsByParameters(taskType, StateMatrix(taskType).LowestInputState, StateMatrix(taskType).LowestEndState,
+                    FwoTime.ToInstant(createdFrom, userConfig.InstallationZone()).UtcDateTime, null, null);
             }
             return [];
         }
@@ -275,7 +277,7 @@ namespace FWO.Services.Workflow
 
         private async Task AddNewTicket()
         {
-            ActTicket.CreationDate = DateTime.Now;
+            ActTicket.CreationDate = DateTime.UtcNow;
             UiUser requester = ActTicket.Requester ?? userConfig.User;
             if (requester.DbId <= 0 && userConfig.User.DbId > 0)
             {
@@ -529,7 +531,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.Ticket.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };
@@ -588,7 +590,7 @@ namespace FWO.Services.Workflow
             if (ActTicket.Deadline == null)
             {
                 int? tickDeadline = PrioList.FirstOrDefault(x => x.NumPrio == ActTicket.Priority)?.TicketDeadline;
-                ActTicket.Deadline = tickDeadline != null && tickDeadline > 0 ? DateTime.Now.AddDays((int)tickDeadline) : null;
+                ActTicket.DeadlineDate = tickDeadline != null && tickDeadline > 0 ? userConfig.Today().AddDays((int)tickDeadline) : null;
             }
         }
     }

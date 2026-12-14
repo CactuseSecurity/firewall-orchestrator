@@ -32,9 +32,9 @@ internal class GetTicketEndpointTest
     private const int kDoneStateId = 99;
     // Unspecified on purpose: the request tables use timezone-naive columns, so this is the kind a
     // stored row deserializes to.
-    private static readonly DateTime kTargetBegin = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Unspecified);
-    private static readonly DateTime kFirstCommentTime = new(2026, 9, 11, 9, 0, 0, DateTimeKind.Unspecified);
-    private static readonly DateTime kSecondCommentTime = new(2026, 9, 12, 9, 0, 0, DateTimeKind.Unspecified);
+    private static readonly DateTime kTargetBegin = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Utc);
+    private static readonly DateTime kFirstCommentTime = new(2026, 9, 11, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime kSecondCommentTime = new(2026, 9, 12, 9, 0, 0, DateTimeKind.Utc);
     private static readonly List<string> kExpectedQueries = [RequestQueries.getTicketById, RequestQueries.getStates, RequestQueries.getExtStates];
     private static readonly List<long> kAccessTaskIds = [501];
     private static readonly List<int> kSelectedDevices = [7, 8];
@@ -209,7 +209,7 @@ internal class GetTicketEndpointTest
             Assert.That(accessTask.ManagementName, Is.EqualTo("mgmt"));
             Assert.That(accessTask.CurrentHandlerName, Is.EqualTo("bob"));
             Assert.That(accessTask.DeviceIds, Is.EqualTo(kSelectedDevices));
-            Assert.That(accessTask.TargetBeginDate?.Kind, Is.EqualTo(DateTimeKind.Unspecified));
+            Assert.That(accessTask.TargetBeginDate?.Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That(accessTask.Elements[0].Ip, Is.EqualTo("10.0.0.1/32"));
             Assert.That(accessTask.Elements[0].FlowNetworkObjectId, Is.EqualTo(17));
             Assert.That(accessTask.Approvals[0].State, Is.EqualTo("Approval"));
@@ -292,12 +292,12 @@ internal class GetTicketEndpointTest
     public void TheSameInstantSelectsTheTaskHoweverItIsSpelled()
     {
         TicketTaskResponse task = new() { TargetBeginDate = kTargetBegin };
-        DateTime utc = DateTime.SpecifyKind(kTargetBegin, DateTimeKind.Local).ToUniversalTime();
+        DateTime local = kTargetBegin.ToLocalTime();
 
         Assert.Multiple(() =>
         {
             Assert.That(TicketResponseMapper.Matches(task, new TicketTaskFilter { TargetBeginDate = kTargetBegin }), Is.True);
-            Assert.That(TicketResponseMapper.Matches(task, new TicketTaskFilter { TargetBeginDate = utc }), Is.True);
+            Assert.That(TicketResponseMapper.Matches(task, new TicketTaskFilter { TargetBeginDate = local }), Is.True);
             Assert.That(TicketResponseMapper.Matches(task, new TicketTaskFilter { TargetBeginDate = kTargetBegin.AddMinutes(1) }), Is.False);
         });
     }

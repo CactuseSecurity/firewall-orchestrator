@@ -1031,7 +1031,7 @@ namespace FWO.Test
                 Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
                 Assert.That(component.FindComponent<FlowObjectTable<TimeObject>>().Instance.FilteredItems.Count(), Is.EqualTo(1));
                 Assert.That(component.Markup, Does.Contain("search_time_object"));
-                Assert.That(component.Markup, Does.Contain("2026-11-01 08:00 - 2026-11-30 18:00"));
+                Assert.That(component.Markup, Does.Contain("2026-11-01 08:00:00 +00:00 - 2026-11-30 18:00:00 +00:00"));
                 Assert.That(selected?.Id, Is.EqualTo(77));
             });
         }

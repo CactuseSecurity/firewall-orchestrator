@@ -62,7 +62,9 @@
                         }
                     </Template>
                 </Column>
-                <Column Title="@(userConfig.GetText("creation_date"))" TableItem="ReportTemplate" Field="x => x.CreationDate" />
+                <Column Title="@(userConfig.GetText("creation_date"))" TableItem="ReportTemplate" Field="x => x.CreationDate">
+                    <Template>@userConfig.FormatTime(context.CreationDate)</Template>
+                </Column>
                 <Column Title="@(userConfig.GetText("filter"))" TableItem="ReportTemplate" Field="x => x.Filter" />
             </Table>
         </div>
@@ -403,14 +405,14 @@
                     }
                     else if (reportTemplateInEdit.ReportParams.TimeFilter.OpenStart)
                     {
-                        return userConfig.GetText("until") + " " + reportTemplateInEdit.ReportParams.TimeFilter.EndTime.ToString();
+                        return userConfig.GetText("until") + " " + userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
                     }
                     else if (reportTemplateInEdit.ReportParams.TimeFilter.OpenEnd)
                     {
-                        return userConfig.GetText("from") + " " + reportTemplateInEdit.ReportParams.TimeFilter.StartTime.ToString();
+                        return userConfig.GetText("from") + " " + userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime);
                     }
-                    return reportTemplateInEdit.ReportParams.TimeFilter.StartTime.ToString() + " - " +
-                    reportTemplateInEdit.ReportParams.TimeFilter.EndTime.ToString();
+                    return userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime) + " - " +
+                    userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
                 default:
                     return "";
             }
@@ -423,7 +425,7 @@
             }
             else
             {
-                return reportTemplateInEdit.ReportParams.TimeFilter.ReportTime.ToString();
+                return userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.ReportTime);
             }
         }
     }
@@ -497,7 +499,7 @@
             {
                 DisplayMessageInUi(null, userConfig.GetText("save_template"), userConfig.GetText("U0001"), true);
             }
-            reportTemplateInEdit.CreationDate = DateTime.Now;
+            reportTemplateInEdit.CreationDate = DateTime.UtcNow;
             reportTemplateInEdit.TemplateOwningUserId = userConfig.User.DbId;
 
             var queryVariables = new

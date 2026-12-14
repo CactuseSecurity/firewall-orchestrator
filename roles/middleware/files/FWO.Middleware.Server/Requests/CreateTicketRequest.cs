@@ -427,13 +427,13 @@ public sealed class CreateTicketRequest
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the start time. A date-only value starts at midnight. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// Gets the start time. A date-only value starts at midnight. Values without a timezone offset are interpreted in the installation time zone.
         /// </summary>
         [JsonPropertyName("startTime")]
         public string StartTime { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the end time. A date-only value is interpreted as the end of that calendar day. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// Gets the end time. A date-only value is interpreted as the end of that calendar day. Values without a timezone offset are interpreted in the installation time zone.
         /// </summary>
         [JsonPropertyName("endTime")]
         public string EndTime { get; set; } = string.Empty;

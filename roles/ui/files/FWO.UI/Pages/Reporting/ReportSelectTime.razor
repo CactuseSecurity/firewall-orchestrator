@@ -6,6 +6,7 @@
 
 <PopUp Size=PopupSize.Small Title="@(userConfig.GetText("report_time"))" Show="@Display" OnClose="Close">
     <Body>
+        <p>@userConfig.GetText("userTimeZone") @userConfig.DisplayZone().Id</p>
         <div>
             @if (SelectedReportType.IsChangeReport() || SelectedReportType == ReportType.TicketChangeReport)
             {
@@ -161,22 +162,30 @@
     [Parameter]
     public Func<bool> DisplayTime { get; set; } = DefaultInit.DoNothingSync;
 
-    private DateTime actDate = DateTime.Now;
-    private DateTime actTime = DateTime.Now;
-    private DateTime actStartDate = DateTime.Now;
-    private DateTime actStartTime = DateTime.Now;
-    private DateTime actEndDate = DateTime.Now;
-    private DateTime actEndTime = DateTime.Now;
+    private DateTime actDate;
+    private DateTime actTime;
+    private DateTime actStartDate;
+    private DateTime actStartTime;
+    private DateTime actEndDate;
+    private DateTime actEndTime;
 
 
     protected override void OnParametersSet()
     {
         if(Display)
         {
-            actDate = actTime = ActTimeFilter.ReportTime;
-            actStartDate = actStartTime = ActTimeFilter.StartTime;
-            actEndDate = actEndTime = ActTimeFilter.EndTime;
+            actDate = actTime = EditorTime(ActTimeFilter.ReportTime);
+            actStartDate = actStartTime = EditorTime(ActTimeFilter.StartTime);
+            actEndDate = actEndTime = EditorTime(ActTimeFilter.EndTime);
         }
+    }
+
+    /// <summary>Old templates were entered in the installation zone. New selections are UTC.</summary>
+    private DateTime EditorTime(DateTime value)
+    {
+        DateTime instant = value.Kind == DateTimeKind.Unspecified
+            ? FwoTime.ToInstant(value, userConfig.InstallationZone()).UtcDateTime : value;
+        return FwoTime.Local(instant, userConfig.DisplayZone());
     }
 
     private void Close()
@@ -199,8 +208,8 @@
                     SavedTimeFilter.Interval = ActTimeFilter.Interval;
                     break;
                 case TimeRangeType.Fixeddates:
-                    ActTimeFilter.StartTime = actStartDate.Date.Add(actStartTime.TimeOfDay);
-                    ActTimeFilter.EndTime = actEndDate.Date.Add(actEndTime.TimeOfDay);
+                    ActTimeFilter.StartTime = FwoTime.ToInstant(actStartDate.Date.Add(actStartTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
+                    ActTimeFilter.EndTime = FwoTime.ToInstant(actEndDate.Date.Add(actEndTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
                     if(checkTimeRange())
                     {
                         SavedTimeFilter.StartTime = ActTimeFilter.StartTime;
@@ -223,7 +232,7 @@
             }
             else
             {
-                ActTimeFilter.ReportTime = actDate.Date.Add(actTime.TimeOfDay);
+                ActTimeFilter.ReportTime = FwoTime.ToInstant(actDate.Date.Add(actTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
                 SavedTimeFilter.ReportTime = ActTimeFilter.ReportTime;
             }
             SavedTimeFilter.IsShortcut = ActTimeFilter.IsShortcut;

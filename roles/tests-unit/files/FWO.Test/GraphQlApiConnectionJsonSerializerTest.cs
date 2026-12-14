@@ -16,6 +16,23 @@ namespace FWO.Test;
 internal sealed class GraphQlApiConnectionJsonSerializerTest
 {
     [Test]
+    public async Task ModelSerializerNormalizesTypedInstantsAndPreservesCalendarDates()
+    {
+        const string responseJson = """
+            {"data":{"ticket":{"date_created":"2026-07-14T01:02:03+02:00","ticket_deadline":"2026-07-15"}}}
+            """;
+        IGraphQLWebsocketJsonSerializer serializer = GraphQlApiConnection.CreateJsonSerializer();
+        await using MemoryStream stream = new(Encoding.UTF8.GetBytes(responseJson));
+        GraphQLResponse<dynamic> response = await serializer.DeserializeFromUtf8StreamAsync<dynamic>(stream, CancellationToken.None);
+        JObject data = (JObject)response.Data;
+        FWO.Data.Workflow.WfTicket ticket = data["ticket"]!.ToObject<FWO.Data.Workflow.WfTicket>(GraphQlApiConnection.CreateModelSerializer())!;
+        Assert.That(ticket.CreationDate.Kind, Is.EqualTo(DateTimeKind.Utc));
+        Assert.That(ticket.CreationDate, Is.EqualTo(new DateTime(2026, 7, 13, 23, 2, 3, DateTimeKind.Utc)));
+        Assert.That(ticket.DeadlineDate, Is.EqualTo(new DateOnly(2026, 7, 15)));
+        Assert.That(ticket.Deadline, Is.EqualTo(new DateTime(2026, 7, 15)));
+    }
+
+    [Test]
     public async Task ConfiguredSerializer_PreservesTimestampShapedJsonbStrings()
     {
         const string timestampShapedAbbreviation = "2026-11-29T00:00:00Z";

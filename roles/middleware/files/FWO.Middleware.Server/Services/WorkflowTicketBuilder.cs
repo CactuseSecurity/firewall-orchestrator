@@ -166,7 +166,7 @@ internal sealed class WorkflowTicketBuilder
     /// <summary>
     /// Builds all group/entity lookup entries and checks for duplicate ids.
     /// </summary>
-    private static Dictionary<long, WorkflowTicketEntity> BuildEntityIndex(CreateTicketRequest request,
+    private Dictionary<long, WorkflowTicketEntity> BuildEntityIndex(CreateTicketRequest request,
         Dictionary<string, int> protocolIds, TicketBuildContext context,
         IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
     {
@@ -306,7 +306,7 @@ internal sealed class WorkflowTicketBuilder
     /// <summary>The predicate, id and request path of one group entry.</summary>
     private sealed record GroupEntryReference(string? Predicate, long Id, string Path);
 
-    private static void AddTimeObjectEntities(CreateTicketRequest request,
+    private void AddTimeObjectEntities(CreateTicketRequest request,
         Dictionary<long, WorkflowTicketEntity> entities, TicketBuildContext context,
         IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
     {
@@ -316,7 +316,7 @@ internal sealed class WorkflowTicketBuilder
             {
                 CreateTicketRequest.CreateTimeObjectRequest timeObject = request.TimeObjects[index];
                 long entityId = ParseLocalEntityId(timeObject.Id, "time object");
-                WorkflowTicketEntity entity = WorkflowTicketEntity.FromTimeObject(entityId, timeObject);
+                WorkflowTicketEntity entity = WorkflowTicketEntity.FromTimeObject(entityId, timeObject, globalConfig.InstallationZone());
                 if (entityId < 0)
                 {
                     entity = entity with

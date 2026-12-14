@@ -684,7 +684,7 @@ namespace FWO.Test
 
             string row = archive.Find("tbody tr").TextContent;
             Assert.That(row, Does.Contain(SimulatedUserConfig.DummyTranslate[nameof(ReportType.Rules)]));
-            Assert.That(row, Does.Contain("2026-11-27 13:14:15Z"));
+            Assert.That(row, Does.Contain("2026-11-27 13:14:15 +00:00"));
             Assert.That(row, Does.Contain("monthly"));
         }
 

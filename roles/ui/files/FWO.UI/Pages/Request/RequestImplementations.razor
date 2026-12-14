@@ -215,7 +215,7 @@ else
         try
         {
             await InvokeAsync(StateHasChanged);
-            implTask.Start = DateTime.Now;
+            implTask.Start = DateTime.UtcNow;
             implTask.Stop = null;
             await wfHandler.StartWorkOnImplTask(implTask, ObjAction.implement);
             if (!DisplayTickets && UseImplementationView)

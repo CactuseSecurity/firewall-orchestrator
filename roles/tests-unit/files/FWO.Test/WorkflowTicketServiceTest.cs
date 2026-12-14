@@ -820,7 +820,7 @@ internal class WorkflowTicketServiceTest
             [
                 new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 500, AddMemberIds = [12], RemoveMemberIds = [11] }
             ]
-        }, kTrustedCallerId);
+        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
         WfReqTaskWriter groupTask = apiConnection.LastTicketWriter!.Tasks.Single();
         Assert.Multiple(() =>
@@ -849,7 +849,7 @@ internal class WorkflowTicketServiceTest
             RuleContactId = "bob",
             Title = "No rule",
             AddressGroups = [new CreateTicketRequest.CreateAddressGroupRequest { Id = -1, Name = "new-group", MemberIds = [12] }]
-        }, kTrustedCallerId))!;
+        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId)))!;
 
         Assert.That(exception.Message, Is.EqualTo(CreateTicketRequestValidator.kRulesRequiredMessage));
     }
@@ -3642,6 +3642,11 @@ internal class WorkflowTicketServiceTest
         {
             SentQueries.Add(query);
             SentVariables.Add(variables);
+
+            if (query == RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+            {
+                return StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<QueryResponseType>(this);
+            }
 
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(ConfigItem[]))

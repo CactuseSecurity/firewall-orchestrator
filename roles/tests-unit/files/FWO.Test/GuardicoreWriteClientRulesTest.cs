@@ -230,6 +230,7 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(JsonNode.Parse(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp").Single().Body!)!["ports"]!.ToJsonString(), Is.EqualTo("[443]"));
+                Assert.That(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp").Single().BodyAsBytes, Is.True, "sent without a charset parameter");
                 Assert.That(Calls(simulation, Method.Post, kRulesPath), Has.Count.EqualTo(1), "the UDP rule is created");
                 Assert.That(RuleActions(simulation, kRuleDeletePath), Is.EqualTo(kIcmpRuleDeleted), "only the rule of the connection in the Allow section");
                 Assert.That(simulation.Requests.Exists(request => request.Method == Method.Delete), Is.False, "the API offers no DELETE for rules");
@@ -561,6 +562,7 @@ namespace FWO.Test
                 Assert.That(Calls(simulation, Method.Put, $"{kRulesPath}/r-tcp"), Has.Count.EqualTo(2), "the TCP rule was replaced before the failure, then restored");
                 Assert.That(afterFailure.Single(request => request.Method == Method.Put).Resource, Is.EqualTo($"{kRulesPath}/r-tcp"), "and is restored");
                 Assert.That(restored["ports"]!.ToJsonString(), Is.EqualTo("[8443]"));
+                Assert.That(afterFailure.Single(request => request.Method == Method.Put).BodyAsBytes, Is.True, "sent without a charset parameter");
                 Assert.That(restored.Select(field => field.Key), Has.None.AnyOf("id", "author", "hit_count", "read_only", "state"), "only editable fields");
                 Assert.That(restored["source"]!["labels"]!["or_labels"]![0]!["and_labels"]!.ToJsonString(), Is.EqualTo("""["lab-1"]"""), "label ids, not objects");
                 Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Is.Empty, "nothing is published");

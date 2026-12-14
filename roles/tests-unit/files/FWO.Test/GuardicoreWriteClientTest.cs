@@ -494,6 +494,7 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(rename.Resource, Is.EqualTo("/api/v4.0/labels/lab-1"));
                 Assert.That(rename.QueryParameters["append"], Is.EqualTo("true"));
+                Assert.That(rename.BodyAsBytes, Is.True, "sent without a charset parameter");
                 Assert.That(body["key"]!.GetValue<string>(), Is.EqualTo("AppRole"));
                 Assert.That(body["value"]!.GetValue<string>(), Is.EqualTo(kFormattedValue));
                 Assert.That(body["criteria"], Is.Null, "the criteria are kept");

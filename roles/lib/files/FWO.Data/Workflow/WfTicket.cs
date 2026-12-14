@@ -18,7 +18,8 @@ namespace FWO.Data.Workflow
         /// Requester to display: the requestor delivered with the ticket creation call ("name (id)", or whichever of
         /// both is given), else the internal requester of the ticket. The delivered requestor is free text, so if the
         /// ticket also stores the authenticated caller as actual requester and the requestor names someone else, that
-        /// caller follows in brackets ("name (id) [login]"): the delivered name cannot pass for the user who created it.
+        /// caller follows in brackets ("name (id) [login]") unless each given one of name and id names that caller: the
+        /// delivered requestor cannot pass for the user who created it.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public string RequesterDisplayName
@@ -65,15 +66,18 @@ namespace FWO.Data.Workflow
         }
 
         /// <summary>
-        /// Checks whether the delivered requestor name or id is the actual requester itself, by login name or Dn.
+        /// Checks whether the delivered requestor unambiguously is the actual requester itself: each of the delivered
+        /// name and id that is given must be its login name or Dn. A single matching value is not enough, as the other
+        /// one would still be displayed as if it belonged to the actual requester.
         /// </summary>
         private bool NamesActualRequester(string requestorName, string requestorId)
         {
             List<string> actualRequesterNames = [GetAdditionalInfoValue(AdditionalInfoKeys.ActualRequester), Requester?.Name ?? ""];
-            return actualRequesterNames
-                .Where(actualName => !string.IsNullOrWhiteSpace(actualName))
-                .Any(actualName => actualName.Equals(requestorName.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || actualName.Equals(requestorId.Trim(), StringComparison.OrdinalIgnoreCase));
+            actualRequesterNames.RemoveAll(string.IsNullOrWhiteSpace);
+            List<string> deliveredIdentities = [requestorName.Trim(), requestorId.Trim()];
+            deliveredIdentities.RemoveAll(string.IsNullOrEmpty);
+            return deliveredIdentities.Count > 0 && deliveredIdentities.All(identity =>
+                actualRequesterNames.Any(actualName => actualName.Equals(identity, StringComparison.OrdinalIgnoreCase)));
         }
 
         /// <summary>

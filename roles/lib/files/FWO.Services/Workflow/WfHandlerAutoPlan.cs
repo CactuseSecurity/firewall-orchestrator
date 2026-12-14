@@ -83,6 +83,8 @@ namespace FWO.Services.Workflow
             targets = await DropIgnoredGateways(reqTask, targets);
             List<int> targetDeviceIds = [.. targets.OfType<int>()];
             await EnsureAutoPlanSettings(targetDeviceIds, kNoIds);
+            // before the auto plan filter: a manual gateway needs the hint also when its rules are not auto planned
+            await AddNewRulesDisabledHintForManualGateways(reqTask, targets);
             targets = [.. targets.Where(deviceId => IsAutoPlanned(true, DeviceSpecificScopeType.Gateway, deviceId))];
             targets = await FilterAutomaticRuleTargets(reqTask, targets);
             List<int> deviceIds = [.. targets.OfType<int>()];

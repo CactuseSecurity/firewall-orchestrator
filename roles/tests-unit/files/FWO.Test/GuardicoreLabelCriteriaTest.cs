@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data.Labelling;
 using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 using System.Text.Json.Nodes;
@@ -118,6 +119,99 @@ namespace FWO.Test
             GuardicoreLabelUpdate update = GuardicoreLabelCriteria.PlanUpdate(JsonNode.Parse(kLabelWithoutAssetJson)!,
                 GuardicoreLabelCriteria.ParseEntries(kCriterionBlock), kNone, true, true);
             Assert.That(update.WritesNothing && update.NotRemovable.Count == 0, Is.True);
+        }
+
+        private const string kLabelWithReadOnlyCriterionJson = """
+            {"id":"lab-4","dynamic_criteria":[
+              {"id":"c1","field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32","source":"User"},
+              {"id":"c2","field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16","read_only":true,"source":"Worksite"}]}
+            """;
+        private static readonly List<string> kSecondOfBlock = ["10.0.0.2/32"];
+        private static readonly List<string> kLastOfBlock = ["10.0.0.3/32"];
+        private static readonly List<string> kForeignHost = ["10.5.0.1/32"];
+        private static readonly List<string> kKeepingServer = ["server"];
+        private static readonly List<string> kLeavingDockerHost = ["docker-host"];
+        private static readonly List<string> kAssignedAsset = ["assigned"];
+        private static readonly List<string> kForeignAsset = ["foreign"];
+
+        private static GuardicoreLabelUpdate PlanRemoval(string labelJson, string keep, string remove, bool ownsAssignments = true) =>
+            GuardicoreLabelCriteria.PlanUpdate(JsonNode.Parse(labelJson)!, Entries(keep), Entries(remove), false, ownsAssignments);
+
+        /// <summary>
+        /// Of the addresses no IP criterion holds, those of an asset that still matches an IP criterion of the label are
+        /// kept, those of an asset that no longer matches any leave the label with it.
+        /// </summary>
+        [Test]
+        public void SplitNotRemovable_LetsAddressesLeaveWithAssetsThatNoLongerMatch()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithoutAssetJson, "10.0.0.0/31", "10.0.0.0/30");
+            List<LabelAsset> assets =
+            [
+                new("a-1", "server", Entries("10.0.0.1", "10.0.0.2")),
+                new("a-2", "docker-host", Entries("10.0.0.3", "172.17.0.1")),
+                new("a-3", "elsewhere", Entries("192.0.2.1"))
+            ];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithoutAssetJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kSecondOfBlock));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kKeepingServer));
+                Assert.That(split.Leaving.Select(IpAddressSet.Format), Is.EqualTo(kLastOfBlock));
+                Assert.That(split.LeavingAssets, Is.EqualTo(kLeavingDockerHost));
+            });
+        }
+
+        /// <summary>A static assignment that is kept keeps the asset in the label; an address no asset holds leaves it.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAssetsOfKeptStaticAssignments()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithAssetJson, "10.0.0.0/31", "10.0.0.0/30", ownsAssignments: false);
+            List<LabelAsset> assets = [new("asset-1", "assigned", Entries("10.0.0.2", "192.0.2.1"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithAssetJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kSecondOfBlock));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kAssignedAsset));
+                Assert.That(split.Leaving.Select(IpAddressSet.Format), Is.EqualTo(kLastOfBlock));
+                Assert.That(split.LeavingAssets, Is.Empty);
+            });
+        }
+
+        /// <summary>A label with a criterion other than an IP address may hold any asset, so all assets keep their addresses.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAllAssetsOfALabelWithOtherCriteria()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelJson, "10.0.0.1", "10.5.0.1");
+            List<LabelAsset> assets = [new("a-1", "foreign", Entries("10.5.0.1"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kForeignHost));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kForeignAsset));
+                Assert.That(split.Leaving, Is.Empty);
+            });
+        }
+
+        /// <summary>A read-only IP criterion of Guardicore, which the write keeps, keeps the assets it holds in the label.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAssetsOfReadOnlyIpCriteria()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithReadOnlyCriterionJson, "10.0.0.1", "10.5.0.1");
+            List<LabelAsset> assets = [new("a-1", "foreign", Entries("10.5.0.1", "172.16.0.9"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithReadOnlyCriterionJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kForeignHost));
+                Assert.That(split.Leaving, Is.Empty);
+            });
         }
 
         [Test]

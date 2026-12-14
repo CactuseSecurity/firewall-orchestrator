@@ -21,6 +21,7 @@ namespace FWO.Test
         private const string kAuthenticatePath = "/api/v3.0/authenticate";
         private const string kLabelsPath = "/api/v4.0/labels";
         private const string kBulkPath = "/api/v4.0/labels/bulk";
+        private const string kAssetsPath = "/api/v4.0/assets";
         private const string kNoLabels = """{"objects":[]}""";
         private const string kAppRoleName = "AR4711-001";
         private const string kFormattedValue = "Billing (AR4711-001)";
@@ -64,7 +65,7 @@ namespace FWO.Test
         private static List<string> CriteriaFields(RecordedFirewallRequest update) =>
             [.. JsonNode.Parse(update.Body!)![0]!["criteria"]!.AsArray().Select(criterion => criterion!["field"]!.GetValue<string>())];
 
-        private static FirewallSimulation Simulation(string labels, string bulkAnswer = """{"succeeded":["lab-1"],"failed":[]}""")
+        private static FirewallSimulation Simulation(string labels, string bulkAnswer = """{"succeeded":["lab-1"],"failed":[]}""", string assets = kNoLabels)
         {
             FirewallSimulation simulation = new();
             simulation.Handler = request => request.Resource switch
@@ -72,9 +73,19 @@ namespace FWO.Test
                 kAuthenticatePath => FirewallWriteTestSupport.Ok("""{"access_token":"tok"}"""),
                 kLabelsPath => FirewallWriteTestSupport.Ok(labels),
                 kBulkPath => FirewallWriteTestSupport.Ok(bulkAnswer),
+                kAssetsPath => FirewallWriteTestSupport.Ok(assets),
                 _ => FirewallWriteTestSupport.Ok("{}")
             };
             return simulation;
+        }
+
+        /// <summary>The asset list of one asset with the given addresses.</summary>
+        private static string AssetList(string name, params string[] addresses)
+        {
+            JsonArray ips = [.. addresses.Select(address => (JsonNode?)JsonValue.Create(address))];
+            JsonArray nics = [new JsonObject { ["ip_addresses"] = ips }];
+            JsonArray objects = [new JsonObject { ["id"] = $"id-{name}", ["name"] = name, ["status"] = "on", ["nics"] = nics }];
+            return new JsonObject { ["objects"] = objects, ["total_count"] = 1 }.ToJsonString();
         }
 
         /// <summary>The context of a task whose request task names its group an app role, as the variance analysis does.</summary>
@@ -279,7 +290,7 @@ namespace FWO.Test
         [Test]
         public async Task AddressesNoIpCriterionHolds_FailTheTaskWithoutWriting()
         {
-            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"));
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"), assets: AssetList("server", "10.0.0.1", "10.0.1.5"));
             ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
                 Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.1.5", action: RequestAction.delete)));
 
@@ -288,7 +299,7 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
                 Assert.That(result.IsRetryable, Is.False);
-                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32"));
+                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32").And.Contain("the assets server"));
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
         }
@@ -296,7 +307,7 @@ namespace FWO.Test
         [Test]
         public async Task AddressesNoIpCriterionHolds_FailTheTaskAfterTheOtherChangesAreWritten()
         {
-            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"));
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"), assets: AssetList("server", "10.0.0.1", "10.0.1.5"));
             ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
                 Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.2", action: RequestAction.delete),
                 Member("10.0.1.5", action: RequestAction.delete)));
@@ -308,6 +319,48 @@ namespace FWO.Test
                 Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32").And.Not.Contain("10.0.0.2"));
                 Assert.That(JsonNode.Parse(update.Body!)![0]!["criteria"]!.AsArray().Select(criterion => criterion!["argument"]!.GetValue<string>()),
                     Is.EqualTo(kOneHost));
+            });
+        }
+
+        /// <summary>
+        /// An address no IP criterion holds belongs to an asset carrying the label; if the asset no longer matches the label
+        /// after the write (it carried it through the removed address only), the address leaves with it and the task succeeds.
+        /// </summary>
+        [Test]
+        public async Task AddressesNoIpCriterionHolds_LeaveWithAnAssetThatNoLongerMatches()
+        {
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"), assets: AssetList("docker-host", "10.0.0.2", "10.0.1.5"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.2", action: RequestAction.delete),
+                Member("10.0.1.5", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message,
+                    Does.Contain("10.0.1.5/32").And.Contain("docker-host"));
+                Assert.That(simulation.Requests.Count(request => request.Resource == kBulkPath), Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>If the assets cannot be read, the addresses no IP criterion holds fail the task as before.</summary>
+        [Test]
+        public async Task AddressesNoIpCriterionHolds_FailTheTaskIfTheAssetsCannotBeRead()
+        {
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"));
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kAssetsPath
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.Forbidden, """{"error":"forbidden"}""")
+                : answer(request);
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.1.5", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32"));
             });
         }
 

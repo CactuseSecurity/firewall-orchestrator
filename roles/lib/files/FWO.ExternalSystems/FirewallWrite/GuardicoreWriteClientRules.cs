@@ -23,7 +23,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing;
     /// the revision only holds the rulesets the task changed, with all their unpublished changes (also those others made in
     /// the Centra UI), so that unpublished changes in other rulesets stay unpublished, and the step names the number of the
-    /// revision.</item>
+    /// revision. A Centra that cannot publish single rulesets publishes all changes only if there are no others, see
+    /// <see cref="PublishIfChanged"/>.</item>
     /// </list>
     /// A rule of the connection that is deleted but not yet published (state DELETED) counts as absent, so a rule step
     /// creates the rule again instead of finding it unchanged while the next revision deletes it.
@@ -41,6 +42,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private readonly SortedSet<string> changedRulesets = new(StringComparer.OrdinalIgnoreCase);
         private bool policyChanged;
         private bool changedRuleWithoutRuleset;
+        private const string kRulesDescription = "the segmentation rules";
 
         /// <summary>A call that undoes one rule change of the task.</summary>
         private sealed record RuleUndo(Method Method, string Path, string? Body, string Description);
@@ -213,48 +215,6 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Publishes a revision if a rule was changed; otherwise there is nothing to publish. The revision holds only the
-        /// rulesets the task changed, unless the body names rulesets itself or a changed rule has no ruleset, which a
-        /// revision cannot name: then all unpublished changes are published, and a warning says so.
-        /// </summary>
-        private async Task<FirewallStepResult> PublishIfChanged(RenderedFirewallRequest request)
-        {
-            if (!policyChanged)
-            {
-                return Succeeded(request, "Nothing to publish: no rule was changed.");
-            }
-            string rulesetsNote = RestrictToChangedRulesets(request);
-            FirewallStepResult published = await base.Execute(request);
-            if (!published.Success)
-            {
-                return published;
-            }
-            string revision = GuardicoreLabelCriteria.Text(ParseJson(published.Message)?[GuardicoreWriteDefaults.kRevisionField]);
-            string message = revision.Length > 0
-                ? $"Published revision {revision}{rulesetsNote}."
-                : $"Published a revision{rulesetsNote}. {published.Message}".Trim();
-            return published with { Message = message };
-        }
-
-        /// <summary>Adds the changed rulesets to the publish body (see <see cref="PublishIfChanged"/>) and returns a note on them.</summary>
-        private string RestrictToChangedRulesets(RenderedFirewallRequest request)
-        {
-            JsonObject? body = ParseJson(request.Body) as JsonObject;
-            if (body == null || body.ContainsKey(GuardicoreWriteDefaults.kRulesetsField))
-            {
-                return "";
-            }
-            if (changedRuleWithoutRuleset)
-            {
-                Log.WriteWarning(kLogCategory, $"{request.Operation}: a changed rule has no ruleset, so the revision publishes all unpublished rule changes, also those of others.");
-                return " of all unpublished rule changes";
-            }
-            body[GuardicoreWriteDefaults.kRulesetsField] = new JsonArray([.. changedRulesets.Select(ruleset => (JsonNode?)JsonValue.Create(ruleset))]);
-            request.Body = body.ToJsonString();
-            return $" of the rulesets {string.Join(", ", changedRulesets)}";
-        }
-
-        /// <summary>
         /// The rules of the Allow section that name the marker of the connection, read once per client, without the rules
         /// deleted but not yet published; the rule list is paged until the total it names is reached.
         /// </summary>
@@ -264,29 +224,43 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return cached;
             }
-            List<JsonObject> rules = [];
+            List<JsonObject> allRules = await ListAll(request, GuardicoreWriteDefaults.kRulesPath, AddPaging, kRulesDescription);
+            List<JsonObject> rules = [.. allRules.Where(rule => GuardicoreRules.BelongsTo(rule, GuardicoreWriteDefaults.kAllowSection, marker)
+                && !GuardicoreRules.IsDeleted(rule))];
+            connectionRules[marker] = rules;
+            return rules;
+        }
+
+        /// <summary>
+        /// Reads all objects of a paged list, until the total the response names is reached (without a total until a short page).
+        /// </summary>
+        /// <param name="request">The step the objects are read for, named if the read fails.</param>
+        /// <param name="path">The path of the list.</param>
+        /// <param name="addPaging">Adds the paging parameters of the list for the objects read so far.</param>
+        /// <param name="description">What the list holds, e.g. "the segmentation rules", for the error messages.</param>
+        private async Task<List<JsonObject>> ListAll(RenderedFirewallRequest request, string path, Action<RestRequest, int> addPaging, string description)
+        {
+            List<JsonObject> objectsRead = [];
             int readCount = 0;
             for (int page = 0; page < kMaxPages; page++)
             {
-                RestRequest listRequest = new(GuardicoreWriteDefaults.kRulesPath, Method.Get);
-                AddPaging(listRequest, readCount);
+                RestRequest listRequest = new(path, Method.Get);
+                addPaging(listRequest, readCount);
                 RestResponse response = await SendAuthenticated(listRequest);
                 if (!response.IsSuccessful)
                 {
-                    throw ReadFailure(response, request, "the segmentation rules");
+                    throw ReadFailure(response, request, description);
                 }
                 JsonNode? content = ParseJson(response.Content);
                 JsonArray objects = content?["objects"] as JsonArray ?? [];
                 readCount += objects.Count;
-                rules.AddRange(objects.OfType<JsonObject>().Where(rule => GuardicoreRules.BelongsTo(rule, GuardicoreWriteDefaults.kAllowSection, marker)
-                    && !GuardicoreRules.IsDeleted(rule)));
+                objectsRead.AddRange(objects.OfType<JsonObject>());
                 if (IsLastPage(objects.Count, readCount, TotalOf(content)))
                 {
-                    connectionRules[marker] = rules;
-                    return rules;
+                    return objectsRead;
                 }
             }
-            throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError, $"Reading the segmentation rules did not end after {kMaxPages} pages.");
+            throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError, $"Reading {description} did not end after {kMaxPages} pages.");
         }
 
         /// <summary>

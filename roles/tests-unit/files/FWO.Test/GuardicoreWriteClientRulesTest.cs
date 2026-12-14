@@ -643,6 +643,135 @@ namespace FWO.Test
             });
         }
 
+        private const string kLabelGroupsPath = "/api/v4.0/label-groups";
+        private const string kUnknownRulesetsField = """{"message":{"json":{"rulesets":["Unknown field."]}}}""";
+
+        /// <summary>
+        /// A Centra like v51.15 that rejects the rulesets field of a publish (and publishes all changes without it) and
+        /// lists the given rules and label groups.
+        /// </summary>
+        private static FirewallSimulation CentraWithoutRulesetsField(List<JsonObject> rules, List<JsonObject> labelGroups)
+        {
+            FirewallSimulation simulation = Simulation(rules);
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            string groupList = new JsonObject { ["objects"] = new JsonArray([.. labelGroups.Select(group => (JsonNode)group.DeepClone())]), ["total_count"] = labelGroups.Count }.ToJsonString();
+            simulation.Handler = request => (request.Method, request.Resource) switch
+            {
+                (Method.Post, kRevisionsPath) when JsonNode.Parse(request.Body!)!["rulesets"] != null =>
+                    FirewallWriteTestSupport.Response(System.Net.HttpStatusCode.BadRequest, kUnknownRulesetsField),
+                (Method.Post, kRevisionsPath) => FirewallWriteTestSupport.Ok("""{"revision":22}"""),
+                (Method.Get, kLabelGroupsPath) => FirewallWriteTestSupport.Ok(groupList),
+                _ => answer(request)
+            };
+            return simulation;
+        }
+
+        /// <summary>A rule of someone else (not of the connection) in the given ruleset and state; null leaves the field out.</summary>
+        private static JsonObject ForeignRule(string id, string? ruleset, string? state = "CREATED")
+        {
+            JsonObject rule = OtherRule(id, "TCP", "made in the Centra UI");
+            if (ruleset != null)
+            {
+                rule["ruleset_name"] = ruleset;
+            }
+            if (state != null)
+            {
+                rule["state"] = state;
+            }
+            return rule;
+        }
+
+        private static JsonObject LabelGroup(string name, string state) => new() { ["id"] = $"lg-{name}", ["name"] = name, ["state"] = state };
+
+        /// <summary>
+        /// A Centra that does not know the rulesets field publishes all changes once more without it, as only the ruleset
+        /// of the task (in any case) has unpublished changes; the label groups list is paged with offset and limit only.
+        /// </summary>
+        [Test]
+        public async Task Publish_CentraWithoutRulesetsField_PublishesAllIfOnlyTheTaskRulesetsHaveChanges()
+        {
+            FirewallSimulation simulation = CentraWithoutRulesetsField(
+                [ForeignRule("r-own", "app-1", "MODIFIED"), ForeignRule("r-published", "OTHER-APP", "UNCHANGED")], [LabelGroup("Web", "UNCHANGED")]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask());
+
+            List<RecordedFirewallRequest> publishes = Calls(simulation, Method.Post, kRevisionsPath);
+            RecordedFirewallRequest groupList = Calls(simulation, Method.Get, kLabelGroupsPath).Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(publishes, Has.Count.EqualTo(2));
+                Assert.That(JsonNode.Parse(publishes[^1].Body!)!["rulesets"], Is.Null);
+                Assert.That(JsonNode.Parse(publishes[^1].Body!)!["comments"]!.GetValue<string>(), Does.Contain("FWO ticket 3"));
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message,
+                    Is.EqualTo("Published revision 22 of all unpublished changes, which only the rulesets APP-1 had (this Centra cannot publish single rulesets)."));
+                Assert.That(groupList.QueryParameters, Is.EquivalentTo(new Dictionary<string, string> { ["offset"] = "0", ["limit"] = "1000" }));
+                Assert.That(RuleActions(simulation, kRuleDeletePath), Is.Empty, "nothing is undone");
+            });
+        }
+
+        /// <summary>
+        /// Unpublished changes in another ruleset (any state but UNCHANGED, also a missing state) are not published: the
+        /// task fails as a conflict, to be tried again, names the ruleset, and its created rules are deleted again.
+        /// </summary>
+        [TestCase("CREATED")]
+        [TestCase("MODIFIED")]
+        [TestCase("DELETED")]
+        [TestCase(null)]
+        public async Task Publish_CentraWithoutRulesetsField_FailsOnChangesInOtherRulesets(string? state)
+        {
+            FirewallSimulation simulation = CentraWithoutRulesetsField([ForeignRule("r-own", "APP-1"), ForeignRule("r-other", "OTHER-APP", state)], []);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Conflict));
+                Assert.That(result.Error?.IsRetryable, Is.True);
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message,
+                    Does.Contain("would also publish the unpublished changes in the rulesets OTHER-APP. Publish or discard"));
+                Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Has.Count.EqualTo(1), "only the rejected publish is sent");
+                Assert.That(RuleActions(simulation, kRuleDeletePath), Does.Contain($"{kRuleDeletePath}/new-rule"), "the created rules are deleted again");
+            });
+        }
+
+        /// <summary>Unpublished changes of a rule without ruleset and of a label group are named as well.</summary>
+        [Test]
+        public async Task Publish_CentraWithoutRulesetsField_FailsOnRulesWithoutRulesetAndLabelGroups()
+        {
+            FirewallSimulation simulation = CentraWithoutRulesetsField([ForeignRule("r-none", null)], [LabelGroup("Web", "MODIFIED"), LabelGroup("Db", "UNCHANGED")]);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.Publish).Message,
+                    Does.Contain("in the rulesets (no ruleset) and the label groups Web. "));
+            });
+        }
+
+        /// <summary>A publish rejected for another reason is not sent again and lists nothing.</summary>
+        [Test]
+        public async Task Publish_RejectedForAnotherField_FailsWithoutFallback()
+        {
+            FirewallSimulation simulation = Simulation([]);
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Method == Method.Post && request.Resource == kRevisionsPath
+                ? FirewallWriteTestSupport.Response(System.Net.HttpStatusCode.BadRequest, """{"message":{"json":{"comments":["Too long."]}}}""")
+                : answer(request);
+
+            ModifyFirewallResult result = await Write(simulation, AccessTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Rejected));
+                Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Has.Count.EqualTo(1));
+                Assert.That(Calls(simulation, Method.Get, kLabelGroupsPath), Is.Empty);
+            });
+        }
+
         /// <summary>
         /// A rule of the connection deleted in the Centra UI but not yet published counts as absent: the rule is created
         /// again instead of being found unchanged while the next revision deletes it, and the deleted rule is not deleted twice.

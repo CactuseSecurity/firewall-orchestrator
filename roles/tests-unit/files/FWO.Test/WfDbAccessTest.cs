@@ -51,6 +51,7 @@ namespace FWO.Test
             public long UpdatedReqTaskAdditionalInfoId { get; set; } = 203;
             public long UpdatedImplTaskAdditionalInfoId { get; set; } = 300;
             public string? LastImplTaskAdditionalInfo { get; private set; }
+            public bool ImplTaskAdditionalInfoUpdateFails { get; set; }
             public long DeletedReqTaskId { get; set; } = 204;
             public bool ReturnNullNewReqTaskIds { get; set; }
             public long NewReqElementId { get; set; } = 301;
@@ -284,6 +285,10 @@ namespace FWO.Test
                 if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
                 {
                     UpdateImplTaskAdditionalInfoCallCount++;
+                    if (ImplTaskAdditionalInfoUpdateFails)
+                    {
+                        throw new InvalidOperationException("api error");
+                    }
                     LastImplTaskAdditionalInfo = variables?.GetType().GetProperty("additionalInfo")?.GetValue(variables) as string;
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedImplTaskAdditionalInfoId });
                 }
@@ -3117,6 +3122,53 @@ namespace FWO.Test
                 Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
                 Assert.That(HistoryRawValue(apiConn, "newData"), Does.Contain("uid-1,uid-2"));
                 Assert.That(HistoryCriticalFlag(apiConn), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task UpdateImplTaskAdditionalInfo_StoresWithoutHistoryIfThePreviousStateIsMissing()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                Ticket = new WfTicket { Id = 101, Requester = new UiUser { DbId = 7 }, Tasks = { new WfReqTask { Id = 100, TicketId = 101 } } }
+            };
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConn, WorkflowPhases.implementation);
+            WfImplTask implTask = new() { Id = 300, TicketId = 101 };
+            implTask.SetImplementedRuleUids(["uid-1"]);
+
+            bool stored = await dbAccess.UpdateImplTaskAdditionalInfo(implTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stored, Is.True);
+                Assert.That(apiConn.UpdateImplTaskAdditionalInfoCallCount, Is.EqualTo(1));
+                Assert.That(apiConn.AddHistoryEntryCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task UpdateImplTaskAdditionalInfo_ReportsApiErrorsWithoutThrowing()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                ImplTaskAdditionalInfoUpdateFails = true,
+                Ticket = new WfTicket
+                {
+                    Id = 101,
+                    Requester = new UiUser { DbId = 7 },
+                    Tasks = { new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [new WfImplTask { Id = 300, TicketId = 101 }] } }
+                }
+            };
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConn, WorkflowPhases.implementation);
+            WfImplTask implTask = new() { Id = 300, TicketId = 101 };
+            implTask.SetImplementedRuleUids(["uid-1"]);
+
+            bool stored = await dbAccess.UpdateImplTaskAdditionalInfo(implTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stored, Is.False);
+                Assert.That(apiConn.AddHistoryEntryCallCount, Is.Zero);
             });
         }
 

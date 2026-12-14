@@ -9,6 +9,7 @@ using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Middleware.Server;
 using FWO.Services.Workflow;
+using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Text.Json;
 
@@ -84,6 +85,9 @@ namespace FWO.Test
             /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
             public int DoneStateId { get; init; } = kDoneStateId;
 
+            /// <summary>Id the update of the additional info of an implementation task answers; null answers the id of the task.</summary>
+            public long? UpdatedAdditionalInfoId { get; init; }
+
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Calls.Add((query, variables));
@@ -145,7 +149,7 @@ namespace FWO.Test
                 }
                 if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
                 {
-                    return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = Convert.ToInt64(Variable(variables, "id") ?? 0L) };
+                    return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = UpdatedAdditionalInfoId ?? Convert.ToInt64(Variable(variables, "id") ?? 0L) };
                 }
                 return await base.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
             }
@@ -392,6 +396,72 @@ namespace FWO.Test
                 Assert.That(Variable(updates[0], "additionalInfo")?.ToString(), Does.Contain("uid-1,uid-2"));
                 Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
                 Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kDoneStateId), "the task is finished as before");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulWriteWithoutRuleUids_ClearsTheUidsOfAnEarlierWrite()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).SetImplementedRuleUids(["old-uid"]);
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object> updates = apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(updates, Has.Count.EqualTo(1));
+                Assert.That(Variable(updates[0], "id"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(updates[0], "additionalInfo"), Is.Null, "the stored field is cleared");
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.Empty, "the review shows no outdated uid");
+                Assert.That(PlanningImplTaskDisplayLogic.ImplementedRuleUids(ImplTask(ticket, kImplTaskId)), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_WithoutLoadedTask_StoresNothing()
+        {
+            FirewallWriteApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.StoreImplementedRuleUids(new WfImplTask { Id = kImplTaskId }, ["uid-1"]);
+            await handler.StoreImplementedRuleUids(new WfImplTask { Id = kImplTaskId }, []);
+
+            Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_WithUnreadableAdditionalInfo_LogsInsteadOfThrowing()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).AdditionalInfo = "no json";
+            FirewallWriteApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
+
+            Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+                Assert.That(ImplTask(ticket, kImplTaskId).AdditionalInfo, Is.EqualTo("no json"));
+            }
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_RefusedUpdate_KeepsTheLoadedTaskUnchanged()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket) { UpdatedAdditionalInfoId = 999 };
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
+
+            await handler.StoreImplementedRuleUids(implTask!, ["uid-1"]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Has.Count.EqualTo(1));
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.Empty);
             }
         }
 

@@ -141,7 +141,12 @@ namespace FWO.DeviceAutoDiscovery
 
                     if (sessionIdPerDomain != "")
                     {
-                        currentManagement.Devices = await GetGateways(restClientCP, @sessionIdPerDomain);
+                        Device[]? gateways = await GetGateways(restClientCP, @sessionIdPerDomain);
+                        if (gateways == null)
+                        {
+                            throw new InvalidOperationException($"Could not retrieve gateways for Check Point domain '{currentManagement.Name}'.");
+                        }
+                        currentManagement.Devices = gateways;
                     }
                     discoveredDevices.Add(currentManagement);
                 }
@@ -213,9 +218,14 @@ namespace FWO.DeviceAutoDiscovery
             }
         }
 
-        private async Task<Device[]> GetGateways(CheckPointClient restClientCP, string sessionIdPerDomain)
+        private async Task<Device[]?> GetGateways(CheckPointClient restClientCP, string sessionIdPerDomain)
         {
-            List<CpDevice> devList = await restClientCP.GetGateways(@sessionIdPerDomain);
+            List<CpDevice>? devList = await restClientCP.GetGateways(@sessionIdPerDomain);
+            if (devList == null)
+            {
+                return null;
+            }
+
             List<Device> devices = [];
 
             // add devices to currentManagement
@@ -237,7 +247,11 @@ namespace FWO.DeviceAutoDiscovery
 
         protected async Task<string> GetMgmUid(CheckPointClient restClientCP, string sessionIdPerDomain, string mgmHostname)
         {
-            List<CpDevice> devList = await restClientCP.GetGateways(sessionIdPerDomain);
+            List<CpDevice>? devList = await restClientCP.GetGateways(sessionIdPerDomain);
+            if (devList == null)
+            {
+                throw new InvalidOperationException($"Could not retrieve gateways for Check Point domain session '{sessionIdPerDomain}'.");
+            }
 
             string mgmIp = await IpOperations.DnsLookUp(mgmHostname);
 
@@ -270,7 +284,11 @@ namespace FWO.DeviceAutoDiscovery
 
         protected async Task<List<CpDevice>> GetManagers(CheckPointClient restClientCP, string sessionId)
         {
-            List<CpDevice> devList = await restClientCP.GetAllCpDevices(sessionId);
+            List<CpDevice>? devList = await restClientCP.GetAllCpDevices(sessionId);
+            if (devList == null)
+            {
+                return [];
+            }
             List<CpDevice> mgmList = [.. devList.Where(d => d.CpDevType == CheckpointHost)];
             return mgmList;
         }

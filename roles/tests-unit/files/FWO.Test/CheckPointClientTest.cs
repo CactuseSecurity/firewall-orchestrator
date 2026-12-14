@@ -71,13 +71,15 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, devices));
             handler.Responses.Enqueue((HttpStatusCode.OK, devices));
             handler.Responses.Enqueue((HttpStatusCode.OK, devices));
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"name":"Global","uid":"global-uid"}"""));
             handler.Responses.Enqueue((HttpStatusCode.BadRequest, "{}"));
             StubCheckPointClient client = CreateClient(handler);
 
-            List<CpDevice> all = await client.GetAllCpDevices("session");
+            List<CpDevice> all = (await client.GetAllCpDevices("session"))!;
             List<CpDevice> managers = await client.GetManagers("session", "MDS");
-            List<CpDevice> gateways = await client.GetGateways("session");
+            List<CpDevice> gateways = (await client.GetGateways("session"))!;
+            List<CpDevice>? failedGateways = await client.GetGateways("session");
             string globalUid = await client.GetGlobalDomainUid("session");
             string missingUid = await client.GetGlobalDomainUid("session");
 
@@ -86,10 +88,11 @@ namespace FWO.Test
                 Assert.That(all, Has.Count.EqualTo(2));
                 Assert.That(managers, Has.Count.EqualTo(2));
                 Assert.That(gateways[0].Policy.AccessPolicyInstalled, Is.False);
+                Assert.That(failedGateways, Is.Null);
                 Assert.That(globalUid, Is.EqualTo("global-uid"));
                 Assert.That(missingUid, Is.Empty);
                 Assert.That(handler.Requests[0].Path, Is.EqualTo("/web_api/show-gateways-and-servers"));
-                Assert.That(handler.Requests[3].Path, Is.EqualTo("/web_api/show-global-domain"));
+                Assert.That(handler.Requests[4].Path, Is.EqualTo("/web_api/show-global-domain"));
             });
         }
 

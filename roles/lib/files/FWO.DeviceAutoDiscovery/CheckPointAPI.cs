@@ -56,6 +56,11 @@ namespace FWO.DeviceAutoDiscovery
             return await restClient.ExecuteAsync<CpSessionAuthInfo>(request);
         }
 
+        /// <summary>
+        /// Gets the domains known to the Check Point management.
+        /// </summary>
+        /// <param name="session">The Check Point session identifier.</param>
+        /// <returns>The returned domains, including a dummy standalone domain when the successful response is empty; <see langword="null"/> when the query fails. A null result must not be interpreted as no domains.</returns>
         public async Task<List<Domain>?> GetDomains(string session)
         {
             RestRequest request = new("show-domains", Method.Post);
@@ -81,7 +86,12 @@ namespace FWO.DeviceAutoDiscovery
             return null;
         }
 
-        public async Task<List<CpDevice>> GetAllCpDevices(string session)
+        /// <summary>
+        /// Gets all gateways and management servers returned by Check Point.
+        /// </summary>
+        /// <param name="session">The Check Point session identifier.</param>
+        /// <returns>The returned devices, or <see langword="null"/> when the query fails.</returns>
+        public async Task<List<CpDevice>?> GetAllCpDevices(string session)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
             RestRequest request = new("show-gateways-and-servers", Method.Post);
@@ -96,11 +106,11 @@ namespace FWO.DeviceAutoDiscovery
 
             // getting all devices of this management 
             RestResponse<CpDeviceHelper> devices = await restClient.ExecuteAsync<CpDeviceHelper>(request);
-            if (devices.Data != null)
+            if (devices.StatusCode == HttpStatusCode.OK && devices.IsSuccessful && devices.Data?.DeviceList != null)
             {
                 return devices.Data.DeviceList;
             }
-            return [];
+            return null;
         }
 
         public async Task<List<CpDevice>> GetManagers(string session, string ManagementType)
@@ -108,7 +118,7 @@ namespace FWO.DeviceAutoDiscovery
         {
             List<string> gwTypes = ["simple-gateway", "simple-cluster", "CpmiVsNetobj", "CpmiVsClusterNetobj", "CpmiGatewayPlain", "CpmiGatewayCluster", "CpmiVsxClusterNetobj", "CpmiVsxNetobj"];
 
-            List<CpDevice> devices = await GetAllCpDevices(session);
+            List<CpDevice>? devices = await GetAllCpDevices(session);
             if (devices != null)
             {
                 foreach (CpDevice dev in devices)
@@ -123,12 +133,17 @@ namespace FWO.DeviceAutoDiscovery
             return [];
         }
 
-        public async Task<List<CpDevice>> GetGateways(string session)
+        /// <summary>
+        /// Gets the gateways returned by Check Point for a session.
+        /// </summary>
+        /// <param name="session">The Check Point session identifier.</param>
+        /// <returns>The returned gateways, or <see langword="null"/> when the query fails.</returns>
+        public async Task<List<CpDevice>?> GetGateways(string session)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
             List<string> gwTypes = ["simple-gateway", "simple-cluster", "CpmiVsNetobj", "CpmiVsClusterNetobj", "CpmiGatewayPlain", "CpmiGatewayCluster", "CpmiVsxClusterNetobj", "CpmiVsxNetobj"];
 
-            List<CpDevice> devices = await GetAllCpDevices(session);
+            List<CpDevice>? devices = await GetAllCpDevices(session);
             if (devices != null)
             {
                 foreach (CpDevice dev in devices)
@@ -140,7 +155,7 @@ namespace FWO.DeviceAutoDiscovery
                 }
                 return devices;
             }
-            return [];
+            return null;
         }
 
         public async Task<string> GetGlobalDomainUid(string session)
@@ -165,6 +180,11 @@ namespace FWO.DeviceAutoDiscovery
             return "";
         }
 
+        /// <summary>
+        /// Gets the UID of the first MDS returned by Check Point's System Data API.
+        /// </summary>
+        /// <param name="management">The management whose credentials are used for the temporary System Data session.</param>
+        /// <returns>The MDS UID, or an empty string when authentication or lookup fails. The temporary session is logged out before the method returns after a successful login.</returns>
         public async Task<string> GetMdsUid(Management management)
         {
             RestResponse<CpSessionAuthInfo> response = await AuthenticateUser(management.ImportCredential.ImportUser, management.ImportCredential.Secret, "System Data");

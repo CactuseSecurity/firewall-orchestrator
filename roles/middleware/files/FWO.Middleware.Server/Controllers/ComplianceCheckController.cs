@@ -47,8 +47,8 @@ public class ComplianceCheckController(
             {
                 complianceCheckStatusTracker.SetRunning(jobStatus.JobId);
 
-                GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
-                UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
+                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
+                using UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
                 ComplianceCheck complianceCheck = new(userConfig, apiConnection);
                 await complianceCheck.RunComplianceCheck(ComplianceCheckType.Variable);
                 await complianceCheck.PersistDataAsync();

@@ -181,6 +181,30 @@ namespace FWO.Test
             Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
         }
 
+        [Test]
+        public void Run_ThrowsWhenDomainGatewayQueryFails()
+        {
+            Management management = CreateManagement();
+            management.Uid = "known-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[{\"name\":\"domain-1\",\"uid\":\"domain-uid\"}]}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"domain\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+            });
+        }
+
         private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)
         {
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));

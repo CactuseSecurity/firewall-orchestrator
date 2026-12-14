@@ -36,7 +36,7 @@ namespace FWO.Middleware.Server.Controllers
         {
             try
             {
-                GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
+                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
                 ZoneMatrixDataImport matrixDataImport = new(apiConnection, globalConfig);
                 return await matrixDataImport.Run(parameters.FileName, parameters.Data, parameters.UserName, parameters.UserDn);
             }

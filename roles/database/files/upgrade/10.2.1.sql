@@ -66,3 +66,6 @@ insert into config (config_key, config_value, config_user) VALUES ('uiThemePageB
 insert into config (config_key, config_value, config_user) VALUES ('uiThemeTableHead', '#e3e9f0', 0) ON CONFLICT DO NOTHING;
 -- eye-friendly (tinted) status colours, off by default
 insert into config (config_key, config_value, config_user) VALUES ('uiThemeSoftColors', 'False', 0) ON CONFLICT DO NOTHING;
+
+-- uids of the rules the firewall write created, changed or deleted, shown in the review phase (#5980)
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS additional_info varchar;

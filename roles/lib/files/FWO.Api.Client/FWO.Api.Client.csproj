@@ -17,7 +17,7 @@
     <PackageReference Include="RestSharp.Serializers.NewtonsoftJson" Version="114.1.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
     <!-- transitive pin for CVE-2026-128145 (Microsoft.IdentityModel.Tokens pulls 10.0.2); remove once it pulls >= 10.0.16 -->
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

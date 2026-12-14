@@ -65,6 +65,11 @@ namespace FWO.Data.Workflow
         /// firewall write renames to <see cref="LabelName"/>; absent if the label keeps its name.
         /// </summary>
         public const string FormerLabelName = "FormerLabelName";
+        /// <summary>
+        /// Uids of the firewall rules the firewall write created, changed or deleted for an implementation task, as the
+        /// firewall answered them, separated by <see cref="WfImplTask.kRuleUidSeparator"/>; shown in the review phase.
+        /// </summary>
+        public const string ImplementedRuleUids = "ImplementedRuleUids";
     }
 
     public class WfReqTaskBase : WfTaskBase
@@ -76,9 +81,6 @@ namespace FWO.Data.Workflow
 
         [JsonProperty("reason"), JsonPropertyName("reason")]
         public string? Reason { get; set; }
-
-        [JsonProperty("additional_info"), JsonPropertyName("additional_info")]
-        public string? AdditionalInfo { get; set; }
 
         [JsonProperty("last_recert_date"), JsonPropertyName("last_recert_date")]
         public DateTime? LastRecertDate { get; set; }
@@ -112,7 +114,6 @@ namespace FWO.Data.Workflow
         {
             RequestAction = reqtask.RequestAction;
             Reason = reqtask.Reason;
-            AdditionalInfo = reqtask.AdditionalInfo;
             LastRecertDate = reqtask.LastRecertDate;
             SelectedDevices = reqtask.SelectedDevices;
             ManagementId = reqtask.ManagementId;
@@ -146,90 +147,6 @@ namespace FWO.Data.Workflow
         public void SetDeviceList(List<Device> devList)
         {
             SetDeviceList([.. devList.Select(dev => dev.Id)]);
-        }
-
-        public int? GetAddInfoIntValue(string key)
-        {
-            if (int.TryParse(GetAddInfoValue(key), out int value))
-            {
-                return value;
-            }
-            return null;
-        }
-
-        public int GetAddInfoIntValueOrZero(string key)
-        {
-            if (int.TryParse(GetAddInfoValue(key), out int value))
-            {
-                return value;
-            }
-            return 0;
-        }
-
-        public long? GetAddInfoLongValue(string key)
-        {
-            if (long.TryParse(GetAddInfoValue(key), out long value))
-            {
-                return value;
-            }
-            return null;
-        }
-
-        /// <summary>Returns the boolean value stored under the key, or null if there is none.</summary>
-        /// <param name="key">Additional info key.</param>
-        public bool? GetAddInfoBoolValue(string key)
-        {
-            if (bool.TryParse(GetAddInfoValue(key), out bool value))
-            {
-                return value;
-            }
-            return null;
-        }
-
-        public string GetAddInfoValue(string key)
-        {
-            Dictionary<string, string>? addInfo = GetAddInfos();
-            if (addInfo != null && addInfo.TryGetValue(key, out string? value))
-            {
-                return value;
-            }
-            return "";
-        }
-
-        public void SetAddInfo(string key, string newValue)
-        {
-            Dictionary<string, string>? addInfo = GetAddInfos();
-            if (addInfo == null)
-            {
-                addInfo = new() { { key, newValue } };
-            }
-            else
-            {
-                if (!addInfo.TryAdd(key, newValue))
-                {
-                    addInfo[key] = newValue;
-                }
-            }
-            AdditionalInfo = System.Text.Json.JsonSerializer.Serialize(addInfo);
-        }
-
-        public void RemoveAddInfo(string key)
-        {
-            Dictionary<string, string>? addInfo = GetAddInfos();
-            if (addInfo == null || !addInfo.Remove(key))
-            {
-                return;
-            }
-            AdditionalInfo = addInfo.Count > 0 ? System.Text.Json.JsonSerializer.Serialize(addInfo) : null;
-        }
-
-        private Dictionary<string, string>? GetAddInfos()
-        {
-            if (AdditionalInfo != null && AdditionalInfo != "")
-            {
-                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(AdditionalInfo);
-            }
-            return null;
         }
 
         public override bool Sanitize()

@@ -95,6 +95,53 @@ namespace FWO.Test
         }
 
         [Test]
+        public void WfImplTask_StoresImplementedRuleUidsInItsAdditionalInfo()
+        {
+            WfImplTask task = new();
+            task.SetAddInfo(AdditionalInfoKeys.ConnMarker, "FWOC12");
+
+            task.SetImplementedRuleUids(["uid-1", " uid-2 ", "", "uid-1"]);
+            WfImplTask copy = new(task);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.ImplementedRuleUids), Is.EqualTo("uid-1,uid-2"));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.ConnMarker), Is.EqualTo("FWOC12"), "other keys are kept");
+                Assert.That(copy.GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }), "the copy keeps them");
+            });
+        }
+
+        [Test]
+        public void WfImplTask_NewUidsReplaceTheOldOnesAndNoUidRemovesThem()
+        {
+            WfImplTask task = new();
+            task.SetImplementedRuleUids(["old-1"]);
+
+            task.SetImplementedRuleUids(["new-1"]);
+            List<string> replaced = task.GetImplementedRuleUids();
+            task.SetImplementedRuleUids([" "]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(replaced, Is.EqualTo(new List<string> { "new-1" }));
+                Assert.That(task.GetImplementedRuleUids(), Is.Empty);
+                Assert.That(task.AdditionalInfo, Is.Null);
+                Assert.That(new WfImplTask().GetImplementedRuleUids(), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void WfImplTask_CreatedFromRequestTaskStartsWithoutAdditionalInfo()
+        {
+            WfReqTask reqTask = new() { Title = "task", AdditionalInfo = "{\"ReqOwner\":\"3\"}" };
+
+            WfImplTask implTask = new(reqTask);
+
+            Assert.That(implTask.AdditionalInfo, Is.Null);
+        }
+
+        [Test]
         public void WfReqTaskBase_AddInfoGetters_Work()
         {
             WfReqTaskBase task = new();

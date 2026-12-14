@@ -32,6 +32,9 @@ namespace FWO.Test
         private static readonly List<string> kBothRulesDeleted = [$"{kRuleDeletePath}/r-tcp", $"{kRuleDeletePath}/r-udp"];
         private static readonly List<string> kBothRulesUndeletedInReverse = [$"{kRuleUndeletePath}/r-udp", $"{kRuleUndeletePath}/r-tcp"];
         private static readonly List<string> kTcpRuleReverted = [$"{Method.Post} {kRulesPath}/revert/r-tcp"];
+        private static readonly List<string> kNewRuleUid = ["new-rule"];
+        private static readonly List<string> kReplacedAndNewRuleUids = ["r-tcp", "new-rule"];
+        private static readonly List<string> kTcpAndUdpRuleUids = ["r-tcp", "r-udp"];
 
         private static FirewallWriteContext Context() =>
             FirewallWriteTestSupport.Context(FirewallVendors.kGuardicoreManagement) with { ConnectionMarker = kMarker, ExtAppId = "APP-1" };
@@ -377,6 +380,34 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(RuleActions(simulation, kRuleDeletePath), Is.EquivalentTo(kBothRulesDeleted));
                 Assert.That(Calls(simulation, Method.Post, kRevisionsPath), Has.Count.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// The result names the ids of the rules written for the task, created, replaced or unchanged, not those of
+        /// outdated rules of the connection deleted with it; a rule_delete task names the rules it deleted.
+        /// </summary>
+        [Test]
+        public async Task RuleUids_NameTheRulesOfTheTask()
+        {
+            JsonObject changed = WrittenTcpRule("r-tcp");
+            changed["ports"] = new JsonArray(8443);
+            JsonObject udp = WrittenTcpRule("r-udp");
+            udp["ip_protocols"] = new JsonArray("UDP");
+            udp["ports"] = new JsonArray(53);
+
+            ModifyFirewallResult created = await Write(Simulation([]), AccessTask());
+            ModifyFirewallResult replaced = await Write(Simulation([changed, OtherRule("r-icmp", "ICMP")]), AccessTask(WfTaskType.rule_modify));
+            ModifyFirewallResult unchanged = await Write(Simulation([WrittenTcpRule("r-tcp"), udp]), AccessTask());
+            ModifyFirewallResult deleted = await Write(Simulation([WrittenTcpRule("r-tcp"), OtherRule("r-udp", "UDP")]),
+                FirewallWriteTestSupport.Task(WfTaskType.rule_delete, FirewallWriteTestSupport.Rule("r-tcp")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(created.GetRuleUids(), Is.EqualTo(kNewRuleUid));
+                Assert.That(replaced.GetRuleUids(), Is.EquivalentTo(kReplacedAndNewRuleUids), "the deleted ICMP rule is no implementation");
+                Assert.That(unchanged.GetRuleUids(), Is.EquivalentTo(kTcpAndUdpRuleUids));
+                Assert.That(deleted.GetRuleUids(), Is.EquivalentTo(kTcpAndUdpRuleUids));
             });
         }
 

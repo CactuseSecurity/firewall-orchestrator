@@ -306,7 +306,8 @@ create table request.impltask
 	target_begin_date timestamptz,
 	target_end_date timestamptz,
 	mgm_id int, -- management the task is implemented on; NULL means the management of the request task
-	rule_position jsonb
+	rule_position jsonb,
+	additional_info varchar -- bookkeeping values as JSON object of strings, e.g. the uids of the rules written to the firewall
 );
 
 -- Records which state the workflow actions of an object were last executed for, so that

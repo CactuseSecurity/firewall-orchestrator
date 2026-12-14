@@ -37436,6 +37436,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37467,6 +37468,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37498,6 +37500,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37529,6 +37532,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37561,6 +37565,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37593,6 +37598,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37624,6 +37630,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37656,6 +37663,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37688,6 +37696,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37719,6 +37728,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37764,6 +37774,7 @@
                       "assigned_group",
                       "current_handler",
                       "recent_handler",
+                      "additional_info",
                       "rule_position",
                       "start",
                       "state_id",

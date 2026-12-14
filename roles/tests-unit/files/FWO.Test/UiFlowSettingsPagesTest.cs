@@ -358,6 +358,9 @@ namespace FWO.Test
                 Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
                 Assert.That(component.FindAll("tr.table-warning button")[0].HasAttribute("disabled"), Is.True);
             });
+            // the time object the dialog was opened for stays selected
+            component.FindAll("tr.table-warning button")[0].Click();
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("time-recurring"));
             component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();
 
             component.WaitForAssertion(() =>
@@ -1333,6 +1336,48 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Is.Empty));
         }
 
+        [Test]
+        public async Task FlowNetworkObjectsPage_CreateForSkipCause_ShowsSourceObjectFirstAndKeepsItSelected()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
+            apiConnection.OfferGlobalManagementForCustomObjects = true;
+            apiConnection.SkipCauses =
+            [
+                new FlowSyncSkipCauseEntry
+                {
+                    Id = 1,
+                    ManagementId = 10,
+                    ReasonName = nameof(FlowSyncSkipReason.NetworkObjectWithoutIp),
+                    BlockedRuleCount = 2,
+                    Management = new Management { Id = 10, Name = "A Management" },
+                    NetworkObject = new NetworkObject { Id = 3, Name = "Second Local Object", Uid = "local-2", Type = new NetworkObjectType { Id = 1, Name = "host" } }
+                }
+            ];
+
+            IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            // the source object comes first although it is the second candidate of its management
+            IElement sourceRow = component.FindAll("tr.table-warning")[0];
+            Assert.Multiple(() =>
+            {
+                Assert.That(sourceRow.TextContent, Does.Contain("local-2"));
+                Assert.That(sourceRow.ParentElement!.Children[0], Is.SameAs(sourceRow));
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Is.EqualTo(new List<string> { "Source object" }));
+                Assert.That(component.Markup, Does.Contain("Global Management"));
+            });
+
+            IElement sourceButton = sourceRow.QuerySelector("button")!;
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("local-2"));
+        }
+
         private static BunitContext CreateContext()
         {
             return CreateContext(out _);
@@ -1567,6 +1612,11 @@ namespace FWO.Test
         public List<string> Queries { get; } = [];
         public List<string> UpdatedFlowObjectNames { get; } = [];
         public int CustomObjectCandidateQueryCount { get; private set; }
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
+        /// <summary>
+        /// Also offers the global management in the custom object dialog (it has no unmapped object without IP).
+        /// </summary>
+        public bool OfferGlobalManagementForCustomObjects { get; set; }
 
         private readonly FlowNwObject flowNwObject = new()
         {
@@ -1672,7 +1722,14 @@ namespace FWO.Test
             if (query == FlowQueries.getFlowCustomObjectCandidates)
             {
                 CustomObjectCandidateQueryCount++;
-                return Task.FromResult((QueryResponseType)(object)new List<Management> { localManagement });
+                List<Management> candidateManagements = OfferGlobalManagementForCustomObjects
+                    ? [localManagement, globalManagement]
+                    : [localManagement];
+                return Task.FromResult((QueryResponseType)(object)candidateManagements);
+            }
+            if (query == FlowQueries.getFlowSyncSkipCauses)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
             }
             if (query == FlowQueries.getFlowCustomObjectNamingCandidates)
             {

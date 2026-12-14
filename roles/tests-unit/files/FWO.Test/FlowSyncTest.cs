@@ -1233,6 +1233,40 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_LeavesMappedServiceGroupWhoseMembersAreUnchanged()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService member = CreateService(3, "https", 6, 443, 443);
+            NetworkService group = CreateServiceGroup(20, "service-group", member);
+            FlowSvcObject flowMember = CreateFlowSvcObject(191, member);
+            FlowSvcGroup flowGroup = CreateFlowSvcGroup(401, group, flowMember);
+            group.FlowServiceGroupId = flowGroup.Id;
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 8, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [group],
+                    Rules = [CreateRule(30, source, destination, group)]
+                }
+            };
+            apiConn.FlowServiceObjects.Add(flowMember);
+            apiConn.FlowServiceGroups.Add(flowGroup);
+            FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[7]" });
+
+            bool result = await flowSync.Run();
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.InsertedServiceGroups, Is.Empty);
+            Assert.That(GetMappingUpdates(apiConn.ServiceObjectMappingUpdates, "svc_id", "flow_svcgrp_id").Select(update => update.Id), Does.Not.Contain(20L));
+            Assert.That(apiConn.InsertedAccesses.Single().AccessServiceGroups!.Data.OfType<SvcGroupRef>().Single().SvcGroupId, Is.EqualTo(401));
+            Assert.That(apiConn.StoredSkipCauses[7], Is.Empty);
+        }
+
+        [Test]
         public void FlowSyncFlowData_IndexesExistingFlowObjectsAndReverseMappings()
         {
             string nwHash = FlowHashGenerator.GenerateNwObjectHash("10.0.0.1", "10.0.0.1");

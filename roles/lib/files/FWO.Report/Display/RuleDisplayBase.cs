@@ -362,11 +362,6 @@ namespace FWO.Ui.Display
             return s.Remove(s.ToString().Length - count, count);
         }
 
-        public static string Quote(string? input)
-        {
-            return $"\"{input ?? ""}\"";
-        }
-
         public static List<NetworkLocation> GetResolvedNetworkLocations(NetworkLocation[] locationArray)
         {
             HashSet<NetworkLocation> collectedUserNetworkObjects = [];

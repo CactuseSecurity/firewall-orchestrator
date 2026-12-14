@@ -279,10 +279,13 @@ namespace FWO.Test
 
             public List<IReadOnlyList<int>?> InstallOnGatewayIds { get; } = [];
 
+            public bool RestrictToGateways { get; private set; }
+
             public List<WfImplTask> WrittenImplTasks { get; } = [];
 
-            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds)
+            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds, bool restrictToGateways)
             {
+                RestrictToGateways = restrictToGateways;
                 WrittenImplTaskIds.Add(implTask.Id);
                 WrittenImplTasks.Add(implTask);
                 InstallOnGatewayIds.Add(installOnGatewayIds);
@@ -511,6 +514,27 @@ namespace FWO.Test
             RecordingWriter writer = await RunSender(apiConnection, Request(extQueryVariables: writerVariables), Success());
 
             Assert.That(writer.InstallOnGatewayIds.Single(), Is.EqualTo(kSharedRuleGateways));
+            Assert.That(writer.RestrictToGateways, Is.False);
+        }
+
+        /// <summary>A split rule keeps its restriction through the queued request, including a single gateway.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Run_SplitRulePreservesGatewayRestriction(bool shared)
+        {
+            WfTicket ticket = Ticket();
+            WfImplTask task = ImplTask(ticket, kImplTaskId);
+            List<int> gateways = shared ? kSharedRuleGateways : [200];
+            SharedRule rule = new(task.TaskNumber, gateways, shared ? [2] : [], true);
+            Dictionary<string, List<int>> variables = new() { [ExternalVarKeys.ManagementId] = [1] };
+            ExternalRequestHandler.AddSharedRule(variables, task, rule);
+            ExternalRequest request = Request(extQueryVariables: JsonSerializer.Serialize(variables));
+
+            RecordingWriter writer = await RunSender(new FirewallWriteApiConn(ticket), request, Success());
+
+            Assert.That(writer.InstallOnGatewayIds.Single(), Is.EqualTo(gateways));
+            Assert.That(writer.RestrictToGateways, Is.True);
+            Assert.That(variables.ContainsKey(ExternalVarKeys.CoveredTasks), Is.EqualTo(shared));
         }
 
         [Test]

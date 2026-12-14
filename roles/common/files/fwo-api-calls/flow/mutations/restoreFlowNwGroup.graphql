@@ -1,0 +1,20 @@
+mutation restoreFlowNwGroup(
+  $nwgroupId: bigint!
+  $state: String!
+) {
+  update_flow_nwgroup_by_pk(
+    pk_columns: { nwgrp_id: $nwgroupId }
+    _set: {
+      state: $state
+      removed_date: null
+      show_in_request_module: true
+    }
+  ) {
+    nwgrp_id
+    name
+    nwgrp_hash
+    state
+    removed_date
+    show_in_request_module
+  }
+}

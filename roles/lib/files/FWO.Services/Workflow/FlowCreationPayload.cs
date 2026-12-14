@@ -20,6 +20,7 @@ namespace FWO.Services.Workflow
             ManagementId = payload.ManagementId;
             BundleId = payload.BundleId;
             GroupName = payload.GroupName;
+            ReplacedGroupId = payload.ReplacedGroupId;
             TimeStart = payload.TimeStart;
             TimeEnd = payload.TimeEnd;
             TimeName = payload.TimeName;
@@ -38,6 +39,12 @@ namespace FWO.Services.Workflow
         public int? ManagementId { get; set; }
         public string BundleId { get; set; } = "";
         public string GroupName { get; set; } = "";
+
+        /// <summary>
+        /// The id of the existing Flow group that a group_modify task changes, or null for every other task.
+        /// </summary>
+        public long? ReplacedGroupId { get; set; }
+
         public DateTime? TimeStart { get; set; }
         public DateTime? TimeEnd { get; set; }
         public string TimeName { get; set; } = "";

@@ -10,6 +10,10 @@ import pytest
 
 SCRIPT_PATH: Path = Path(__file__).resolve().parents[4] / "middleware" / "files" / "rehash_cleartext_ldap_passwords.py"
 
+# the installer runs the importer tests from the deployed importer, which does not contain the middleware role
+if not SCRIPT_PATH.is_file():
+    pytest.skip("The LDAP password script requires the source checkout", allow_module_level=True)
+
 
 class FakeConnection:
     """Records what the script does with its LDAP connection."""

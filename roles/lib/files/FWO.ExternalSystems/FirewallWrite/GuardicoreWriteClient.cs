@@ -51,6 +51,13 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private string token = "";
 
+        /// <summary>
+        /// Whether rule steps keep the enabled state of the connection's rules instead of the state of the body, see
+        /// <see cref="WriteRule"/>; set while new rules are provisioned disabled (provisionNewRulesDisabled), so that a rule a
+        /// person enabled or disabled stays so. Otherwise the body, i.e. the template, decides as before.
+        /// </summary>
+        public bool KeepsRuleEnabledState { get; init; }
+
         /// <summary>Creates a client for the management's host.</summary>
         public GuardicoreWriteClient(Management management, bool checkCertificates = true, int? responseTimeout = null)
             : base(HostUrl(management), management, checkCertificates, responseTimeout)

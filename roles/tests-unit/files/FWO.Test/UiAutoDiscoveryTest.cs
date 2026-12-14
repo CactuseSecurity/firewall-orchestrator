@@ -405,7 +405,8 @@ namespace FWO.Test
 
             await h.Call("AnalyzeActions");
 
-            Assert.That(h.Messages.Single().Message, Does.Contain("Could not retrieve domains"));
+            Assert.That(h.Messages.Single().Message, Is.EqualTo(h.UserConfig.GetText("autodiscovery_query_failed")));
+            Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("autodiscovery")));
         }
 
         [TestCase(null)]

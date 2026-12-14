@@ -94,6 +94,16 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Managers_FailedQueryReturnsNull()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That(await client.GetManagers("session", "MDS"), Is.Null);
+        }
+
+        [Test]
         public async Task DevicesAndGlobalDomain_ParseVendorResponses()
         {
             DiscoveryHttpHandler handler = new();
@@ -107,7 +117,7 @@ namespace FWO.Test
             StubCheckPointClient client = CreateClient(handler);
 
             List<CpDevice> all = (await client.GetAllCpDevices("session"))!;
-            List<CpDevice> managers = await client.GetManagers("session", "MDS");
+            List<CpDevice> managers = (await client.GetManagers("session", "MDS"))!;
             List<CpDevice> gateways = (await client.GetGateways("session"))!;
             List<CpDevice>? failedGateways = await client.GetGateways("session");
             string globalUid = await client.GetGlobalDomainUid("session");

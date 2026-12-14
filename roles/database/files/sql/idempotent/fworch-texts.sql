@@ -4562,6 +4562,8 @@ INSERT INTO txt VALUES ('changes_found',        'German', 	' &Auml;nderungen gef
 INSERT INTO txt VALUES ('changes_found',        'English',	' changes found');
 INSERT INTO txt VALUES ('found_no_changes',     'German', 	'keine &Auml;nderungen gefunden');
 INSERT INTO txt VALUES ('found_no_changes',     'English',	'no changes found');
+INSERT INTO txt VALUES ('autodiscovery_query_failed', 'German', 'Autodiscovery fehlgeschlagen. Weitere Informationen stehen im Alarmprotokoll.');
+INSERT INTO txt VALUES ('autodiscovery_query_failed', 'English', 'Autodiscovery failed. See the alert log for details.');
 INSERT INTO txt VALUES ('scheduled_app_import', 'German',   'Termingesteuerter App-Import');
 INSERT INTO txt VALUES ('scheduled_app_import', 'English',  'Scheduled App Import');
 INSERT INTO txt VALUES ('adjust_app_server_name','German',  'Termingesteuerte AppServer-Namensanpassung');

@@ -30,14 +30,14 @@ namespace FWO.DeviceAutoDiscovery
             List<Management> discoveredDevices = [];
             if (SuperManagement == null)
             {
-                return [];
+                throw new InvalidOperationException("Check Point autodiscovery requires a management.");
             }
             Log.WriteAudit(Autodiscovery, $"starting discovery for {SuperManagement.Name} (id={SuperManagement.Id})");
 
             if (SuperManagement.DeviceType.Name is not ("Check Point" or "CheckPoint"))
             {
                 Log.WriteWarning(Autodiscovery, $"skipping Check Point autodiscovery for unsupported device type '{SuperManagement.DeviceType.Name}'");
-                return [];
+                throw new NotSupportedException($"Unsupported Check Point device type '{SuperManagement.DeviceType.Name}'.");
             }
 
             Log.WriteDebug(Autodiscovery, $"discovering CP domains & gateways");
@@ -65,7 +65,7 @@ namespace FWO.DeviceAutoDiscovery
                 else
                 {
                     Log.WriteWarning(Autodiscovery, $"skipping Check Point autodiscovery for unsupported device type id {SuperManagement.DeviceType.Id}");
-                    return [];
+                    throw new NotSupportedException($"Unsupported Check Point device type id {SuperManagement.DeviceType.Id}.");
                 }
                 // A failed MDS domain query must not be interpreted as a complete deletion.
                 if (domainList == null)
@@ -163,14 +163,21 @@ namespace FWO.DeviceAutoDiscovery
 
         private async Task UpdateMgmUids(Management mgm, CheckPointClient restClientCP, string sessionId)
         {
+            string uid;
             if (mgm.DeviceType.Id == kMdsDeviceTypeId)
             {
-                mgm.Uid = await restClientCP.GetMdsUid(mgm);
+                uid = await restClientCP.GetMdsUid(mgm);
             }
             else    // single management
             {
-                mgm.Uid = await GetMgmUid(restClientCP, sessionId, SuperManagement.Hostname);
+                uid = await GetMgmUid(restClientCP, sessionId, SuperManagement.Hostname);
             }
+
+            if (string.IsNullOrEmpty(uid))
+            {
+                throw new InvalidOperationException($"Could not retrieve UID for Check Point management '{mgm.Name}'.");
+            }
+            mgm.Uid = uid;
 
             var vars = new { id = mgm.Id, uid = mgm.Uid, domainUid = mgm.DomainUid };
             _ = (await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.updateManagementUids, vars)).UpdatedId;
@@ -287,7 +294,7 @@ namespace FWO.DeviceAutoDiscovery
             List<CpDevice>? devList = await restClientCP.GetAllCpDevices(sessionId);
             if (devList == null)
             {
-                return [];
+                throw new InvalidOperationException("Could not retrieve Check Point managers.");
             }
             List<CpDevice> mgmList = [.. devList.Where(d => d.CpDevType == CheckpointHost)];
             return mgmList;

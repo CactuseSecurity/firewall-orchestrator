@@ -140,13 +140,13 @@ namespace FWO.Test
             Management unsupportedManagement = CreateManagement(typeName: "FortiManager");
             DiscoveryHttpHandler unsupportedHandler = new();
             TestDiscovery unsupportedDiscovery = CreateDiscovery(unsupportedManagement, new DiscoveryApi(), unsupportedHandler);
-            Assert.That(await unsupportedDiscovery.Run(), Is.Empty);
+            Assert.ThrowsAsync<NotSupportedException>(() => unsupportedDiscovery.Run());
             Assert.That(unsupportedHandler.Requests, Is.Empty);
 
             Management nullManagement = CreateManagement();
             TestDiscovery nullDiscovery = CreateDiscovery(nullManagement, new DiscoveryApi(), new DiscoveryHttpHandler());
             nullDiscovery.SuperManagement = null!;
-            Assert.That(await nullDiscovery.Run(), Is.Empty);
+            Assert.ThrowsAsync<InvalidOperationException>(() => nullDiscovery.Run());
         }
 
         [Test]
@@ -234,7 +234,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_UnsupportedCheckPointDeviceTypeSkipsDeltaCalculation()
+        public void Run_UnsupportedCheckPointDeviceTypeThrowsWithoutDeltaCalculation()
         {
             Management management = CreateManagement(typeId: 999);
             management.Uid = "known-uid";
@@ -244,11 +244,11 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             DiscoveryApi api = new();
 
-            List<Management> changes = await CreateDiscovery(management, api, handler).Run();
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+            Assert.ThrowsAsync<NotSupportedException>(() => discovery.Run());
 
             Assert.Multiple(() =>
             {
-                Assert.That(changes, Is.Empty);
                 Assert.That(handler.Requests.Select(request => request.Path),
                     Is.EqualTo(new List<string> { "/web_api/login", "/web_api/logout" }));
                 Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
@@ -256,14 +256,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Managers_ReturnsNoManagersWhenDeviceQueryFails()
+        public void Managers_ThrowsWhenDeviceQueryFails()
         {
             Management management = CreateManagement();
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
 
-            Assert.That(await discovery.Managers("session"), Is.Empty);
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Managers("session"));
+        }
+
+        [Test]
+        public void Run_FailedMdsUidLookupPreservesStoredUid()
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.Forbidden, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            Assert.Multiple(() =>
+            {
+                Assert.That(management.Uid, Is.EqualTo("stored-uid"));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.updateManagementUids));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
+            });
         }
 
         private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)

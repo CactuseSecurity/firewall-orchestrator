@@ -115,7 +115,11 @@ namespace FWO.DeviceAutoDiscovery
             }
         }
 
-        public async Task<List<CpDevice>> GetManagers(string session, string ManagementType)
+        /// <summary>Gets Check Point managers and warns about gateways without an installed policy.</summary>
+        /// <param name="session">The Check Point session identifier.</param>
+        /// <param name="ManagementType">Management type retained for caller compatibility.</param>
+        /// <returns>Devices on success, or <see langword="null"/> if the query fails.</returns>
+        public async Task<List<CpDevice>?> GetManagers(string session, string ManagementType)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
             List<string> gwTypes = ["simple-gateway", "simple-cluster", "CpmiVsNetobj", "CpmiVsClusterNetobj", "CpmiGatewayPlain", "CpmiGatewayCluster", "CpmiVsxClusterNetobj", "CpmiVsxNetobj"];
@@ -132,7 +136,7 @@ namespace FWO.DeviceAutoDiscovery
                 }
                 return devices;
             }
-            return [];
+            return null;
         }
 
         /// <summary>

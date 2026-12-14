@@ -96,7 +96,8 @@ namespace FWO.Middleware.Server
             request.Attempts++;
             string gatewaysNote = await EnforcingGatewaysNote(implTask, await extReqHandler.ResolveImplTaskManagementId(implTask));
             List<int>? installOnGatewayIds = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.InstallOnGateways);
-            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds);
+            bool restrictToGateways = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.RestrictToGateways) != null;
+            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds, restrictToGateways);
             request.LastMessage = DescribeResult(result) + gatewaysNote + (substitution.Note == null ? "" : $" {substitution.Note}");
             if (result.Success)
             {

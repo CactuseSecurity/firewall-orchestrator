@@ -904,7 +904,8 @@ namespace FWO.Test
             {"edit_owner_lc_state","Edit Owner Lifecycle State"},
             {"delete_owner_lc_state","Delete Owner Lifecycle State"},
             {"U5219","Are you sure you want to delete Owner Lifecycle State: "},
-            {"U8007","These gateways get no implementation task, as they are ignored in workflows: {0}"}
+            {"U8007","These gateways get no implementation task, as they are ignored in workflows: {0}"},
+            {"U8008","Please create the new rule disabled on: {0}"}
         };
 
         public override string GetText(string key)

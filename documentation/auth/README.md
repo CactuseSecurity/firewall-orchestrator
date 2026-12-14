@@ -129,9 +129,9 @@ after a change on the same UI server. If the token is no longer live, the UI red
 If the directory accepts a password change or reset but revocation fails, the middleware retries revocation
 once. **HTTP 424 means the password has changed and other sessions may still be renewable.** Do not resend
 the same request. Once the API can be reached again, an FWO administrator ends the remaining sessions by
-resetting the user's password again (Settings - Users, or `PATCH api/User/ResetPassword`): every reset revokes
-all refresh tokens of the user, and answers 424 again if that still fails. As after every reset, the user has to
-change the password at the next login.
+resetting the user's password again (Settings - Users, or `PATCH api/User/ResetPassword`). If revocation
+still fails, the middleware returns HTTP 424 again. After a reset, users must change their password at
+the next login unless the Auditor role is assigned directly to their account.
 
 Operators with access to the database can end the sessions without a password reset instead. Only the Hasura role
 `middleware-server` may change `refresh_token`, so this needs the Hasura admin secret (e.g. the

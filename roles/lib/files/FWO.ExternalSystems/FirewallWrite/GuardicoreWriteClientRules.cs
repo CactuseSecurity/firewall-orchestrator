@@ -59,7 +59,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     RestRequest request = new(undo.Path, undo.Method);
                     if (undo.Body != null)
                     {
-                        request.AddStringBody(undo.Body, ContentType.Json);
+                        AddJsonContent(request, undo.Body);
                     }
                     RestResponse response = await SendAuthenticated(request);
                     if (!response.IsSuccessful)
@@ -115,7 +115,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 return Succeeded(request, $"{kAlreadyPresentNote} The rule {ruleId} is unchanged.");
             }
             RestRequest replaceRequest = new(RulePath(ruleId), Method.Put);
-            replaceRequest.AddStringBody(request.Body, ContentType.Json);
+            AddJsonContent(replaceRequest, request.Body);
             Log.WriteDebug(kLogCategory, $"{request.Operation}: replacing rule {ruleId} of '{request.Step.TargetName}'");
             RestResponse response = await SendAuthenticated(replaceRequest);
             FirewallStepResult replaced = ToResult(request, response, IsSuccess(response));

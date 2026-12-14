@@ -6,6 +6,7 @@ using FWO.Data.DeviceSpecificSettings;
 using FWO.Logging;
 using RestSharp;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace FWO.ExternalSystems.FirewallWrite
@@ -70,7 +71,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             (string user, string secret) = ExportCredentials();
             RestRequest request = new(GuardicoreWriteDefaults.kAuthenticatePath, Method.Post);
             request.AddHeader("Accept", "application/json");
-            request.AddStringBody(new JsonObject { ["username"] = user, ["password"] = secret }.ToJsonString(), ContentType.Json);
+            AddJsonContent(request, new JsonObject { ["username"] = user, ["password"] = secret }.ToJsonString());
             RestResponse response = await Send(request);
             if (!response.IsSuccessful)
             {
@@ -85,6 +86,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         protected override void AddAuthentication(RestRequest request)
         {
             request.AddHeader("Authorization", $"Bearer {token}");
+        }
+
+        /// <summary>
+        /// Adds a JSON body as UTF-8 bytes, which RestSharp sends with the plain content type "application/json". Some Centra
+        /// releases do not read a body sent as "application/json; charset=utf-8": the login then fails with 401 and the error
+        /// "Bad Request", as if user and password were missing.
+        /// </summary>
+        /// <param name="request">The request to add the body to.</param>
+        /// <param name="json">The JSON body.</param>
+        protected override void AddJsonContent(RestRequest request, string json)
+        {
+            request.AddBody(Encoding.UTF8.GetBytes(json), ContentType.Json);
         }
 
         /// <inheritdoc/>
@@ -221,7 +234,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             RestRequest renameRequest = new($"{GuardicoreWriteDefaults.kLabelsPath}/{Uri.EscapeDataString(labelId)}", Method.Put);
             renameRequest.AddQueryParameter(kAppendParameter, "true");
             JsonObject body = new() { ["key"] = key, ["value"] = value };
-            renameRequest.AddStringBody(body.ToJsonString(), ContentType.Json);
+            AddJsonContent(renameRequest, body.ToJsonString());
             Log.WriteDebug(kLogCategory, $"{request.Operation}: renaming label {labelId} to '{request.Step.TargetName}'");
             RestResponse response = await SendAuthenticated(renameRequest);
             return ToResult(request, response, IsSuccess(response));
@@ -233,7 +246,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             RestRequest updateRequest = new(GuardicoreWriteDefaults.kLabelsBulkPath, Method.Post);
             updateRequest.AddQueryParameter(kOverrideParameter, "true");
             updateRequest.AddQueryParameter(kAppendParameter, "false");
-            updateRequest.AddStringBody(GuardicoreLabelCriteria.UpdateJson(key, value, label, update.IpCriteria, !update.RemovesStaticAssignments), ContentType.Json);
+            AddJsonContent(updateRequest, GuardicoreLabelCriteria.UpdateJson(key, value, label, update.IpCriteria, !update.RemovesStaticAssignments));
             string staticNote = update.RemovesStaticAssignments ? " and removing its static asset assignments" : "";
             Log.WriteDebug(kLogCategory, $"{request.Operation}: replacing the criteria of label '{request.Step.TargetName}'{staticNote}");
             RestResponse response = await SendAuthenticated(updateRequest);

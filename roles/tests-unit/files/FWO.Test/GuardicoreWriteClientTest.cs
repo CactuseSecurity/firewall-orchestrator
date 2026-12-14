@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
@@ -5,6 +6,7 @@ using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 namespace FWO.Test
@@ -114,6 +116,65 @@ namespace FWO.Test
                 Assert.That(lookup.Headers["Authorization"], Is.EqualTo("Bearer tok"));
                 Assert.That(create.Method, Is.EqualTo(Method.Post));
                 Assert.That(JsonNode.DeepEquals(JsonNode.Parse(create.Body!), JsonNode.Parse(kIssueExampleBody)), Is.True, create.Body);
+            });
+        }
+
+        [Test]
+        public async Task Login_SendsPlainApplicationJsonWithoutCharset()
+        {
+            // some Centra releases do not read a body sent as "application/json; charset=utf-8" and answer 401 "Bad Request"
+            CapturingHandler handler = new();
+            WireCapturingGuardicoreClient client = new(FirewallWriteTestSupport.Management(FirewallVendors.kGuardicoreManagement), handler);
+
+            await client.Login();
+
+            JsonNode body = JsonNode.Parse(handler.Body)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ContentType?.MediaType, Is.EqualTo("application/json"));
+                Assert.That(handler.ContentType?.CharSet, Is.Null, handler.ContentType?.ToString());
+                Assert.That(body["username"]!.GetValue<string>(), Is.EqualTo("writer"));
+                Assert.That(body["password"]!.GetValue<string>(), Is.EqualTo("secret"));
+            });
+        }
+
+        [Test]
+        public async Task Login_SendsNonAsciiCredentialsAsUtf8()
+        {
+            CapturingHandler handler = new();
+            Management management = FirewallWriteTestSupport.Management(FirewallVendors.kGuardicoreManagement);
+            management.ExportCredential.ImportUser = "w\u00e4hler";
+            management.ExportCredential.Secret = "%#~@$\u00df\"";
+            WireCapturingGuardicoreClient client = new(management, handler);
+
+            await client.Login();
+
+            JsonNode body = JsonNode.Parse(handler.Body)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(body["username"]!.GetValue<string>(), Is.EqualTo("w\u00e4hler"));
+                Assert.That(body["password"]!.GetValue<string>(), Is.EqualTo("%#~@$\u00df\""));
+            });
+        }
+
+        [Test]
+        public async Task Write_SendsEveryJsonBodyAsBytesSoThatNoCharsetIsAdded()
+        {
+            FirewallSimulation create = Simulation(kNoLabels);
+            FirewallSimulation modify = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"));
+
+            ModifyFirewallResult created = await Write(create, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("1.2.3.4")));
+            ModifyFirewallResult modified = await Write(modify, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.3")));
+
+            List<RecordedFirewallRequest> withBody = [.. create.Requests.Concat(modify.Requests).Where(request => request.Body != null)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(created.Success, Is.True, created.Message);
+                Assert.That(modified.Success, Is.True, modified.Message);
+                Assert.That(withBody.Count(request => request.Resource == kAuthenticatePath), Is.EqualTo(2));
+                Assert.That(withBody.Count(request => request.Resource == kBulkPath), Is.EqualTo(2), "rendered create and own bulk update");
+                Assert.That(withBody.Where(request => !request.BodyAsBytes).Select(request => request.Resource), Is.Empty);
             });
         }
 
@@ -825,6 +886,30 @@ namespace FWO.Test
                     "an access task with services is no group task");
                 Assert.That(LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_modify, https), Context(groupType: null)), Is.Empty);
             });
+        }
+
+        /// <summary>Guardicore client that sends through RestSharp to a handler, which sees the HTTP request as it goes out.</summary>
+        private sealed class WireCapturingGuardicoreClient : GuardicoreWriteClient
+        {
+            public WireCapturingGuardicoreClient(Management management, CapturingHandler handler) : base(management, true)
+            {
+                restClient = new RestClient(new HttpClient(handler), new RestClientOptions("https://centra.example"), disposeHttpClient: true);
+            }
+        }
+
+        /// <summary>Captures the content type and body of the request and answers with a token.</summary>
+        private sealed class CapturingHandler : HttpMessageHandler
+        {
+            public MediaTypeHeaderValue? ContentType { get; private set; }
+
+            public string Body { get; private set; } = "";
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                ContentType = request.Content?.Headers.ContentType;
+                Body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"tok"}""") };
+            }
         }
     }
 }

@@ -116,7 +116,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             string? body = PrepareBody(request);
             if (body != null)
             {
-                restRequest.AddStringBody(body, ContentType.Json);
+                AddJsonContent(restRequest, body);
             }
             Log.WriteDebug(kLogCategory, $"{request.Operation}: {request.Method} {request.Path}");
             return await SendAuthenticated(restRequest);
@@ -128,6 +128,17 @@ namespace FWO.ExternalSystems.FirewallWrite
             request.AddHeader("Accept", "application/json");
             AddAuthentication(request);
             return await Send(request);
+        }
+
+        /// <summary>
+        /// Adds a JSON body to a request. RestSharp sends it as text with the content type "application/json; charset=utf-8";
+        /// a vendor whose API does not read a body with a charset parameter overrides this.
+        /// </summary>
+        /// <param name="request">The request to add the body to.</param>
+        /// <param name="json">The JSON body.</param>
+        protected virtual void AddJsonContent(RestRequest request, string json)
+        {
+            request.AddStringBody(json, ContentType.Json);
         }
 
         /// <summary>Returns the body to send; vendors add session data here.</summary>

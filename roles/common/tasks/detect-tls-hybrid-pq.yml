@@ -1,0 +1,26 @@
+# Sets tls_hybrid_pq_supported: whether the OpenSSL of this host offers the hybrid post-quantum group
+# X25519MLKEM768 (OpenSSL >= 3.5), and with it the "?" and "/" syntax of tls_hybrid_pq_groups (#5896).
+# Asks the openssl tool, which comes from the same package source as the libssl Apache and slapd link
+# against. Shared by roles/common (Apache) and roles/openldap-server (slapd), which runs without the
+# common role under "--tags certificates" and therefore detects it on its own.
+- name: Install the openssl tool used to detect hybrid post-quantum TLS support
+  package:
+    name: openssl
+    state: present
+  become: true
+
+# fails on OpenSSL < 3.5, which has no "list -tls-groups" - that is the answer as well
+- name: List the TLS groups the OpenSSL of this host offers
+  command: openssl list -tls-groups
+  register: tls_openssl_groups
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether the OpenSSL of this host offers the hybrid post-quantum key exchange
+  set_fact:
+    tls_hybrid_pq_supported: >-
+      {{
+        tls_openssl_groups.rc | default(1) == 0
+        and 'X25519MLKEM768' in (tls_openssl_groups.stdout | default('') | regex_findall('[A-Za-z0-9_]+'))
+      }}

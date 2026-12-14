@@ -5,9 +5,9 @@
 
 @if(ruleDisplay != null)
 {
-    <Table SelectedItems="SelectedRules" TableItem="Rule" Items="Rules" ShowSearchBar="false" style="font-size:small"
+    <Table SelectedItems="SelectedRules" TableItem="Rule" Items="Rules" ShowSearchBar="false"
             RowClickAction="@(async r => { if (!SelectedRules.Remove(r)) { SelectedRules.Add(r); } await SelectedRulesChanged.InvokeAsync(SelectedRules); })"
-            TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header popover-transform" 
+            TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header popover-transform font-small" 
             PageSize="RulesPerPage" ColumnReorder="true" TableRowClass="@(r => getTableRowClasses(r))" @ref="reportTable">
 
         @if (SelectedReportType == ReportType.VarianceAnalysis || HandleAsVariance)

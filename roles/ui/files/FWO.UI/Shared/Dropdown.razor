@@ -9,8 +9,8 @@
 @implements IDisposable
 
 <div id="@($"dropdown-{Id}")" class="input-group @(Small ? "input-group-sm" : "")">
-    <label id="@($"dropdown-input-prepend-{Id}")" class="input-group-text d-flex justify-content-center"
-           style="width: 40px;" for="@($"dropdown-input-{Id}")">
+    <label id="@($"dropdown-input-prepend-{Id}")" class="input-group-text d-flex justify-content-center btn-width-icon"
+           for="@($"dropdown-input-{Id}")">
         <span id="@($"dropdown-input-prepend-icon-{Id}")" class="@Icons.CollapseDown"></span>
     </label>
     @if (AllowFreeText)

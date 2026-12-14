@@ -2,7 +2,7 @@
 
 <ul class="nav nav-tabs sticky-marker mb-3">
 	<li class="nav-item">
-		<NavLink href="@("/" + PageName.ReportGeneration)" class="nav-link text-dark">
+		<NavLink href="@("/" + PageName.ReportGeneration)" class="nav-link text-body">
 			<div class="input-group">
     			@userConfig.GetText("generation")
     			<sup><HelpLink Page="reporting"/></sup>
@@ -10,7 +10,7 @@
 		</NavLink>
 	</li>
 	<li class="nav-item">
-		<NavLink href="/report/schedule" class="nav-link text-dark">
+		<NavLink href="/report/schedule" class="nav-link text-body">
 			<div class="input-group">
     			@userConfig.GetText("scheduling")
     			<sup><HelpLink Page="reporting/scheduling"/></sup>
@@ -18,7 +18,7 @@
 		</NavLink>
 	</li>
 	<li class="nav-item">
-		<NavLink href="/report/archive" class="nav-link text-dark">
+		<NavLink href="/report/archive" class="nav-link text-body">
 			<div class="input-group">
     			@userConfig.GetText("archive")
     			<sup><HelpLink Page="reporting/archive"/></sup>

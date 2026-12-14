@@ -5,9 +5,9 @@
 @inject UserConfig userConfig
 
 <nav class="sidebar fixed sidebar-help shadow">
-    <div class="sidebar-help d-flex flex-row" style="left:0px;">
-        <div class="sidebar-help" style="width:250px; overflow-x:scroll;">
-            <ul class="me-auto">
+    <div class="sidebar-help d-flex flex-row start-0">
+        <div class="sidebar-help help-sidebar-panel overflow-x-scroll">
+            <ul class="navbar-nav navbar-dark me-auto">
                 <p></p>
                 <h5>@userConfig.GetText("api_general")</h5>
                 <a class="nav-link" href="/help/API/security/?lang=@($"{userConfig.User.Language}")">

@@ -265,7 +265,12 @@ namespace FWO.Services.Workflow
             }
 
             ActTicket = await dbAcc!.UpdateTicketInDb(ActTicket);
-            TicketList[TicketList.FindIndex(x => x.Id == ActTicket.Id)] = ActTicket;
+            // the ticket of a direct link may be saved before the ticket list is loaded; LoadTicketList keeps it then
+            int ticketIndex = TicketList.FindIndex(x => x.Id == ActTicket.Id);
+            if (ticketIndex >= 0)
+            {
+                TicketList[ticketIndex] = ActTicket;
+            }
         }
 
         private async Task AddNewTicket()

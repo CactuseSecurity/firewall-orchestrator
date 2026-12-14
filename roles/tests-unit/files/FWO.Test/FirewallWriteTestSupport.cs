@@ -116,7 +116,10 @@ namespace FWO.Test
                 FirewallVendor.FortiOs => new SimulatedFortiOsWriteClient(context.Management, simulation),
                 FirewallVendor.OpnSense => new SimulatedOpnSenseWriteClient(context.Management, simulation),
                 FirewallVendor.Azure => new SimulatedAzureWriteClient(context.Management, simulation),
-                FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation),
+                FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation)
+                {
+                    KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
+                },
                 _ => throw new NotSupportedException()
             };
         }

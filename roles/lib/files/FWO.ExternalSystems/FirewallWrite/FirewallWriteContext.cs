@@ -17,10 +17,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         public Device? Gateway { get; init; }
 
         /// <summary>
-        /// Gateways a new rule is installed on when the install-on setting is gateways in path; empty means the gateway of
-        /// the task.
+        /// Gateways for a split rule or the gateways-in-path setting. An empty list means the gateway of the task.
         /// </summary>
         public List<Device> InstallOnGateways { get; init; } = [];
+
+        /// <summary>Mixed pilot settings require explicit gateway targets regardless of the install-on default.</summary>
+        public bool RestrictToGateways { get; init; }
 
         /// <summary>The gateways a new rule is installed on: <see cref="InstallOnGateways"/>, else the gateway of the task.</summary>
         public List<Device> EffectiveInstallOnGateways => InstallOnGateways.Count > 0 || Gateway == null ? InstallOnGateways : [Gateway];
@@ -96,13 +98,17 @@ namespace FWO.ExternalSystems.FirewallWrite
         public IReadOnlyDictionary<string, string> RuleLayerUids { get; init; } = new Dictionary<string, string>();
 
         /// <summary>
-        /// Returns the context with the gateways of the management a new rule is installed on; no gateway ids keep it.
+        /// Returns the context with the gateways of the management a new rule is installed on. Split rules require a list.
         /// </summary>
         /// <exception cref="FirewallWriteException">Thrown for a gateway that does not belong to the management.</exception>
-        public FirewallWriteContext WithInstallOnGateways(IReadOnlyList<int>? gatewayIds)
+        public FirewallWriteContext WithInstallOnGateways(IReadOnlyList<int>? gatewayIds, bool restrictToGateways = false)
         {
             if (gatewayIds == null || gatewayIds.Count == 0)
             {
+                if (restrictToGateways)
+                {
+                    throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, "The restricted rule has no install-on gateways.");
+                }
                 return this;
             }
             List<Device> gateways = [];
@@ -112,7 +118,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                         $"Gateway {gatewayId} to install the rule on does not belong to management {Management.Id}."));
             }
-            return this with { InstallOnGateways = gateways };
+            return this with { InstallOnGateways = gateways, RestrictToGateways = restrictToGateways };
         }
 
         public int DeviceTypeId => Management.DeviceType.Id;

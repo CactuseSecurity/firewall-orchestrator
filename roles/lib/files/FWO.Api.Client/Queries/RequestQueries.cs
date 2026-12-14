@@ -82,6 +82,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateStateActionSortOrder;
         public static readonly string removeStateAction;
         public static readonly string getActiveStateMatrixConfiguration;
+        public static readonly string getActiveStateMatrixConfigurationAllTaskTypes;
         public static readonly string getStateMatrixConfigurationByName;
         public static readonly string getWorkflowConfigurations;
         public static readonly string setActiveWorkflowConfiguration;
@@ -196,8 +197,12 @@ namespace FWO.Api.Client.Queries
                 addStateAction = GetQueryText("request/addStateAction.graphql");
                 updateStateActionSortOrder = GetQueryText("request/updateStateActionSortOrder.graphql");
                 removeStateAction = GetQueryText("request/removeStateAction.graphql");
-                string stateMatrixConfigurationDetailsFragment = GetQueryText("request/fragments/stateMatrixConfigurationDetails.graphql");
+                string workflowConfigurationPhaseDetailsFragment = GetQueryText("request/fragments/workflowConfigurationPhaseDetails.graphql");
+                string stateMatrixConfigurationDetailsFragment = workflowConfigurationPhaseDetailsFragment
+                    + GetQueryText("request/fragments/stateMatrixConfigurationDetails.graphql");
                 getActiveStateMatrixConfiguration = stateMatrixConfigurationDetailsFragment + GetQueryText("request/getActiveStateMatrixConfiguration.graphql");
+                getActiveStateMatrixConfigurationAllTaskTypes = workflowConfigurationPhaseDetailsFragment
+                    + GetQueryText("request/getActiveStateMatrixConfigurationAllTaskTypes.graphql");
                 getStateMatrixConfigurationByName = stateMatrixConfigurationDetailsFragment + GetQueryText("request/getStateMatrixConfigurationByName.graphql");
                 getWorkflowConfigurations = GetQueryText("request/getWorkflowConfigurations.graphql");
                 setActiveWorkflowConfiguration = GetQueryText("request/setActiveWorkflowConfiguration.graphql");

@@ -290,6 +290,10 @@ namespace FWO.Test
 
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FWO.Api.Client.Queries.RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+            {
+                return await StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<QueryResponseType>(this);
+            }
             await DefaultInit.DoNothing(); // qad avoid compiler warning
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(List<WfExtState>))
@@ -334,6 +338,17 @@ namespace FWO.Test
                     new(){ Id = 2, Name = "TestGw2", Package = "Standard", Management = new() { Id = 1 } }
                 ];
                 GraphQLResponse<dynamic> response = new() { Data = devices };
+                return response.Data;
+            }
+            else if (responseType == typeof(List<Management>))
+            {
+                // the management hierarchy: management 1 of the test gateways and management 2, both without hierarchy
+                List<Management>? managements =
+                [
+                    new(){ Id = 1, Name = "TestMgmt1" },
+                    new(){ Id = 2, Name = "TestMgmt2" }
+                ];
+                GraphQLResponse<dynamic> response = new() { Data = managements };
                 return response.Data;
             }
             else if (responseType == typeof(List<FwoOwner>))

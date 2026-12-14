@@ -35,6 +35,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
 
+    /// <summary>
+    /// Whether new rules (access tasks) are written to the firewall disabled, e.g. in a pilot phase; a person enables them
+    /// on the firewall. While this is set, changes of existing rules keep their enabled state.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> ProvisionNewRulesDisabled =
+        new("provisionNewRulesDisabled", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<ProvisioningObjectCreationMode> ServiceObjectCreation =
         new("serviceObjectCreation", AllScopeTypes);
 
@@ -125,6 +132,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> AutoCompletePlanning =
         new("autoCompletePlanning", AllScopeTypes);
 
+    /// <summary>
+    /// Whether a management or gateway is left out of all workflows: no device selection, path analysis result,
+    /// implementation task, rerouting or modelling request targets it. It is still imported and shown in reports.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> IgnoreInWorkflows =
+        new("ignoreInWorkflows", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<bool> ModellingCreateAppZones =
         new("modellingCreateAppZones", ManagerScopeTypes);
 
@@ -170,6 +184,7 @@ public static class DeviceSpecificSettingKeys
         CommonServiceRulesetNameFormat,
         CheckPointLayerGuardZoneNameReplacements,
         RuleLoggingOverride,
+        ProvisionNewRulesDisabled,
         ServiceObjectCreation,
         AddressObjectCreation,
         TimeObjectCreation,
@@ -196,6 +211,7 @@ public static class DeviceSpecificSettingKeys
         AutoPlanImplementation,
         AutoPlanImplementationForRules,
         AutoCompletePlanning,
+        IgnoreInWorkflows,
         ModellingCreateAppZones,
         ModellingImplementNetworkAreaObjects,
         ModellingDynIpLabelsVisibleAsGroups,

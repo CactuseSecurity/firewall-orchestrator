@@ -73,6 +73,10 @@ namespace FWO.Data.Workflow
         [JsonProperty("target_end_date"), JsonPropertyName("target_end_date")]
         public DateTime? TargetEndDate { get; set; }
 
+        /// <summary>Bookkeeping values of the task as serialized JSON object of strings, see <see cref="AdditionalInfoKeys"/>.</summary>
+        [JsonProperty("additional_info"), JsonPropertyName("additional_info")]
+        public string? AdditionalInfo { get; set; }
+
 
         public WfTaskBase()
         { }
@@ -92,6 +96,91 @@ namespace FWO.Data.Workflow
             FreeText = task.FreeText;
             TargetBeginDate = task.TargetBeginDate;
             TargetEndDate = task.TargetEndDate;
+            AdditionalInfo = task.AdditionalInfo;
+        }
+
+        public int? GetAddInfoIntValue(string key)
+        {
+            if (int.TryParse(GetAddInfoValue(key), out int value))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        public int GetAddInfoIntValueOrZero(string key)
+        {
+            if (int.TryParse(GetAddInfoValue(key), out int value))
+            {
+                return value;
+            }
+            return 0;
+        }
+
+        public long? GetAddInfoLongValue(string key)
+        {
+            if (long.TryParse(GetAddInfoValue(key), out long value))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        /// <summary>Returns the boolean value stored under the key, or null if there is none.</summary>
+        /// <param name="key">Additional info key.</param>
+        public bool? GetAddInfoBoolValue(string key)
+        {
+            if (bool.TryParse(GetAddInfoValue(key), out bool value))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        public string GetAddInfoValue(string key)
+        {
+            Dictionary<string, string>? addInfo = GetAddInfos();
+            if (addInfo != null && addInfo.TryGetValue(key, out string? value))
+            {
+                return value;
+            }
+            return "";
+        }
+
+        public void SetAddInfo(string key, string newValue)
+        {
+            Dictionary<string, string>? addInfo = GetAddInfos();
+            if (addInfo == null)
+            {
+                addInfo = new() { { key, newValue } };
+            }
+            else
+            {
+                if (!addInfo.TryAdd(key, newValue))
+                {
+                    addInfo[key] = newValue;
+                }
+            }
+            AdditionalInfo = System.Text.Json.JsonSerializer.Serialize(addInfo);
+        }
+
+        public void RemoveAddInfo(string key)
+        {
+            Dictionary<string, string>? addInfo = GetAddInfos();
+            if (addInfo == null || !addInfo.Remove(key))
+            {
+                return;
+            }
+            AdditionalInfo = addInfo.Count > 0 ? System.Text.Json.JsonSerializer.Serialize(addInfo) : null;
+        }
+
+        private Dictionary<string, string>? GetAddInfos()
+        {
+            if (AdditionalInfo != null && AdditionalInfo != "")
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(AdditionalInfo);
+            }
+            return null;
         }
 
         public override bool Sanitize()

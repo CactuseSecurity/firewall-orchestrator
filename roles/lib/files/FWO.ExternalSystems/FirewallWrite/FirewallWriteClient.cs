@@ -73,7 +73,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 && await IsRuleAlreadyDeleted(request))
             {
                 Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': the rule is already deleted.");
-                return result with { Success = true, Error = null, Message = $"{kAlreadyDeletedNote} {result.Message}" };
+                return result with { Success = true, Error = null, Message = $"{kAlreadyDeletedNote} {result.Message}", RuleUids = AddressedRuleUids(request) };
             }
             return result;
         }
@@ -210,8 +210,47 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed ({error.Kind}): {(int)response.StatusCode} {content}");
             }
-            return new FirewallStepResult(request.Operation, request.Step.TargetName, success, (int)response.StatusCode, content, error);
+            IReadOnlyList<string>? ruleUids = success ? RuleUidsOf(request, response) : null;
+            return new FirewallStepResult(request.Operation, request.Step.TargetName, success, (int)response.StatusCode, content, error, ruleUids);
         }
+
+        /// <summary>Whether an operation creates, changes or deletes a rule.</summary>
+        public static bool IsRuleOperation(FirewallWriteOperation operation) =>
+            operation is FirewallWriteOperation.RuleCreate or FirewallWriteOperation.RuleModify or FirewallWriteOperation.RuleDelete;
+
+        /// <summary>
+        /// The uid of the rule a successful rule call wrote: the one the firewall answered (see <see cref="ReadRuleUid"/>),
+        /// else the one the call addressed (a change or deletion of an existing rule); null for other calls and if unknown.
+        /// </summary>
+        private IReadOnlyList<string>? RuleUidsOf(RenderedFirewallRequest request, RestResponse response)
+        {
+            if (!IsRuleOperation(request.Operation))
+            {
+                return null;
+            }
+            string? answeredUid = ReadRuleUid(request.Operation, ParseJson(response.Content));
+            return string.IsNullOrWhiteSpace(answeredUid) ? AddressedRuleUids(request) : [answeredUid.Trim()];
+        }
+
+        /// <summary>
+        /// Reads the uid of the rule from the answer of a successful rule call, in the form the firewall write addresses
+        /// the rule by (<see cref="FirewallWritePlaceholders.RuleUid"/>). Null if the answer names none, e.g. of a
+        /// deletion; the uid the call addressed is taken then.
+        /// </summary>
+        /// <param name="operation">The rule operation of the call.</param>
+        /// <param name="content">The parsed answer, null if it is no JSON.</param>
+        protected virtual string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) => null;
+
+        /// <summary>The uid of the existing rule a call addresses (<see cref="FirewallWritePlaceholders.RuleUid"/>); null for a rule to create.</summary>
+        protected static IReadOnlyList<string>? AddressedRuleUids(RenderedFirewallRequest request)
+        {
+            bool addressed = request.Step.Values.TryGetValue(FirewallWritePlaceholders.RuleUid, out FirewallPlaceholderValue? value)
+                && value.MissingReason == null && !string.IsNullOrWhiteSpace(value.Value);
+            return addressed ? [value!.Value.Trim()] : null;
+        }
+
+        /// <summary>The text of a JSON value (string or number); null for a missing value, an object or an array.</summary>
+        protected static string? JsonText(JsonNode? node) => node is JsonValue value ? value.ToString() : null;
 
         /// <summary>
         /// Classifies a failed call: no answer (timeout, connection, certificate), else the vendor's error code, else the

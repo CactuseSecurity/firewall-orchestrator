@@ -15,6 +15,7 @@ For a feature-centric, thematically grouped view see
 ---
 
 ### 10.2.1 - Unreleased
+- The new device specific setting **Provision new rules disabled** writes new rules (access tasks) disabled to Check Point and Guardicore, e.g. in a pilot phase; a firewall administrator enables them by hand, and while the setting is on, changes of existing rules keep their enabled state.
 - The new device specific setting **Ignore in workflows** leaves managements and gateways that are only imported for reporting out of all workflows, while they stay in reports and compliance.
 - Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.
 - Settings > Flow lists the network, service and time objects that keep rules out of the flow data, per management with the number of blocked rules. Admins map them to an existing or a new custom flow object, choose the leading object of a management or remove a wrong mapping; the affected managements are then synchronized again.

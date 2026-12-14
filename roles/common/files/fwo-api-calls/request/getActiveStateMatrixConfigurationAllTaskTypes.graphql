@@ -1,0 +1,14 @@
+query getActiveStateMatrixConfigurationAllTaskTypes {
+  workflow_configurations: request_workflow_configuration(
+    where: {is_active: {_eq: true}}
+    order_by: {id: asc}
+  ) {
+    id
+    name
+    description
+    is_active
+    workflow_configuration_phases {
+      ...workflowConfigurationPhaseDetails
+    }
+  }
+}

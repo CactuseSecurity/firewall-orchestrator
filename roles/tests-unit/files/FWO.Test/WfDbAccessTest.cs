@@ -418,7 +418,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, ownerIds })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, ownerIds, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered.Select(t => t.Id), Is.EquivalentTo(new long[] { 1, 3 }));
@@ -439,7 +439,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int>() })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int>(), null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Is.Empty);
@@ -460,7 +460,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int> { 7 } })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int> { 7 }, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Has.Count.EqualTo(1));
@@ -632,6 +632,49 @@ namespace FWO.Test
                 Assert.That(savedAccessTask.Elements[1].ObjectTaskId, Is.EqualTo(210));
                 Assert.That(apiConnection.UpdateReqElementObjectTaskIdCallCount, Is.EqualTo(1));
             });
+        }
+
+        [Test]
+        public async Task LinkTicketObjectTasks_IgnoresMemberEntityIdsOfGroupTasks()
+        {
+            WfDbAccessTestApiConn apiConnection = new();
+            WfDbAccess dbAccess = await CreateHistoryDbAccess(apiConnection, WorkflowPhases.request);
+            WfReqTask sourceObjectTask = new()
+            {
+                WorkflowEntityId = -8,
+                TaskNumber = 1,
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), ObjectTaskEntityId = -8 }]
+            };
+            // a group_modify task of an existing Flow group has no entity id of its own; its new member refers to -8
+            WfReqTask sourceGroupTask = new()
+            {
+                TaskNumber = 2,
+                TaskType = WfTaskType.group_modify.ToString(),
+                Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), ObjectTaskEntityId = -8 }]
+            };
+            WfReqTask sourceAccessTask = new()
+            {
+                TaskNumber = 3,
+                TaskType = WfTaskType.access.ToString(),
+                Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), ObjectTaskEntityId = -8 }]
+            };
+            WfReqTask savedObjectTask = new() { Id = 210, TaskNumber = 1, TaskType = WfTaskType.object_create.ToString() };
+            WfReqTask savedGroupTask = new() { Id = 220, TaskNumber = 2, TaskType = WfTaskType.group_modify.ToString() };
+            WfReqTask savedAccessTask = new()
+            {
+                Id = 110,
+                TaskNumber = 3,
+                TaskType = WfTaskType.access.ToString(),
+                Elements = [new WfReqElement { Id = 112, Field = ElemFieldType.source.ToString() }]
+            };
+
+            MethodInfo method = typeof(WfDbAccess).GetMethod("LinkTicketObjectTasks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await (Task)method.Invoke(dbAccess,
+                [new WfTicket { Tasks = [sourceObjectTask, sourceGroupTask, sourceAccessTask] },
+                 new WfTicket { Tasks = [savedObjectTask, savedGroupTask, savedAccessTask] }])!;
+
+            Assert.That(savedAccessTask.Elements[0].ObjectTaskId, Is.EqualTo(210));
         }
 
         [Test]
@@ -2489,7 +2532,7 @@ namespace FWO.Test
 
             MethodInfo? filterMethod = typeof(WfDbAccess).GetMethod("FilterWrongOwnersOut", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(filterMethod, Is.Not.Null);
-            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object[] { tickets, new List<int> { 7 } })!;
+            Task<List<WfTicket>> filterTask = (Task<List<WfTicket>>)filterMethod!.Invoke(dbAccess, new object?[] { tickets, new List<int> { 7 }, null })!;
             List<WfTicket> filtered = await filterTask;
 
             Assert.That(filtered, Is.Empty);

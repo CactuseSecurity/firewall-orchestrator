@@ -404,7 +404,7 @@ Create table "config"
 );
 
 -- Config keys a user may set personally (config_user other than 0). They are the
--- properties marked [UserConfigData] in ConfigData.cs; all other keys are global only.
+-- properties marked [UserConfigData] in the partial class ConfigData (ConfigData*.cs); all other keys are global only.
 Create table "config_user_key"
 (
 	"config_key" VARCHAR NOT NULL,

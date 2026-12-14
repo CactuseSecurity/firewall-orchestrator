@@ -94,13 +94,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Sets the install-on list of a new rule along the install-on setting: with gateways in path the uids (else names)
+        /// Sets the install-on list of a new rule. Split rules and gateways in path use the uids (else names)
         /// of the gateways to install on, otherwise the vendor's value for all targets of the policy (Check Point: "Policy
         /// Targets"). A vendor without such a value gets the gateways as well.
         /// </summary>
         private static void SetInstallOn(FirewallWriteStep values, FirewallWriteContext context, FirewallVendorProfile profile)
         {
-            if (context.Settings.InstallOn != ProvisioningInstallOn.GatewaysInPath && profile.AllTargetsInstallOn != null)
+            if (!context.RestrictToGateways && context.Settings.InstallOn != ProvisioningInstallOn.GatewaysInPath && profile.AllTargetsInstallOn != null)
             {
                 List<string> allTargets = [profile.AllTargetsInstallOn];
                 values.SetStringList(FirewallWritePlaceholders.InstallOn, allTargets);
@@ -110,6 +110,12 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .Select(gateway => FirstNonBlank(gateway.Uid, gateway.Name))
                 .OfType<string>()
                 .Distinct()];
+            if (context.RestrictToGateways && (gateways.Count == 0 || gateways.Count != context.EffectiveInstallOnGateways.Count
+                || gateways.Exists(target => string.Equals(target, profile.AllTargetsInstallOn, StringComparison.OrdinalIgnoreCase))))
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                    "Cannot identify distinct gateway targets for rules with different provisionNewRulesDisabled settings.");
+            }
             if (gateways.Count == 0)
             {
                 values.SetMissing(FirewallWritePlaceholders.InstallOn, kNoGateway);

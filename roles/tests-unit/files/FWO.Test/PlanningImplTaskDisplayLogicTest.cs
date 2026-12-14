@@ -147,7 +147,7 @@ internal sealed class PlanningImplTaskDisplayLogicTest
     }
 
     [Test]
-    public void NetworkDisplayRows_TruncatesMembersOfReferencedGroup()
+    public void NetworkDisplayRows_ExpandReferencedGroupToOneRowPerMember()
     {
         WfReqTask groupRequestTask = new()
         {
@@ -171,18 +171,121 @@ internal sealed class PlanningImplTaskDisplayLogicTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(rows, Has.Count.EqualTo(2));
-            Assert.That(rows[0].Name, Is.EqualTo("big-group"));
-            Assert.That(rows[0].Content, Does.StartWith("1.1.1.1"));
-            Assert.That(rows[0].Content, Does.EndWith("(+1)"));
-            Assert.That(rows[1].Name, Is.EqualTo("host"));
-            Assert.That(rows[1].Content, Does.Contain("10.0.0.1"));
+            Assert.That(rows, Has.Count.EqualTo(kMemberIps.Count + 1));
+            Assert.That(rows.Take(kMemberIps.Count).Select(row => row.Content), Is.EqualTo(kMemberIps));
+            Assert.That(rows.Select(row => row.Content), Has.None.Contains(","));
+            Assert.That(rows[^1].Name, Is.EqualTo("host"));
+            Assert.That(rows[^1].Content, Does.Contain("10.0.0.1"));
+        });
+    }
+
+    [Test]
+    public void NetworkDisplayRows_ResolveGroupReferencedByObjectTaskAndLeaveOutRemovedMembers()
+    {
+        WfReqTask groupRequestTask = new()
+        {
+            Id = 31,
+            TaskType = WfTaskType.group_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "kept", IpString = "10.1.0.1", GroupName = "grp" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "removed", IpString = "10.1.0.2", GroupName = "grp",
+                    RequestAction = RequestAction.delete.ToString() }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [groupRequestTask] } };
+        WfImplTask accessTask = new()
+        {
+            TaskType = WfTaskType.access.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.destination.ToString(), Name = "grp", ObjectTaskId = 31 }]
+        };
+
+        PlanningImplElementRow row = CreateLogic(handler).NetworkDisplayRows(accessTask, ElemFieldType.destination).Single();
+
+        Assert.That(row, Is.EqualTo(new PlanningImplElementRow("kept", "10.1.0.1")));
+    }
+
+    [TestCase(ApprovalTaskElementDisplayMode.Resolved)]
+    [TestCase(ApprovalTaskElementDisplayMode.Technical)]
+    [TestCase(ApprovalTaskElementDisplayMode.UnresolvedGroups)]
+    public void DisplayRows_EqualTheRowsOfTheirRequestTask(ApprovalTaskElementDisplayMode mode)
+    {
+        WfReqTask groupRequestTask = new()
+        {
+            Id = 40,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-a", IpString = "10.2.0.1", GroupName = "grp" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-b", IpString = "10.2.0.2", GroupName = "grp" }
+            ]
+        };
+        groupRequestTask.SetAddInfo(AdditionalInfoKeys.GrpName, "grp");
+        WfReqTask accessRequestTask = new()
+        {
+            Id = 41,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "grp", GroupName = "grp", ObjectTaskId = 40 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = "10.3.0.0/24" },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Name = "server", IpString = "10.4.0.1" },
+                new WfReqElement { Field = ElemFieldType.service.ToString(), Name = "https", Port = 443, ProtoId = 6 }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [groupRequestTask, accessRequestTask] } };
+        List<IpProtocol> protocols = [new IpProtocol { Id = 6, Name = "tcp" }];
+        ApprovalTaskDisplayLogic requestLogic = new(handler, new SimulatedUserConfig(), [], [], protocols, new ApprovalTaskZoneLookup(), mode);
+        PlanningImplTaskDisplayLogic implLogic = new(handler, new SimulatedUserConfig(), [], [], protocols, mode);
+        WfImplTask implementationTask = new(accessRequestTask, false);
+        List<WfReqTask> requestTasks = [accessRequestTask];
+
+        foreach (ElemFieldType field in kNetworkFields)
+        {
+            List<PlanningImplElementRow> expected = [.. requestLogic.NetworkElementRows(requestTasks, field)
+                .Select(row => new PlanningImplElementRow(row.Name, row.Ip))];
+            Assert.That(implLogic.NetworkDisplayRows(implementationTask, field), Is.EqualTo(expected), field.ToString());
+        }
+        List<PlanningImplElementRow> expectedServices = [.. requestLogic.ServiceElementRows(requestTasks, ElemFieldType.service)
+            .Select(row => new PlanningImplElementRow(row.Name, row.Content))];
+        Assert.That(implLogic.ServiceDisplayRows(implementationTask), Is.EqualTo(expectedServices));
+    }
+
+    private static readonly List<ElemFieldType> kNetworkFields = [ElemFieldType.source, ElemFieldType.destination];
+
+    [Test]
+    public void ToRequestElement_CopiesTheDisplayedFieldsAndFallsBackToTheCidr()
+    {
+        WfImplElement element = new()
+        {
+            Field = ElemFieldType.destination.ToString(),
+            ImplAction = RequestAction.delete.ToString(),
+            Name = "net",
+            GroupName = "grp",
+            Cidr = new Cidr("10.5.0.0/16"),
+            CidrEnd = null,
+            ObjectTaskId = 12,
+            NetworkId = 13
+        };
+
+        WfReqElement requestElement = PlanningImplTaskDisplayLogic.ToRequestElement(element);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requestElement.Field, Is.EqualTo(ElemFieldType.destination.ToString()));
+            Assert.That(requestElement.RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
+            Assert.That(requestElement.Name, Is.EqualTo("net"));
+            Assert.That(requestElement.GroupName, Is.EqualTo("grp"));
+            Assert.That(requestElement.IpString, Does.Contain("10.5.0.0"));
+            Assert.That(requestElement.IpEnd, Is.Null);
+            Assert.That(requestElement.ObjectTaskId, Is.EqualTo(12));
+            Assert.That(requestElement.NetworkId, Is.EqualTo(13));
         });
     }
 
     [TestCase(ApprovalTaskElementDisplayMode.Resolved, "host", "10.0.0.1", "https", "443")]
     [TestCase(ApprovalTaskElementDisplayMode.Technical, "", "10.0.0.1", "", "443")]
-    [TestCase(ApprovalTaskElementDisplayMode.UnresolvedGroups, "host", "", "https", "")]
+    [TestCase(ApprovalTaskElementDisplayMode.UnresolvedGroups, "host", "", "", "https")]
     public void DisplayRows_FollowTheElementDisplayMode(ApprovalTaskElementDisplayMode mode, string expectedNetworkName,
         string expectedNetworkContent, string expectedServiceName, string expectedServiceContent)
     {
@@ -212,7 +315,7 @@ internal sealed class PlanningImplTaskDisplayLogicTest
     }
 
     [Test]
-    public void DisplayRows_UnresolvedGroupsShowGroupNameAndKeepContentOfUnnamedElements()
+    public void DisplayRows_UnresolvedGroupsShowGroupNameAndTheIpOfUnnamedElements()
     {
         WfReqTask groupRequestTask = new()
         {
@@ -240,8 +343,8 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         {
             Assert.That(rows[0].Name, Is.EqualTo("big-group"));
             Assert.That(rows[0].Content, Is.Empty);
-            Assert.That(rows[1].Name, Is.Empty);
-            Assert.That(rows[1].Content, Does.Contain("10.0.0.9"));
+            Assert.That(rows[1].Name, Does.Contain("10.0.0.9"));
+            Assert.That(rows[1].Content, Is.Empty);
         });
     }
 

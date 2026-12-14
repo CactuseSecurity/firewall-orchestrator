@@ -26,6 +26,14 @@ public class GlobalDeviceSpecificSettings
 
     public ProvisioningLoggingMode RuleLoggingOverride { get; set; } = ProvisioningLoggingMode.Log;
 
+    /// <summary>
+    /// Whether new rules (access tasks) are written to the firewall disabled, e.g. in a pilot phase; a person enables them
+    /// on the firewall. While this is set, changes of existing rules keep their enabled state. A vendor whose rules cannot be created disabled
+    /// gets no new rule while this is set. Where new rules are implemented by hand or handed to an external ticket system,
+    /// the request task gets a comment asking to create the rule disabled.
+    /// </summary>
+    public bool ProvisionNewRulesDisabled { get; set; } = false;
+
     public ProvisioningObjectCreationMode ServiceObjectCreation { get; set; } = ProvisioningObjectCreationMode.Supermanager;
 
     public ProvisioningObjectCreationMode AddressObjectCreation { get; set; } = ProvisioningObjectCreationMode.Supermanager;

@@ -197,7 +197,16 @@ namespace FWO.Ui.Services
 
         /// <summary>Builds the network-object columns for an access-task field.</summary>
         public IEnumerable<ApprovalTaskNetworkElementRow> NetworkElementRows(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
-            DisplayElements(tasks, field).Select(element => BuildNetworkElementRow(element, field));
+            NetworkRowsOfElements(tasks.SelectMany(task => task.Elements), field);
+
+        /// <summary>
+        /// Builds the network-object rows of the given elements of a field, e.g. those of an implementation task, in the
+        /// same way as for request tasks: ticket groups are expanded to one row per member in the resolved and technical mode.
+        /// </summary>
+        /// <param name="elements">The elements; only those of the field are shown.</param>
+        /// <param name="field">The element field (source or destination).</param>
+        public IEnumerable<ApprovalTaskNetworkElementRow> NetworkRowsOfElements(IEnumerable<WfReqElement> elements, ElemFieldType field) =>
+            DisplayElements(elements, field).Select(element => BuildNetworkElementRow(element, field));
 
         /// <summary>Returns the zones of the designated zone matrix the ip range of an element lies in.</summary>
         /// <param name="element">The network element.</param>
@@ -209,14 +218,30 @@ namespace FWO.Ui.Services
 
         /// <summary>Builds the service columns for an access-task field.</summary>
         public IEnumerable<ApprovalTaskServiceElementRow> ServiceElementRows(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
-            DisplayElements(tasks, field).Select(BuildServiceElementRow);
+            ServiceRowsOfElements(tasks.SelectMany(task => task.Elements), field);
 
+        /// <summary>
+        /// Builds the service rows of the given elements of a field, e.g. those of an implementation task, in the same way
+        /// as for request tasks: ticket groups are expanded to one row per member in the resolved and technical mode.
+        /// </summary>
+        /// <param name="elements">The elements; only those of the field are shown.</param>
+        /// <param name="field">The element field (service).</param>
+        public IEnumerable<ApprovalTaskServiceElementRow> ServiceRowsOfElements(IEnumerable<WfReqElement> elements, ElemFieldType field) =>
+            DisplayElements(elements, field).Select(BuildServiceElementRow);
+
+        /// <summary>
+        /// Builds the row of a network element in the display mode. Without an ip column, unresolved groups show an
+        /// unnamed element by its ip address, so that it is not left out.
+        /// </summary>
         private ApprovalTaskNetworkElementRow BuildNetworkElementRow(WfReqElement element, ElemFieldType field)
         {
             string name = displayMode == ApprovalTaskElementDisplayMode.Technical ? "" : ElementDisplayName(element);
-            string ip = displayMode == ApprovalTaskElementDisplayMode.UnresolvedGroups
-                ? ""
-                : NwObjDisplay.DisplayIp(element.IpString, element.IpEnd);
+            string ip = NwObjDisplay.DisplayIp(element.IpString, element.IpEnd);
+            if (displayMode == ApprovalTaskElementDisplayMode.UnresolvedGroups)
+            {
+                name = string.IsNullOrWhiteSpace(name) ? ip : name;
+                ip = "";
+            }
             return new ApprovalTaskNetworkElementRow(name, ip, ElementZones(element, field));
         }
 
@@ -339,10 +364,12 @@ namespace FWO.Ui.Services
                 .Select(UnresolvedGroupElementValue)
                 .Where(value => !string.IsNullOrWhiteSpace(value));
 
-        private IEnumerable<WfReqElement> DisplayElements(IEnumerable<WfReqTask> tasks, ElemFieldType field)
+        private IEnumerable<WfReqElement> DisplayElements(IEnumerable<WfReqTask> tasks, ElemFieldType field) =>
+            DisplayElements(tasks.SelectMany(task => task.Elements), field);
+
+        private IEnumerable<WfReqElement> DisplayElements(IEnumerable<WfReqElement> allElements, ElemFieldType field)
         {
-            IEnumerable<WfReqElement> elements = tasks
-                .SelectMany(task => task.Elements)
+            IEnumerable<WfReqElement> elements = allElements
                 .Where(element => element.Field == field.ToString())
                 .SelectMany(element => DisplayCandidates(element, field))
                 .Select(ResolveObjectTaskElement);

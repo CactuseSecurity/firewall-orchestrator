@@ -48,6 +48,12 @@ namespace FWO.Config.Api
             return new UserConfig(globalConfig, apiConnection, new UiUser { DbId = 0, Language = language }, owningApiConnection);
         }
 
+        /// <summary>Creates an initialized user configuration from the global and user-specific API data.</summary>
+        /// <param name="globalConfig">Global configuration used for defaults and translations.</param>
+        /// <param name="apiConnection">API connection used to load the user configuration.</param>
+        /// <param name="userId">Database id of the user to load.</param>
+        /// <param name="owningApiConnection">Whether the returned config disposes the API connection.</param>
+        /// <param name="owningGlobalConfig">Whether the returned config disposes the global configuration.</param>
         public static async Task<UserConfig> ConstructAsync(GlobalConfig globalConfig, ApiConnection apiConnection, int userId, bool owningApiConnection = false, bool owningGlobalConfig = false)
         {
             UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getOwnUser, new { userId });
@@ -60,6 +66,12 @@ namespace FWO.Config.Api
             return new UserConfig(globalConfig, apiConnection, user, owningApiConnection, owningGlobalConfig);
         }
 
+        /// <summary>Creates a user configuration from an already loaded global configuration.</summary>
+        /// <param name="globalConfig">Global configuration used for defaults and translations.</param>
+        /// <param name="apiConnection">API connection used to load user-specific config data.</param>
+        /// <param name="user">User whose settings and language should be applied.</param>
+        /// <param name="owningApiConnection">Whether this config disposes the API connection.</param>
+        /// <param name="owningGlobalConfig">Whether this config disposes the global configuration.</param>
         public UserConfig(GlobalConfig globalConfig, ApiConnection apiConnection, UiUser user, bool owningApiConnection = false, bool owningGlobalConfig = false) : base(apiConnection, user.DbId, withSubscription: false, owningApiConnection)
         {
             User = user;

@@ -11,6 +11,7 @@ namespace FWO.DeviceAutoDiscovery
 {
     public class AutoDiscoveryCpMds : AutoDiscoveryBase
     {
+        private const int kMdsDeviceTypeId = 13;
         private readonly string Autodiscovery = "Autodiscovery";
         private readonly string CheckpointHost = "checkpoint-host";
         private readonly string CheckpointClusterMember = "cluster-member";
@@ -53,7 +54,7 @@ namespace FWO.DeviceAutoDiscovery
                 }
                 List<Domain>? domainList = null;
 
-                if (SuperManagement.DeviceType.Id == 13)    // 13=MDS
+                if (SuperManagement.DeviceType.Id == kMdsDeviceTypeId)
                 {
                     domainList = await restClientCP.GetDomains(@sessionId);
                 }
@@ -61,17 +62,22 @@ namespace FWO.DeviceAutoDiscovery
                 {
                     domainList = [new Domain() { DomainType = "standalone", Name = "", Uid = "" }];
                 }
+                else
+                {
+                    Log.WriteWarning(Autodiscovery, $"skipping Check Point autodiscovery for unsupported device type id {SuperManagement.DeviceType.Id}");
+                    return [];
+                }
                 // A failed MDS domain query must not be interpreted as a complete deletion.
                 if (domainList == null)
                 {
-                    Log.WriteWarning(Autodiscovery, $"could not retrieve domains for {SuperManagement.Name}; skipping delta calculation");
-                    return [];
+                    Log.WriteWarning(Autodiscovery, $"could not retrieve domains for {SuperManagement.Name}; aborting autodiscovery");
+                    throw new InvalidOperationException($"Could not retrieve domains for Check Point management '{SuperManagement.Name}'.");
                 }
                 discoveredDevices = await DiscoverDomainDevices(domainList, restClientCP, cancellationToken);
                 if (domainList.Count > 0 && discoveredDevices.Count == 0)
                 {
-                    Log.WriteWarning(Autodiscovery, $"none of the discovered domains for {SuperManagement.Name} were accepted; skipping delta calculation");
-                    return [];
+                    Log.WriteWarning(Autodiscovery, $"none of the discovered domains for {SuperManagement.Name} were accepted; aborting autodiscovery");
+                    throw new InvalidOperationException($"No acceptable domains were found for Check Point management '{SuperManagement.Name}'.");
                 }
             }
             finally
@@ -152,7 +158,7 @@ namespace FWO.DeviceAutoDiscovery
 
         private async Task UpdateMgmUids(Management mgm, CheckPointClient restClientCP, string sessionId)
         {
-            if (mgm.DeviceType.Id == 13)    // MDS
+            if (mgm.DeviceType.Id == kMdsDeviceTypeId)
             {
                 mgm.Uid = await restClientCP.GetMdsUid(mgm);
             }

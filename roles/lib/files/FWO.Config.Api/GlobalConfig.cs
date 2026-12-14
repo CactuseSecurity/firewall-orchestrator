@@ -20,9 +20,11 @@ namespace FWO.Config.Api
         public Dictionary<string, Dictionary<string, string>> LangDict { get; set; }
         public Dictionary<string, Dictionary<string, string>> OverDict { get; set; }
 
-        /// <summary>
-        /// create a config collection (used centrally once in a UI server for all users)
-        /// </summary>
+        /// <summary>Creates a config collection used centrally once in a UI server for all users.</summary>
+        /// <param name="jwt">JWT used for the API connection.</param>
+        /// <param name="loadLanguageData">Whether language and translation data should be loaded.</param>
+        /// <param name="withSubscription">Whether the config change subscription should be opened.</param>
+        /// <param name="exitOnFailure">Whether a language-loading failure should terminate the process; set false for request-scoped callers.</param>
         public static async Task<GlobalConfig> ConstructAsync(string jwt, bool loadLanguageData = true, bool withSubscription = false, bool exitOnFailure = true)
         {
             ApiConnection apiConnection = new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
@@ -37,6 +39,12 @@ namespace FWO.Config.Api
             }
         }
 
+        /// <summary>Creates a global config collection using an existing API connection.</summary>
+        /// <param name="apiConnection">API connection used to load the config.</param>
+        /// <param name="loadLanguageData">Whether language and translation data should be loaded.</param>
+        /// <param name="withSubscription">Whether the config change subscription should be opened.</param>
+        /// <param name="owningApiConnection">Whether the returned config disposes the API connection.</param>
+        /// <param name="exitOnFailure">Whether a language-loading failure should terminate the process; set false for request-scoped callers.</param>
         public static async Task<GlobalConfig> ConstructAsync(ApiConnection apiConnection, bool loadLanguageData = true, bool withSubscription = false, bool owningApiConnection = false, bool exitOnFailure = true)
         {
             string productVersion = ConfigFile.ProductVersion;

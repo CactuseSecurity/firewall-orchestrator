@@ -164,7 +164,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             List<Dictionary<string, object>> ruleTypeFilters = [ruleTypeExpression];
             RulePage page = new(ListPaging.GetPageSize(options.Limit, maxLimit), options.Offset, ruleTypeFilters);
 
-            GlobalConfig requestConfig = await GlobalConfig.ConstructAsync(apiConnection);
+            GlobalConfig requestConfig = await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false);
             UserConfig userConfig = UserConfig.ForGlobalSettings(requestConfig, apiConnection);
 
             ListPage<RuleDetail> rules;

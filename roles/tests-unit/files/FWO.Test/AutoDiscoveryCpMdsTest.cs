@@ -150,7 +150,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_SkipsDeltasWhenAllReturnedDomainsAreRejected()
+        public async Task Run_ThrowsWhenAllReturnedDomainsAreRejected()
         {
             Management management = CreateManagement();
             management.Uid = "known-uid";
@@ -162,8 +162,23 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            Assert.That(await discovery.Run(), Is.Empty);
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+        }
+
+        [Test]
+        public void Run_ThrowsWhenDomainQueryFails()
+        {
+            Management management = CreateManagement();
+            management.Uid = "known-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{\"sid\":\"main\"}"));
+            handler.Responses.Enqueue((HttpStatusCode.Forbidden, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
         }
 
         private static void EnqueueSuccessfulMdsResponses(DiscoveryHttpHandler handler)

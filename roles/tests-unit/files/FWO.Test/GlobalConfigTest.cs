@@ -30,19 +30,23 @@ namespace FWO.Test
         [Test]
         public void ConstructAsync_WhenLanguageQueryFailsAndExitIsDisabled_Rethrows()
         {
+            SetApiServerUri("http://unit-test");
             using FailingConfigApiConnection apiConnection = new();
 
             Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false));
+            Assert.That(apiConnection.Queries, Does.Contain(ConfigQueries.getLanguages));
         }
 
         [Test]
         public void ConstructAsync_WhenLanguageDictionaryQueryFailsAndExitIsDisabled_Rethrows()
         {
+            SetApiServerUri("http://unit-test");
             using FailingConfigApiConnection apiConnection = new() { ReturnLanguage = true };
 
             Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false));
+            Assert.That(apiConnection.Queries, Is.EqualTo(new[] { ConfigQueries.getLanguages, ConfigQueries.getTextsPerLanguage }));
         }
 
         [Test]
@@ -79,10 +83,12 @@ namespace FWO.Test
         private sealed class FailingConfigApiConnection : SimulatedApiConnection
         {
             public bool ReturnLanguage { get; init; }
+            public List<string> Queries { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null,
                 QueryChunkingOptions? chunkingOptions = null)
             {
+                Queries.Add(query);
                 if (query == ConfigQueries.getLanguages && ReturnLanguage)
                 {
                     return Task.FromResult((T)(object)new[] { new Language { Name = "English" } });

@@ -350,6 +350,8 @@ namespace FWO.Test
             Assert.That(connection, Is.Null);
             Assert.That(config, Is.Null);
             Assert.That(scheduler.Queries, Does.Contain(OwnerQueries.getOwnersForUser));
+            Assert.That(job.ContextConnections.Single().DisposeCount, Is.EqualTo(1));
+            Assert.Throws<ObjectDisposedException>(() => job.ContextConfigs.Single().GetUserLanguage());
         }
 
         [Test]
@@ -361,6 +363,8 @@ namespace FWO.Test
             schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
 
             Assert.ThrowsAsync<HttpRequestException>(async () => await job.Initialize(schedule));
+            Assert.That(job.ContextConnections.Single().DisposeCount, Is.EqualTo(1));
+            Assert.Throws<ObjectDisposedException>(() => job.ContextConfigs.Single().GetUserLanguage());
         }
 
         [Test]
@@ -381,17 +385,43 @@ namespace FWO.Test
             Assert.That(adminConfig?.User.Roles, Does.Contain(Roles.Admin));
             Assert.That(workflowConnection, Is.Not.Null);
             Assert.That(workflowConfig, Is.Not.Null);
+            adminConnection?.Dispose();
+            workflowConnection?.Dispose();
             adminConfig?.Dispose();
             workflowConfig?.Dispose();
+            Assert.That(job.ContextConnections.All(connection => connection.DisposeCount == 1), Is.True);
         }
 
         private sealed class AuthorizedContextReportJob(ApiConnection scheduler)
             : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
         {
+            public List<TrackingJobApiConnection> ContextConnections { get; } = [];
+            public List<UserConfig> ContextConfigs { get; } = [];
+
             public Task<(ApiConnection?, UserConfig?)> Initialize(ReportSchedule schedule) => InitUserEnvironment(schedule);
 
-            protected override Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule) =>
-                Task.FromResult<(ApiConnection, UserConfig)>((new EmptyListJobApiConnection(), UserConfig.ForTextOnly(new SimulatedGlobalConfig())));
+            protected override Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule)
+            {
+                TrackingJobApiConnection connection = new();
+                UserConfig config = UserConfig.ForTextOnly(new SimulatedGlobalConfig());
+                ContextConnections.Add(connection);
+                ContextConfigs.Add(config);
+                return Task.FromResult<(ApiConnection, UserConfig)>((connection, config));
+            }
+        }
+
+        private sealed class TrackingJobApiConnection : JobTestApiConnectionBase
+        {
+            public int DisposeCount { get; private set; }
+
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions) => ReturnEmptyOrDefault<QueryResponseType>();
+
+            protected override void DisposeResources(bool disposing)
+            {
+                DisposeCount++;
+                base.DisposeResources(disposing);
+            }
         }
 
         [Test]

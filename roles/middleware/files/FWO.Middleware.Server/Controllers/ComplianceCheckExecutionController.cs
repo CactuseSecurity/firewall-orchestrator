@@ -28,7 +28,7 @@ public class ComplianceCheckExecutionController(ApiConnection apiConnection) : C
     {
         try
         {
-            GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true);
+            GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
             UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
             ComplianceCheck complianceCheck = new(userConfig, apiConnection);
             await complianceCheck.RunComplianceCheck(ComplianceCheckType.Variable);
